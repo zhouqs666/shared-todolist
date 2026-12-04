@@ -67,6 +67,61 @@ function logStage(stage, detail = '') {
 }
 
 /**
+ * 判断这个查询错误是不是「版本表还没有 checksum 列」。
+ *
+ * 为什么要降级（CODE-REVIEW 维度 A：新增字段必须做降级容错）：
+ *   `checksum` 列是 2026-12-04 才加的（migration-app-hot-update-checksum.sql）。
+ *   若某台设备先拿到了新版 update.js、而它连的库还没执行迁移，
+ *   PostgREST 会因为「列不存在」直接报错 —— 整个 checkForUpdate 抛错 →
+ *   被外层 catch 静默吞掉 ⇒ 热更彻底哑掉，且**没有任何用户可见提示**。
+ *   降级成「不带 checksum 列的老查询」后：老壳（Capgo ≤8.51）照常收得到更新，
+ *   新壳仍会因插件要求 checksum 而失败 —— 但那是插件层的既定行为，
+ *   而不是「查询直接报错」这种更大范围的静默失效。
+ *
+ * 判据：PostgREST 对未知列返回 code=PGRST204 / 42703；message 里也会提到列名。
+ */
+function isMissingChecksumColumn(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || error.details || '');
+  if (code === '42703' || code === 'PGRST204') return true;
+  return /checksum/i.test(msg) && /(not exist|unknown|does not exist|找不到|不存在)/i.test(msg);
+}
+
+/**
+ * 调用 Capgo 的 download()。
+ *
+ * ⚠️ checksum 为什么必须传（2026-12-04 真机事故，见 docs/lessons/）：
+ *   CapacitorUpdater **≥ 8.52** 在自建模式下**无条件**要求 checksum ——
+ *   源码 `requireBundleChecksum()`：checksum 为空就直接抛 IOException("Checksum required")，
+ *   下载在插件层就失败了。而 `update.js` 的 catch 把失败静默吞掉，
+ *   于是 App 界面毫无异常，却永远停在旧版本（现场日志只有一行 "Checksum required"）。
+ *   ≤ 8.51 的插件只在配了 publicKey 时才校验，本项目没配公钥 → 传不传都行。
+ *
+ *   为了同时兼容两种插件：带 checksum 先试；**若失败且错误与 checksum 有关**，
+ *   退回不带 checksum 重试一次（老插件路径）。不带 checksum 的重试在新插件上
+ *   必然再失败，那时照常走外层静默降级；非 checksum 类错误（网络/404）不重试 ——
+ *   重下同一个 URL 只会再失败一次，还白等一个超时。
+ *
+ * @param {object} Updater  CapacitorUpdater 插件实例
+ * @param {string} url      签名下载地址
+ * @param {string} version  版本号
+ * @param {string|null} checksum  zip 的 sha256（hex 小写）
+ */
+async function downloadBundle(Updater, url, version, checksum) {
+  if (checksum) {
+    try {
+      return await Updater.download({ url, version, checksum });
+    } catch (err) {
+      const msg = String((err && err.message) || err || '');
+      if (!/checksum/i.test(msg)) throw err;
+      console.warn('[update] 带 checksum 下载失败，回退为不带 checksum 重试：', msg);
+    }
+  }
+  return await Updater.download({ url, version });
+}
+
+/**
  * 检查并下载热更新（若存在新版）。
  * 仅原生环境运行；浏览器、插件未就绪、无新版 → 返回 null。
  * 成功下载后，下次冷启动自动加载新资源。
@@ -87,13 +142,26 @@ export async function checkForUpdate() {
     logStage('查询中', localVersion);
 
     // 查最新启用版本（按 released_at 降序取第一条）
-    const { data, error } = await supabaseClient
+    // checksum 必须查出来：Capgo ≥8.52 的 CapacitorUpdater 无条件要求它（见 downloadBundle 注释）
+    const selectCols = (withChecksum) => (
+      withChecksum
+        ? 'version, storage_path, min_app_version, notes, checksum'
+        : 'version, storage_path, min_app_version, notes'
+    );
+    const queryLatest = (cols) => supabaseClient
       .from('app_versions')
-      .select('version, storage_path, min_app_version, notes')
+      .select(cols)
       .eq('enabled', true)
       .order('released_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+
+    let { data, error } = await queryLatest(selectCols(true));
+    if (error && isMissingChecksumColumn(error)) {
+      // 降级：库还没加 checksum 列（迁移未执行）——退回老协议，别让整个更新检查哑掉
+      console.warn('[update] 版本表没有 checksum 列（迁移未执行），按老协议查询');
+      ({ data, error } = await queryLatest(selectCols(false)));
+    }
 
     if (error) throw error;
     if (!data) return null;
@@ -117,7 +185,7 @@ export async function checkForUpdate() {
 
     // 下载（@capgo/capacitor-updater 自建模式：download → set → reload）
     logStage('下载中', data.version);
-    const bundle = await Updater.download({ url: signed.signedUrl, version: data.version });
+    const bundle = await downloadBundle(Updater, signed.signedUrl, data.version, data.checksum);
 
     // 标记使用此 bundle
     await Updater.set({ id: bundle.id });

@@ -73,6 +73,14 @@ jobs:
         # （删了 export 忘了删 import —— 那种错会让整页模块加载失败，更致命）。
         run: node scripts/check-undefined-refs.mjs
 
+      - name: Check icon assets consistency
+        # 第五例（2026-12-04 换图标）：图标源是 scripts/icon-source/*.svg，产物是 24 个 PNG，
+        # 靠 `node scripts/generate-icon-assets.mjs` 手动连接 —— 人只会记得"改了 SVG"，
+        # 不会记得"重跑脚本"。漏跑的后果不报错、不崩溃，只表现为"某个密度/某个启动器上
+        # 图标不对劲"：Android 按屏幕密度挑资源，于是同一台手机在不同 DPI 下显示两个图标。
+        # 这里把「源 ↔ 产物」的契约变成机器判定（纯静态、零依赖、秒级）。
+        run: node scripts/check-icon-assets.mjs
+
       - name: Install dependencies
         run: npm ci
 
@@ -113,6 +121,7 @@ jobs:
             scripts/test_reminder_logic.mjs \
             scripts/test_reminder_migration.mjs \
             scripts/test_update_count.mjs \
+            scripts/test_update_checksum.mjs \
             scripts/test_timeline_grouping.mjs \
             scripts/test_sticker_key.mjs \
             scripts/test_reveal_card_data.mjs \

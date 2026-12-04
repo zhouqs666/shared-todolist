@@ -18,5 +18,6 @@ AGENTS.md 只保留规则本体和一行教训要点，完整叙事在这里。�
 | 2026-10-22 | [2026-10-22-webfont-input-overflow.md](2026-10-22-webfont-input-overflow.md) | web font 撑爆 input 固有宽度 ⇒ Android 上对钩按钮被挤出屏幕，桌面 E2E 全绿也没抓到 | 铁律二 / 铁律六（维度 C） |
 | 2026-10-29 | [2026-10-29-edit-todo-save.md](2026-10-29-edit-todo-save.md) | 删定义漏删调用点 ⇒ ReferenceError 抛在 try 之外 ⇒ 编辑待办「无法保存」，线上跑了 6 天 | 铁律二 / 铁律六（维度 B·C） |
 | 2026-11-25 | [2026-11-25-reveal-card-flicker.md](2026-11-25-reveal-card-flicker.md) | 真机闪屏 = 合成器吐出的单帧矩形 Tile；连续五版修复均建立在未证伪的归因上 ⇒ 全部回滚（内容回到 3.7.3，而 3.7.3 本身也闪） | 铁律二 / 铁律六（维度 E·F） |
+| 2026-12-04 | [2026-12-04-capgo-checksum-hot-update.md](2026-12-04-capgo-checksum-hot-update.md) | Capgo ≥8.52 强制 checksum ⇒ 热更下载静默失败（换了壳的设备再也收不到更新） | 铁律二 / 铁律三 / 铁律六（维度 B·F） |
 
 另见：[../emulator-troubleshooting.md](../emulator-troubleshooting.md) —— 本机模拟器黑屏排障手册（2026-10-02）。

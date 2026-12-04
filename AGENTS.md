@@ -116,6 +116,12 @@ E2E 默认降级通道 ⇒ 这类缺陷零覆盖；**模拟器与桌面都天然
   （不只是 enabled 的最新——已下线的版本号也算"用过"）；`release.mjs` 内置 `assertNewerThanLatest()` 兜底
 - **发布后回读校验**：通道 A `verify-release.mjs`；通道 B `verify-apk-release.mjs`（只读；B 多一项
   **SHA-256 一致性**——客户端安装前会比对，对不上用户侧"下载完成毫无反应"）。**写成功 ≠ 客户端拿得到**
+- **热更包必须带 checksum**（2026-12-04 起，fail-closed）：`app_versions.checksum` 列存 zip 的 sha256，
+  客户端 `download()` 必须带上它 —— CapacitorUpdater **≥8.52** 自建模式下**无条件**要求，缺了就
+  `Checksum required`，而客户端把失败**静默吞掉** ⇒ 用户界面毫无异常却永远收不到更新。
+  `release.mjs` / `release-test.mjs` 在打包前探测该列，**缺列直接中止**（不是降级写入）。
+  迁移见 `supabase/migration-app-hot-update-checksum.sql`（**生产库与测试库是两个项目，两边都要执行**）。
+  复盘：[docs/lessons/2026-12-04-capgo-checksum-hot-update.md](docs/lessons/2026-12-04-capgo-checksum-hot-update.md)
 - **通道 B 的 `build.gradle` 守卫**（`release-apk.mjs` 一次性报出全部不一致）：`versionName` 逐字等于发布号；
   `versionCode` 严格递增（基准含已下线行，Android 不允许同码覆盖安装；2.8.0 的 code 33 已用掉）；
   `--code` 不允许与 `build.gradle` 不一致
@@ -369,6 +375,14 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
 - **Capacitor 插件（2026-10-03 核实）**：`@capacitor/app`（`App.getInfo()`）/ `LocalNotifications` /
   `SplashScreen` / `@capgo/capacitor-updater`（热更）/ 自研 `ApkInstallerPlugin`；**状态栏无独立插件**
   （原生 `MainActivity` 的 WindowCompat/InsetsController + `styles.xml` 直接控制）
+  ⚠️ **Capgo 版本会改变调用契约**：`@capgo/capacitor-updater` **≥8.52** 自建模式下 `download()`
+  无条件要求 `checksum`（sha256），缺了抛 `Checksum required` 且被客户端静默吞掉 ⇒ 升依赖前
+  必须核对客户端调用签名（见铁律三）
+- **图标资源（2026-12-04）**：源在 `scripts/icon-source/*.svg`（5 个变体：完整圆角 / 方形 / 圆形 /
+  透明前景 / 满版背景），由 `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生
+  全部 PNG（Android legacy + adaptive 各密度、PWA icon-192/512、apple-touch-icon、启动图）。
+  **改了图标源必须重跑该脚本**（24 个产物），否则会出现"某个密度忘了换"的漂移
+  （adaptive 前景/背景必须拆两层：玻璃质感依赖 SVG 滤镜，Android VectorDrawable 不支持 filter）
 - **Storage bucket**：`todo-attachments`（图片附件，公开读）/ `app_updates`（热更 zip + APK）
 - **CI/CD（5 个 workflow）**：`ci.yml`（Node 回归 + admin Playwright E2E + actionlint + 四个结构性检查）、
   `release-web.yml`（仅手动）、`release-apk.yml`（仅手动）、`e2e-web-full.yml`（每晚 02:17 北京，
