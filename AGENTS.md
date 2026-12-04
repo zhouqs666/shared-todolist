@@ -378,11 +378,31 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   ⚠️ **Capgo 版本会改变调用契约**：`@capgo/capacitor-updater` **≥8.52** 自建模式下 `download()`
   无条件要求 `checksum`（sha256），缺了抛 `Checksum required` 且被客户端静默吞掉 ⇒ 升依赖前
   必须核对客户端调用签名（见铁律三）
-- **图标资源（2026-12-04）**：源在 `scripts/icon-source/*.svg`（5 个变体：完整圆角 / 方形 / 圆形 /
-  透明前景 / 满版背景），由 `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生
-  全部 PNG（Android legacy + adaptive 各密度、PWA icon-192/512、apple-touch-icon、启动图）。
-  **改了图标源必须重跑该脚本**（24 个产物），否则会出现"某个密度忘了换"的漂移
-  （adaptive 前景/背景必须拆两层：玻璃质感依赖 SVG 滤镜，Android VectorDrawable 不支持 filter）
+- **图标资源（2026-12-04 第三版）**：源在 `scripts/icon-source/*.svg`（**4 个变体**：`app-icon.svg` 透明底心形 /
+  `app-icon-opaque.svg` 圆角方块底 / `app-icon-square.svg` 满版方形底 / `app-icon-favicon.svg` 标签页图标），
+  由 `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生**全部 32 个产物**
+  （31 个 PNG + `public/favicon.svg`：Android legacy 图标各密度 ×2、PWA icon-192/512 + maskable-512、
+  apple-touch-icon、启动图全套 17 变体）。
+  **改了图标源必须重跑该脚本**，否则会出现"某个密度忘了换"的漂移。
+  `node scripts/check-icon-assets.mjs` 把这条契约变成机器判定，含
+  **lock 文件**（`scripts/icon-assets.lock.json`：源与产物的 sha256 —— 像素再对也不能证明
+  "这张图是当前源生成的"）、**像素级 alpha 校验**（Android 图标四角必须 alpha=0、
+  中心必须 alpha=255 —— 半透明玻璃心在 48dp 小图上会"发虚"，肉眼看 48px 的 PNG 看不出来）、
+  **形状断言**（不透明占比 / 包围盒 / 边中点 / 穿心轴的最暗像素 —— 只看 alpha 采样点
+  分不出"心形"与"粉色实心圆"）。
+  ⚠️ **「检查脚本全绿」是一句没有信息量的话**：判据是"把产物搞坏之后它真的会红吗"。
+  反例已固化成用例进 CI：`scripts/test_icon_guards.mjs`（8 个反例：改源没重跑 / 手改产物 /
+  截断产物 / 粉色实心圆 / 裸心冒充 PWA 图标 / 圆角图冒充 maskable / 注释里塞假心形路径 /
+  渲染器没产出文件）+ `scripts/test_png_lib.mjs`（PNG 解码库单元测试）。
+  ⚠️ **Chrome 的退出码不可信**（目录不存在/只读时它照样 exit 0 但一个字节都没写）⇒
+  生成脚本以**产物本身**（存在/非空/是 PNG/尺寸对）为判据。
+  ⚠️ **Android 自适应图标（adaptive icon）已整套删除**：业主要"只要桃心、不要外层圆形"，
+  而那层粉色圆底正是 adaptive 的**背景层**被启动器裁出来的 ⇒ 只留 legacy 透明底心形 PNG。
+  ⚠️ 部分国产启动器可能仍给传统图标套自己的圆形遮罩 —— 那是启动器加的，不是我们的资源，
+  真机见到再处理（解法是改回 adaptive 但把**背景层做成透明**）。
+  ⚠️ **换图标必须同时 bump `public/sw.js` 的 `VERSION`**：图标被 SW 的 cache-first 策略缓存过，
+  不 bump ⇒ 浏览器一直从旧缓存返回旧图（Web 端图标永远不变）。
+  复盘见 [docs/lessons/2026-12-04-android-icon-transparent-background.md](docs/lessons/2026-12-04-android-icon-transparent-background.md)
 - **Storage bucket**：`todo-attachments`（图片附件，公开读）/ `app_updates`（热更 zip + APK）
 - **CI/CD（5 个 workflow）**：`ci.yml`（Node 回归 + admin Playwright E2E + actionlint + 四个结构性检查）、
   `release-web.yml`（仅手动）、`release-apk.yml`（仅手动）、`e2e-web-full.yml`（每晚 02:17 北京，

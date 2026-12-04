@@ -1,0 +1,15 @@
+# 换行符统一为 LF —— 不是风格偏好，是**正确性**要求。
+#
+# 为什么：`scripts/icon-assets.lock.json` 记录了图标源文件（*.svg）的 sha256。
+# Windows 开发者若开启 core.autocrlf=true，检出时 SVG 会被转成 CRLF
+# ⇒ 文件字节变了 ⇒ hash 变了 ⇒ lock 校验必然红（而且**与图标本身对不对毫无关系**）。
+#
+# 规则只声明**纯文本**资源；PNG/JAR 等二进制不要动（写错了会让 git 认为文件是文本）。
+*.svg text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.html text eol=lf
+*.css text eol=lf
