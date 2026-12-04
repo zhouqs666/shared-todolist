@@ -235,7 +235,13 @@ async function main() {
   const assetsSupabasePath = resolve(ROOT, 'android', 'app', 'src', 'main', 'assets', 'public', 'js', 'supabase.js');
   if (existsSync(assetsSupabasePath)) {
     const assetsSupabase = readFileSync(assetsSupabasePath, 'utf8');
-    const embeddedUrl = assetsSupabase.match(/const SUPABASE_URL = '([^']*)'/)?.[1];
+    // ⚠️ 正则**必须带结尾分号**（`';`）——supabase.js 的文件头注释里写着这个正则字面量本身：
+    //   "改写目标（正则 `/const SUPABASE_URL = '[^']*';/` 的首个匹配必须是它），勿改格式"
+    //   少了分号就会匹配到**注释里那行**，取到的"URL"变成 `[^` ——
+    //   表现为「assets 未指向生产库」的假警报，把正式发布卡死（2026-12-04 实测：
+    //   这条门禁从 2026-10-06 双环境改造那次加注释起就一直是坏的 ⇒ 正式通道 B 半年没发过壳）。
+    //   其余三处（build-test-apk / release-test / serve-test）都带分号，这里保持一致。
+    const embeddedUrl = assetsSupabase.match(/const SUPABASE_URL = '([^']*)';/)?.[1];
     if (embeddedUrl !== SUPABASE_URL) {
       console.error('✗ android assets 的 supabase.js 未指向生产库（疑似测试构建残留），中止发布。');
       console.error(`   assets 内是：${embeddedUrl ?? '(未检出)'}`);

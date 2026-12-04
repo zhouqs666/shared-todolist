@@ -122,6 +122,7 @@ jobs:
             scripts/test_reminder_migration.mjs \
             scripts/test_update_count.mjs \
             scripts/test_update_checksum.mjs \
+            scripts/test_release_guards.mjs \
             scripts/test_timeline_grouping.mjs \
             scripts/test_sticker_key.mjs \
             scripts/test_reveal_card_data.mjs \
