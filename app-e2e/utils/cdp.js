@@ -149,6 +149,10 @@ export class CdpDriver {
 
   /**
    * 在页面里求值并返回值。表达式抛错时抛出（带页面侧错误信息）。
+   *
+   * 调用约定（CodeQL 的 code-construction 提示在此豁免）：expression 只由本驱动和
+   * pages/ 构造，插值一律走 JSON.stringify；入参要么是字面量常量，要么是库里的 uuid
+   * （`li#todo-${uuid}`）。不接受外部/用户输入，也不拼接未经转义的字符串。
    */
   async eval(expression) {
     const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: false });

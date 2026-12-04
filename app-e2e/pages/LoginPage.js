@@ -32,6 +32,8 @@ export class LoginPage {
 
   /** 登录失败提示文本（未显示返回 null） */
   async getErrorMessage(timeout = 20000) {
+    // 插值只有 this.errorMsg —— 构造函数里的字面量常量，且经 JSON.stringify 转义；
+    // 不接受外部输入，不构成注入面（CodeQL 的 code-construction 提示在此豁免）。
     const shown = await this.driver.evalPoll(
       `(() => { const el = document.querySelector(${JSON.stringify(this.errorMsg)});
         return el && getComputedStyle(el).display !== 'none' && el.textContent.trim() ? el.textContent.trim() : null; })()`,
