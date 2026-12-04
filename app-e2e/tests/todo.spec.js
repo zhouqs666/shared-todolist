@@ -36,11 +36,10 @@ async function retryAll(fn, tries = 8, delayMs = 5000) {
     } catch (e) {
       lastErr = e;
       if (i === tries - 1) throw e;
-      // 刻意不打印 e.message：supabase 客户端的错误对象可能带上连接串/凭据片段，
-      // 「env → error.message → 日志」是实打实的泄露面（CodeQL 在本 PR 标了 high）。
-      // 只留错误类型与码，足够区分「网络抖动」和「断言失败」。
-      const kind = [e?.name, e?.code].filter(Boolean).join('/') || 'Error';
-      console.warn(`[spec] 第 ${i + 1}/${tries} 次尝试失败（${kind}），${delayMs}ms 后重试`);
+      // 刻意不打印任何来自 error 对象的字段：supabase 的错误对象可能带上连接串/凭据片段，
+      // 而 CodeQL 把「env → error 的任何属性 → 日志」整条链都判为泄露面（连 e.name 也算）。
+      // 只记次数与等待时长；真正的错误在重试耗尽后原样抛出，定位信息不丢。
+      console.warn(`[spec] 第 ${i + 1}/${tries} 次尝试失败，${delayMs}ms 后重试`);
       await sleep(delayMs);
     }
   }
