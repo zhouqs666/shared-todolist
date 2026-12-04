@@ -1,32 +1,39 @@
 #!/usr/bin/env node
 /**
- * 图标资源一致性检查（纯静态，秒级，不依赖任何依赖）
+ * 图标资源一致性检查（纯静态，秒级，零依赖）
  *
  * 为什么要有这个文件（2026-12-04 换图标时引入）：
- *   图标的**源**是 `scripts/icon-source/*.svg`，**产物**是 24 个 PNG
- *   （Android legacy + adaptive 各密度、PWA 图标、apple-touch-icon、启动图）。
+ *   图标的**源**是 `scripts/icon-source/*.svg`，**产物**是几十个 PNG
+ *   （Android 各密度 legacy 图标、PWA 图标、apple-touch-icon、启动图全套变体）。
  *   两者靠 `node scripts/generate-icon-assets.mjs` 连接 —— 但那是**手动**步骤，
  *   人只会记得"我改了 SVG"，不会记得"重跑脚本"。一旦漏跑：
  *   · 桌面上的 App 图标还是旧的（用户看到的是旧壳的图标）
  *   · 更隐蔽的是**某个密度漏换了**：Android 会按屏幕密度挑资源，
  *     于是同一台手机在不同 DPI 的启动器上显示两个不同的图标
- *   · adaptive icon 的前景/背景写反了 ⇒ 图标变成"底色盖住图案"
+ *   · 启动图有 17 个变体（密度 × 方形/竖屏/横屏），漏一个就有一个方向的启动图是旧的
  *
  *   这些都不报错、不崩溃，只表现为"某个地方图标不对劲"，靠人眼看非常难查全。
  *   所以把"源 ↔ 产物"的契约变成机器判定。
  *
  * 检查项：
- *   1. 5 个 SVG 源都在
- *   2. 24 个 PNG 产物都在，且尺寸与密度表一致
- *   3. adaptive 的前景 / 背景是**两个不同**的文件（写反 = 图案被盖住）
- *   4. adaptive icon 的 xml 指向 @mipmap/ic_launcher_background（不是 @color —— 旧的纯色底）
- *   5. 旧的死资源（values/ic_launcher_background.xml）没有被带回来
+ *   1. 三个图标源都在，且**心形图层逐字相同**（防止三个源各改各的 ⇒ 图标长得不一样）
+ *   2. 旧的 adaptive 专用源文件没有被带回来
+ *   3. **没有 adaptive icon 定义与前景/背景资源**（那层粉色圆底就是它带来的）
+ *   4. Android legacy 图标：尺寸对、**四角 alpha=0（透明底）**、**中心 alpha=255（实心）**
+ *   5. PWA / apple-touch / maskable 图标：尺寸对、中心不透明、满版方形的四角不透明
+ *   6. 启动图全套变体：尺寸对、**满版不透明**（透明角会露出黑块）
+ *   7. manifest 引用的图标文件都存在，且 maskable 指向满版方块
+ *
+ *   ⚠️ 第 4 项的"中心 alpha=255"是 2026-12-04 实测踩出来的：
+ *   纯半透明玻璃心在 48dp 小图上中心 alpha 只有 ~100 ⇒ 桌面上是一团几乎看不见的影子。
+ *   这类"看着还行、其实发虚"的缺陷，靠肉眼看 48px 的 PNG 是看不出来的。
  *
  * 运行：node scripts/check-icon-assets.mjs
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { alphaSamples, decodePng } from './_lib-png.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RES = join(ROOT, 'android', 'app', 'src', 'main', 'res');
@@ -37,101 +44,177 @@ function check(name, cond, detail = '') {
   else { fail++; console.error(`  ✗ ${name}${detail ? ' —— ' + detail : ''}`); }
 }
 
+/** 取 PNG 尺寸（不解码像素，快） */
 function pngSize(file) {
   try {
     const buf = readFileSync(file);
-    if (buf.length < 24) return null;
-    if (buf.readUInt32BE(0) !== 0x89504e47) return null;   // PNG 签名
+    if (buf.length < 24 || buf.readUInt32BE(0) !== 0x89504e47) return null;
     return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
   } catch { return null; }
 }
 
-// ── 1. SVG 源 ──────────────────────────────────────────────
+/** 取 PNG 的 alpha 采样点（解码像素，慢一点，但能判定"透明底/实心"） */
+function pngAlpha(file) {
+  try {
+    return alphaSamples(decodePng(file));
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
+// ── 1. 图标源 ──────────────────────────────────────────────
 console.log('\n== 1. 图标源（scripts/icon-source/）==');
-const SOURCES = [
-  'app-icon.svg', 'app-icon-square.svg', 'app-icon-round.svg',
-  'app-icon-foreground.svg', 'app-icon-background.svg',
-];
+const SOURCES = ['app-icon.svg', 'app-icon-opaque.svg', 'app-icon-square.svg'];
 for (const s of SOURCES) {
   check(`源存在：${s}`, existsSync(join(ROOT, 'scripts', 'icon-source', s)));
 }
 
-// ── 2. PNG 产物与尺寸 ──────────────────────────────────────
-console.log('\n== 2. PNG 产物齐全且尺寸正确==');
+// 心形图层（<g transform="translate(256 262)..."> 整块）必须逐字相同：
+// 三个源文件各写一遍心形，迟早有人只改一个 ⇒ 同一个 App 在不同平台长得不一样。
+const heartBlocks = [];
+for (const s of SOURCES) {
+  const f = join(ROOT, 'scripts', 'icon-source', s);
+  if (!existsSync(f)) { heartBlocks.push(null); continue; }
+  const svg = readFileSync(f, 'utf8');
+  const m = svg.match(/<g transform="translate\(256 262\)[\s\S]*?\n  <\/g>/);
+  heartBlocks.push(m ? m[0] : null);
+}
+for (let i = 0; i < SOURCES.length; i++) {
+  check(`${SOURCES[i]} 含心形图层`, !!heartBlocks[i], '找不到 <g transform="translate(256 262)..."> 块');
+}
+if (heartBlocks.every(Boolean)) {
+  check('三个源的心形图层逐字相同', heartBlocks[0] === heartBlocks[1] && heartBlocks[1] === heartBlocks[2],
+    '心形图层在源文件之间不一致（改一个忘了改另一个）');
+  const paths = SOURCES.map(s => (readFileSync(join(ROOT, 'scripts', 'icon-source', s), 'utf8')
+    .match(/<path id="heart" d="([^"]+)"/) || [])[1]);
+  check('三个源的心形路径一致', paths.every(p => p && p === paths[0]), '心形路径不一致');
+}
+
+// ── 2. 旧的自适应图标专用源没有复活 ────────────────────────
+console.log('\n== 2. 旧的 adaptive 专用源没有被带回来==');
+for (const s of ['app-icon-round.svg', 'app-icon-foreground.svg', 'app-icon-background.svg']) {
+  check(`源不存在：${s}`, !existsSync(join(ROOT, 'scripts', 'icon-source', s)));
+}
+
+// ── 3. 没有 adaptive icon 定义与资源 ────────────────────────
+console.log('\n== 3. adaptive icon 定义与前景/背景资源都已删除==');
+for (const name of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+  check(`mipmap-anydpi-v26/${name} 不存在`,
+    !existsSync(join(RES, 'mipmap-anydpi-v26', name)));
+}
+for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+  for (const name of ['ic_launcher_foreground.png', 'ic_launcher_background.png']) {
+    check(`mipmap-${d}/${name} 不存在`, !existsSync(join(RES, `mipmap-${d}`, name)));
+  }
+}
+check('values/ic_launcher_background.xml 不存在（旧的 @color 底）',
+  !existsSync(join(RES, 'values', 'ic_launcher_background.xml')));
+check('drawable/ic_launcher_background.xml 不存在（旧的矢量底）',
+  !existsSync(join(RES, 'drawable', 'ic_launcher_background.xml')));
+
+// ── 4. Android legacy 图标 ──────────────────────────────────
+console.log('\n== 4. Android legacy 图标：透明底 + 实心心形==');
 const DENSITIES = [
-  { dir: 'mdpi', legacy: 48, adaptive: 108 },
-  { dir: 'hdpi', legacy: 72, adaptive: 162 },
-  { dir: 'xhdpi', legacy: 96, adaptive: 216 },
-  { dir: 'xxhdpi', legacy: 144, adaptive: 324 },
-  { dir: 'xxxhdpi', legacy: 192, adaptive: 432 },
+  { dir: 'mdpi', legacy: 48 },
+  { dir: 'hdpi', legacy: 72 },
+  { dir: 'xhdpi', legacy: 96 },
+  { dir: 'xxhdpi', legacy: 144 },
+  { dir: 'xxxhdpi', legacy: 192 },
 ];
 for (const d of DENSITIES) {
-  const dir = join(RES, `mipmap-${d.dir}`);
-  const expect = [
-    ['ic_launcher.png', d.legacy],
-    ['ic_launcher_round.png', d.legacy],
-    ['ic_launcher_foreground.png', d.adaptive],
-    ['ic_launcher_background.png', d.adaptive],
-  ];
-  for (const [name, size] of expect) {
-    const f = join(dir, name);
-    const ok = existsSync(f);
-    if (!ok) { check(`${d.dir}/${name} 存在`, false, '文件缺失'); continue; }
+  for (const name of ['ic_launcher.png', 'ic_launcher_round.png']) {
+    const f = join(RES, `mipmap-${d.dir}`, name);
+    if (!existsSync(f)) { check(`mipmap-${d.dir}/${name} 存在`, false, '文件缺失'); continue; }
     const s = pngSize(f);
-    check(`${d.dir}/${name} = ${size}×${size}`,
-      s && s.width === size && s.height === size,
+    check(`mipmap-${d.dir}/${name} = ${d.legacy}×${d.legacy}`,
+      s && s.width === d.legacy && s.height === d.legacy,
       s ? `实际 ${s.width}×${s.height}` : '不是合法 PNG');
+
+    const a = pngAlpha(f);
+    if (a.error) { check(`mipmap-${d.dir}/${name} 可解码`, false, a.error); continue; }
+    check(`mipmap-${d.dir}/${name} 四角透明（alpha=0）`,
+      a.corners.every(v => v === 0), `实际 ${a.corners.join('/')}`);
+    check(`mipmap-${d.dir}/${name} 心心实心（alpha=255）`,
+      a.center === 255, `实际 ${a.center}（半透明玻璃心在小图上会发虚）`);
   }
 }
 
-// PWA 与启动图
+// ── 5. PWA / apple-touch / maskable 图标 ───────────────────
+console.log('\n== 5. PWA / apple-touch / maskable 图标==');
 const WEB_ICONS = [
-  [join(ROOT, 'public', 'icons', 'icon-192.png'), 192],
-  [join(ROOT, 'public', 'icons', 'icon-512.png'), 512],
-  [join(ROOT, 'public', 'icons', 'apple-touch-icon.png'), 180],
-  [join(RES, 'drawable', 'splash.png'), 640],
+  // [文件, 边长, 四角是否必须不透明, 说明]
+  [join(ROOT, 'public', 'icons', 'icon-192.png'), 192, false, 'PWA any（圆角方块，圆角外透明）'],
+  [join(ROOT, 'public', 'icons', 'icon-512.png'), 512, false, 'PWA any（圆角方块，圆角外透明）'],
+  [join(ROOT, 'public', 'icons', 'icon-maskable-512.png'), 512, true, 'PWA maskable（平台要求满版不透明）'],
+  [join(ROOT, 'public', 'icons', 'apple-touch-icon.png'), 180, true, 'apple-touch-icon（iOS 透明角会变黑底）'],
 ];
-for (const [f, size] of WEB_ICONS) {
+for (const [f, size, opaqueCorners, desc] of WEB_ICONS) {
   const label = f.replace(ROOT + '/', '');
   if (!existsSync(f)) { check(`${label} 存在`, false, '文件缺失'); continue; }
   const s = pngSize(f);
   check(`${label} = ${size}×${size}`,
     s && s.width === size && s.height === size,
     s ? `实际 ${s.width}×${s.height}` : '不是合法 PNG');
+
+  const a = pngAlpha(f);
+  if (a.error) { check(`${label} 可解码`, false, a.error); continue; }
+  check(`${label} 中心不透明（alpha=255）`, a.center === 255, `实际 ${a.center}`);
+  if (opaqueCorners) {
+    check(`${label} 四角不透明（${desc}）`, a.corners.every(v => v === 255), `实际 ${a.corners.join('/')}`);
+  } else {
+    check(`${label} 四角透明（${desc}）`, a.corners.every(v => v === 0), `实际 ${a.corners.join('/')}`);
+  }
 }
 
-// ── 3. adaptive 前景/背景不是同一个文件 ────────────────────
-console.log('\n== 3. adaptive 前景 / 背景必须是两个不同的文件==');
-for (const d of DENSITIES) {
-  const fg = join(RES, `mipmap-${d.dir}`, 'ic_launcher_foreground.png');
-  const bg = join(RES, `mipmap-${d.dir}`, 'ic_launcher_background.png');
-  if (!existsSync(fg) || !existsSync(bg)) continue;
-  const fgBuf = readFileSync(fg);
-  const bgBuf = readFileSync(bg);
-  check(`${d.dir}: 前景 ≠ 背景（写反 = 图案被底色盖住）`,
-    !fgBuf.equals(bgBuf),
-    '两个文件内容完全相同');
+// ── 6. 启动图全套变体 ──────────────────────────────────────
+console.log('\n== 6. 启动图全套变体（满版不透明 + 尺寸正确）==');
+const SPLASH = [
+  ['drawable-ldpi', 240, 240], ['drawable-mdpi', 320, 320], ['drawable-hdpi', 480, 480],
+  ['drawable-xhdpi', 640, 640], ['drawable-xxhdpi', 960, 960], ['drawable-xxxhdpi', 1280, 1280],
+  ['drawable-port-mdpi', 320, 480], ['drawable-port-hdpi', 480, 800],
+  ['drawable-port-xhdpi', 720, 1280], ['drawable-port-xxhdpi', 960, 1600],
+  ['drawable-port-xxxhdpi', 1280, 1920],
+  ['drawable-land-mdpi', 480, 320], ['drawable-land-hdpi', 800, 480],
+  ['drawable-land-xhdpi', 1280, 720], ['drawable-land-xxhdpi', 1600, 960],
+  ['drawable-land-xxxhdpi', 1920, 1280],
+  ['drawable', 640, 640],
+];
+for (const [dir, w, h] of SPLASH) {
+  const f = join(RES, dir, 'splash.png');
+  const label = `${dir}/splash.png`;
+  if (!existsSync(f)) { check(`${label} 存在`, false, '文件缺失'); continue; }
+  const s = pngSize(f);
+  check(`${label} = ${w}×${h}`, s && s.width === w && s.height === h,
+    s ? `实际 ${s.width}×${s.height}` : '不是合法 PNG');
+  const a = pngAlpha(f);
+  if (a.error) { check(`${label} 可解码`, false, a.error); continue; }
+  check(`${label} 满版不透明`, a.corners.every(v => v === 255) && a.center === 255,
+    `四角 ${a.corners.join('/')} · 中心 ${a.center}`);
 }
 
-// ── 4. adaptive icon 的 xml 指向新的背景资源 ───────────────
-console.log('\n== 4. adaptive icon xml 指向 @mipmap/ic_launcher_background==');
-for (const name of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
-  const f = join(RES, 'mipmap-anydpi-v26', name);
-  if (!existsSync(f)) { check(`${name} 存在`, false); continue; }
-  const xml = readFileSync(f, 'utf8');
-  check(`${name} 的 background 指向 @mipmap/ic_launcher_background`,
-    /<background[^>]*android:drawable="@mipmap\/ic_launcher_background"/.test(xml),
-    '仍指向旧的 @color/ic_launcher_background');
-  check(`${name} 的 foreground 指向 @mipmap/ic_launcher_foreground`,
-    /<foreground[^>]*android:drawable="@mipmap\/ic_launcher_foreground"/.test(xml));
+// ── 7. manifest 与实际文件一致 ─────────────────────────────
+console.log('\n== 7. manifest 引用的图标文件都存在==');
+const manifestPath = join(ROOT, 'public', 'manifest.webmanifest');
+if (!existsSync(manifestPath)) {
+  check('manifest 存在', false);
+} else {
+  let manifest = null;
+  try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')); }
+  catch (err) { check('manifest 是合法 JSON', false, err.message); }
+  if (manifest) {
+    const icons = manifest.icons || [];
+    check('manifest 至少声明了 any 与 maskable 两种用途',
+      icons.some(i => i.purpose === 'any') && icons.some(i => i.purpose === 'maskable'),
+      `实际 purpose：${icons.map(i => i.purpose).join('/') || '无'}`);
+    for (const i of icons) {
+      const f = join(ROOT, 'public', i.src.replace(/^\//, ''));
+      check(`manifest 引用存在：${i.src}`, existsSync(f), '文件缺失');
+    }
+    const maskable = icons.find(i => i.purpose === 'maskable');
+    check('maskable 图标是满版方块', !!maskable && /maskable/.test(maskable.src),
+      maskable ? maskable.src : '未声明 maskable');
+  }
 }
-
-// ── 5. 旧死资源没有复活 ────────────────────────────────────
-console.log('\n== 5. 旧的纯色背景资源没有被带回来==');
-check('values/ic_launcher_background.xml 不存在（旧的 @color 底）',
-  !existsSync(join(RES, 'values', 'ic_launcher_background.xml')));
-check('drawable/ic_launcher_background.xml 不存在（旧的矢量底）',
-  !existsSync(join(RES, 'drawable', 'ic_launcher_background.xml')));
 
 // ── 汇总 ───────────────────────────────────────────────────
 console.log(`\n${'='.repeat(48)}`);

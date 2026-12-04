@@ -87,9 +87,10 @@ const WARM_HUE_ALLOWLIST = [
  * 扫描这些文件的价值在于：**下次换色板时它们会出现在报告里**，而不是继续隐形。
  *
  * 2026-12-04 换图标后：旧的 `res/values/ic_launcher_background.xml`（@color #be123c）
- * 与 `res/drawable/ic_launcher_background.xml`（矢量同色）已删除 —— adaptive icon 的背景
- * 层改成 `mipmap-<密度>/ic_launcher_background.png`（满版渐变），不再有可扫的 XML。
- * 图标色板的新载体是 SVG 源（scripts/icon-source/），一并纳入扫描 ——
+ * 与 `res/drawable/ic_launcher_background.xml`（矢量同色）已删除；随后**整套自适应图标**
+ * （`mipmap-anydpi-v26/ic_launcher*.xml` + 各密度 `ic_launcher_foreground/background.png`）
+ * 也一并删除（业主要"只要桃心、不要外层圆形"，那层圆底正是 adaptive 背景层被启动器裁出来的）。
+ * 图标色板的新载体是 SVG 源（scripts/icon-source/），三个变体一并纳入扫描 ——
  * 图标色同样是品牌资产，不该对退役色板隐形。
  */
 const NATIVE_TARGETS = [
@@ -97,7 +98,8 @@ const NATIVE_TARGETS = [
   'android/app/src/main/res/values/styles.xml',
   'android/app/src/main/res/drawable/splash_background.xml',
   'scripts/icon-source/app-icon.svg',
-  'scripts/icon-source/app-icon-background.svg',
+  'scripts/icon-source/app-icon-opaque.svg',
+  'scripts/icon-source/app-icon-square.svg',
 ];
 const NATIVE_ALLOWLIST = new Set(['#ffe4e6', '#e11d48']);
 

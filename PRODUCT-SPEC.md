@@ -582,7 +582,7 @@
 | 项 | 规格 |
 |----|------|
 | 安装 | `manifest.webmanifest`，`display: standalone`，竖屏，192/512 + maskable 图标，主题色 `#ffe4e6` → 可添加到手机主屏 |
-| App 图标 | **玻璃拟态爱心**（2026-12-04 换版）：粉玫渐变底 + 磨砂玻璃质感爱心 + 斜向反光。源在 `scripts/icon-source/*.svg`，`node scripts/generate-icon-assets.mjs` 派生 Android legacy/adaptive 各密度 + PWA 图标 + 启动图（24 个产物）。Android adaptive 分前景（透明）/背景（满版）两层 —— 玻璃质感依赖 SVG 滤镜，Android VectorDrawable 不支持 filter，只能用 PNG |
+| App 图标 | **只要桃心、不要外层圆形**（2026-12-04 第三版，业主看到 2.8.2 的「粉色圆底 + 心」后拍板改）。Android 桌面图标 = **透明底心形**：不透明奶白心体（alpha 恒 255）+ 半透明白玻璃层 + 内圈斜面阴影 + 斜向高光带 + 深玫红描边 16px（浅色壁纸上靠它立住）+ 外圈白色柔光（深色壁纸上自带轮廓）。**已删除全部 Android 自适应图标**（adaptive 前景/背景层就是那层粉色圆底的来源）。PWA / apple-touch / maskable 三处按平台硬要求保留不透明底（圆角方块 / 满版方形）。源在 `scripts/icon-source/*.svg`（3 个变体），`node scripts/generate-icon-assets.mjs` 派生 31 个 PNG（Android legacy 各密度 ×2、PWA icon-192/512 + maskable-512、apple-touch-icon、启动图全套 17 变体）；`node scripts/check-icon-assets.mjs` 做**像素级**校验（四角 alpha=0 + 中心 alpha=255 + 源文件心形图层逐字相同） |
 | Service Worker | 版本 `v15`，缓存名 `todo-shell-v15` |
 | 缓存策略 | 原生环境（localhost https）**完全 bypass 不缓存**；浏览器端：导航 network-first 回退缓存、静态资源 cache-first、跨域（Supabase）全走网络 |
 | 离线能力 | 浏览器 PWA 可离线打开 app shell，但**数据仍需联网** |
@@ -618,8 +618,9 @@
 ② 把色板回归测试从「hex 字符串包含」升级为「全形态颜色解析 + 色相区间漂移网」，并纳入原生侧色值（登记制）。
 
 ⚠️ **原生侧未收口（需通道 B + 真机核对，本批刻意不动）**：`capacitor.config.json` 的原生开屏底色 `#ffe4e6`、
-spinner `#e11d48`、自适应图标底色 `#be123c` 仍是 Tailwind rose 系；且原生开屏底色可能被
+spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 `drawable/splash.png` 覆盖。这些值已登记进 `test_sakura_colors.mjs` 的 `NATIVE_ALLOWLIST`（可见但未改）。
+（曾列在本文的"自适应图标底色 `#be123c`"已随 2026-12-04 删除自适应图标一并作废，见 §5.16。）
 
 ### 5.19 反馈提示（Toast）的几何与材质（2026-09-18 实测修复）`F-19` ✅
 

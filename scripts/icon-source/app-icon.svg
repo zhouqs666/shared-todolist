@@ -1,41 +1,82 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- 图标源（完整 · 圆角方块）—— 玻璃拟态爱心
-       由 scripts/generate-icon-assets.mjs 派生出全部 PNG 资源 -->
+  <!-- 图标源（Android · 透明底心形）—— 2026-12-04 第三版
+       业主反馈：不要外层的圆形（那层粉色圆底），只要里面的桃心。
+       ⇒ 本文件**不画任何底色**：整张图标就是一颗心，底色由桌面透出来。
+
+       透明底的代价（第三版才想明白的）：
+       纯半透明玻璃心在 48dp 小图上会"发虚"——心心位置落在玻璃体内部，
+       而玻璃填充本身只有 0.26~0.72 的不透明度 ⇒ 合成后中心像素 alpha 约 100/255，
+       桌面上看就是一团几乎看不见的影子。所以改成三层：
+
+         · **不透明奶白心体**（body 渐变，alpha 恒为 255）→ 小图上心是实心的
+         · 半透明白玻璃层 + 内圈斜面阴影 + 斜向高光带 → 玻璃感来自反光，不是来自透明
+         · 深玫红描边 16px（浅色壁纸上靠它立住）+ 外圈白色柔光（深色壁纸上自带轮廓）
+
+       心形相对画布约 59% 宽（再留 14% 边距给启动器加阴影或裁切）。
+       这三个源文件（app-icon / app-icon-opaque / app-icon-square）里的心形图层
+       **逐字相同**——由 scripts/check-icon-assets.mjs 机器判定。 -->
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f497b8"/>
-      <stop offset="52%" stop-color="#d7658f"/>
-      <stop offset="100%" stop-color="#b0426a"/>
+    <!-- 心形本体（三个源文件共用同一条路径） -->
+    <path id="heart" d="M256 391C256 391 79 302 79 183C79 125 123 86 175 86C214 86 242 108 256 138C270 108 298 86 337 86C389 86 433 125 433 183C433 302 256 391 256 391Z"/>
+
+    <!-- 不透明奶白心体：左上最亮，右下转粉（深度线索） -->
+    <linearGradient id="body" x1="15%" y1="8%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="42%" stop-color="#fff2f8"/>
+      <stop offset="100%" stop-color="#f0a9cb"/>
     </linearGradient>
+
+    <!-- 玻璃反光层（半透明白，叠在不透明心体之上） -->
     <linearGradient id="glass" x1="15%" y1="10%" x2="85%" y2="90%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.58"/>
-      <stop offset="48%" stop-color="#ffffff" stop-opacity="0.24"/>
-      <stop offset="100%" stop-color="#ffe3ee" stop-opacity="0.14"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.5"/>
-      <stop offset="65%" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0.3"/>
       <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
+    </linearGradient>
+
+    <!-- 深玫红描边：浅色壁纸上靠它立住 -->
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#d7688f"/>
+      <stop offset="55%" stop-color="#b8406a"/>
+      <stop offset="100%" stop-color="#8f2b53"/>
+    </linearGradient>
+
+    <!-- 斜向高光带 -->
     <linearGradient id="shine" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
-      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.75"/>
       <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-    <filter id="blurGlow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="18"/>
+
+    <filter id="halo" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6"/>
     </filter>
+
     <clipPath id="heartClip">
-      <path d="M256 390C256 390 120 292 120 200C120 156 154 126 194 126C224 126 245 143 256 166C267 143 288 126 318 126C358 126 392 156 392 200C392 292 256 390 256 390Z"/>
+      <use href="#heart"/>
     </clipPath>
   </defs>
 
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="256" cy="246" r="168" fill="url(#glow)" filter="url(#blurGlow)"/>
-  <path d="M256 390C256 390 120 292 120 200C120 156 154 126 194 126C224 126 245 143 256 166C267 143 288 126 318 126C358 126 392 156 392 200C392 292 256 390 256 390Z"
-        fill="url(#glass)" stroke="#ffffff" stroke-opacity="0.72" stroke-width="4"/>
-  <g clip-path="url(#heartClip)">
-    <rect x="60" y="150" width="400" height="96" transform="rotate(-30 256 256)" fill="url(#shine)"/>
+  <g transform="translate(256 262) scale(0.84) translate(-256 -256)">
+    <!-- 外圈白色柔光：深色壁纸上心形自带轮廓 -->
+    <use href="#heart" fill="none" stroke="#ffffff" stroke-width="22" stroke-opacity="0.8" filter="url(#halo)"/>
+
+    <!-- 不透明奶白心体：alpha 恒 255 ⇒ 48dp 小图上也实心（半透明玻璃心会发虚） -->
+    <use href="#heart" fill="url(#body)"/>
+
+    <!-- 玻璃反光层 -->
+    <use href="#heart" fill="url(#glass)"/>
+
+    <!-- 内圈斜面阴影：白心要靠"边沿压暗"才有玻璃的厚度感 -->
+    <g clip-path="url(#heartClip)">
+      <use href="#heart" fill="none" stroke="#d98aa9" stroke-width="30" opacity="0.36"/>
+      <!-- 斜向高光带 -->
+      <rect x="20" y="150" width="470" height="120" transform="rotate(-30 256 256)" fill="url(#shine)"/>
+    </g>
+
+    <!-- 深玫红描边：浅色壁纸上靠它立住 -->
+    <use href="#heart" fill="none" stroke="url(#rim)" stroke-width="16" stroke-linejoin="round"/>
+
+    <!-- 左上高光 -->
+    <path d="M162 150c-16 5-26 19-27 36" stroke="#ffffff" stroke-width="11" stroke-linecap="round" fill="none" opacity="0.95"/>
   </g>
-  <path d="M178 176c-17 4-28 19-29 38" stroke="#ffffff" stroke-opacity="0.85" stroke-width="10" stroke-linecap="round" fill="none"/>
 </svg>
