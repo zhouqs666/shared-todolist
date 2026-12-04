@@ -1998,6 +1998,12 @@ function renderItem(todo) {
     + (todo.completed ? ' todo--done' : '')
     + (todo.pending ? ' todo--pending' : '');
   li.dataset.id = todo.id;
+  // 可测性钩子（2026-12-03，见 shared/testids.json → todo.item）：
+  // UiAutomator2 在**原生上下文**只把 DOM id 映射成 resource-id，
+  // data-id / data-testid 在那里读不到，所以必须落到 id 上。
+  // 加 todo- 前缀：一是与 comments/section 头区分，二是 uuid 若以数字开头，
+  // CSS 的 #id 选择器会失效（#1a2b 非法），加前缀后恒定合法。
+  li.id = `todo-${todo.id}`;
 
   // 自绘圆形复选框（取代原生方框，精致度核心）
   // 用 button + ARIA role=checkbox 保无障碍；状态用 class 控制

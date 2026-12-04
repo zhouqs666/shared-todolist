@@ -44,9 +44,41 @@ node scripts/build-test-apk.mjs  # 构建指向测试库的 APK
 ## 运行测试
 
 ```bash
-cd app-e2e && npm test               # 跑全部用例
+cd app-e2e && npm test               # 跑全部用例（wdio 路线，见下方"驱动器路线"说明）
+node_modules/.bin/mocha --timeout 300000 ./tests/todo.spec.js   # CDP 路线（真机可跑通）
 bash scripts/app-e2e-report.sh        # 生成 + 打开 Allure 报告
 ```
+
+## 驱动器路线（2026-12-03 定案：todo.spec.js 走 CDP 直连）
+
+`tests/todo.spec.js` 已从 wdio/Appium 改为 **CDP 直连**（`utils/cdp.js`），
+运行命令是上面第二条（mocha 直跑）。起因与证据链：
+
+- **vivo V2243A（Android 16 / WebView 138）**：设备端 UiAutomation 树间歇性失联——
+  健康会话里 `findElements` 也会挂 120s（Appium 代理到 8200 端口石沉大海）；点击探针
+  实验证明点击本身有效（82ms 返回、库 10s 翻转），挂的是树查询。
+- **Smartisan DE106（Android 8.1）**：WebView 实为定制 **Chromium 62**（versionName 报
+  "4.4" 是假的，DevTools 自报 Chrome/62.0.3202.84）。chromedriver 覆盖 62 的只有 ≤2.35，
+  而 2.35 只说老 OSS 协议，Appium 3 / wdio 的 W3C-only 客户端无法解析——**两者区间不相交**。
+- 结论：DOM 操作全部走 CDP（adb forward → DevTools HTTP → WebSocket）：
+  交互用 `Input.dispatchTouchEvent`（真实触摸管线，tap/长按）、文本用
+  `Input.dispatchKeyEvent`（`Input.insertText` 是 Chrome 71+ 才有）；
+  断言用 `Runtime.evaluate` 读 DOM（**表达式必须 ES2019 语法**——Chromium 62 解析不了
+  `?.` / `??`）。
+- 前提：测试包 capacitor.config.json `android.webContentsDebuggingEnabled=true`
+  + **assets JS 打包期 esbuild 转译 target=chrome62 + globalThis polyfill**
+  （`scripts/build-test-apk.mjs` 的 `transpileAssetsForChromium62()`，源码不动）。
+- 元素定位以 DB uuid 反查 DOM：`li#todo-{uuid}`（app.js renderItem 落 id）、
+  `button[role=checkbox][aria-checked]`、长按菜单 `button[aria-label="撤销完成"]`。
+- 已知环境坑（均已内建兜底）：面板关闭态 markup 常驻 DOM 且 rect 有尺寸（判断开合必须看
+  `.add-panel--show` 类）；视口高度随 IME 在 864/552 间跳（tap 内置 elementFromPoint
+  命中验证 + 重试）；登录后立刻 tap FAB 会撞上监听器挂载竞态（openAddPanel 带 tap 重试循环）；
+  本机双网卡同网段导致测试库连接间歇性超时（`retryAll` ~40s 重试窗口）；
+  **vivo（WebView 138）**：聚焦输入框会弹真实 IME 并收缩视口，提交前必须 blur 收键盘（LoginPage）；
+  **长按抬起前必须 touchMove 偏移**——菜单 350ms 弹出时手指仍在屏上，touchEnd 会被合成
+  tap-click 点中手指下方的菜单按钮（vivo 实测点中「删除」，菜单被关 + 卡片被删；
+  longPress 已内置 dodge，app 的 cancelPress 只清视觉类所以菜单保留）。
+
 
 ## 测试用例
 
