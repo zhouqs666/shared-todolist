@@ -209,27 +209,35 @@ check('drawable/ic_launcher_background.xml 不存在（旧的矢量底）',
 // ── 形状断言的判定阈值 ─────────────────────────────────────
 // 实测基准（真实产物量出来的，不是估的）：
 //   Android legacy 心形：不透明占比 0.236–0.242，包围盒 0.604–0.625 × 0.531–0.542，
-//                         四条边中点 alpha 全 0，穿心轴最暗 102–102（深玫红描边）
-//   PWA any（圆角方块）：不透明占比 0.958，穿心轴最暗 92–93
+//                         四条边中点 alpha 全 0，穿心轴最暗 92–102（深玫红描边）
+//   PWA any（圆角方块）：不透明占比 0.958–0.959，穿心轴最暗 92–93
 //   满版方块 / 启动图：不透明占比 1.0，穿心轴最暗 92
-//   **明暗对比**（最亮 − 最暗）：四种产物都是 151–162 ⇒ 阈值取 30，余量充足
+//   **明暗对比**（最亮 − 最暗）：四种产物都是 151–163 ⇒ 阈值取 30，余量 4–5 倍
 // 对照组（要能被判红）：
 //   粉色实心圆（业主投诉的那个）：不透明占比 ≈ 0.78 ⇒ 超出心形区间
 //   裸心（用错源）：不透明占比 ≈ 0.24，但 PWA any 要求 ≥ 0.85 ⇒ 红
 //   纯粉方块（删了 viewBox）：不透明占比 1.0 达标，但穿心轴最暗 = 背景亮度 182–236 ⇒ 红
+// ⚠️ **两条规则都要留，不能二选一**（复核实测）：
+//   · 绝对阈值（心轴最暗像素 < 160）能抓住"亮色低跨度渐变"（灰阶 200→250，无心形）
+//   · 相对对比度（最亮 − 最暗 ≥ 30）能抓住"深色实心"（深玫红方块亮度 105，绝对阈值会放行）
+//   曾经把绝对阈值**替换**成对比度 ⇒ 丢了前者那一类覆盖。真实产物两条都远在阈值之内
+//   （最暗 92–102 < 160；对比度 151–163 ≥ 30），同时保留不会误伤。
 const HEART_SHAPE = {
   opaqueFrac: [0.16, 0.38],
   bboxW: [0.52, 0.70],
   bboxH: [0.45, 0.64],
   edgeMidAllZero: true,
+  maxAxisLum: 160,
   minAxisContrast: 30,
 };
 const BG_SHAPE = {
   opaqueFracMin: 0.85,
+  maxAxisLum: 160,
   minAxisContrast: 30,
 };
 const FULLBLEED_SHAPE = {
   opaqueFracMin: 0.97,
+  maxAxisLum: 160,
   minAxisContrast: 30,
 };
 
@@ -263,6 +271,11 @@ function checkShape(label, shape, rule) {
     check(`${label} 四条边中点都透明（心形不会碰到画布边缘）`,
       shape.edgeMid.every(v => v === 0),
       `实际 ${shape.edgeMid.join('/')}`);
+  }
+  if (rule.maxAxisLum !== undefined) {
+    check(`${label} 心轴上有深色描边（最暗像素 < ${rule.maxAxisLum}）`,
+      shape.minAxisLum < rule.maxAxisLum,
+      `实际 ${Math.round(shape.minAxisLum)}`);
   }
   if (rule.minAxisContrast !== undefined) {
     // 相对对比度（亮部 − 暗部），不是绝对亮度阈值：

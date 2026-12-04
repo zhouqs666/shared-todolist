@@ -38,26 +38,33 @@ function check(name, cond, detail = '') {
 }
 
 // ── 搭建沙箱（只拷检查脚本需要的东西）───────────────────────
-const COPIED = [
-  'scripts/check-icon-assets.mjs',
-  'scripts/_lib-png.mjs',
-  'scripts/icon-assets.lock.json',
-  'scripts/icon-source',
-  'android/app/src/main/res',
-  'public/icons',
-  'public/manifest.webmanifest',
-  'public/favicon.svg',
-];
-for (const rel of COPIED) {
-  const from = join(ROOT, rel);
-  if (!existsSync(from)) {
-    console.error(`✗ 沙箱准备失败：仓库里没有 ${rel}`);
-    process.exit(1);
-  }
-  cpSync(from, join(SANDBOX, rel), { recursive: true });
-}
-
 const CHECK = join(SANDBOX, 'scripts', 'check-icon-assets.mjs');
+
+/**
+ * ⚠️ 整个反例主体必须包在 try/finally 里：
+ *   否则中途任何一次未捕获异常都会跳过清理，在 os.tmpdir() 里留下 1.6 MB 的沙箱
+ *   越积越多（复核实测过：0 → 1 个残留目录）。
+ */
+try {
+  // ── 搭沙箱（放在 try 里：准备失败时的 process.exit 也必须走 finally）──
+  const COPIED = [
+    'scripts/check-icon-assets.mjs',
+    'scripts/_lib-png.mjs',
+    'scripts/icon-assets.lock.json',
+    'scripts/icon-source',
+    'android/app/src/main/res',
+    'public/icons',
+    'public/manifest.webmanifest',
+    'public/favicon.svg',
+  ];
+  for (const rel of COPIED) {
+    const from = join(ROOT, rel);
+    if (!existsSync(from)) {
+      console.error(`✗ 沙箱准备失败：仓库里没有 ${rel}`);
+      process.exit(1);
+    }
+    cpSync(from, join(SANDBOX, rel), { recursive: true });
+  }
 
 /** 在沙箱里跑检查脚本，返回 { code, out } */
 function runCheck() {
@@ -256,10 +263,9 @@ console.log('\n== 反例 7：注释里塞一条假心形路径==');
 // ── 汇总 ───────────────────────────────────────────────────
 // ⚠️ 清理必须放在 finally 里：中途抛错时，临时沙箱（1.6 MB）会留在 os.tmpdir() 里
 // 越积越多（复核实测过）。
-try {
-  // ── 收尾：沙箱必须恢复成绿的 ───────────────────────────────
-  console.log('\n== 收尾：全部反例还原后必须恢复绿==');
+console.log('\n== 收尾：全部反例还原后必须恢复绿==');
   assertGreen('还原后的沙箱');
+
 } finally {
   rmSync(SANDBOX, { recursive: true, force: true });
 }
