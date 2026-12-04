@@ -85,15 +85,21 @@ const WARM_HUE_ALLOWLIST = [
  * 且**改了也要走通道 B（打 APK）才生效**，而原生开屏底色还可能被 drawable/splash.png
  * 盖住 —— 要改必须先真机核对。所以登记成「已知待办」而不是「已修」。
  * 扫描这些文件的价值在于：**下次换色板时它们会出现在报告里**，而不是继续隐形。
+ *
+ * 2026-12-04 换图标后：旧的 `res/values/ic_launcher_background.xml`（@color #be123c）
+ * 与 `res/drawable/ic_launcher_background.xml`（矢量同色）已删除 —— adaptive icon 的背景
+ * 层改成 `mipmap-<密度>/ic_launcher_background.png`（满版渐变），不再有可扫的 XML。
+ * 图标色板的新载体是 SVG 源（scripts/icon-source/），一并纳入扫描 ——
+ * 图标色同样是品牌资产，不该对退役色板隐形。
  */
 const NATIVE_TARGETS = [
   'capacitor.config.json',
   'android/app/src/main/res/values/styles.xml',
   'android/app/src/main/res/drawable/splash_background.xml',
-  'android/app/src/main/res/drawable/ic_launcher_background.xml',
-  'android/app/src/main/res/values/ic_launcher_background.xml',
+  'scripts/icon-source/app-icon.svg',
+  'scripts/icon-source/app-icon-background.svg',
 ];
-const NATIVE_ALLOWLIST = new Set(['#ffe4e6', '#e11d48', '#be123c']);
+const NATIVE_ALLOWLIST = new Set(['#ffe4e6', '#e11d48']);
 
 // ===== 颜色解析工具 =====
 
