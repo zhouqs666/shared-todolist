@@ -582,6 +582,7 @@
 | 项 | 规格 |
 |----|------|
 | 安装 | `manifest.webmanifest`，`display: standalone`，竖屏，192/512 + maskable 图标，主题色 `#ffe4e6` → 可添加到手机主屏 |
+| App 图标 | **玻璃拟态爱心**（2026-12-04 换版）：粉玫渐变底 + 磨砂玻璃质感爱心 + 斜向反光。源在 `scripts/icon-source/*.svg`，`node scripts/generate-icon-assets.mjs` 派生 Android legacy/adaptive 各密度 + PWA 图标 + 启动图（24 个产物）。Android adaptive 分前景（透明）/背景（满版）两层 —— 玻璃质感依赖 SVG 滤镜，Android VectorDrawable 不支持 filter，只能用 PNG |
 | Service Worker | 版本 `v15`，缓存名 `todo-shell-v15` |
 | 缓存策略 | 原生环境（localhost https）**完全 bypass 不缓存**；浏览器端：导航 network-first 回退缓存、静态资源 cache-first、跨域（Supabase）全走网络 |
 | 离线能力 | 浏览器 PWA 可离线打开 app shell，但**数据仍需联网** |

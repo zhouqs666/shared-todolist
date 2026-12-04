@@ -1,4 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#e884a8"/>
-  <path d="M32 50s-15-9-15-18.75C17 25.5 21 21.5 25.25 21.5c2.75 0 5.1 1.4 6.75 3.5 1.65-2.1 4-3.5 6.75-3.5C43 21.5 47 25.5 47 31.25 47 41 32 50 32 50z" fill="#ffffff"/>
+  <!-- 浏览器标签页图标（16–32px 生效）—— 玻璃质感在这么小尺寸下无法表达，
+       故用同一套配色 + 白色描边爱心，保证小尺寸下依然清晰可辨 -->
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f497b8"/>
+      <stop offset="55%" stop-color="#d7658f"/>
+      <stop offset="100%" stop-color="#b0426a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <path d="M32 48.75C32 48.75 15 36.5 15 25C15 19.5 19.25 15.75 24.25 15.75C28 15.75 30.6 17.9 32 20.75C33.4 17.9 36 15.75 39.75 15.75C44.75 15.75 49 19.5 49 25C49 36.5 32 48.75 32 48.75Z"
+        fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
