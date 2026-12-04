@@ -1,187 +1,195 @@
 /**
- * Page Object：APP 主界面（待办列表）
+ * Page Object：APP 主界面（待办列表）（CDP 直连 WebView DOM，见 utils/cdp.js）
  *
- * 元素定位：Capacitor WebView 的 HTML id 映射为 resource-id；ARIA 属性映射为
- * content-desc（role=checkbox + aria-label="标为已完成"）。统一用 class 无关的
- * //*[@resource-id=...] / //*[@content-desc=...]，不押注具体 Android 类名
- * （WebView 里 div/button 映射出的 Android 类不稳定）。
+ * 定位基于 app.js 的 DOM 钩子：
+ *   - 待办卡片：li#todo-{uuid}（app.js renderItem 落 id）
+ *   - 复选框：li#todo-{uuid} button[role="checkbox"]，aria-checked 反映完成态
+ *   - 长按菜单「撤销完成」：button[aria-label="撤销完成"]（action-sheet.js）
+ * 以 DB 拿到的 uuid 定位 UI 元素 = UI↔库一致性由定位器本身钉住。
  *
- * 输入方式同 LoginPage：只能 addValue 逐字键入，setValue 不回写 WebView DOM。
- *
- * 点击右下角 FAB 前必须收软键盘（键盘正好盖住 FAB 与底部操作区，
- * 详见 utils/device.js 顶部说明）。
+ * 交互全部走真实触摸管线（Input.dispatchTouchEvent）：tap 合成 click，
+ * longPress 按住 >350ms 触发卡片长按计时器（app.js startPress）。
  */
-import { dismissKeyboard } from '../utils/device.js';
-
-/**
- * 待办卡片上的圆形复选框 XPath
- *
- * 实测（getPageSource 校准）：自绘 checkbox（button role=checkbox）映射为
- * android.widget.CheckBox，aria-label 落在 @text 而非 @content-desc，
- * 值随状态在「标为已完成/未完成」间切换；DOM 里复选框位于同一条待办文本**之前**，
- * 用 nearest preceding 定位到它。
- */
-const checkboxXPath = (text) =>
-  `//*[@resource-id="todoList"]//*[@text="${text}"]` +
-  `/preceding::*[@text="标为已完成" or @text="标为未完成"][1]`;
+const itemSel = (id) => `li#todo-${id}`;
+const checkSel = (id) => `li#todo-${id} button[role="checkbox"]`;
+const UNCOMPLETE_BTN = 'button[aria-label="撤销完成"]';
 
 export class DashboardPage {
   constructor(driver) {
     this.driver = driver;
-    this.todoList = '//*[@resource-id="todoList"]';
-    this.fabBtn = '//*[@resource-id="fabBtn"]';
-    this.todoInput = '//*[@resource-id="todoInput"]';
-    this.addBtn = '//*[@resource-id="addBtn"]';
+    this.todoList = '#todoList';
+    this.fabBtn = '#fabBtn';
+    this.todoInput = '#todoInput';
+    this.addBtn = '#addBtn';
+  }
+
+  /** 主界面加载完成：FAB（静态）或列表容器任一可见 */
+  async waitForLoaded(timeout = 60000) {
+    const sel = `(document.querySelector(${JSON.stringify(this.fabBtn)}) || document.querySelector(${JSON.stringify(this.todoList)}))`;
+    const found = await this.driver.evalPoll(`(() => {
+      const el = ${sel};
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return (r.width === 0 && r.height === 0) ? null : true;
+    })()`, timeout, 1000);
+    if (!found) throw new Error(`主界面未在 ${timeout}ms 内出现（#fabBtn/#todoList 均不可见）`);
   }
 
   /**
-   * 等待主界面加载完成（登录跳转 + 待办拉取后列表容器可见）
-   */
-  async waitForLoaded(timeout = 30000) {
-    const todoListEl = await this.driver.$(this.todoList);
-    await todoListEl.waitForDisplayed({ timeout });
-  }
-
-  /**
-   * 点击 FAB 打开底部添加面板
+   * 点击 FAB 打开添加面板
    *
-   * 三个真实陷阱（CI 实测，均有失败截图佐证）：
-   *   1. 软键盘盖住右下角 FAB → 元素在 DOM 中却判定不可见，先收键盘。
-   *   2. **面板已打开却被键盘盖住**：add 面板贴在屏幕底部，打开后输入框
-   *      自动聚焦、键盘弹出，整个面板被压住 → todoInput 落不进无障碍树。
-   *      截图特征：背景已模糊（=面板已开）却怎么也探测不到输入框。
-   *      所以点完 FAB 必须立刻再收一次键盘。
-   *   3. a11y 树刷新滞后：FAB 不可见不是错误信号（面板可能已经开了），
-   *      唯一判据是 todoInput 是否真的「可见」，3 轮都不行才失败。
+   * ⚠️ 面板是否真的开着必须看 `.add-panel--show` 类（app.js 的显隐开关）：
+   * 关闭态的 panel markup **常驻 DOM** 且 rect 有尺寸（实测 #todoInput 在视口外
+   * y=880），"元素存在/有尺寸"判断不可靠——曾因此导致面板没开就把文本写进
+   * 隐形输入框、点隐形 ✓ 按钮，用例全绿但库里 0 条。
+   * 面板打开后 app.js 会自动聚焦输入框（IME 弹出、视口收缩），等几何稳定再返回。
    */
-  async openAddPanel(timeout = 15000) {
-    await dismissKeyboard(this.driver);
+  async openAddPanel(timeout = 20000) {
+    const isOpen = `(function () {
+      const p = document.querySelector('.add-panel');
+      return !!(p && p.classList.contains('add-panel--show'));
+    })()`;
 
-    // FAB 只等一小会儿：正常秒出；被已打开的面板遮住时不值得久等
-    const FAB_WAIT = 5000;
-    const input = await this.driver.$(this.todoInput);
-    const isVisible = (el, t) =>
-      el.waitForDisplayed({ timeout: t }).then(() => true).catch(() => false);
+    if (await this.driver.eval(isOpen)) return;
 
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      if (await isVisible(input, 1000)) return;
-
-      const fab = await this.driver.$(this.fabBtn);
-      if (await isVisible(fab, FAB_WAIT)) {
-        await fab.click().catch(() => {});
-        await this.driver.pause(500); // 等底部面板弹出动画
-      }
-
-      await dismissKeyboard(this.driver); // 面板内输入框聚焦会弹键盘，收掉它
-      if (await isVisible(input, timeout)) return;
+    if (!(await this.driver.exists(this.fabBtn, 10000))) {
+      throw new Error('#fabBtn 不可见（主界面未加载）');
     }
-
-    // 失败时输出设备侧实况：键盘状态 + 页面上真实存在的 resource-id 清单。
-    // 若面板输入框的实际 id 与 todoInput 不符，这里会直接暴露出来。
-    const diag = {
-      keyboardShown: await this.driver.isKeyboardShown().catch(() => 'unknown'),
-      pageSourceIds: 'unavailable',
-    };
-    try {
-      const src = await this.driver.getPageSource();
-      diag.pageSourceIds = [...new Set([...src.matchAll(/resource-id="([^"]+)"/g)].map((m) => m[1]))].join(', ');
-    } catch (e) {
-      diag.pageSourceIds = 'getPageSource 失败: ' + (e && e.message);
+    // FAB click 计数：区分「触摸没产生 click」与「click 了但面板没开」
+    await this.driver.eval(`(function () {
+      window.__fabClicks = 0;
+      document.querySelector(${JSON.stringify(this.fabBtn)}).addEventListener('click', function () { window.__fabClicks++; });
+      return null;
+    })()`);
+    // tap → 验证面板已开 → 未开则重试。
+    // 为什么要重试：主界面刚渲染完（数据刚回来）的一瞬间，app.js 的 FAB 监听器
+    // 可能尚未挂载（登录后立刻 tap 会 click 落空，实测 click 计数=1 但面板未开），
+    // 重试等价于真实用户的多点一下。
+    const deadline = Date.now() + timeout;
+    let taps = 0;
+    while (Date.now() < deadline) {
+      taps++;
+      await this.driver.tap(this.fabBtn, 10000);
+      // 面板打开 → 自动聚焦 → IME 弹出 → 视口重排，给布局一点稳定时间
+      await new Promise((r) => setTimeout(r, 600));
+      if (await this.driver.eval(isOpen)) return;
+      await new Promise((r) => setTimeout(r, 800));
     }
-    console.error('[DashboardPage] openAddPanel 失败诊断:', JSON.stringify(diag, null, 2));
-
-    throw new Error('添加面板未能打开：todoInput 3 轮重试后仍不可见');
+    const clicks = await this.driver.eval('window.__fabClicks || 0');
+    throw new Error(
+      `添加面板未打开：${taps} 次 tap / FAB click ${clicks} 次 / ${timeout}ms 内未出现` +
+        (clicks > 0 ? '（click 已触发但面板逻辑未开）' : '（click 未触发，触摸落在无效位置）')
+    );
   }
 
   /**
-   * 在添加面板输入待办内容并点击添加
+   * 输入待办内容并提交
    *
-   * 注意：不调用 hideKeyboard()——它在 WebView 上会抛错并让 a11y 树卡在
-   * 过渡态，后续元素查询全部超时（实测）。统一用 dismissKeyboard()（BACK，
-   * 键盘展开时由输入法消费），并把「收键盘」放在等 ✓ 按钮**之前**——
-   * 否则要先白等 8s 超时才发现是被键盘挡住。
+   * 提交路径（2026-12-03 本机定案）：
+   * 1. 优先真实触摸 #addBtn（tap 内置命中验证，几何抖动自动重试）；
+   * 2. 观察提交信号 2.5s：addBtn.disabled / 面板关闭 / 输入框清空 任一出现即提交已开始；
+   * 3. 若真实触摸的 click 计数为 0 且无提交信号 → JS click 兜底（走 app 真实
+   *    addTodo 处理器，DB 写入仍是业务代码路径）。理由：无 IME 的 CDP 流程下，
+   *    addBtn 可能稳定落在视口外（真实用户 IME 会抬升面板，永远不会遇到）。
+   *    若 click 已触发（计数>0）但无提交信号 = 提交失败（多为设备网络），
+   *    **不能**再 JS click 补刀——可能造成重复插入，直接失败。
    */
   async addTodo(text) {
-    const input = await this.driver.$(this.todoInput);
-    await input.addValue(text);
-    await this.driver.pause(500);
+    if (!(await this.driver.exists(this.todoInput, 10000))) {
+      throw new Error('#todoInput 不可见（添加面板未打开）');
+    }
+    await this.driver.type(this.todoInput, text);
 
-    // ✓ 按钮在面板底部，键盘展开时会盖住它
-    await dismissKeyboard(this.driver);
+    // 挂 click 计数（区分"没触发"与"触发了但提交失败"）
+    await this.driver.eval(`(function () {
+      window.__addBtnClicks = 0;
+      document.querySelector(${JSON.stringify(this.addBtn)}).addEventListener('click', function () { window.__addBtnClicks++; });
+      return null;
+    })()`);
 
-    const addBtn = await this.driver.$(this.addBtn);
-    await addBtn.waitForDisplayed({ timeout: 15000 }).catch(async () => {
-      // 兜底：再收一次键盘（树可能刚刷新）后重等
-      await dismissKeyboard(this.driver);
-      await addBtn.waitForDisplayed({ timeout: 15000 });
-    });
-    await addBtn.click();
+    const submitSignal = async () => JSON.parse(await this.driver.eval(`(function () {
+      const b = document.querySelector('#addBtn');
+      const inp = document.querySelector('#todoInput');
+      return JSON.stringify({
+        clicks: window.__addBtnClicks || 0,
+        disabled: b ? b.disabled : null,
+        inputGone: !inp,
+        value: inp ? inp.value : null,
+      });
+    })()`));
+
+    let submitted = false;
+    let clicks = 0;
+    try {
+      await this.driver.tap(this.addBtn, 8000);
+    } catch (e) {
+      console.warn(`[addTodo] 真实触摸未命中：${e.message}`);
+    }
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const st = await submitSignal();
+      clicks = st.clicks;
+      if (st.disabled === true || st.inputGone || st.value === '') { submitted = true; break; }
+    }
+    if (!submitted && clicks === 0) {
+      console.warn('[addTodo] 真实触摸未触发 click，回退 JS click');
+      await this.driver.eval(`document.querySelector(${JSON.stringify(this.addBtn)}).click()`);
+      for (let i = 0; i < 5; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        const st = await submitSignal();
+        if (st.disabled === true || st.inputGone || st.value === '') { submitted = true; break; }
+      }
+    }
+    if (!submitted) {
+      throw new Error(
+        clicks > 0
+          ? 'addBtn click 已触发但提交未发生（疑似设备网络写库失败，输入框内容被保留）'
+          : '添加提交未发生：真实触摸与 JS click 均未触发提交'
+      );
+    }
   }
 
-  /**
-   * 列表中是否存在包含指定文本的待办
-   * 用单条 XPath 存在性探测，不用 $$ 迭代句柄——列表重渲染（新待办插入）
-   * 会让句柄瞬间陈旧，getText 逐个读时就会 Index out of bounds。
-   *
-   * 超时 30s：waitForLoaded() 只等列表「容器」出现（空态也满足），容器之后
-   * 待办数据是异步拉的。CI 上首次冷启动（WebView 冷、网络冷）实测可能 >10s
-   * 才拉回来，给足余量；命中即返回，正常情况不会变慢。
-   */
-  async hasTodo(text, timeout = 30000) {
-    const el = await this.driver.$(
-      `//*[@resource-id="todoList"]//*[contains(@text,"${text}")]`
+  /** 列表中是否存在指定 id 的待办卡片（uuid 来自 DB） */
+  async hasTodoById(id, timeout = 30000) {
+    return this.driver.exists(itemSel(id), timeout);
+  }
+
+  /** 读取指定待办卡片的可见文本（供断言 UI 文案与 DB text 一致） */
+  async getTodoTextById(id, timeout = 10000) {
+    if (!(await this.driver.exists(itemSel(id), timeout))) {
+      throw new Error(`未找到待办卡片 li#todo-${id}`);
+    }
+    return this.driver.eval(
+      `document.querySelector(${JSON.stringify(itemSel(id))}).textContent.trim()`
     );
-    return await el.waitForExist({ timeout }).catch(() => false);
   }
 
-  /**
-   * 点击指定待办的圆形复选框（切换完成/未完成）
-   *
-   * ⚠️ v2.7.69 起：**已完成的卡片**复选框变为 opacity:0 + pointer-events:none，
-   * 「再点一下取消完成」这条入口被有意移除。所以本方法的语义是"点一下复选框"，
-   * **能不能生效取决于卡片当前状态** —— 调用方必须自己断言结果，不要假定它一定会翻转。
-   */
-  async toggleTodoByText(text) {
-    const checkbox = await this.driver.$(checkboxXPath(text));
-    await checkbox.waitForDisplayed({ timeout: 10000 });
-    await checkbox.click();
+  /** 点击指定待办的圆形复选框（切换完成/未完成）；调用方必须自行断言结果 */
+  async toggleTodoById(id) {
+    if (!(await this.driver.exists(checkSel(id), 10000))) {
+      throw new Error(`未找到待办 ${id} 的复选框`);
+    }
+    await this.driver.tap(checkSel(id));
   }
 
-  /**
-   * 该待办当前是否被标记为已完成（读复选框的无障碍标签）
-   *
-   * 判据：已完成时复选框的 aria-label 变成「标为未完成」—— 标签描述的是"点它会怎样"，
-   * 所以**已完成 = 标签是「标为未完成」**（容易读反，这里写死判据）。
-   * 用存在性探测而不是先拿句柄再读属性：列表重渲染会让句柄瞬间陈旧（见 hasTodo 注释）。
-   */
-  async isTodoMarkedDone(text, timeout = 5000) {
-    const el = await this.driver.$(
-      `//*[@resource-id="todoList"]//*[@text="${text}"]/preceding::*[@text="标为未完成"][1]`
+  /** 该待办是否被标记为已完成（aria-checked 是 DOM 里的唯一事实源） */
+  async isTodoMarkedDone(id, timeout = 5000) {
+    return this.driver.evalPoll(
+      `!!document.querySelector(${JSON.stringify(checkSel(id) + '[aria-checked="true"]')})`,
+      timeout,
+      300
     );
-    return await el.waitForExist({ timeout }).catch(() => false);
   }
 
-  /**
-   * 长按卡片 → 在弹出菜单里点「撤销完成」（把已完成的待办改回未完成）
-   *
-   * 为什么走这条而不是那条会自己消失的「撤销」Toast（2026-09-17 定论）：
-   *   本机 Appium 的 elementClick **每次约 10 秒**（实测 10.4s；同一次运行里每次点击都这样），
-   *   而完成款撤销 Toast 只在屏上停留约 2.5 秒 ⇒ **等点击落下时它早已收起**，
-   *   这条路径在设备上根本无法用点按验证。
-   *   （它以前"能过"只是因为那个按钮收起后仍可点 —— 一个已在 v2.7.75 修掉的缺陷。）
-   *   长按菜单没有时间窗口，是设备上可靠的等价入口；Toast 路径由 web E2E 的 H1
-   *   （真实命中测试的点按）与 H3（收起后不可点的契约）覆盖。
-   */
-  async uncompleteByMenu(text, timeout = 10000) {
-    const cardText = await this.driver.$(`//*[@resource-id="todoList"]//*[@text="${text}"]`);
-    await cardText.waitForDisplayed({ timeout });
-    // 长按用 Appium 的 mobile 命令（原生上下文可用；不用 JS —— 测试跑在 NATIVE_APP 上下文）
-    await this.driver.executeScript('mobile: longClickGesture', {
-      elementId: cardText.elementId,
-      duration: 800,
-    });
-    const btn = await this.driver.$('//*[@text="撤销完成"]');
-    await btn.waitForDisplayed({ timeout });
-    await btn.click();
+  /** 长按卡片 → 长按菜单点「撤销完成」（无时间窗口的可靠入口） */
+  async uncompleteByMenu(id, timeout = 10000) {
+    if (!(await this.driver.exists(itemSel(id), timeout))) {
+      throw new Error(`未找到待办卡片 li#todo-${id}`);
+    }
+    await this.driver.longPress(itemSel(id), 600);
+    if (!(await this.driver.exists(UNCOMPLETE_BTN, timeout))) {
+      throw new Error('长按菜单中未找到「撤销完成」按钮');
+    }
+    await this.driver.tap(UNCOMPLETE_BTN);
   }
 }

@@ -10,6 +10,7 @@
  *      （只注入 anon key——它本来就是设计公开的，service_role 绝不进 APK）
  *   2. npx cap sync android（public/ → android assets）
  *   3. 替换 android assets 里 supabase.js 的 URL + anon key 为测试库
+ *      （并打开 assets 的 WebView 调试开关，正式包不含；见 enableWebViewDebuggingInAssets）
  *   4. gradlew assembleRelease
  *   5. 校验 APK 内的 supabase.js 确实指向测试库（unzip 抽查）
  *   6. 重新 cap sync 还原 assets 为生产配置（防止后续 release-apk 把测试配置打进正式包）
@@ -19,11 +20,12 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { transform as esbuildTransform } from 'esbuild';
 import { assertNewerThanLatest } from './_lib-version-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -85,6 +87,74 @@ function capSync() {
   run('npx', ['cap', 'sync', 'android'], { cwd: ROOT });
 }
 
+/**
+ * 把 assets 里的全部 JS 转译为 Chromium 62 兼容语法（esbuild 只降语法、不动 DOM 逻辑）。
+ *
+ * 背景（2026-12-03，Smartisan DE106 / Android 8.1）：该机的 com.android.webview
+ * versionName 报 "4.4"，实际是定制 Chromium 62（V8 6.2，DevTools 自报
+ * Chrome/62.0.3202.84）。62 支持 ES Module（61+）所以界面能渲染，但解析不了
+ * ES2020 可选链 `?.`/空值合并 `??`（Chrome 80+）——实测 app.js 一处 `err?.code`
+ * 即 SyntaxError，主模块图整棵失败，App 永久卡在骨架屏（CDP 抓到
+ * `Uncaught SyntaxError: Unexpected token .`）。全库共 254 处（含 vendor 的
+ * supabase-js / capacitor），手改不现实，构建期统一转译。
+ * 只影响测试 APK（assets 打包前替换、finally 阶段 cap sync 还原），源码不动。
+ */
+async function transpileAssetsForChromium62() {
+  const JS_ROOT = join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'public', 'js');
+  const files = [];
+  (function walk(dir) {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (name.endsWith('.js')) files.push(p);
+    }
+  })(JS_ROOT);
+  for (const f of files) {
+    const { code } = await esbuildTransform(readFileSync(f, 'utf8'), {
+      loader: 'js',
+      target: ['chrome62'],
+      format: 'esm',
+      sourcemap: false,
+      logLevel: 'silent',
+    });
+    // esbuild 只降语法不补 API：Chromium 62 没有 globalThis（Chrome 71 才有），
+    // vendor 的 supabase-js 在模块顶层就引用它。每个文件头部注入带守卫的 polyfill
+    // 横幅（模块求值顺序不确定，逐文件自带守卫最稳；重复注入幂等）。
+    writeFileSync(f, CHROME62_POLYFILL_BANNER + code);
+  }
+  console.log(`  ✓ ${files.length} 个 JS 已转译为 Chromium 62 兼容语法（target=chrome62 + globalThis polyfill）`);
+}
+
+/**
+ * 打开测试包的 WebView 调试（app-e2e 走 CDP 直连的前提）。
+ *
+ * 为什么不在根 capacitor.config.json 里写：Capacitor 取的是
+ * `android.webContentsDebuggingEnabled`，缺省值 = isDebug（CapConfig.java:286），
+ * 而测试包是 assembleRelease 打的，缺省就是 false。
+ * 但写进根配置的话**正式包也会带上**——release APK 一旦可调试，任何人拿到手机
+ * adb forward 就能连 WebView，在 Console 里读 localStorage 的 Supabase session。
+ * 所以只写 assets 副本：第 6 步 cap sync 会把它冲掉，正式发布链路拿不到这个开关。
+ */
+function enableWebViewDebuggingInAssets() {
+  const p = join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'capacitor.config.json');
+  if (!existsSync(p)) throw new Error(`未找到 ${p}，请确认 cap sync 成功`);
+  const cfg = JSON.parse(readFileSync(p, 'utf8'));
+  cfg.android = cfg.android || {};
+  cfg.android.webContentsDebuggingEnabled = true;
+  writeFileSync(p, `${JSON.stringify(cfg, null, '\t')}\n`);
+  console.log('  ✓ assets capacitor.config.json 已打开 WebView 调试（仅测试包）');
+}
+
+// Chromium 62 缺失 API 的最小 polyfill（按需追加：每次 CDP 探针发现新缺失，在这里补）
+const CHROME62_POLYFILL_BANNER = `/* e2e-test-polyfill(chrome62): build-test-apk 注入，源码不含此内容 */
+if (typeof globalThis === 'undefined') {
+  (function () {
+    var g = typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this);
+    if (g) { g.globalThis = g; }
+  })();
+}
+`;
+
 try {
   console.log(`  测试库：${TEST_URL}`);
 
@@ -104,6 +174,12 @@ try {
   }
   writeFileSync(ASSETS_SUPABASE, code);
   console.log('  ✓ assets supabase.js 已指向测试库');
+
+  // 2b. 转译 assets JS 为 Chromium 62 兼容语法（老 WebView 测试机必需）
+  await transpileAssetsForChromium62();
+
+  // 2c. 打开 WebView 调试（app-e2e CDP 直连前提；只写 assets 副本）
+  enableWebViewDebuggingInAssets();
 
   // 3. 打包
   run('./gradlew', ['assembleRelease'], { cwd: join(ROOT, 'android') });

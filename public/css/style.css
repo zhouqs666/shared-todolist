@@ -5350,3 +5350,25 @@ body.rv-open > canvas { display: none !important; }
   .comment-row,
   .comment-sheet__send { animation: none; transition: none; }
 }
+
+/* ===== 测试环境：停掉动画，让 UiAutomator2 能进入 idle（2026-12-03）=====
+ * 见 env-switch.js 的 applyStabilityMode() 说明：本应用有 33 处 infinite 动画，
+ * 页面永不 idle ⇒ Appium 每次 click 等满 10.4s、登录跳转后元素查询阻塞 30s。
+ * 保留动画定义（不清空 animation 名），只把时长压到 1ms、循环收敛为 1 次，
+ * 这样 keyframe 的 fill-mode 语义不变，但页面瞬间静止。
+ * 只在 <html class="e2e-stable"> 下生效，即仅测试环境。 */
+html.e2e-stable *,
+html.e2e-stable *::before,
+html.e2e-stable *::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+  transition-delay: 0ms !important;
+}
+
+/* 测试环境隐藏输入光标（理由见 login.css 末尾同名段） */
+html.e2e-stable input,
+html.e2e-stable textarea {
+  caret-color: transparent !important;
+}

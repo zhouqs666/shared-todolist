@@ -35,6 +35,39 @@ function envLabel(env) {
 }
 
 /**
+ * 测试环境关闭动画的 class（自动化稳定性，2026-12-03）
+ *
+ * 为什么必须关（不是调 Appium 配置能解决的）：
+ *   UiAutomator2 每个动作（elementClick / findElement）在动作后会等应用进入 idle。
+ *   本应用有常驻无限动画（顶栏心跳 / shimmer / 隐藏款镀膜旋转，style.css 里 33 处
+ *   infinite），页面**永远等不到 idle**，后果有两个：
+ *     1. elementClick 每次耗满上限约 10.4s（见 app-e2e/tests/todo.spec.js 注解）；
+ *     2. 登录跳转到 index.html 后，元素查询不再快速返回 not-found，而是阻塞到
+ *        服务端 30s 超时（2026-12-03 真机日志：点击后 116ms 发起的查询，
+ *        29.9s 后才被 wdio 侧放弃）。
+ *   `appium:waitForIdleTimeout` 与 `updateSettings({waitForIdleTimeout:0})` 两种写法
+ *   都已实测无效（前者见 todo.spec.js 注解，后者 2026-12-03 复验：settings 确实下发
+ *   成功，阻塞依旧）。所以只能在页面侧把动画停掉。
+ *
+ * 只作用于测试环境：生产环境的动画是产品体验的一部分，不能关。
+ * 判据与「测试环境」角标同源（CURRENT_ENV），所以只有连测试库的包才会生效。
+ * 全项目无任何 transitionend / animationend 依赖，关动画不会打断事件链。
+ */
+const STABLE_CLASS = 'e2e-stable';
+
+function applyStabilityMode() {
+  document.documentElement.classList.toggle(STABLE_CLASS, isTestEnv());
+}
+
+// 模块加载即生效——不能等 applyEnvBadges()。
+// app.js 的 init 从第 275 行开始，applyEnvBadges 在第 435 行调用，中间隔着
+// auth.getCurrentUser() / listProfiles() 等若干 await；主界面 33 处 infinite 动画
+// 从第一帧就在跑，等 init 走到 435 行时，Appium 的查询早已阻塞（实测 5s 后查
+// fabBtn 直接挂满 3 分钟）。env-switch.js 是 app.js 的顶层 import，模块求值即执行，
+// 此时 DOM 已解析完（script type=module 天然 defer），class 在第 0 帧就能挂上。
+if (typeof document !== 'undefined') applyStabilityMode();
+
+/**
  * 应用环境角标：页面上带 data-env-badge 的元素（登录页 + 顶栏各一）——
  * 测试环境显示，生产环境隐藏。data 值即徽标文案（顶栏短写「测试」，登录页「测试环境」）。
  */
@@ -44,6 +77,7 @@ export function applyEnvBadges() {
     el.textContent = el.getAttribute('data-env-badge') || '测试环境';
     el.hidden = !test;
   });
+  applyStabilityMode();
 }
 
 // ===== 切换确认弹条（复用 action-sheet 样式类，DOM 自建避免模块环）=====
