@@ -323,27 +323,37 @@
     <div class="sticker-modal__panel">
       <div class="sticker-modal__header">
         <div class="sticker-modal__heading">
-          <h2 class="sticker-modal__title">收集图鉴</h2>
+          <!-- 视图切换（2026-12-04 成就骨架）：「收集图鉴」/「成就」并排，激活项高亮。
+               切换逻辑与"关闭时是否标记已看"的口径都在 sticker-book.js；成就内容在 achievements.js -->
+          <div class="sticker-modal__tabs" role="tablist" aria-label="收集图鉴与成就">
+            <button id="stickerTabBook" class="sticker-modal__tab sticker-modal__tab--active" type="button" role="tab" aria-selected="true" aria-controls="stickerBookView">收集图鉴</button>
+            <button id="stickerTabAchievements" class="sticker-modal__tab" type="button" role="tab" aria-selected="false" aria-controls="achievementView">成就</button>
+          </div>
           <span id="stickerCompleteChip" class="sticker-modal__complete-chip hidden">✨ 已集齐</span>
         </div>
         <button id="stickerModalClose" class="sticker-modal__close" type="button" aria-label="关闭">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
-      <!-- 分档图例：稀有/史诗/传说 各自进度（JS 渲染） -->
-      <div id="stickerLegend" class="sticker-legend"></div>
-      <p id="stickerHint" class="sticker-modal__hint">小概率出现隐藏款待办，解锁专属贴纸～</p>
-      <div id="stickerGrid" class="sticker-grid"></div>
-      <!-- 集齐纪念卡重看入口：金色完成态才显示（memorial-card.js） -->
-      <button id="stickerMemorialBtn" class="sticker-modal__memorial-btn hidden" type="button">📖 重看集齐纪念卡</button>
-      <!-- 贴纸故事卡：点击已解锁贴纸时浮现（稀有度渐变底，自动淡出） -->
-      <div id="stickerFlavor" class="sticker-modal__flavor" aria-live="polite"></div>
-      <div class="sticker-modal__progress">
-        <div class="sticker-modal__progress-bar"><span id="stickerProgressBar" class="sticker-modal__progress-fill"></span></div>
-        <span id="stickerProgress" class="sticker-modal__progress-text">0 / 12</span>
+      <!-- 图鉴视图（role=tabpanel）：册 tab 由 renderBookTabs 插到本容器首位；成就视图激活时整块隐藏 -->
+      <div id="stickerBookView" class="sticker-modal__view" role="tabpanel" aria-labelledby="stickerTabBook">
+        <!-- 分档图例：稀有/史诗/传说 各自进度（JS 渲染） -->
+        <div id="stickerLegend" class="sticker-legend"></div>
+        <p id="stickerHint" class="sticker-modal__hint">小概率出现隐藏款待办，解锁专属贴纸～</p>
+        <div id="stickerGrid" class="sticker-grid"></div>
+        <!-- 集齐纪念卡重看入口：金色完成态才显示（memorial-card.js） -->
+        <button id="stickerMemorialBtn" class="sticker-modal__memorial-btn hidden" type="button">📖 重看集齐纪念卡</button>
+        <!-- 贴纸故事卡：点击已解锁贴纸时浮现（稀有度渐变底，自动淡出） -->
+        <div id="stickerFlavor" class="sticker-modal__flavor" aria-live="polite"></div>
+        <div class="sticker-modal__progress">
+          <div class="sticker-modal__progress-bar"><span id="stickerProgressBar" class="sticker-modal__progress-fill"></span></div>
+          <span id="stickerProgress" class="sticker-modal__progress-text">0 / 12</span>
+        </div>
+        <!-- 常驻可点提示：该册有已解锁贴纸才显示（sticker-book.js 按解锁数切换；2026-10-07 替代轻晃演示） -->
+        <p id="stickerTapHint" class="sticker-modal__tap-hint hidden">戳戳贴纸，重温开出那天 ✨</p>
       </div>
-      <!-- 常驻可点提示：该册有已解锁贴纸才显示（sticker-book.js 按解锁数切换；2026-10-07 替代轻晃演示） -->
-      <p id="stickerTapHint" class="sticker-modal__tap-hint hidden">戳戳贴纸，重温开出那天 ✨</p>
+      <!-- 成就视图（骨架，2026-12-04）：只有占位空态，内容由 achievements.js 渲染；玩法未接入 -->
+      <div id="achievementView" class="achievement-view" role="tabpanel" aria-labelledby="stickerTabAchievements" hidden></div>
     </div>
   </div>
 

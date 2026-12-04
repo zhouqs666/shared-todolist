@@ -132,7 +132,8 @@ function bindLongPress(el) {
 }
 
 export function initHoloDiag() {
-  const title = document.querySelector('#stickerModal .sticker-modal__title');
+  // 入口元素 = 图鉴弹层标题行的「收集图鉴」tab（2026-12-04 成就骨架把原 h2 标题改成了并排 tab）
+  const title = document.getElementById('stickerTabBook');
   if (!title) return;
   injectStyle();
   bindLongPress(title);
