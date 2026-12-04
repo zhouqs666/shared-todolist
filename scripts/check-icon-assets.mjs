@@ -3,7 +3,7 @@
  * 图标资源一致性检查（纯静态，秒级，零依赖）
  *
  * 为什么要有这个文件（2026-12-04 换图标时引入）：
- *   图标的**源**是 `scripts/icon-source/*.svg`，**产物**是几十个 PNG
+ *   图标的**源**是 `scripts/icon-source/*.svg`，**产物**是三十几个 PNG + favicon.svg
  *   （Android 各密度 legacy 图标、PWA 图标、apple-touch-icon、启动图全套变体）。
  *   两者靠 `node scripts/generate-icon-assets.mjs` 连接 —— 但那是**手动**步骤，
  *   人只会记得"我改了 SVG"，不会记得"重跑脚本"。一旦漏跑：
@@ -16,24 +16,36 @@
  *   所以把"源 ↔ 产物"的契约变成机器判定。
  *
  * 检查项：
- *   1. 三个图标源都在，且**心形图层逐字相同**（防止三个源各改各的 ⇒ 图标长得不一样）
- *   2. 旧的 adaptive 专用源文件没有被带回来
- *   3. **没有 adaptive icon 定义与前景/背景资源**（那层粉色圆底就是它带来的）
- *   4. Android legacy 图标：尺寸对、**四角 alpha=0（透明底）**、**中心 alpha=255（实心）**
- *   5. PWA / apple-touch / maskable 图标：尺寸对、中心不透明、满版方形的四角不透明
- *   6. 启动图全套变体：尺寸对、**满版不透明**（透明角会露出黑块）
- *   7. manifest 引用的图标文件都存在，且 maskable 指向满版方块
+ *   1. 四个图标源都在；**心形路径四源一致**、**三个主源的心形图层逐字相同**；
+ *      favicon 产物与它的源逐字相同
+ *   2. **lock 文件**（icon-assets.lock.json）里的源 hash 与产物 hash 都与磁盘一致
+ *      —— 这是"改了源有没有重跑"的唯一判据（见下）
+ *   3. 旧的 adaptive 专用源文件没有被带回来
+ *   4. **没有 adaptive icon 定义与前景/背景资源**（那层粉色圆底就是它带来的）
+ *   5. Android legacy 图标：尺寸对、**四角 alpha=0（透明底）**、**中心 alpha=255（实心）**、
+ *      **形状是心形**（不透明占比 / 包围盒 / 边中点 / 描边最暗像素）
+ *   6. PWA / apple-touch / maskable 图标：尺寸对、不透明、形状是心形
+ *   7. 启动图全套变体：尺寸对、**满版不透明**（透明角会露出黑块）、形状是心形
+ *   8. manifest 引用的图标文件都存在，且 maskable 指向满版方块
  *
- *   ⚠️ 第 4 项的"中心 alpha=255"是 2026-12-04 实测踩出来的：
- *   纯半透明玻璃心在 48dp 小图上中心 alpha 只有 ~100 ⇒ 桌面上是一团几乎看不见的影子。
- *   这类"看着还行、其实发虚"的缺陷，靠肉眼看 48px 的 PNG 是看不出来的。
+ * ⚠️ 两条踩过坑的断言设计（2026-12-04 独立审查实测）：
+ *
+ *   ① **只看 alpha 采样点分不出"心形"与"别的东西"**：
+ *      "四角透明 + 中心不透明"对**粉色实心圆**（业主投诉的那个本体）、
+ *      **裸心**、**纯粉方块**一律放行 —— 所以必须加**形状**断言
+ *      （不透明占比 / 包围盒 / 四条边中点 / 穿过心形中心的最暗像素）。
+ *
+ *   ② **像素再对也不能证明"这张图是当前源生成的"**：
+ *      改了 SVG 但没重跑 ⇒ 产物还是旧的 ⇒ 像素全对 ⇒ 检查全绿。
+ *      所以要有 **lock 文件**（源与产物的 sha256）—— 它才是"改了源有没有重跑"的判据。
  *
  * 运行：node scripts/check-icon-assets.mjs
  */
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { alphaSamples, decodePng } from './_lib-png.mjs';
+import { alphaSamples, decodePng, shapeStats } from './_lib-png.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RES = join(ROOT, 'android', 'app', 'src', 'main', 'res');
@@ -53,13 +65,25 @@ function pngSize(file) {
   } catch { return null; }
 }
 
-/** 取 PNG 的 alpha 采样点（解码像素，慢一点，但能判定"透明底/实心"） */
-function pngAlpha(file) {
+/** 解码 + 取 alpha 采样点与形状指标；解码失败一律当作"不可解码"返回 */
+function pngInspect(file) {
   try {
-    return alphaSamples(decodePng(file));
+    const img = decodePng(file);
+    return { img, alpha: alphaSamples(img), shape: shapeStats(img) };
   } catch (err) {
     return { error: err.message };
   }
+}
+
+/**
+ * 去注释但**保留行结构**（否则行号会整体偏移，报错定位不准）。
+ *
+ * ⚠️ 这一步不是洁癖：SVG 的注释里如果出现 `<path id="heart" d="...">` 字面量，
+ * 用正则匹配"第一个 id=heart 的 path"就会**匹配到注释里的假路径** ⇒
+ * "四个源的心形路径一致"这条断言变成永远通过（假绿）。
+ */
+function stripComments(text) {
+  return text.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
 }
 
 // ── 1. 图标源 ──────────────────────────────────────────────
@@ -79,7 +103,8 @@ for (const s of ALL_SOURCES) {
 const heartPaths = ALL_SOURCES.map(s => {
   const f = join(ROOT, 'scripts', 'icon-source', s);
   if (!existsSync(f)) return null;
-  return (readFileSync(f, 'utf8').match(/<path id="heart" d="([^"]+)"/) || [])[1] || null;
+  const svg = stripComments(readFileSync(f, 'utf8'));
+  return (svg.match(/<path id="heart" d="([^"]+)"/) || [])[1] || null;
 });
 for (let i = 0; i < ALL_SOURCES.length; i++) {
   check(`${ALL_SOURCES[i]} 含心形路径 id="heart"`, !!heartPaths[i], '找不到 <path id="heart" d="...">');
@@ -94,7 +119,8 @@ if (heartPaths.every(Boolean)) {
 const heartBlocks = SOURCES.map(s => {
   const f = join(ROOT, 'scripts', 'icon-source', s);
   if (!existsSync(f)) return null;
-  const m = readFileSync(f, 'utf8').match(/<g transform="translate\(256 262\)[\s\S]*?\n  <\/g>/);
+  const svg = stripComments(readFileSync(f, 'utf8'));
+  const m = svg.match(/<g transform="translate\(256 262\)[\s\S]*?\n  <\/g>/);
   return m ? m[0] : null;
 });
 for (let i = 0; i < SOURCES.length; i++) {
@@ -118,14 +144,50 @@ if (heartBlocks.every(Boolean)) {
   }
 }
 
-// ── 2. 旧的自适应图标专用源没有复活 ────────────────────────
-console.log('\n== 2. 旧的 adaptive 专用源没有被带回来==');
+// ── 2. lock 文件：源 ↔ 产物 ────────────────────────────────
+console.log('\n== 2. lock 文件（改了源有没有重跑）==');
+const LOCK_PATH = join(ROOT, 'scripts', 'icon-assets.lock.json');
+if (!existsSync(LOCK_PATH)) {
+  check('icon-assets.lock.json 存在', false, '文件缺失 —— 跑一次 generate-icon-assets.mjs');
+} else {
+  let lock = null;
+  try { lock = JSON.parse(readFileSync(LOCK_PATH, 'utf8')); }
+  catch (err) { check('icon-assets.lock.json 是合法 JSON', false, err.message); }
+  if (lock) {
+    const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
+    const srcMap = {
+      heart: 'app-icon.svg', opaque: 'app-icon-opaque.svg',
+      square: 'app-icon-square.svg', favicon: FAVICON_SOURCE,
+    };
+    for (const [k, name] of Object.entries(srcMap)) {
+      const rec = lock.sources && lock.sources[k];
+      const f = join(ROOT, 'scripts', 'icon-source', name);
+      if (!rec) { check(`lock 记录了源 ${k}`, false, 'lock 里缺这条'); continue; }
+      check(`lock 里的源 ${k} 与磁盘一致（改了源必须重跑生成脚本）`,
+        existsSync(f) && rec.sha256 === sha(f),
+        existsSync(f) ? `lock=${rec.sha256.slice(0, 12)} 实际=${sha(f).slice(0, 12)}` : '源文件缺失');
+    }
+    // 产物：lock 里列出的每一个都要在磁盘上存在且 hash 一致
+    const products = lock.products || {};
+    for (const [rel, hash] of Object.entries(products)) {
+      const f = join(ROOT, rel);
+      if (!existsSync(f)) { check(`lock 里的产物存在：${rel}`, false, '文件缺失'); continue; }
+      check(`lock 里的产物未被手改：${rel}`, sha(f) === hash,
+        `lock=${hash.slice(0, 12)} 实际=${sha(f).slice(0, 12)}`);
+    }
+    check('lock 记录了全部产物（数量 > 30）', Object.keys(products).length > 30,
+      `实际 ${Object.keys(products).length} 个`);
+  }
+}
+
+// ── 3. 旧的自适应图标专用源没有复活 ────────────────────────
+console.log('\n== 3. 旧的 adaptive 专用源没有被带回来==');
 for (const s of ['app-icon-round.svg', 'app-icon-foreground.svg', 'app-icon-background.svg']) {
   check(`源不存在：${s}`, !existsSync(join(ROOT, 'scripts', 'icon-source', s)));
 }
 
-// ── 3. 没有 adaptive icon 定义与资源 ────────────────────────
-console.log('\n== 3. adaptive icon 定义与前景/背景资源都已删除==');
+// ── 4. 没有 adaptive icon 定义与资源 ────────────────────────
+console.log('\n== 4. adaptive icon 定义与前景/背景资源都已删除==');
 for (const name of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
   check(`mipmap-anydpi-v26/${name} 不存在`,
     !existsSync(join(RES, 'mipmap-anydpi-v26', name)));
@@ -135,13 +197,81 @@ for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
     check(`mipmap-${d}/${name} 不存在`, !existsSync(join(RES, `mipmap-${d}`, name)));
   }
 }
+// ⚠️ 孤儿矢量也要删：旧的 Capacitor 模板前景（Android robot）。
+// 它唯一的引用者（mipmap-anydpi-v26/ic_launcher.xml）已删，但它仍会被 aapt 编译进 APK。
+check('drawable-v24/ic_launcher_foreground.xml 不存在（孤儿矢量）',
+  !existsSync(join(RES, 'drawable-v24', 'ic_launcher_foreground.xml')));
 check('values/ic_launcher_background.xml 不存在（旧的 @color 底）',
   !existsSync(join(RES, 'values', 'ic_launcher_background.xml')));
 check('drawable/ic_launcher_background.xml 不存在（旧的矢量底）',
   !existsSync(join(RES, 'drawable', 'ic_launcher_background.xml')));
 
-// ── 4. Android legacy 图标 ──────────────────────────────────
-console.log('\n== 4. Android legacy 图标：透明底 + 实心心形==');
+// ── 形状断言的判定阈值 ─────────────────────────────────────
+// 实测基准（真实产物量出来的，不是估的）：
+//   Android legacy 心形：不透明占比 0.236–0.242，包围盒 0.615–0.625 × 0.531–0.542，
+//                         四条边中点 alpha 全 0，穿心轴的最暗像素 102–120（深玫红描边）
+//   PWA any（圆角方块）：不透明占比 0.958，穿心轴最暗 92–93
+//   满版方块 / 启动图：不透明占比 1.0，穿心轴最暗 92
+// 对照组（要能被判红）：
+//   粉色实心圆（业主投诉的那个）：不透明占比 ≈ 0.78 ⇒ 超出心形区间
+//   裸心（用错源）：不透明占比 ≈ 0.24，但 PWA any 要求 ≥ 0.85 ⇒ 红
+//   纯粉方块（删了 viewBox）：不透明占比 1.0 达标，但穿心轴最暗 = 背景亮度 182–236 ⇒ 红
+const HEART_SHAPE = {
+  opaqueFrac: [0.16, 0.38],
+  bboxW: [0.52, 0.70],
+  bboxH: [0.45, 0.64],
+  edgeMidAllZero: true,
+  maxAxisLum: 160,
+};
+const BG_SHAPE = {
+  opaqueFracMin: 0.85,
+  maxAxisLum: 160,
+};
+const FULLBLEED_SHAPE = {
+  opaqueFracMin: 0.97,
+  maxAxisLum: 160,
+};
+
+/** 形状断言：把"这是一张心形图"变成可判定的事 */
+function checkShape(label, shape, rule) {
+  if (!shape) { check(`${label} 形状可判定`, false, '缺少形状指标'); return; }
+  if (rule.opaqueFrac) {
+    const [lo, hi] = rule.opaqueFrac;
+    check(`${label} 不透明占比 ∈ [${lo}, ${hi}]`,
+      shape.opaqueFrac >= lo && shape.opaqueFrac <= hi,
+      `实际 ${shape.opaqueFrac.toFixed(3)}`);
+  }
+  if (rule.opaqueFracMin !== undefined) {
+    check(`${label} 不透明占比 ≥ ${rule.opaqueFracMin}`,
+      shape.opaqueFrac >= rule.opaqueFracMin,
+      `实际 ${shape.opaqueFrac.toFixed(3)}`);
+  }
+  if (rule.bboxW) {
+    const [lo, hi] = rule.bboxW;
+    check(`${label} 不透明包围盒宽 ∈ [${lo}, ${hi}]`,
+      shape.bboxW >= lo && shape.bboxW <= hi,
+      `实际 ${shape.bboxW.toFixed(3)}`);
+  }
+  if (rule.bboxH) {
+    const [lo, hi] = rule.bboxH;
+    check(`${label} 不透明包围盒高 ∈ [${lo}, ${hi}]`,
+      shape.bboxH >= lo && shape.bboxH <= hi,
+      `实际 ${shape.bboxH.toFixed(3)}`);
+  }
+  if (rule.edgeMidAllZero) {
+    check(`${label} 四条边中点都透明（心形不会碰到画布边缘）`,
+      shape.edgeMid.every(v => v === 0),
+      `实际 ${shape.edgeMid.join('/')}`);
+  }
+  if (rule.maxAxisLum !== undefined) {
+    check(`${label} 心轴上有深色描边（最暗像素 < ${rule.maxAxisLum}）`,
+      shape.minAxisLum < rule.maxAxisLum,
+      `实际 ${Math.round(shape.minAxisLum)}`);
+  }
+}
+
+// ── 5. Android legacy 图标 ──────────────────────────────────
+console.log('\n== 5. Android legacy 图标：透明底 + 实心心形==');
 const DENSITIES = [
   { dir: 'mdpi', legacy: 48 },
   { dir: 'hdpi', legacy: 72 },
@@ -152,31 +282,33 @@ const DENSITIES = [
 for (const d of DENSITIES) {
   for (const name of ['ic_launcher.png', 'ic_launcher_round.png']) {
     const f = join(RES, `mipmap-${d.dir}`, name);
-    if (!existsSync(f)) { check(`mipmap-${d.dir}/${name} 存在`, false, '文件缺失'); continue; }
+    const label = `mipmap-${d.dir}/${name}`;
+    if (!existsSync(f)) { check(`${label} 存在`, false, '文件缺失'); continue; }
     const s = pngSize(f);
-    check(`mipmap-${d.dir}/${name} = ${d.legacy}×${d.legacy}`,
+    check(`${label} = ${d.legacy}×${d.legacy}`,
       s && s.width === d.legacy && s.height === d.legacy,
       s ? `实际 ${s.width}×${s.height}` : '不是合法 PNG');
 
-    const a = pngAlpha(f);
-    if (a.error) { check(`mipmap-${d.dir}/${name} 可解码`, false, a.error); continue; }
-    check(`mipmap-${d.dir}/${name} 四角透明（alpha=0）`,
-      a.corners.every(v => v === 0), `实际 ${a.corners.join('/')}`);
-    check(`mipmap-${d.dir}/${name} 心心实心（alpha=255）`,
-      a.center === 255, `实际 ${a.center}（半透明玻璃心在小图上会发虚）`);
+    const r = pngInspect(f);
+    if (r.error) { check(`${label} 可解码`, false, r.error); continue; }
+    check(`${label} 四角透明（alpha=0）`,
+      r.alpha.corners.every(v => v === 0), `实际 ${r.alpha.corners.join('/')}`);
+    check(`${label} 心心实心（alpha=255）`,
+      r.alpha.center === 255, `实际 ${r.alpha.center}（半透明玻璃心在小图上会发虚）`);
+    checkShape(label, r.shape, HEART_SHAPE);
   }
 }
 
-// ── 5. PWA / apple-touch / maskable 图标 ───────────────────
-console.log('\n== 5. PWA / apple-touch / maskable 图标==');
+// ── 6. PWA / apple-touch / maskable 图标 ───────────────────
+console.log('\n== 6. PWA / apple-touch / maskable 图标==');
 const WEB_ICONS = [
-  // [文件, 边长, 四角是否必须不透明, 说明]
-  [join(ROOT, 'public', 'icons', 'icon-192.png'), 192, false, 'PWA any（圆角方块，圆角外透明）'],
-  [join(ROOT, 'public', 'icons', 'icon-512.png'), 512, false, 'PWA any（圆角方块，圆角外透明）'],
-  [join(ROOT, 'public', 'icons', 'icon-maskable-512.png'), 512, true, 'PWA maskable（平台要求满版不透明）'],
-  [join(ROOT, 'public', 'icons', 'apple-touch-icon.png'), 180, true, 'apple-touch-icon（iOS 透明角会变黑底）'],
+  // [文件, 边长, 形状规则, 说明]
+  [join(ROOT, 'public', 'icons', 'icon-192.png'), 192, BG_SHAPE, 'PWA any（圆角方块，圆角外透明）'],
+  [join(ROOT, 'public', 'icons', 'icon-512.png'), 512, BG_SHAPE, 'PWA any（圆角方块，圆角外透明）'],
+  [join(ROOT, 'public', 'icons', 'icon-maskable-512.png'), 512, FULLBLEED_SHAPE, 'PWA maskable（平台要求满版不透明）'],
+  [join(ROOT, 'public', 'icons', 'apple-touch-icon.png'), 180, FULLBLEED_SHAPE, 'apple-touch-icon（iOS 透明角会变黑底）'],
 ];
-for (const [f, size, opaqueCorners, desc] of WEB_ICONS) {
+for (const [f, size, rule, desc] of WEB_ICONS) {
   const label = f.replace(ROOT + '/', '');
   if (!existsSync(f)) { check(`${label} 存在`, false, '文件缺失'); continue; }
   const s = pngSize(f);
@@ -184,18 +316,19 @@ for (const [f, size, opaqueCorners, desc] of WEB_ICONS) {
     s && s.width === size && s.height === size,
     s ? `实际 ${s.width}×${s.height}` : '不是合法 PNG');
 
-  const a = pngAlpha(f);
-  if (a.error) { check(`${label} 可解码`, false, a.error); continue; }
-  check(`${label} 中心不透明（alpha=255）`, a.center === 255, `实际 ${a.center}`);
-  if (opaqueCorners) {
-    check(`${label} 四角不透明（${desc}）`, a.corners.every(v => v === 255), `实际 ${a.corners.join('/')}`);
+  const r = pngInspect(f);
+  if (r.error) { check(`${label} 可解码`, false, r.error); continue; }
+  check(`${label} 中心不透明（alpha=255）`, r.alpha.center === 255, `实际 ${r.alpha.center}`);
+  if (rule === BG_SHAPE) {
+    check(`${label} 四角透明（${desc}）`, r.alpha.corners.every(v => v === 0), `实际 ${r.alpha.corners.join('/')}`);
   } else {
-    check(`${label} 四角透明（${desc}）`, a.corners.every(v => v === 0), `实际 ${a.corners.join('/')}`);
+    check(`${label} 四角不透明（${desc}）`, r.alpha.corners.every(v => v === 255), `实际 ${r.alpha.corners.join('/')}`);
   }
+  checkShape(label, r.shape, rule);
 }
 
-// ── 6. 启动图全套变体 ──────────────────────────────────────
-console.log('\n== 6. 启动图全套变体（满版不透明 + 尺寸正确）==');
+// ── 7. 启动图全套变体 ──────────────────────────────────────
+console.log('\n== 7. 启动图全套变体（满版不透明 + 尺寸正确）==');
 const SPLASH = [
   ['drawable-ldpi', 240, 240], ['drawable-mdpi', 320, 320], ['drawable-hdpi', 480, 480],
   ['drawable-xhdpi', 640, 640], ['drawable-xxhdpi', 960, 960], ['drawable-xxxhdpi', 1280, 1280],
@@ -214,14 +347,15 @@ for (const [dir, w, h] of SPLASH) {
   const s = pngSize(f);
   check(`${label} = ${w}×${h}`, s && s.width === w && s.height === h,
     s ? `实际 ${s.width}×${s.height}` : '不是合法 PNG');
-  const a = pngAlpha(f);
-  if (a.error) { check(`${label} 可解码`, false, a.error); continue; }
-  check(`${label} 满版不透明`, a.corners.every(v => v === 255) && a.center === 255,
-    `四角 ${a.corners.join('/')} · 中心 ${a.center}`);
+  const r = pngInspect(f);
+  if (r.error) { check(`${label} 可解码`, false, r.error); continue; }
+  check(`${label} 满版不透明`, r.alpha.corners.every(v => v === 255) && r.alpha.center === 255,
+    `四角 ${r.alpha.corners.join('/')} · 中心 ${r.alpha.center}`);
+  checkShape(label, r.shape, FULLBLEED_SHAPE);
 }
 
-// ── 7. manifest 与实际文件一致 ─────────────────────────────
-console.log('\n== 7. manifest 引用的图标文件都存在==');
+// ── 8. manifest 与实际文件一致 ─────────────────────────────
+console.log('\n== 8. manifest 引用的图标文件都存在==');
 const manifestPath = join(ROOT, 'public', 'manifest.webmanifest');
 if (!existsSync(manifestPath)) {
   check('manifest 存在', false);
@@ -251,5 +385,5 @@ if (fail === 0) {
   process.exit(0);
 }
 console.error(`✗ 图标资源一致性检查失败：${fail} 项`);
-console.error('  修法：node scripts/generate-icon-assets.mjs（重新派生全部 PNG 产物）');
+console.error('  修法：node scripts/generate-icon-assets.mjs（重新派生全部产物 + 更新 lock）');
 process.exit(1);

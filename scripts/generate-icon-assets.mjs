@@ -15,10 +15,12 @@
  * 幂等：可重复运行，每次覆盖同名输出。
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertProduct } from './_lib-render-verify.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC_DIR = join(ROOT, 'scripts', 'icon-source');
@@ -53,14 +55,31 @@ if (!CHROME) {
  * 直接用 /width="\d+"/ 去 replace 全文件，**第一个命中的是根标签**（现在的顺序），
  * 但一旦根标签顺序变了，命中就会变成 `stroke-width="26"` ⇒ 描边宽度被静默改写。
  * 所以这里显式锁定 <svg ...> 标签。
+ *
+ * ⚠️ **fail-closed**：根标签缺 width/height/viewBox 时**必须报错**。
+ * 静默放行的后果是 Chrome 用回退尺寸渲染（只截到画布左上角的一小块），
+ * 而产物尺寸恰好还是对的（截图窗口是按目标尺寸开的）⇒
+ * 拿到一张"尺寸对、内容是碎片"的图，而脚本报成功。
  */
 function withSvgSize(svg, size) {
-  return svg.replace(/<svg([^>]*)>/, (_m, attrs) =>
+  const out = svg.replace(/<svg([^>]*)>/, (_m, attrs) =>
     '<svg' +
     attrs.replace(/\swidth="[^"]*"/, ` width="${size}"`)
          .replace(/\sheight="[^"]*"/, ` height="${size}"`) +
     '>'
   );
+  const root = out.match(/<svg[^>]*>/);
+  if (!root) throw new Error('SVG 里找不到 <svg> 根标签');
+  if (!/\swidth="[^"]*"/.test(root[0]) || !/\sheight="[^"]*"/.test(root[0])) {
+    throw new Error(`<svg> 根标签缺 width/height，无法设定渲染尺寸：${root[0].slice(0, 120)}`);
+  }
+  if (!/\sviewBox="[^"]*"/.test(root[0])) {
+    throw new Error(`<svg> 根标签缺 viewBox，Chrome 会按回退尺寸渲染：${root[0].slice(0, 120)}`);
+  }
+  if (!new RegExp(`\\swidth="${size}"`).test(root[0]) || !new RegExp(`\\sheight="${size}"`).test(root[0])) {
+    throw new Error(`<svg> 根标签尺寸没改成 ${size}×${size}`);
+  }
+  return out;
 }
 
 function chromeScreenshot(args) {
@@ -89,6 +108,7 @@ function render(svgPath, outPath, size) {
   } finally {
     rmSync(tmpSvg, { force: true });
   }
+  assertProduct(outPath, size, size);
 }
 
 /**
@@ -124,6 +144,7 @@ html,body{margin:0;padding:0;background:${bg};overflow:hidden}
   } finally {
     rmSync(tmpHtml, { force: true });
   }
+  assertProduct(outPath, w, h);
 }
 
 // ── 目标清单 ────────────────────────────────────────────────
@@ -236,3 +257,34 @@ if (failed.length) {
   for (const f of failed) console.error(`  ${f.out} —— ${f.err}`);
   process.exit(1);
 }
+
+// ── lock 文件：把「源 ↔ 产物」钉死 ──────────────────────────
+//
+// 为什么需要它（2026-12-04 独立审查抓出来的假绿）：
+//   像素守卫只能回答"这张图长得对不对"，回答不了"这张图**是不是当前源生成的**"。
+//   改了 SVG 但忘了重跑脚本 ⇒ 产物还是旧的 ⇒ 像素全对 ⇒ 检查依然全绿。
+//   （审查实测：把源里的渐变色改掉、一个 PNG 都不重跑，检查照样"全部通过"。）
+//
+//   所以把 sha256 记下来：源改了 hash 变、产物重跑后 hash 变。
+//   check-icon-assets.mjs 校验两份 hash 与磁盘现状一致 ⇒
+//     ① 改了源没重跑 → 源 hash 对不上 → 红
+//     ② 手工改了产物 → 产物 hash 对不上 → 红
+//   刻意**不记时间戳**：内容不变时文件必须逐字节不变，否则每次重跑都产生无谓 diff。
+const LOCK_PATH = join(ROOT, 'scripts', 'icon-assets.lock.json');
+const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+const lock = {
+  sources: Object.fromEntries(
+    Object.entries(SRC)
+      .map(([k, p]) => [k, { file: p.replace(ROOT + '/', ''), sha256: sha256(p) }])
+      .sort((a, b) => a[0].localeCompare(b[0]))
+  ),
+  products: Object.fromEntries(
+    jobs
+      .map(j => [j.out.replace(ROOT + '/', ''), sha256(j.out)])
+      .sort((a, b) => a[0].localeCompare(b[0]))
+  ),
+};
+writeFileSync(LOCK_PATH, JSON.stringify(lock, null, 2) + '\n');
+console.log(`✓ lock 已更新：${LOCK_PATH.replace(ROOT + '/', '')}`
+  + `（${Object.keys(lock.sources).length} 个源 · ${Object.keys(lock.products).length} 个产物）`);

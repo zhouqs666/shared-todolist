@@ -384,9 +384,18 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   （31 个 PNG + `public/favicon.svg`：Android legacy 图标各密度 ×2、PWA icon-192/512 + maskable-512、
   apple-touch-icon、启动图全套 17 变体）。
   **改了图标源必须重跑该脚本**，否则会出现"某个密度忘了换"的漂移。
-  `node scripts/check-icon-assets.mjs` 把这条契约变成机器判定，含**像素级 alpha 校验**
-  （Android 图标四角必须 alpha=0、中心必须 alpha=255 —— 半透明玻璃心在 48dp 小图上会"发虚"，
-  肉眼看 48px 的 PNG 看不出来）。
+  `node scripts/check-icon-assets.mjs` 把这条契约变成机器判定，含
+  **lock 文件**（`scripts/icon-assets.lock.json`：源与产物的 sha256 —— 像素再对也不能证明
+  "这张图是当前源生成的"）、**像素级 alpha 校验**（Android 图标四角必须 alpha=0、
+  中心必须 alpha=255 —— 半透明玻璃心在 48dp 小图上会"发虚"，肉眼看 48px 的 PNG 看不出来）、
+  **形状断言**（不透明占比 / 包围盒 / 边中点 / 穿心轴的最暗像素 —— 只看 alpha 采样点
+  分不出"心形"与"粉色实心圆"）。
+  ⚠️ **「检查脚本全绿」是一句没有信息量的话**：判据是"把产物搞坏之后它真的会红吗"。
+  反例已固化成用例进 CI：`scripts/test_icon_guards.mjs`（8 个反例：改源没重跑 / 手改产物 /
+  截断产物 / 粉色实心圆 / 裸心冒充 PWA 图标 / 圆角图冒充 maskable / 注释里塞假心形路径 /
+  渲染器没产出文件）+ `scripts/test_png_lib.mjs`（PNG 解码库单元测试）。
+  ⚠️ **Chrome 的退出码不可信**（目录不存在/只读时它照样 exit 0 但一个字节都没写）⇒
+  生成脚本以**产物本身**（存在/非空/是 PNG/尺寸对）为判据。
   ⚠️ **Android 自适应图标（adaptive icon）已整套删除**：业主要"只要桃心、不要外层圆形"，
   而那层粉色圆底正是 adaptive 的**背景层**被启动器裁出来的 ⇒ 只留 legacy 透明底心形 PNG。
   ⚠️ 部分国产启动器可能仍给传统图标套自己的圆形遮罩 —— 那是启动器加的，不是我们的资源，

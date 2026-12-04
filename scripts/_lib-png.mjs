@@ -27,6 +27,7 @@ export function decodePng(file) {
 
   let pos = 8;
   let width = 0, height = 0, bitDepth = 0, colorType = 0, interlace = 0;
+  let sawIhdr = false;
   const idat = [];
 
   while (pos + 8 <= buf.length) {
@@ -39,14 +40,20 @@ export function decodePng(file) {
       bitDepth = data[8];
       colorType = data[9];
       interlace = data[12];
+      sawIhdr = true;
     } else if (type === 'IDAT') {
       idat.push(data);
+    } else if (type === 'tRNS') {
+      // tRNS = 透明色（palette / 单色透明）。本库不实现它 ⇒ 必须报错，
+      // 否则 colorType 2/3 的图会被当成"完全不透明"，像素守卫直接假绿。
+      throw new Error('不支持 tRNS（透明色）块');
     } else if (type === 'IEND') {
       break;
     }
     pos += 12 + len;
   }
 
+  if (!sawIhdr) throw new Error('PNG 缺少 IHDR 块（文件不完整或不是 PNG）');
   if (bitDepth !== 8) throw new Error(`不支持的位深 ${bitDepth}（只支持 8）`);
   if (interlace !== 0) throw new Error('不支持隔行 PNG');
   const channels = { 0: 1, 2: 3, 4: 2, 6: 4 }[colorType];
@@ -54,10 +61,22 @@ export function decodePng(file) {
 
   const raw = inflateSync(Buffer.concat(idat));
   const stride = width * channels;
+
+  // ⚠️ 数据长度必须先对得上：**截断的 PNG（中断的 checkout / 坏拷贝 / 磁盘错误）
+  // 以前会被"缺的部分当 0"悄悄解出来** —— `undefined & 0xff` === 0，
+  // 于是截断图和合法图给出**同样的** alpha 采样点，像素守卫完全看不出来。
+  // 少一个字节都必须报错，不许猜。
+  if (raw.length < (stride + 1) * height) {
+    throw new Error(`PNG 数据不足：解出 ${raw.length} 字节，至少需要 ${(stride + 1) * height}（可能被截断）`);
+  }
+
   const out = Buffer.alloc(height * stride);
 
   let p = 0;
   for (let y = 0; y < height; y++) {
+    if (p + 1 + stride > raw.length) {
+      throw new Error(`PNG 第 ${y} 行数据不完整（可能被截断）`);
+    }
     const filter = raw[p++];
     const line = raw.subarray(p, p + stride);
     p += stride;
@@ -69,6 +88,7 @@ export function decodePng(file) {
       const b = prev ? prev[x] : 0;
       const c = prev && x >= channels ? prev[x - channels] : 0;
       let v = line[x];
+      if (v === undefined) throw new Error(`PNG 第 ${y} 行第 ${x} 字节缺失`);
       switch (filter) {
         case 0: break;
         case 1: v += a; break;
@@ -112,5 +132,76 @@ export function alphaSamples(img) {
       alphaAt(img, w - 1, h - 1),
     ],
     center: alphaAt(img, Math.floor(w / 2), Math.floor(h / 2)),
+  };
+}
+
+/** 取某个像素的 RGB（灰度图按灰度补齐三通道） */
+export function rgbAt(img, x, y) {
+  const i = (y * img.width + x) * img.channels;
+  switch (img.channels) {
+    case 1: return [img.data[i], img.data[i], img.data[i]];
+    case 2: return [img.data[i], img.data[i], img.data[i]];
+    case 3: return [img.data[i], img.data[i + 1], img.data[i + 2]];
+    case 4: return [img.data[i], img.data[i + 1], img.data[i + 2]];
+    default: return [0, 0, 0];
+  }
+}
+
+/** 感知亮度（0–255） */
+export function luminance(img, x, y) {
+  const [r, g, b] = rgbAt(img, x, y);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/**
+ * 形状指标 —— 用来判断"这张图到底是不是心形"。
+ *
+ * 为什么需要它：只看"四角透明 + 中心不透明"分不出**心形**与**别的东西**：
+ * 粉色实心圆（业主投诉的那个）、裸心、纯粉方块都能通过那两条断言。
+ * 这里给出的是**形状**本身的量化：
+ *   · opaqueFrac —— 不透明像素占比（心形约 0.24；实心圆约 0.78；满版方块 1.0）
+ *   · bboxW/H   —— 不透明区域的包围盒（心形约 0.62×0.54）
+ *   · edgeMid   —— 四条边中点的 alpha（心形四个中点都在心外 ⇒ 全 0）
+ *   · minAxisLum —— 穿过心形中心的那条横线/竖线上的**最暗**像素
+ *                    （深玫红描边约 92–120；纯色背景 182–236 ⇒ 描边在不在，一测便知）
+ */
+export function shapeStats(img) {
+  const w = img.width, h = img.height;
+  let opaque = 0, minX = w, maxX = -1, minY = h, maxY = -1;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (alphaAt(img, x, y) >= 128) {
+        opaque++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
+  let minRow = Infinity, minCol = Infinity;
+  for (let x = 0; x < w; x++) {
+    if (alphaAt(img, x, cy) >= 128) minRow = Math.min(minRow, luminance(img, x, cy));
+  }
+  for (let y = 0; y < h; y++) {
+    if (alphaAt(img, cx, y) >= 128) minCol = Math.min(minCol, luminance(img, cx, y));
+  }
+
+  return {
+    opaqueFrac: opaque / (w * h),
+    bboxW: maxX < 0 ? 0 : (maxX - minX + 1) / w,
+    bboxH: maxY < 0 ? 0 : (maxY - minY + 1) / h,
+    edgeMid: [
+      alphaAt(img, cx, 0),
+      alphaAt(img, 0, cy),
+      alphaAt(img, w - 1, cy),
+      alphaAt(img, cx, h - 1),
+    ],
+    minAxisLum: Math.min(minRow, minCol),
+    lumCenter: luminance(img, cx, cy),
+    lumCorner: luminance(img, 0, 0),
   };
 }
