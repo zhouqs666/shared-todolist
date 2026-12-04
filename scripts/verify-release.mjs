@@ -24,6 +24,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnv, requireSupabaseEnv } from './_lib-env.mjs';
@@ -134,6 +135,24 @@ if (innerHtml) {
     check(metaMatch[1] === row.version, '包内 meta 与版本号一致',
       metaMatch[1] === row.version ? metaMatch[1] : `meta=${metaMatch[1]}，版本行=${row.version}（App 会判定版本不一致，反复下载）`);
   }
+}
+
+// ---------- 4. checksum 一致性 ----------
+// Capgo ≥8.52 的 CapacitorUpdater 无条件要求 download() 带 checksum，
+// 对不上 → 插件层直接抛 "Checksum required"，客户端又把它静默吞掉 ⇒
+// 界面毫无异常，但版本永远装不上（2026-12-04 真机事故的形状）。
+// 所以这里回读时必须核对：表里的 checksum == 线上对象实际 sha256。
+const expectedChecksum = row.checksum;
+if (!expectedChecksum) {
+  console.log('\n  ⚠ 该版本行没有 checksum（发布于 checksum 机制上线之前）');
+  console.log('    ⇒ 在 Capgo ≥8.52 的壳上装不上；在 ≤8.51 的壳上正常。');
+} else {
+  const actualChecksum = createHash('sha256').update(zipBuf).digest('hex');
+  check(actualChecksum === expectedChecksum,
+    'checksum 与线上 zip 实际 sha256 一致',
+    actualChecksum === expectedChecksum
+      ? expectedChecksum.slice(0, 16) + '…'
+      : `表里=${expectedChecksum}，实际=${actualChecksum}（客户端会下载失败）`);
 }
 
 // ---------- 结论 ----------

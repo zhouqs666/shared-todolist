@@ -31,6 +31,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { assertNewerThanLatest } from './_lib-version-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -144,6 +145,18 @@ async function main() {
   await assertNewerThanLatest(sb, 'app_versions', 'version', VERSION,
     '  测试通道同理：版本号低，测试包判定无更新，永远收不到。');
 
+  // 2b.【fail-closed】测试库也必须有 checksum 列 —— 测试壳正是带 Capgo ≥8.52 的那类，
+  //     缺这一列 = 测试通道发出去的版本在真机上装不上（且失败是静默的）。
+  const { error: checksumColErr } = await sb
+    .from('app_versions').select('checksum').limit(1);
+  if (checksumColErr) {
+    console.error('✗ 测试库的 app_versions 表缺少 checksum 列，已中止发布。');
+    console.error('  原因：Capgo ≥8.52 的 CapacitorUpdater 要求 download() 带 sha256 校验和。');
+    console.error('  修复：先给测试库执行迁移：');
+    console.error('    node scripts/apply-sql.mjs supabase/migration-app-hot-update-checksum.sql --project test --apply');
+    process.exit(1);
+  }
+
   const META_RE = /<meta name="app-version" content="[^"]*" \/>/;
 
   // 3. 溯源（记进 notes，翻表就知道这个测试包是哪个 commit）
@@ -227,6 +240,11 @@ async function main() {
     const zipSize = statSync(ZIP_PATH).size;
     console.log(`  ✓ 已打包：${ZIP_PATH}（${(zipSize / 1024).toFixed(1)} KB）`);
 
+    // 5b. 算 zip 的 sha256（写进 app_versions.checksum，客户端 download() 必须带它）
+    const zipBuf = await readFile(ZIP_PATH);
+    const checksum = createHash('sha256').update(zipBuf).digest('hex');
+    console.log(`  ✓ zip sha256 = ${checksum}`);
+
     // 6. 回读校验①：meta 进包
     let inZipIndex = '';
     try {
@@ -267,7 +285,6 @@ async function main() {
     // 8. 上传 + 写版本表
     const storagePath = `releases/${VERSION}.zip`;
     console.log(`  → 上传到 app_updates/${storagePath} ...`);
-    const zipBuf = await readFile(ZIP_PATH);
     const { error: upErr } = await sb.storage
       .from('app_updates')
       .upload(storagePath, zipBuf, { contentType: 'application/zip', upsert: true });
@@ -280,6 +297,8 @@ async function main() {
     const { error: insErr } = await sb.from('app_versions').insert({
       version: VERSION,
       storage_path: storagePath,
+      // checksum：Capgo ≥8.52 强制要求，缺失则真机下载静默失败
+      checksum,
       enabled: true,
       notes: finalNotes,
     });
@@ -288,7 +307,7 @@ async function main() {
 
     // 9. 发布后回读校验（写成功 ≠ 客户端拿得到，铁律三同款语义）
     const { data: row, error: rowErr } = await sb.from('app_versions')
-      .select('version, storage_path, enabled').eq('version', VERSION).single();
+      .select('version, storage_path, enabled, checksum').eq('version', VERSION).single();
     if (rowErr || !row || row.enabled !== true) {
       throw new Error(`回读失败：版本行不是 enabled=true（${rowErr ? rowErr.message : JSON.stringify(row)}）`);
     }
@@ -298,6 +317,12 @@ async function main() {
     const dl = await fetch(signed.signedUrl);
     if (!dl.ok) throw new Error(`回读下载失败：HTTP ${dl.status}`);
     const dlBuf = Buffer.from(await dl.arrayBuffer());
+    // checksum 一致性：客户端 Capgo ≥8.52 靠它才装得上，对不上就是静默失败
+    const dlChecksum = createHash('sha256').update(dlBuf).digest('hex');
+    if (row.checksum !== dlChecksum) {
+      throw new Error(`回读校验不过：checksum 不一致（表=${row.checksum}，实际=${dlChecksum}）`);
+    }
+    console.log('  ✓ 回读校验：checksum 一致');
     const TMP_DL = join(TMP_DIR, `readback-test-${VERSION}.zip`);
     await writeFile(TMP_DL, dlBuf);
     const dlMeta = execFileSync('unzip', ['-p', TMP_DL, 'index.html'],

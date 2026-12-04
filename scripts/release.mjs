@@ -46,6 +46,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { assertNewerThanLatest } from './_lib-version-check.mjs';
 import { loadEnv, requireSupabaseEnv } from './_lib-env.mjs';
 import { resolveGitProvenance, upsertWithOptionalColumns } from './_lib-release-meta.mjs';
@@ -116,6 +117,21 @@ async function main() {
   const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
   const highest = await assertNewerThanLatest(sb, 'app_versions', 'version', VERSION,
     '  血泪教训 2026-08-07：热更新版本号低，App 判定无更新，用户连开几次都收不到。');
+
+  // 1b.【fail-closed】app_versions 必须有 checksum 列。
+  //   CapacitorUpdater ≥ 8.52 无条件要求 download() 带 sha256 校验和，缺了就抛
+  //   "Checksum required" —— 客户端把失败静默吞掉，现场毫无线索，只有用户说
+  //   "怎么没更新" 才会暴露。发一个谁也装不上的版本，比不发更糟 ⇒ 这里宁可中止。
+  const { error: checksumColErr } = await sb
+    .from('app_versions').select('checksum').limit(1);
+  if (checksumColErr) {
+    console.error('✗ app_versions 表缺少 checksum 列，已中止发布。');
+    console.error('  原因：Capgo ≥8.52 的 CapacitorUpdater 要求 download() 带 sha256 校验和，');
+    console.error('       没有这一列，发出去的版本在所有新壳设备上都装不上（且失败是静默的）。');
+    console.error('  修复：先执行迁移再发布：');
+    console.error('    node scripts/apply-sql.mjs supabase/migration-app-hot-update-checksum.sql --project prod --apply --confirm migration-app-hot-update-checksum.sql');
+    process.exit(1);
+  }
 
   // 用 regex.test 检测"是否找到 meta"，而非 strict equal —— V8 的 String.replace 优化
   // 在 replacement 与原文一致时会返回同一字符串引用，导致 strict equal 误判"未找到"。
@@ -233,6 +249,13 @@ async function main() {
     }
     console.log(`  ✓ 回读校验：包内 meta = ${VERSION}`);
 
+    // 2c. 算 zip 的 sha256 —— 这就是写进 app_versions.checksum 的值，
+    //     也是客户端 Capgo download() 必须带的那一个（Capgo ≥8.52 强制要求）。
+    //     必须在**上传同一个文件**之前算，保证「表里的校验和」与「对象里那个文件」是同一个字节序列。
+    const zipBuf = await readFile(ZIP_PATH);
+    const checksum = createHash('sha256').update(zipBuf).digest('hex');
+    console.log(`  ✓ zip sha256 = ${checksum}`);
+
     if (dryRun) {
       console.log('\n🟡 --dry-run：跳过上传。zip 保留在 .release-tmp/ 供检查（仓库工作区未被改动）。');
       return;
@@ -241,7 +264,6 @@ async function main() {
     // 3. 上传（sb client 已在 main 顶部版本检查时创建）
     const storagePath = `releases/${VERSION}.zip`;
     console.log(`  → 上传到 app_updates/${storagePath} ...`);
-    const zipBuf = await readFile(ZIP_PATH);
     const { error: upErr } = await sb.storage
       .from('app_updates')
       .upload(storagePath, zipBuf, { contentType: 'application/zip', upsert: true });
@@ -259,6 +281,10 @@ async function main() {
       version: VERSION,
       storage_path: storagePath,
       min_app_version: effectiveMinApp,
+      // checksum = 上面算出的 zip sha256。**不放进可选列列表**：
+      // 它缺失 = 这个版本在 Capgo ≥8.52 的设备上装不上（静默失败），
+      // 必须让写表直接失败，而不是像溯源字段那样降级写入。
+      checksum,
       enabled: true,
       notes: finalNotes,
       released_at: new Date().toISOString(),

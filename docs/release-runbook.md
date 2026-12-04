@@ -47,6 +47,34 @@ node scripts/release.mjs <版本号> --notes "<说明>"
 ```
 自动：注入版本号 → 打包 public/ 为 zip → 上传 Supabase Storage `app_updates` bucket → 写 `app_versions` 表。
 
+### ⚠️ checksum 列是发布前置（2026-12-04 起，fail-closed）
+
+`app_versions.checksum` 列必须存在，否则 `release.mjs` / `release-test.mjs` **在打包前就中止**。
+
+- **为什么**：CapacitorUpdater ≥ 8.52 自建模式下**无条件**要求 `download()` 带 sha256 校验和，
+  缺了就抛 `Checksum required`，而客户端把失败静默吞掉 ⇒ 发出去的版本**在所有新壳设备上装不上，
+  且界面毫无异常**（完整复盘见 [lessons/2026-12-04](lessons/2026-12-04-capgo-checksum-hot-update.md)）。
+- **列从哪来**：`supabase/migration-app-hot-update-checksum.sql`（幂等）。
+  **生产库和测试库是两个项目，两边都要执行**：
+
+  ```bash
+  # 测试库（先做，验证迁移本身没问题）
+  node scripts/apply-sql.mjs supabase/migration-app-hot-update-checksum.sql --project test --apply
+  # 生产库（写生产需逐字确认）
+  node scripts/apply-sql.mjs supabase/migration-app-hot-update-checksum.sql --project prod --apply \
+      --confirm migration-app-hot-update-checksum.sql
+  ```
+
+  PAT 无 Database write 权限时，走 Dashboard → SQL Editor 粘贴该文件内容执行（内容是幂等的）。
+- **顺序：先加列，再发版**。客户端 `update.js` 的查询会带 `checksum` 列，库还没加这一列时
+  PostgREST 直接报错 ⇒ 客户端降级重查（退回不带 checksum 的老协议，老壳仍能收更新），
+  但新壳会因插件要求 checksum 而下载失败。**所以顺序不能反**：加列 → 发 web 版本 → 再打壳。
+- **不要**把 `checksum` 塞进 `upsertWithOptionalColumns` 的"可选列"列表 —— 那套是给 `commit_sha`
+  这类"缺了只是溯源缺失"的字段用的；checksum 缺了必须**中止发布**，不能降级写入。
+- 发布后 `verify-release.mjs` 会核对「表里的 checksum == 线上 zip 实际 sha256」，不一致即红。
+- 3.8.1 之前发布的历史版本行**没有** checksum：它们在 ≤8.51 的壳上正常，在 ≥8.52 的壳上装不上
+  （壳内置版本不受影响，因为不需要下载）。
+
 ### 执行环境二选一（同一套脚本，不是两条通道）
 
 - **本地直跑**（前置：在 main 上、工作区干净）
