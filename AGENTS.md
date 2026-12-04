@@ -378,10 +378,11 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   ⚠️ **Capgo 版本会改变调用契约**：`@capgo/capacitor-updater` **≥8.52** 自建模式下 `download()`
   无条件要求 `checksum`（sha256），缺了抛 `Checksum required` 且被客户端静默吞掉 ⇒ 升依赖前
   必须核对客户端调用签名（见铁律三）
-- **图标资源（2026-12-04 第三版）**：源在 `scripts/icon-source/*.svg`（**3 个变体**：`app-icon.svg` 透明底心形 /
-  `app-icon-opaque.svg` 圆角方块底 / `app-icon-square.svg` 满版方形底），由
-  `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生**全部 31 个 PNG**
-  （Android legacy 图标各密度 ×2、PWA icon-192/512 + maskable-512、apple-touch-icon、启动图全套 17 变体）。
+- **图标资源（2026-12-04 第三版）**：源在 `scripts/icon-source/*.svg`（**4 个变体**：`app-icon.svg` 透明底心形 /
+  `app-icon-opaque.svg` 圆角方块底 / `app-icon-square.svg` 满版方形底 / `app-icon-favicon.svg` 标签页图标），
+  由 `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生**全部 32 个产物**
+  （31 个 PNG + `public/favicon.svg`：Android legacy 图标各密度 ×2、PWA icon-192/512 + maskable-512、
+  apple-touch-icon、启动图全套 17 变体）。
   **改了图标源必须重跑该脚本**，否则会出现"某个密度忘了换"的漂移。
   `node scripts/check-icon-assets.mjs` 把这条契约变成机器判定，含**像素级 alpha 校验**
   （Android 图标四角必须 alpha=0、中心必须 alpha=255 —— 半透明玻璃心在 48dp 小图上会"发虚"，
@@ -390,6 +391,8 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   而那层粉色圆底正是 adaptive 的**背景层**被启动器裁出来的 ⇒ 只留 legacy 透明底心形 PNG。
   ⚠️ 部分国产启动器可能仍给传统图标套自己的圆形遮罩 —— 那是启动器加的，不是我们的资源，
   真机见到再处理（解法是改回 adaptive 但把**背景层做成透明**）。
+  ⚠️ **换图标必须同时 bump `public/sw.js` 的 `VERSION`**：图标被 SW 的 cache-first 策略缓存过，
+  不 bump ⇒ 浏览器一直从旧缓存返回旧图（Web 端图标永远不变）。
   复盘见 [docs/lessons/2026-12-04-android-icon-transparent-background.md](docs/lessons/2026-12-04-android-icon-transparent-background.md)
 - **Storage bucket**：`todo-attachments`（图片附件，公开读）/ `app_updates`（热更 zip + APK）
 - **CI/CD（5 个 workflow）**：`ci.yml`（Node 回归 + admin Playwright E2E + actionlint + 四个结构性检查）、

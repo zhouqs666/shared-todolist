@@ -172,6 +172,8 @@ const SRC = {
   opaque: join(SRC_DIR, 'app-icon-opaque.svg'),
   // 不透明底（满版方形）—— apple-touch-icon + PWA 图标 purpose=maskable
   square: join(SRC_DIR, 'app-icon-square.svg'),
+  // 浏览器标签页图标（16–32px 生效，做了简化：粉底 + 实心奶白心）
+  favicon: join(SRC_DIR, 'app-icon-favicon.svg'),
 };
 for (const [k, p] of Object.entries(SRC)) {
   if (!existsSync(p)) {
@@ -202,6 +204,11 @@ jobs.push(
   { kind: 'icon', src: SRC.square, out: join(ROOT, 'public', 'icons', 'apple-touch-icon.png'), size: 180 },
 );
 
+// 浏览器标签页图标：SVG 直接拷过去（不需要渲染，浏览器自己缩放）
+//   ⚠️ 它以前是手工维护的独立文件 —— 换图标时忘了改，标签页就一直显示旧图标。
+//   收进生成脚本就是为了让它跟其它图标资产同生共死。
+jobs.push({ kind: 'copy', src: SRC.favicon, out: join(ROOT, 'public', 'favicon.svg') });
+
 // 启动图全套变体：纯粉底 + 居中心形（背景色同启动主题 #FFE4E6）
 for (const s of [...SPLASH_SQUARE, ...SPLASH_PORT, ...SPLASH_LAND]) {
   jobs.push({ kind: 'splash', src: SRC.heart, out: join(RES_DIR, s.dir, 'splash.png'), w: s.w, h: s.h });
@@ -215,6 +222,7 @@ for (const job of jobs) {
   mkdirSync(dirname(job.out), { recursive: true });
   try {
     if (job.kind === 'splash') renderSplash(job.src, job.out, job.w, job.h);
+    else if (job.kind === 'copy') writeFileSync(job.out, readFileSync(job.src));
     else render(job.src, job.out, job.size);
     ok++;
   } catch (err) {

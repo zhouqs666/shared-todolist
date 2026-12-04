@@ -65,29 +65,57 @@ function pngAlpha(file) {
 // ── 1. 图标源 ──────────────────────────────────────────────
 console.log('\n== 1. 图标源（scripts/icon-source/）==');
 const SOURCES = ['app-icon.svg', 'app-icon-opaque.svg', 'app-icon-square.svg'];
-for (const s of SOURCES) {
+const FAVICON_SOURCE = 'app-icon-favicon.svg';
+// favicon 是**第四个**源：浏览器标签页图标（16–32px）用的是简化版（粉底 + 实心奶白心，
+// 描边/斜面/高光在这个尺寸下全是噪点），所以它的图层块与其它三个**故意不同** ——
+// 但心形路径必须仍是同一条。
+const ALL_SOURCES = [...SOURCES, FAVICON_SOURCE];
+for (const s of ALL_SOURCES) {
   check(`源存在：${s}`, existsSync(join(ROOT, 'scripts', 'icon-source', s)));
 }
 
-// 心形图层（<g transform="translate(256 262)..."> 整块）必须逐字相同：
-// 三个源文件各写一遍心形，迟早有人只改一个 ⇒ 同一个 App 在不同平台长得不一样。
-const heartBlocks = [];
-for (const s of SOURCES) {
+// 心形路径（<path id="heart" d="...">）必须四个源全部一致 —— 同一个 App 不能在
+// 桌面上是一颗心、在标签页上另一颗。
+const heartPaths = ALL_SOURCES.map(s => {
   const f = join(ROOT, 'scripts', 'icon-source', s);
-  if (!existsSync(f)) { heartBlocks.push(null); continue; }
-  const svg = readFileSync(f, 'utf8');
-  const m = svg.match(/<g transform="translate\(256 262\)[\s\S]*?\n  <\/g>/);
-  heartBlocks.push(m ? m[0] : null);
+  if (!existsSync(f)) return null;
+  return (readFileSync(f, 'utf8').match(/<path id="heart" d="([^"]+)"/) || [])[1] || null;
+});
+for (let i = 0; i < ALL_SOURCES.length; i++) {
+  check(`${ALL_SOURCES[i]} 含心形路径 id="heart"`, !!heartPaths[i], '找不到 <path id="heart" d="...">');
 }
+if (heartPaths.every(Boolean)) {
+  check('四个源的心形路径逐字一致', heartPaths.every(p => p === heartPaths[0]),
+    '心形路径在源文件之间不一致');
+}
+
+// 心形图层（<g transform="translate(256 262)..."> 整块）必须在三个主源之间逐字相同：
+// 三个源各写一遍心形，迟早有人只改一个 ⇒ 同一个 App 在不同平台长得不一样。
+const heartBlocks = SOURCES.map(s => {
+  const f = join(ROOT, 'scripts', 'icon-source', s);
+  if (!existsSync(f)) return null;
+  const m = readFileSync(f, 'utf8').match(/<g transform="translate\(256 262\)[\s\S]*?\n  <\/g>/);
+  return m ? m[0] : null;
+});
 for (let i = 0; i < SOURCES.length; i++) {
   check(`${SOURCES[i]} 含心形图层`, !!heartBlocks[i], '找不到 <g transform="translate(256 262)..."> 块');
 }
 if (heartBlocks.every(Boolean)) {
-  check('三个源的心形图层逐字相同', heartBlocks[0] === heartBlocks[1] && heartBlocks[1] === heartBlocks[2],
+  check('三个主源的心形图层逐字相同', heartBlocks[0] === heartBlocks[1] && heartBlocks[1] === heartBlocks[2],
     '心形图层在源文件之间不一致（改一个忘了改另一个）');
-  const paths = SOURCES.map(s => (readFileSync(join(ROOT, 'scripts', 'icon-source', s), 'utf8')
-    .match(/<path id="heart" d="([^"]+)"/) || [])[1]);
-  check('三个源的心形路径一致', paths.every(p => p && p === paths[0]), '心形路径不一致');
+}
+
+// favicon 产物：必须与源逐字相同（它是生成脚本拷过去的，不是手工维护的）
+{
+  const srcF = join(ROOT, 'scripts', 'icon-source', FAVICON_SOURCE);
+  const outF = join(ROOT, 'public', 'favicon.svg');
+  if (!existsSync(srcF)) { check('favicon 源可读', false, '源缺失'); }
+  else if (!existsSync(outF)) { check('public/favicon.svg 存在', false, '文件缺失'); }
+  else {
+    check('public/favicon.svg 与源逐字相同（生成脚本产物，不是手工维护）',
+      readFileSync(srcF).equals(readFileSync(outF)),
+      '两者不一致 —— 标签页图标会显示旧设计');
+  }
 }
 
 // ── 2. 旧的自适应图标专用源没有复活 ────────────────────────
