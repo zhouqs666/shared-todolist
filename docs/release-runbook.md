@@ -66,6 +66,10 @@ node scripts/release.mjs <版本号> --notes "<说明>"
   ```
 
   PAT 无 Database write 权限时，走 Dashboard → SQL Editor 粘贴该文件内容执行（内容是幂等的）。
+- ⚠️ **PAT 会过期**（2026-12-04 实测）：`.env` 里的 `SUPABASE_ACCESS_TOKEN` 是 2026-10-09 配的，
+  到 12 月初就返回 `401 Invalid access token` —— **token 本身失效**，不是作用域不足。
+  ⇒ `apply-sql.mjs` 一旦报 401，先去 Dashboard → Account → Personal Access Tokens 重新签一个，
+  写回 `.env`（**别贴进聊天**，那是真实凭据）；或者直接走上面那条 Dashboard SQL Editor 兜底路。
 - **顺序：先加列，再发版**。客户端 `update.js` 的查询会带 `checksum` 列，库还没加这一列时
   PostgREST 直接报错 ⇒ 客户端降级重查（退回不带 checksum 的老协议，老壳仍能收更新），
   但新壳会因插件要求 checksum 而下载失败。**所以顺序不能反**：加列 → 发 web 版本 → 再打壳。
