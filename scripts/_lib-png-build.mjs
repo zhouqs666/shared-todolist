@@ -41,6 +41,7 @@ export function makePng(w, h, pixel, opts = {}) {
   const colorType = opts.colorType ?? 6;
   const bitDepth = opts.bitDepth ?? 8;
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
+  if (!channels) throw new Error(`不支持的 colorType ${colorType}`);
   const bytesPerSample = bitDepth === 16 ? 2 : 1;
   const stride = w * channels * bytesPerSample;
 

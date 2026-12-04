@@ -27,7 +27,7 @@ export function decodePng(file) {
 
   let pos = 8;
   let width = 0, height = 0, bitDepth = 0, colorType = 0, interlace = 0;
-  let sawIhdr = false;
+  let sawIhdr = false, sawIend = false;
   const idat = [];
 
   while (pos + 8 <= buf.length) {
@@ -48,12 +48,15 @@ export function decodePng(file) {
       // 否则 colorType 2/3 的图会被当成"完全不透明"，像素守卫直接假绿。
       throw new Error('不支持 tRNS（透明色）块');
     } else if (type === 'IEND') {
+      sawIend = true;
       break;
     }
     pos += 12 + len;
   }
 
   if (!sawIhdr) throw new Error('PNG 缺少 IHDR 块（文件不完整或不是 PNG）');
+  if (!sawIend) throw new Error('PNG 缺少 IEND 块（文件被截断）');
+  if (!(width > 0 && height > 0)) throw new Error(`PNG 尺寸非法：${width}×${height}`);
   if (bitDepth !== 8) throw new Error(`不支持的位深 ${bitDepth}（只支持 8）`);
   if (interlace !== 0) throw new Error('不支持隔行 PNG');
   const channels = { 0: 1, 2: 3, 4: 2, 6: 4 }[colorType];
@@ -183,11 +186,18 @@ export function shapeStats(img) {
 
   const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
   let minRow = Infinity, minCol = Infinity;
+  let maxRow = -Infinity, maxCol = -Infinity;
   for (let x = 0; x < w; x++) {
-    if (alphaAt(img, x, cy) >= 128) minRow = Math.min(minRow, luminance(img, x, cy));
+    if (alphaAt(img, x, cy) >= 128) {
+      const l = luminance(img, x, cy);
+      minRow = Math.min(minRow, l); maxRow = Math.max(maxRow, l);
+    }
   }
   for (let y = 0; y < h; y++) {
-    if (alphaAt(img, cx, y) >= 128) minCol = Math.min(minCol, luminance(img, cx, y));
+    if (alphaAt(img, cx, y) >= 128) {
+      const l = luminance(img, cx, y);
+      minCol = Math.min(minCol, l); maxCol = Math.max(maxCol, l);
+    }
   }
 
   return {
@@ -201,6 +211,11 @@ export function shapeStats(img) {
       alphaAt(img, cx, h - 1),
     ],
     minAxisLum: Math.min(minRow, minCol),
+    maxAxisLum: Math.max(maxRow, maxCol),
+    // ⚠️ 用**相对对比**而不是绝对亮度阈值：绝对阈值（比如"最暗像素 < 160"）
+    // 在背景变深时会**静默失效** —— 实测用深玫红实心方块（亮度 105）冒充
+    // 满版图标，绝对阈值版守卫全绿，对比度版判红。
+    axisContrast: Math.max(maxRow, maxCol) - Math.min(minRow, minCol),
     lumCenter: luminance(img, cx, cy),
     lumCorner: luminance(img, 0, 0),
   };

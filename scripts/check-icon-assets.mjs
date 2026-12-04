@@ -208,10 +208,11 @@ check('drawable/ic_launcher_background.xml 不存在（旧的矢量底）',
 
 // ── 形状断言的判定阈值 ─────────────────────────────────────
 // 实测基准（真实产物量出来的，不是估的）：
-//   Android legacy 心形：不透明占比 0.236–0.242，包围盒 0.615–0.625 × 0.531–0.542，
-//                         四条边中点 alpha 全 0，穿心轴的最暗像素 102–120（深玫红描边）
+//   Android legacy 心形：不透明占比 0.236–0.242，包围盒 0.604–0.625 × 0.531–0.542，
+//                         四条边中点 alpha 全 0，穿心轴最暗 102–102（深玫红描边）
 //   PWA any（圆角方块）：不透明占比 0.958，穿心轴最暗 92–93
 //   满版方块 / 启动图：不透明占比 1.0，穿心轴最暗 92
+//   **明暗对比**（最亮 − 最暗）：四种产物都是 151–162 ⇒ 阈值取 30，余量充足
 // 对照组（要能被判红）：
 //   粉色实心圆（业主投诉的那个）：不透明占比 ≈ 0.78 ⇒ 超出心形区间
 //   裸心（用错源）：不透明占比 ≈ 0.24，但 PWA any 要求 ≥ 0.85 ⇒ 红
@@ -221,15 +222,15 @@ const HEART_SHAPE = {
   bboxW: [0.52, 0.70],
   bboxH: [0.45, 0.64],
   edgeMidAllZero: true,
-  maxAxisLum: 160,
+  minAxisContrast: 30,
 };
 const BG_SHAPE = {
   opaqueFracMin: 0.85,
-  maxAxisLum: 160,
+  minAxisContrast: 30,
 };
 const FULLBLEED_SHAPE = {
   opaqueFracMin: 0.97,
-  maxAxisLum: 160,
+  minAxisContrast: 30,
 };
 
 /** 形状断言：把"这是一张心形图"变成可判定的事 */
@@ -263,10 +264,12 @@ function checkShape(label, shape, rule) {
       shape.edgeMid.every(v => v === 0),
       `实际 ${shape.edgeMid.join('/')}`);
   }
-  if (rule.maxAxisLum !== undefined) {
-    check(`${label} 心轴上有深色描边（最暗像素 < ${rule.maxAxisLum}）`,
-      shape.minAxisLum < rule.maxAxisLum,
-      `实际 ${Math.round(shape.minAxisLum)}`);
+  if (rule.minAxisContrast !== undefined) {
+    // 相对对比度（亮部 − 暗部），不是绝对亮度阈值：
+    // 绝对阈值在背景变深时会**静默失效**（深玫红实心方块亮度 105 < 160 ⇒ 旧规则放行）。
+    check(`${label} 心轴上明暗对比 ≥ ${rule.minAxisContrast}（心体 + 深玫红描边都在）`,
+      shape.axisContrast >= rule.minAxisContrast,
+      `实际 ${Math.round(shape.axisContrast)}（最暗 ${Math.round(shape.minAxisLum)} / 最亮 ${Math.round(shape.maxAxisLum)}）`);
   }
 }
 

@@ -99,6 +99,12 @@ function chromeScreenshot(args) {
 function render(svgPath, outPath, size) {
   const tmpSvg = join(tmpdir(), `icon-render-${process.pid}-${size}.svg`);
   writeFileSync(tmpSvg, withSvgSize(readFileSync(svgPath, 'utf8'), size));
+  // ⚠️ **渲染前必须先删掉旧产物**：Chrome 写不出文件时（目录不存在/只读/profile 被锁）
+  // 它 exit 0 而一个字节都没写 —— 而**旧产物还躺在盘上**，恰好满足
+  // assertProduct 的四条（存在 / 非空 / 是 PNG / 尺寸对）⇒ 脚本报"生成成功"，
+  // 磁盘上却是陈旧图标，还会把陈旧产物的 hash 写进自洽的 lock。
+  // 删掉之后，Chrome 没写出来 = 文件不存在 = 立刻报错。
+  rmSync(outPath, { force: true });
   try {
     chromeScreenshot([
       `--window-size=${size},${size}`,
@@ -135,6 +141,7 @@ html,body{margin:0;padding:0;background:${bg};overflow:hidden}
 
   const tmpHtml = join(tmpdir(), `splash-render-${process.pid}-${w}x${h}.html`);
   writeFileSync(tmpHtml, html);
+  rmSync(outPath, { force: true });   // 同 render()：旧产物必须先删，否则"写不出"会伪装成"写好了"
   try {
     chromeScreenshot([
       `--window-size=${w},${h}`,

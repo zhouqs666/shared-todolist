@@ -20,6 +20,7 @@
  * 不连网络、不连数据库、不需要 Chrome（反例全部用现成产物改造）。
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -78,9 +79,28 @@ function assertRed(label, needle) {
   const r = runCheck();
   check(`${label} —— 检查脚本变红`, r.code !== 0, `退出码 ${r.code}（没变红！）`);
   if (r.code !== 0 && needle) {
-    check(`${label} —— 报的是预期的那条`, r.out.includes(needle),
-      `输出里找不到「${needle}」`);
+    // ⚠️ 必须匹配 **✗ 行**，不能只判断"输出里出现过这个词"：
+    //   输出里同时有 OK 行和 ✗ 行，只用 includes 会把**别的产物的 OK 行**当成命中，
+    //   于是"把阈值放宽到形状层失效"这种回归照样判 PASS（复核实测过）。
+    const failing = r.out.split('\n').filter(l => l.includes('✗'));
+    check(`${label} —— 报的是预期的那条`, failing.some(l => l.includes(needle)),
+      `✗ 行里找不到「${needle}」；实际的 ✗ 行：\n    ${failing.slice(0, 4).join('\n    ')}`);
   }
+}
+
+/**
+ * 把沙箱里 lock 文件的某条产物 hash 同步成磁盘现状。
+ *
+ * 为什么需要：lock 会先于形状断言抓到"产物被改过"，
+ * 于是**形状层根本没被测到**。要单独验证形状层，就得先把 lock 对齐，
+ * 让唯一的失败原因就是形状断言。
+ */
+function syncLock(relPath) {
+  const lockPath = join(SANDBOX, 'scripts', 'icon-assets.lock.json');
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  const hash = createHash('sha256').update(readFileSync(join(SANDBOX, relPath))).digest('hex');
+  lock.products[relPath] = hash;
+  writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
 }
 
 /** 把沙箱恢复到"干净"状态：重拷被改过的文件 */
@@ -182,8 +202,9 @@ console.log('\n== 反例 4：把图标换成粉色实心圆==');
     const inside = Math.hypot(dx, dy) <= 21;   // 一个实心圆
     return inside ? [214, 101, 143, 255] : [0, 0, 0, 0];
   }));
-  assertRed('粉色实心圆', '不透明占比');
-  restore(rel);
+  syncLock(rel);   // 让 lock 不再抢戏：失败的唯一原因必须是形状断言
+  assertRed('粉色实心圆', 'mipmap-mdpi/ic_launcher.png 不透明占比');
+  restore(rel, 'scripts/icon-assets.lock.json');
 }
 
 // ── 反例 5：裸心形冒充 PWA any 图标（用错源生成）───────────
@@ -192,8 +213,9 @@ console.log('\n== 反例 5：裸心形冒充 PWA 图标==');
   const rel = 'public/icons/icon-192.png';
   const f = join(SANDBOX, rel);
   cpSync(join(SANDBOX, 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png'), f);
-  assertRed('裸心冒充 PWA 图标', '不透明占比');
-  restore(rel);
+  syncLock(rel);
+  assertRed('裸心冒充 PWA 图标', 'icon-192.png 不透明占比');
+  restore(rel, 'scripts/icon-assets.lock.json');
 }
 
 // ── 反例 6：圆角图冒充 maskable（平台要求满版）──────────────
@@ -202,8 +224,9 @@ console.log('\n== 反例 6：圆角图冒充 maskable==');
   const rel = 'public/icons/icon-maskable-512.png';
   const f = join(SANDBOX, rel);
   cpSync(join(SANDBOX, 'public/icons/icon-512.png'), f);
-  assertRed('圆角图冒充 maskable', '四角不透明');
-  restore(rel);
+  syncLock(rel);
+  assertRed('圆角图冒充 maskable', 'icon-maskable-512.png 四角不透明');
+  restore(rel, 'scripts/icon-assets.lock.json');
 }
 
 // ── 反例 7：注释里的假心形路径（正则误匹配的经典陷阱）──────
@@ -230,12 +253,17 @@ console.log('\n== 反例 7：注释里塞一条假心形路径==');
   restore('scripts/icon-source');
 }
 
-// ── 收尾：沙箱必须恢复成绿的 ───────────────────────────────
-console.log('\n== 收尾：全部反例还原后必须恢复绿==');
-assertGreen('还原后的沙箱');
-
 // ── 汇总 ───────────────────────────────────────────────────
-rmSync(SANDBOX, { recursive: true, force: true });
+// ⚠️ 清理必须放在 finally 里：中途抛错时，临时沙箱（1.6 MB）会留在 os.tmpdir() 里
+// 越积越多（复核实测过）。
+try {
+  // ── 收尾：沙箱必须恢复成绿的 ───────────────────────────────
+  console.log('\n== 收尾：全部反例还原后必须恢复绿==');
+  assertGreen('还原后的沙箱');
+} finally {
+  rmSync(SANDBOX, { recursive: true, force: true });
+}
+
 console.log(`\n${'='.repeat(48)}`);
 if (fail === 0) {
   console.log('✓ 图标守卫反例测试全部通过（每个反例都让检查脚本变红了）');

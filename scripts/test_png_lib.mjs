@@ -123,6 +123,16 @@ console.log('\n== 2. 必须拒绝的输入（fail-closed）==');
   // 只有签名，没有 IHDR
   mustThrow('只有 PNG 签名', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), 'IHDR');}
 
+  // 缺 IEND（尾部被截断）
+  {
+    const full = makePng(8, 8, () => [1, 2, 3, 255]);
+    const noIend = full.subarray(0, full.length - 12);   // 砍掉 IEND chunk
+    mustThrow('缺 IEND 的 PNG', noIend, 'IEND');
+  }
+
+  // 尺寸非法（0×0）
+  mustThrow('0×0 的 PNG', makePng(0, 0, () => [0]), '尺寸非法');
+
 // ── 3. 仓库里的真实产物能被解码 ────────────────────────────
 console.log('\n== 3. 仓库里的真实产物==');
 {
@@ -133,7 +143,9 @@ console.log('\n== 3. 仓库里的真实产物==');
     check('真实图标：中心 alpha = 255', alphaSamples(img).center === 255);
     check('真实图标：不透明占比在 0.16–0.38 之间', s.opaqueFrac > 0.16 && s.opaqueFrac < 0.38,
       `实际 ${s.opaqueFrac.toFixed(3)}`);
-    check('真实图标：心轴上有深色描边（<160）', s.minAxisLum < 160, `实际 ${Math.round(s.minAxisLum)}`);
+    check('真实图标：心轴上明暗对比 ≥ 30（心体 + 深玫红描边都在）',
+      s.axisContrast >= 30,
+      `实际 ${Math.round(s.axisContrast)}（最暗 ${Math.round(s.minAxisLum)} / 最亮 ${Math.round(s.maxAxisLum)}）`);
   }
 }
 
