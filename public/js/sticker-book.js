@@ -23,6 +23,8 @@
  *   - 打开图鉴时快照当前已看集合 → 未在快照中的贴纸显示"新"角标
  *   - 关闭图鉴时只把**当前激活册**的 key 标记已看 → 红点消失
  *     （多册时不会误清别册的新贴纸；单册期与全量标记等价）
+ *     ⚠️ 成就骨架（2026-12-04）起：**只有「收集图鉴」视图下关闭才标记已看**；
+ *     成就视图下关闭不标记、不清红点（用户没看图鉴，红点不能被清掉）
  *   - 对方解锁新贴纸 → 新 key 不在已看集合 → 红点又亮（任一册有未看即亮）
  *   - 【批次 3，D7-②】红点信号并入「对方开出的隐藏款待查看队列」
  *     （rarity_seen=false 且非本人创建，setPendingReveals/addPendingReveal）：
@@ -48,6 +50,8 @@ import { setStickers } from './state.js';
 import * as revealCard from './reveal-card.js';
 // TEMPORARY 2026-11-26：全息层诊断（图鉴标题长按 1.5s），真机确认后删除
 import { initHoloDiag } from './holo-diag.js';
+// 成就（骨架，2026-12-04）：只提供占位视图的渲染；视图切换状态留在本模块（见文件头「成就视图」）
+import { renderAchievementsView, ACHIEVEMENTS_VIEW_ID } from './achievements.js';
 
 const TOTAL_STICKERS = STICKERS_PER_RARITY * 3; // 每册 12 张
 // 图鉴展示顺序：rare → epic → legendary（由低到高）
@@ -55,6 +59,11 @@ const RARITY_ORDER = ['rare', 'epic', 'legendary'];
 
 // 当前激活册（多册书架的选中态；批次 2 只注册 v1，恒为其值）
 let activeSeries = BASE_SERIES;
+
+// 当前视图（成就骨架，2026-12-04）：'book' = 收集图鉴（默认）｜'achievements' = 成就占位视图
+const VIEW_BOOK = 'book';
+const VIEW_ACHIEVEMENTS = 'achievements';
+let activeView = VIEW_BOOK;
 
 // localStorage key：存已看过的 stickerKey 集合（JSON 数组；前缀天然区分各册）
 const SEEN_KEY = 'seenStickerKeys';
@@ -222,9 +231,9 @@ function buildFullBook(series = BASE_SERIES) {
  * 样式（.sticker-book-tabs）随批次 3 tab 实际上线一起补。
  */
 function renderBookTabs() {
-  const panel = document.querySelector('#stickerModal .sticker-modal__panel');
-  const header = panel ? panel.querySelector('.sticker-modal__header') : null;
-  if (!panel || !header) return;
+  // 册 tab 插在**图鉴视图容器**首位（不是弹层面板）：成就视图激活时整块隐藏，册 tab 不会露出来
+  const bookView = document.getElementById('stickerBookView');
+  if (!bookView) return;
   let tabsEl = document.getElementById('stickerBookTabs');
   const seriesIds = getSeriesIds();
   if (seriesIds.length <= 1) {
@@ -236,7 +245,7 @@ function renderBookTabs() {
     tabsEl.id = 'stickerBookTabs';
     tabsEl.className = 'sticker-book-tabs';
     tabsEl.setAttribute('role', 'tablist');
-    header.after(tabsEl);
+    bookView.prepend(tabsEl);
   }
   tabsEl.innerHTML = '';
   for (const id of seriesIds) {
@@ -565,6 +574,41 @@ function pickDefaultSeries() {
 }
 
 /**
+ * 切换弹层视图：「收集图鉴」/「成就」（成就骨架，2026-12-04）。
+ * 幂等：同视图重复调用只是重复写同一份 DOM 状态。
+ * 副作用只有可见性与无障碍状态 —— **不拉数据、不重绘图鉴（不重放入场动画）、不动已看集合与红点**。
+ * @param {'book'|'achievements'} view
+ */
+function setView(view) {
+  const isAch = view === VIEW_ACHIEVEMENTS;
+  activeView = isAch ? VIEW_ACHIEVEMENTS : VIEW_BOOK;
+
+  const modal = document.getElementById('stickerModal');
+  const panel = modal ? modal.querySelector('.sticker-modal__panel') : null;
+  const bookView = document.getElementById('stickerBookView');
+  const achView = document.getElementById(ACHIEVEMENTS_VIEW_ID);
+  const tabBook = document.getElementById('stickerTabBook');
+  const tabAch = document.getElementById('stickerTabAchievements');
+
+  if (bookView) bookView.hidden = isAch;
+  if (achView) {
+    achView.hidden = !isAch;
+    if (isAch) renderAchievementsView(achView);
+  }
+  if (panel) panel.classList.toggle('sticker-modal__panel--achievements', isAch);
+  if (tabBook) {
+    tabBook.classList.toggle('sticker-modal__tab--active', !isAch);
+    tabBook.setAttribute('aria-selected', String(!isAch));
+  }
+  if (tabAch) {
+    tabAch.classList.toggle('sticker-modal__tab--active', isAch);
+    tabAch.setAttribute('aria-selected', String(isAch));
+  }
+  // 弹层的无障碍名称跟着视图走：成就视图下还叫「收集图鉴」会误导读屏用户
+  if (modal) modal.setAttribute('aria-label', isAch ? '成就' : '收集图鉴');
+}
+
+/**
  * 打开图鉴弹层。
  * 每次打开都主动从数据库拉取最新 stickers（不依赖 Realtime 是否生效），
  * 拉完再渲染——保证打开图鉴总能看到最新解锁的贴纸。
@@ -578,6 +622,8 @@ async function openStickerBook() {
   // 默认翻开待庆祝 / 正在收集的那本（多册书架，见 pickDefaultSeries）
   activeSeries = pickDefaultSeries();
   syncCelebratedFlag();
+  // 每次打开都默认「收集图鉴」视图（成就骨架不改变既有打开行为）
+  setView(VIEW_BOOK);
   // 先显示弹层（渲染期间用户能看到加载态）
   modal.classList.remove('hidden');
   // 锁背景滚动（与其他弹层一致）
@@ -593,21 +639,30 @@ async function openStickerBook() {
   renderStickerBook({ animate: true });
 }
 
-/** 关闭图鉴弹层。此刻才把**当前激活册**的贴纸标记为已看 → 清红点。 */
+/**
+ * 关闭图鉴弹层。此刻才把**当前激活册**的贴纸标记为已看 → 清红点。
+ * ⚠️ 成就骨架（2026-12-04）起的口径：**只有「收集图鉴」视图下关闭才算"看过图鉴"**。
+ * 成就视图下关闭不标记已看、不清红点 —— 否则用户根本没看图鉴，红点却被清掉。
+ * 关闭后视图回到默认的「收集图鉴」，下次打开行为与改动前一致。
+ */
 export function closeStickerBook() {
   const modal = document.getElementById('stickerModal');
   if (!modal || modal.classList.contains('hidden')) return;
+  const wasBookView = activeView === VIEW_BOOK;
   modal.classList.add('hidden');
   hideFlavorCard();
   document.body.style.overflow = '';
-  // 按册隔离：只标记当前激活册的 key（多册时不误清别册的新贴纸；
-  // 现有贴纸 key 均无前缀、都属于 v1，单册期与全量标记等价）
-  markKeysSeen(
-    getStickers()
-      .filter((s) => (parseStickerKey(s.stickerKey) || {}).series === activeSeries)
-      .map((s) => s.stickerKey)
-  );
+  if (wasBookView) {
+    // 按册隔离：只标记当前激活册的 key（多册时不误清别册的新贴纸；
+    // 现有贴纸 key 均无前缀、都属于 v1，单册期与全量标记等价）
+    markKeysSeen(
+      getStickers()
+        .filter((s) => (parseStickerKey(s.stickerKey) || {}).series === activeSeries)
+        .map((s) => s.stickerKey)
+    );
+  }
   updateBadge();
+  setView(VIEW_BOOK);
 }
 
 /**
@@ -648,6 +703,12 @@ export function initStickerBook(opts = {}) {
     // D7-②：有待查看揭晓时先弹通知卡再进书架（handleEntryTap 分派）
     entryBtn.addEventListener('click', handleEntryTap);
   }
+  // 视图切换（成就骨架，2026-12-04）：「收集图鉴」/「成就」并排；点非激活项才切，重复点激活项无副作用
+  const tabBook = document.getElementById('stickerTabBook');
+  const tabAch = document.getElementById('stickerTabAchievements');
+  if (tabBook) tabBook.addEventListener('click', () => { if (activeView !== VIEW_BOOK) setView(VIEW_BOOK); });
+  if (tabAch) tabAch.addEventListener('click', () => { if (activeView !== VIEW_ACHIEVEMENTS) setView(VIEW_ACHIEVEMENTS); });
+  setView(VIEW_BOOK); // 与静态 HTML 的初始态对齐（幂等）
   const closeBtn = document.getElementById('stickerModalClose');
   if (closeBtn) closeBtn.addEventListener('click', closeStickerBook);
   // 点击遮罩（弹层背景）关闭
