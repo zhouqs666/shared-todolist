@@ -174,7 +174,7 @@ node scripts/release.mjs <版本号> --notes "<说明>"
 node scripts/release-apk.mjs <版本号> [--notes "..."]
 ```
 自动：**cap sync** → 注入 assets 版本 meta → gradle 打包 → 校验包内 meta + 签名 → 写 `app_native_versions`
-表 → 上传 APK → （本地跑时）覆盖 `~/Desktop/有爱.apk`。
+表 → 上传 APK → （本地跑时）**自动**留档到 `~/Desktop/有爱.apk`（并比对 SHA-256；CI 无桌面目录 ⇒ 跳过）。
 
 CD：GitHub Actions → `CD · APK 发布（原生壳）` → 先 `dry_run=true` 看预演报告（**真构建**，产物可从 run
 里下载安装验证）→ 确认后 `dry_run=false` + `confirm=<版本号>` → `production` 环境点 Approve。
@@ -209,6 +209,10 @@ SHA-256 是 APK 通道独有的关键项：`apk-update.js` 在唤起系统安装
 
 ⚠️ **CI 发布不覆盖 `~/Desktop/有爱.apk`**（runner 没有你的桌面）。需要桌面留档时从 run 的 artifact 下载，
 或本地跑一次。
+⚠️ **2026-12-05 实测**：这条留档**原来脚本根本没做**（而 runbook 却写着"本地跑时覆盖"）⇒
+发完 2.8.5，桌面上还是 2.8.4 的包 —— 而用户装的正是桌面上那个文件。
+⇒ 现在发布成功后会自动拷贝并**比对 SHA-256**（不一致直接报错退出），
+并由 `scripts/test_release_guards.mjs` 机器判定（拷了没有、比对了没有、顺序对不对）。
 
 ## APK 自更新机制（App 内提示升级，与"打 APK"区分）
 

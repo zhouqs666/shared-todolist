@@ -98,6 +98,28 @@ console.log('\n== 4. 改写能命中真代码行 ==');
     rewritten.includes("正则 `/const SUPABASE_URL = '[^']*';/`"));
 }
 
+console.log('\n== 5. 发布成功后必须把**刚发布的那份**留档到桌面 ==');
+{
+  // 2026-12-05 实测：release-apk.mjs 原来**不**拷桌面，而 runbook 写着"本地跑时覆盖
+  // ~/Desktop/有爱.apk" ⇒ 发完 2.8.5，桌面上还是 2.8.4 —— 用户装的就是那个旧文件。
+  // ⇒ 这条把"桌面留档"钉成机器判定：拷贝 + SHA-256 比对，两样都得在。
+  const code = readFileSync(join(ROOT, 'scripts', 'release-apk.mjs'), 'utf8');
+  check('release-apk.mjs 有桌面留档这一步',
+    code.includes("'有爱.apk'") && code.includes("'Desktop'"),
+    '找不到 ~/Desktop/有爱.apk 的拷贝');
+  check('桌面留档后必须比对 SHA-256（不一致就报错退出）',
+    code.includes('copied !== sha256'),
+    '没看到 SHA-256 比对');
+  check('桌面留档发生在**上传与写表之后**（不许在发布失败时覆盖桌面）',
+    code.indexOf('桌面留档') > code.indexOf('写入 app_native_versions 表'),
+    '顺序不对：留档早于写表');
+  // runbook 曾经写着"本地跑时覆盖 ~/Desktop/有爱.apk"，而脚本根本不拷 ⇒ 文档说谎
+  const runbook = readFileSync(join(ROOT, 'docs', 'release-runbook.md'), 'utf8');
+  check('runbook 对桌面留档的描述与脚本一致（不再声称脚本会拷）',
+    !runbook.includes('（本地跑时）覆盖 `~/Desktop/有爱.apk`'),
+    'runbook 仍写着"本地跑时覆盖桌面 APK"，但脚本在这次改动前根本不拷');
+}
+
 console.log(`\n${'='.repeat(48)}`);
 if (fail === 0) {
   console.log(`✓ 发布链路库指向正则一致性检查通过（${pass} 项）`);
