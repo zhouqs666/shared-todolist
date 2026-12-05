@@ -218,5 +218,35 @@ export function shapeStats(img) {
     axisContrast: Math.max(maxRow, maxCol) - Math.min(minRow, minCol),
     lumCenter: luminance(img, cx, cy),
     lumCorner: luminance(img, 0, 0),
+    // 可见墨迹到画布中心的**最远半径**（按短边归一化）。
+    //
+    // 为什么需要它（2026-12-05 第四版图标引入）：
+    //   自适应图标的**安全圆**（直径 66dp / 画布 108dp）是硬约束 —— 超出就会被
+    //   启动器的圆形遮罩裁掉。之前没有这项指标，心形画大一点也测不出来
+    //   （实测：手绘的心最远半径 34.1dp > 33dp ⇒ 会被裁掉一截，肉眼很难发现）。
+    //   ⇒ 这项指标把"心有没有超出安全圆"变成机器判定。
+    maxRadiusFrac: maxRadiusFrac(img),
   };
+}
+
+/**
+ * 可见像素（alpha ≥ 16）到画布中心的最大距离，按短边归一化。
+ *
+ * 归一化后：自适应前景（108dp 画布）的 33dp 安全半径 = 33/108 ≈ 0.3056。
+ */
+export function maxRadiusFrac(img) {
+  const w = img.width;
+  const h = img.height;
+  const cx = (w - 1) / 2;
+  const cy = (h - 1) / 2;
+  let maxR = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (alphaAt(img, x, y) >= 16) {
+        const r = Math.hypot(x - cx, y - cy);
+        if (r > maxR) maxR = r;
+      }
+    }
+  }
+  return maxR / Math.min(w, h);
 }

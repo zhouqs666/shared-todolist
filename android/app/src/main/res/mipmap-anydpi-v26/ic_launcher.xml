@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标（Android 8.0+）—— 2026-12-05 恢复
+
+     为什么恢复它：桌面图标上那层**白色圆圈不是我们画的**，是 Android 8.0+ 给
+     「传统图标(legacy)」自动套的固定白底。2026-12-04 那版把 adaptive 图标整个删掉，
+     结果退回 legacy ⇒ 白圈出现（业主反馈"做错了，我要的是一个桃心，不要外层"）。
+
+     ⇒ 恢复 adaptive，并把**背景层做成全透明**：启动器只裁形状、不加底色，
+       桌面上就只剩前景里那颗心（壁纸直接透出来）。
+
+     ⚠️ 背景层千万别改回有颜色的 —— 那一层正是"外圈"的来源。
+        check-icon-assets.mjs 会机器判定这里必须是透明。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/transparent" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

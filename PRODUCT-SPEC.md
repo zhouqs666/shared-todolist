@@ -582,8 +582,8 @@
 | 项 | 规格 |
 |----|------|
 | 安装 | `manifest.webmanifest`，`display: standalone`，竖屏，192/512 + maskable 图标，主题色 `#ffe4e6` → 可添加到手机主屏 |
-| App 图标 | **只要桃心、不要外层圆形**（2026-12-04 第三版，业主看到 2.8.2 的「粉色圆底 + 心」后拍板改）。Android 桌面图标 = **透明底心形**：不透明奶白心体（alpha 恒 255）+ 半透明白玻璃层 + 内圈斜面阴影 + 斜向高光带 + 深玫红描边 16px（浅色壁纸上靠它立住）+ 外圈白色柔光（深色壁纸上自带轮廓）。**已删除全部 Android 自适应图标**（adaptive 前景/背景层就是那层粉色圆底的来源）。PWA / apple-touch / maskable 三处按平台硬要求保留不透明底（圆角方块 / 满版方形）；浏览器标签页用简化版（粉底 + 实心奶白心，16–32px 下描边与高光全是噪点）。源在 `scripts/icon-source/*.svg`（4 个变体），`node scripts/generate-icon-assets.mjs` 派生 32 个产物（31 个 PNG + favicon.svg：Android legacy 各密度 ×2、PWA icon-192/512 + maskable-512、apple-touch-icon、启动图全套 17 变体）；`node scripts/check-icon-assets.mjs` 做**像素级 + 形状 + lock** 三层校验（四角 alpha=0 + 中心 alpha=255 + 不透明占比/包围盒/边中点/心轴最暗像素 + 源与产物的 sha256 lock）；反例已固化成用例进 CI（`scripts/test_icon_guards.mjs` + `scripts/test_png_lib.mjs`）——判据是"把产物搞坏之后它真的会红吗"，不是"检查脚本全绿"。⚠️ 换图标必须同时 bump `public/sw.js` 的 `VERSION`，否则浏览器从 SW 缓存返回旧图 |
-| Service Worker | 版本 `v37`，缓存名 `todo-shell-v37`（真相在 `public/sw.js` 的 `VERSION` 常量，**换静态资源（图标/字体/样式）必须 bump 它**，否则浏览器从旧缓存返回旧文件） |
+| App 图标 | **只要桃心、不要外层圆形**（2026-12-05 第四版）。Android 桌面图标 = **自适应图标 + 背景层全透明**：前景 = 柔光 3D 玫瑰粉心（单一光源球体渐变 #ff9ec2→#c03068，**无描边、无白色柔光、无玻璃态**）+ 两层柔影（宽的空气感 + 紧的接地感）；背景层 `@android:color/transparent` ⇒ 启动器只裁形状、不加底色，桌面壁纸直接透出来。⚠️ **那层白圈不是我们画的**，是 Android 8.0+ 给「传统图标(legacy)」自动套的固定白底 —— 2026-12-04 那版把 adaptive 整个删掉反而触发了它；**唯一解是恢复 adaptive + 背景层全透明**，守卫脚本会机器判定。**几何硬约束**：前景画布 108dp，启动器只显示中间 72dp、安全圆直径 66dp ⇒ 心最远墨迹必须 ≤ 33dp（实测 29.6dp）。PWA / apple-touch / maskable 三处按平台硬要求保留不透明底（圆角方块粉底 + 奶白实心心 / 满版方形）；浏览器标签页用简化版（粉底 + 实心奶白心，16–32px 下渐变与影子全是噪点）。源在 `scripts/icon-source/*.svg`（4 个变体），`node scripts/generate-icon-assets.mjs` 派生 **37 个产物**（36 个 PNG + favicon.svg：Android **自适应前景**各密度 + legacy 各密度 ×2、PWA icon-192/512 + maskable-512、apple-touch-icon、启动图全套 17 变体）；`node scripts/check-icon-assets.mjs` 做**像素级 + 形状 + 安全圆 + lock** 四层校验（四角 alpha=0 + 中心 alpha=255 + 不透明占比/包围盒/边中点/心轴最暗像素 + 最远墨迹 ≤ 33dp + 源与产物的 sha256 lock + adaptive 背景层必须透明）；反例已固化成用例进 CI（`scripts/test_icon_guards.mjs` 13 个反例 + `scripts/test_png_lib.mjs`）——判据是"把产物搞坏之后它真的会红吗"，不是"检查脚本全绿"。⚠️ 换图标必须同时 bump `public/sw.js` 的 `VERSION`，否则浏览器从 SW 缓存返回旧图 |
+| Service Worker | 版本 `v38`，缓存名 `todo-shell-v38`（真相在 `public/sw.js` 的 `VERSION` 常量，**换静态资源（图标/字体/样式）必须 bump 它**，否则浏览器从旧缓存返回旧文件） |
 | 缓存策略 | 原生环境（localhost https）**完全 bypass 不缓存**；浏览器端：导航 network-first 回退缓存、静态资源 cache-first、跨域（Supabase）全走网络 |
 | 离线能力 | 浏览器 PWA 可离线打开 app shell，但**数据仍需联网** |
 
@@ -620,7 +620,7 @@
 ⚠️ **原生侧未收口（需通道 B + 真机核对，本批刻意不动）**：`capacitor.config.json` 的原生开屏底色 `#ffe4e6`、
 spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 `drawable/splash.png` 覆盖。这些值已登记进 `test_sakura_colors.mjs` 的 `NATIVE_ALLOWLIST`（可见但未改）。
-（曾列在本文的"自适应图标底色 `#be123c`"已随 2026-12-04 删除自适应图标一并作废，见 §5.16。）
+（曾列在本文的"自适应图标底色 `#be123c`"已作废：2026-12-04 删除自适应图标导致桌面图标被套上系统白圈，2026-12-05 恢复自适应图标并把**背景层改成全透明**，见 §5.16。）
 
 ### 5.19 反馈提示（Toast）的几何与材质（2026-09-18 实测修复）`F-19` ✅
 
