@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 圆形变体：与 ic_launcher.xml 内容相同（背景层全透明）。
-     启动器请求圆形图标时用它；因为背景透明，圆/方两种取景的观感一致。 -->
+<!-- 自适应图标（Android 8.0+）—— 2026-12-05 第五版
+
+     为什么背景层是**不透明**的粉底（而不是透明）：
+       Android 8.0 的 AdaptiveIconDrawable.draw() 会**先把整块画布 drawColor(Color.BLACK)
+       铺成不透明黑**，再画背景层与前景层。背景层写"透明色"= 在黑底上画透明色
+       = 什么都没画 ⇒ **黑底原样露出**，被启动器遮罩裁成图标形状
+       ⇒ 真机上就是一个纯黑圆盘（业主 12-05 11:09 / 13:58 两张截图实证）。
+       ⇒ 结论：**自适应图标的背景层在原理上不可能是透明的**，要"无底"只能放弃自适应图标
+         （退回 legacy 路径又会被平台套一层白色圆形底衬 —— 12-04 实证）。
+       ⇒ 所以桌面图标的设计从「透明底 + 一颗心」改成「**不透明粉底 + 奶白字标 love**」。
+
+     背景层 = 满幅粉底（ic_launcher_background.png），前景层 = 奶白手写字标（ic_launcher_foreground.png）。
+     ⚠️ 背景层**绝不能改回透明色** —— check-icon-assets.mjs 会机器判定（透明 ⇒ 红）。 -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@android:color/transparent" />
-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <background android:drawable="@mipmap/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
 </adaptive-icon>

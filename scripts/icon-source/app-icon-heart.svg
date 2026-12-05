@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <!-- 图标源（透明底心形）—— 2026-12-05 第四版，**第五版起只用于启动图**
+       （桌面自适应前景已改成「love」字标，见 app-icon.svg）
+       业主选定：「精修② 柔光 3D · 玫瑰粉」（现代几何心 + 单一光源 + 双层柔影）。
+
+       这一版解决的**根因**（2026-12-04 复盘）：
+         桌面图标上的**白色圆圈不是我们画的** —— 那是 Android 8.0+ 给「传统图标(legacy)」
+         自动套的固定白底。上一版把 adaptive 图标整个删掉 ⇒ 退回 legacy ⇒ 白圈出现。
+         ⇒ 恢复自适应图标是必须的；但**背景层不能透明**（见下）——
+           Android 8.0 的 AdaptiveIconDrawable.draw() 会先 drawColor(BLACK) 把整块画布铺成
+           不透明黑，再画背景层 ⇒ 背景层写"透明色"= 在黑底上画透明 = 什么都没画
+           ⇒ 黑底原样露出（12-05 真机实证：纯黑圆盘）。
+         ⇒ **第五版的桌面图标 = 不透明粉底 + 奶白字标**（底色由 App 自己给），
+           这个透明底心形只留作**启动图**用。
+
+       坐标系 = **自适应前景的真实坐标系**：画布 108dp，启动器只显示中间 72dp，
+       安全圆直径 66dp（半径 33dp）——心与影都必须落在里面，否则被圆形遮罩裁掉。
+       ⇒ 心最远墨迹 29.5dp（半径），留 3.5dp 余量。
+
+       坐标：中心 (54,54)；心形路径取自「现代几何心」，缩放 0.785150 后最远半径 29.5。
+       造型语言（业主 2026-12-04 明确排除的都没了）：
+         · 无白色柔光外圈  · 无深玫红描边  · 无玻璃拟态反光层  · 无半透明玻璃心
+       只保留：实心心体（单一光源的柔和球体渐变）+ 两层柔影（宽的空气感 + 紧的接地感）。
+       影子是「让心浮在壁纸上」的关键：没有它，透明底的心看起来像贴纸而不是图标。 -->
+  <defs>
+    <!-- 心形本体（四个源文件共用同一条路径） -->
+    <path id="heart" d="M54 86 C54 86, 21 64, 21 45 C21 30, 31 21, 43 21 C48.5 21, 52.5 25, 54 31 C55.5 25, 59.5 21, 65 21 C77 21, 87 30, 87 45 C87 64, 54 86, 54 86 Z"/>
+
+    <!-- 柔光 3D 心体：单一光源（左上 32%/23%），右下自然转深 -->
+    <radialGradient id="clay" cx="32%" cy="23%" r="84%">
+      <stop offset="0%" stop-color="#ff9ec2"/>
+      <stop offset="46%" stop-color="#f4699a"/>
+      <stop offset="82%" stop-color="#dd4278"/>
+      <stop offset="100%" stop-color="#c03068"/>
+    </radialGradient>
+
+    <!-- 两层柔影：宽的=空气感，紧的=接地感 -->
+    <filter id="shSoft" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur stdDeviation="2.8"/>
+    </filter>
+    <filter id="shTight" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur stdDeviation="1.0"/>
+    </filter>
+  </defs>
+
+  <g transform="translate(54 54) scale(0.785150) translate(-54 -54)">
+    <!-- 宽柔影：离开壁纸一点点 -->
+    <use href="#heart" fill="#000000" opacity="0.16" transform="translate(0.5 2.9)" filter="url(#shSoft)"/>
+    <!-- 紧柔影：贴住心底，避免"浮在半空" -->
+    <use href="#heart" fill="#000000" opacity="0.17" transform="translate(0.2 1.3)" filter="url(#shTight)"/>
+
+    <!-- 心体（三个主源里这块逐字相同，由 check-icon-assets.mjs 机器判定） -->
+    <g id="heartFill">
+      <use href="#heart" fill="url(#clay)"/>
+    </g>
+  </g>
+</svg>

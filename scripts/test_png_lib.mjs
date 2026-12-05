@@ -18,7 +18,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { alphaAt, alphaSamples, decodePng, shapeStats } from './_lib-png.mjs';
+import { alphaAt, alphaSamples, decodePng, inkComponents, shapeStats } from './_lib-png.mjs';
 import { makePng } from './_lib-png-build.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -136,16 +136,30 @@ console.log('\n== 2. 必须拒绝的输入（fail-closed）==');
 // ── 3. 仓库里的真实产物能被解码 ────────────────────────────
 console.log('\n== 3. 仓库里的真实产物==');
 {
+  // legacy 图标（2026-12-05 第五版起 = 背景+前景**合成**的满幅不透明位图）
   const real = join(ROOT, 'android', 'app', 'src', 'main', 'res', 'mipmap-xxxhdpi', 'ic_launcher.png');
   const img = mustDecode('真实的 Android 图标', readFileSync(real));
   if (img) {
     const s = shapeStats(img);
     check('真实图标：中心 alpha = 255', alphaSamples(img).center === 255);
-    check('真实图标：不透明占比在 0.16–0.38 之间', s.opaqueFrac > 0.16 && s.opaqueFrac < 0.38,
+    check('真实图标：满幅不透明（不透明占比 ≥ 0.97）', s.opaqueFrac >= 0.97,
       `实际 ${s.opaqueFrac.toFixed(3)}`);
-    check('真实图标：心轴上明暗对比 ≥ 30（心体 + 深玫红描边都在）',
-      s.axisContrast >= 30,
+    check('真实图标：轴上明暗对比 ≥ 90（粉底 + 奶白字标都在）',
+      s.axisContrast >= 90,
       `实际 ${Math.round(s.axisContrast)}（最暗 ${Math.round(s.minAxisLum)} / 最亮 ${Math.round(s.maxAxisLum)}）`);
+  }
+
+  // 自适应前景（奶白手写字标）—— 第五版起桌面图标真正用的是这一张
+  const fg = join(ROOT, 'android', 'app', 'src', 'main', 'res', 'mipmap-xxxhdpi', 'ic_launcher_foreground.png');
+  const fgImg = mustDecode('真实的 Android 自适应前景', readFileSync(fg));
+  if (fgImg) {
+    const s = shapeStats(fgImg);
+    check('真实前景：四角透明（透明底）', alphaSamples(fgImg).corners.every(v => v === 0),
+      `实际 ${alphaSamples(fgImg).corners.join('/')}`);
+    check('真实前景：墨迹够亮（奶白，轴上最暗 ≥ 200）', s.minAxisLum >= 200,
+      `实际 ${Math.round(s.minAxisLum)}`);
+    check('真实前景：四个独立字形（连通块 ≥ 3）', inkComponents(fgImg) >= 3,
+      `实际 ${inkComponents(fgImg)} 个连通块`);
   }
 }
 

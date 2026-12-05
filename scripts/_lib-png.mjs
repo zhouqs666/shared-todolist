@@ -171,15 +171,23 @@ export function luminance(img, x, y) {
 export function shapeStats(img) {
   const w = img.width, h = img.height;
   let opaque = 0, minX = w, maxX = -1, minY = h, maxY = -1;
+  let minAlpha = 255;
+  // 平均色 + 亮像素占比（第五版引入：判定"背景层是粉底还是黑底"、"字标画上去了没有"）
+  let sumR = 0, sumG = 0, sumB = 0, bright = 0;
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      if (alphaAt(img, x, y) >= 128) {
+      const a = alphaAt(img, x, y);
+      if (a < minAlpha) minAlpha = a;
+      if (a >= 128) {
         opaque++;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
+        const [r, g, b] = rgbAt(img, x, y);
+        sumR += r; sumG += g; sumB += b;
+        if (0.299 * r + 0.587 * g + 0.114 * b >= 200) bright++;
       }
     }
   }
@@ -200,22 +208,43 @@ export function shapeStats(img) {
     }
   }
 
+  // ⚠️ **fail-closed**：中心行/中心列上**一条墨迹都没有**时，min/max 是 Infinity
+  //   （`Math.min(Infinity, Infinity)`）—— 那会让"墨迹够亮 ≥ 200"这类断言**恒真**。
+  //   ⇒ 这时按"最暗 0 / 最亮 0"处理（= 没有任何可判定的墨迹 ⇒ 让断言去红）。
+  const axisMin = Math.min(minRow, minCol);
+  const axisMax = Math.max(maxRow, maxCol);
+  const hasAxisInk = Number.isFinite(axisMin);
+
   return {
     opaqueFrac: opaque / (w * h),
+    // 全图最小 alpha —— 用来判定"是不是**真的**满幅不透明"：
+    // opaqueFrac 用 alpha≥128 计数，整体 alpha=200 的图会被算成"不透明"（假绿）。
+    minAlpha,
+    // 不透明像素的**平均色**（判定"这是不是粉底"：黑底 (0,0,0) / 灰底 / 白底都会在这里露馅）
+    meanRGB: {
+      r: opaque ? Math.round(sumR / opaque) : 0,
+      g: opaque ? Math.round(sumG / opaque) : 0,
+      b: opaque ? Math.round(sumB / opaque) : 0,
+    },
+    // **亮像素占比**（亮度 ≥ 200 的不透明像素）：奶白字标 ≈ 0.029（自适应前景）/
+    // ≈ 0.065（legacy 合成图，字标被放大）；纯粉底 ≈ 0；一个大白环 ≫ 0.2
+    brightFrac: bright / (w * h),
     bboxW: maxX < 0 ? 0 : (maxX - minX + 1) / w,
     bboxH: maxY < 0 ? 0 : (maxY - minY + 1) / h,
+    // 包围盒的**位置**（字标要居中 ⇒ 需要位置，光有宽高判不了）
+    bboxMinX: minX, bboxMaxX: maxX, bboxMinY: minY, bboxMaxY: maxY,
     edgeMid: [
       alphaAt(img, cx, 0),
       alphaAt(img, 0, cy),
       alphaAt(img, w - 1, cy),
       alphaAt(img, cx, h - 1),
     ],
-    minAxisLum: Math.min(minRow, minCol),
-    maxAxisLum: Math.max(maxRow, maxCol),
+    minAxisLum: hasAxisInk ? axisMin : 0,
+    maxAxisLum: hasAxisInk ? axisMax : 0,
     // ⚠️ 用**相对对比**而不是绝对亮度阈值：绝对阈值（比如"最暗像素 < 160"）
     // 在背景变深时会**静默失效** —— 实测用深玫红实心方块（亮度 105）冒充
     // 满版图标，绝对阈值版守卫全绿，对比度版判红。
-    axisContrast: Math.max(maxRow, maxCol) - Math.min(minRow, minCol),
+    axisContrast: hasAxisInk ? axisMax - axisMin : 0,
     lumCenter: luminance(img, cx, cy),
     lumCorner: luminance(img, 0, 0),
     // 可见墨迹到画布中心的**最远半径**（按短边归一化）。
@@ -250,3 +279,45 @@ export function maxRadiusFrac(img) {
   }
   return maxR / Math.min(w, h);
 }
+
+/**
+ * **墨迹连通块数量**（alpha ≥ minAlpha 的 4 邻域连通分量数）。
+ *
+ * 为什么需要它（2026-12-05 第五版字标引入）：
+ *   "这是一张手写字标"没法用亮度/占比判定 —— 一坨白色实心块也能满足
+ *   "不透明占比够、够亮、在安全圆内"。而**字标天然由几个互不相连的字形组成**
+ *   （l / 心 / v / e），所以：
+ *     · 连通块 ≥ 3 ⇒ 它确实是"几个字形"，不是一坨
+ *     · 连通块 = 1（实心方块/圆块）⇒ 一定判红
+ *   这条把"形状"从"看起来像"变成机器判定。
+ */
+export function inkComponents(img, minAlpha = 128) {
+  const { width: w, height: h } = img;
+  const seen = new Uint8Array(w * h);
+  let count = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (seen[i] || alphaAt(img, x, y) < minAlpha) continue;
+      count++;
+      const stack = [i];
+      seen[i] = 1;
+      while (stack.length) {
+        const k = stack.pop();
+        const kx = k % w;
+        const ky = (k - kx) / w;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = kx + dx;
+          const ny = ky + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const ni = ny * w + nx;
+          if (seen[ni] || alphaAt(img, nx, ny) < minAlpha) continue;
+          seen[ni] = 1;
+          stack.push(ni);
+        }
+      }
+    }
+  }
+  return count;
+}
+
