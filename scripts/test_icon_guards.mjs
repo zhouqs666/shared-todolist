@@ -14,10 +14,13 @@
  *   这五条现在都被守卫挡住。本文件把反例**固化成用例**，
  *   以后谁动了守卫（放宽阈值、删断言、改判定），CI 会立刻红。
  *
- * 2026-12-05 第四版图标新增三个反例（配合"恢复自适应图标 + 背景层全透明"）：
+ * 2026-12-05 第四版图标新增六个反例（配合"恢复自适应图标 + 背景层全透明"）：
  *   ⑧ 自适应图标定义被删掉（退回 legacy ⇒ 桌面图标又套系统白圈）
  *   ⑨ 背景层被改成不透明（"外圈"回来了）
  *   ⑩ 前景的心超出 66dp 安全圆（会被启动器圆形遮罩裁掉一截）
+ *   ⑪ adaptive XML **注释里**塞一条假的透明 background（正则先命中注释 ⇒ 假绿）
+ *   ⑫ 背景层指向"提到过 transparent 但其实不透明"的 drawable（宽松文本匹配 ⇒ 假绿）
+ *   ⑬ adaptive XML 的根标签被写成 <vector>（aapt 照样编译通过，但设备会退回 legacy）
  *
  * 判据不是"输出为空"，而是"**能真的变红**"——与 AGENTS.md 凭据自查同一条纪律。
  *
@@ -318,6 +321,67 @@ console.log('\n== 反例 10：前景的心超出安全圆（加一圈半透明�
     failing.some(l => l.includes('最远墨迹在安全圆内')),
     `实际的 ✗ 行：\n    ${failing.slice(0, 5).join('\n    ')}`);
   restore(rel, 'scripts/icon-assets.lock.json');
+}
+
+// ── 反例 11：adaptive XML 注释里塞一条"假"的透明背景 ────────
+// 不去注释的正则会先命中注释里的假值 ⇒ 守卫假绿（Y-1）。
+console.log('\n== 反例 11：adaptive XML 注释里的假 background==');
+{
+  const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml';
+  const f = join(SANDBOX, rel);
+  const src = readFileSync(f, 'utf8');
+  const FAKE = '<!-- <background android:drawable="@android:color/transparent" /> -->';
+  // ⚠️ **顺序很重要**：先改真实的 background，再插入假注释。
+  //   反过来做的话，第二次 replace 会命中**刚插进去的假注释**里的那段字符串
+  //   ⇒ 假注释被改成不透明、真实背景层仍是透明 ⇒ 守卫当然放行 ⇒ 反例自欺。
+  //   （前提断言就是为这类"反例自身写错"准备的。）
+  const changed = src
+    .replace('    <background android:drawable="@android:color/transparent" />',
+             '    <background android:drawable="@android:color/white" />')
+    .replace('<adaptive-icon', `${FAKE}\n<adaptive-icon`);
+  check('反例 11 的前提：注释与真实背景层都改了',
+    changed !== src && changed.includes(FAKE) && changed.includes('@android:color/white'));
+  writeFileSync(f, changed);
+  assertRed('注释里的假 background', '背景层是全透明');
+  restore(rel);
+}
+
+// ── 反例 12：背景层指向"提到过 transparent 但其实不透明"的 drawable ──
+// 宽松的文本匹配（整体出现一次 transparent 就算透明）会放行它（Y-2）。
+console.log('\n== 反例 12：背景层指向不透明的 drawable（但文件里提到过 transparent）==');
+{
+  const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml';
+  const drawRel = 'android/app/src/main/res/drawable/ic_launcher_bg_probe.xml';
+  const drawFile = join(SANDBOX, drawRel);
+  writeFileSync(drawFile, `<?xml version="1.0" encoding="utf-8"?>
+<!-- 这里提到过 transparent，但这个 shape 其实是不透明的 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#FF0000" />
+</shape>
+`);
+  const f = join(SANDBOX, rel);
+  const src = readFileSync(f, 'utf8');
+  const changed = src.replace('android:drawable="@android:color/transparent"', 'android:drawable="@drawable/ic_launcher_bg_probe"');
+  check('反例 12 的前提：背景层引用真的被改了', changed !== src);
+  writeFileSync(f, changed);
+  assertRed('不透明的背景 drawable', '背景层是全透明');
+  restore(rel);
+  rmSync(drawFile, { force: true });
+}
+
+// ── 反例 13：adaptive XML 的根标签被写成别的 ────────────────
+// aapt 对 `<vector>` 里的 background/foreground 子元素**照样编译通过**（实测 EXIT=0），
+// 但设备上启动器找不到 adaptive 图标 ⇒ 退回 legacy ⇒ 白圈回来（Y-3）。
+console.log('\n== 反例 13：adaptive XML 根标签被改成 <vector>==');
+{
+  const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml';
+  const f = join(SANDBOX, rel);
+  const src = readFileSync(f, 'utf8');
+  const changed = src.replace('<adaptive-icon', '<vector').replace('</adaptive-icon>', '</vector>');
+  check('反例 13 的前提：根标签真的被改了', changed !== src && changed.includes('<vector'));
+  writeFileSync(f, changed);
+  assertRed('根标签不是 adaptive-icon', '根标签是 <adaptive-icon>');
+  restore(rel);
 }
 
 // ── 汇总 ───────────────────────────────────────────────────

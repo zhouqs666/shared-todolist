@@ -235,31 +235,104 @@ console.log('\n== 4. adaptive icon 定义存在，且背景层全透明==');
 //   自动套的固定白底。2026-12-04 那版把 adaptive 定义整个删掉 ⇒ 退回 legacy ⇒ 白圈出现。
 //   ⇒ 唯一能去掉外圈的办法：adaptive 存在 + **背景层全透明**（启动器只裁形状、不加底色）。
 const ADAPTIVE_XML = ['ic_launcher.xml', 'ic_launcher_round.xml'];
+
+/**
+ * 判断一个颜色字面量是不是**全透明**（AA = 00）。
+ *
+ * ⚠️ **fail-closed**：认不出来的一律判"不透明"。
+ *   这条判据守的是"外圈"的来源 —— 宁可误报（红）也不能放过一个不透明底。
+ */
+function isTransparentColor(value) {
+  const v = String(value || '').trim();
+  if (/^transparent$/i.test(v)) return true;
+  if (/^#[0-9a-fA-F]{8}$/.test(v)) return v.slice(1, 3) === '00';  // #AARRGGBB，AA 必须 00
+  return false;   // #RRGGBB / #RGB / 名字 / 渐变 / 认不出来 ⇒ 都不算透明
+}
+
+/**
+ * 解析 `@color/xxx`（本仓库自己的颜色）→ 该颜色的值；找不到返回 null。
+ */
+function resolveLocalColor(name) {
+  const valuesDir = join(RES, 'values');
+  if (!existsSync(valuesDir)) return null;
+  for (const file of readdirSync(valuesDir)) {
+    if (!file.endsWith('.xml')) continue;
+    const body = stripComments(readFileSync(join(valuesDir, file), 'utf8'));
+    const m = body.match(new RegExp(`<color\\s+name="${name}"[^>]*>([^<]*)</color>`));
+    if (m) return m[1].trim();
+  }
+  return null;
+}
+
+/**
+ * 解析 `@drawable/xxx` → 该 drawable 里**每一个** `<solid android:color>` 的值。
+ *
+ * ⚠️ 只认 `<solid>`：渐变/位图/矢量背景的透明度无法用文本判定 ⇒ 一律判"不透明"。
+ * ⚠️ 只要有**一个** solid 不是全透明 ⇒ 整层判不透明（不做"整体出现一次 transparent"那种宽松匹配）。
+ */
+function resolveDrawableColors(name) {
+  const file = join(RES, 'drawable', name + '.xml');
+  if (!existsSync(file)) return null;
+  const body = stripComments(readFileSync(file, 'utf8'));
+  const solids = [...body.matchAll(/<solid[^>]*android:color="([^"]+)"/g)].map(m => m[1]);
+  if (!solids.length) return [];   // 没有 solid ⇒ 无法证明透明 ⇒ 交给调用方判红
+  return solids;
+}
+
 for (const name of ADAPTIVE_XML) {
   const f = join(RES, 'mipmap-anydpi-v26', name);
   if (!existsSync(f)) { check(`mipmap-anydpi-v26/${name} 存在`, false, '文件缺失 —— 退回 legacy ⇒ 桌面图标会套系统白圈'); continue; }
   check(`mipmap-anydpi-v26/${name} 存在`, true);
-  const xml = readFileSync(f, 'utf8');
+
+  // ⚠️ **必须去注释**（2026-12-05 独立审查 Y-1）：XML 注释里放一条假的
+  //    `<background android:drawable="@android:color/transparent" />`，
+  //    而真实 background 指向不透明色 ⇒ 不去注释的正则会先命中注释里的假值 ⇒ **守卫假绿**。
+  //    （同一个坑在 SVG 心形路径上已经踩过一次，见 stripComments 的注释。）
+  const xml = stripComments(readFileSync(f, 'utf8'));
+
+  // 根标签必须是 <adaptive-icon>：写错了 aapt **照样编译通过**（实测 aapt2 compile/link EXIT=0），
+  // 但设备上启动器找不到 adaptive 图标 ⇒ 退回 legacy ⇒ 白圈回来（Y-3）。
+  const rootTag = (xml.match(/<([a-zA-Z][\w.-]*)\b/) || [])[1];
+  check(`${name} 根标签是 <adaptive-icon>`,
+    rootTag === 'adaptive-icon',
+    rootTag ? `实际是 <${rootTag}>` : '找不到根标签');
+
+  // background / foreground 各恰好一个（多一个也会让 aapt 行为变得不可预期）
+  const bgCount = (xml.match(/<background\b/g) || []).length;
+  const fgCount = (xml.match(/<foreground\b/g) || []).length;
+  check(`${name} 恰好一个 <background> 与一个 <foreground>`,
+    bgCount === 1 && fgCount === 1,
+    `background ${bgCount} 个 · foreground ${fgCount} 个`);
+
   const fg = xml.match(/<foreground[^>]*android:drawable="([^"]+)"/);
   check(`${name} 指向自适应前景 @mipmap/ic_launcher_foreground`,
     !!fg && fg[1] === '@mipmap/ic_launcher_foreground',
     fg ? `实际指向 ${fg[1]}` : '没有 <foreground> 元素');
 
-  // 背景层必须透明：要么直接引用框架透明色，要么引用一个只含透明色的 drawable
+  // 背景层必须透明（fail-closed：只放行能**证明**透明的情形）
   const bg = xml.match(/<background[^>]*android:drawable="([^"]+)"/);
   let bgOk = false;
   let bgWhy = '没有 <background> 元素';
   if (bg) {
     const ref = bg[1];
-    if (/^@(?:android:)?color\/transparent$/.test(ref)) { bgOk = true; }
-    else if (/^@drawable\//.test(ref)) {
-      const df = join(RES, ref.replace('@drawable/', 'drawable/') + '.xml');
-      if (existsSync(df)) {
-        const body = readFileSync(df, 'utf8');
-        bgOk = /#00000000|transparent/i.test(body);
-        bgWhy = bgOk ? '' : '引用的 drawable 里没有透明色';
-      } else bgWhy = `引用的 drawable 不存在：${df}`;
-    } else bgWhy = `背景层指向了 ${ref}（不是透明色）`;
+    if (/^@(?:android:)?color\/transparent$/.test(ref)) {
+      bgOk = true;
+    } else if (/^@color\/(.+)$/.test(ref)) {
+      const local = /^color\/transparent$/.test(ref.slice(7)) ? 'transparent' : resolveLocalColor(ref.slice(7));
+      bgOk = local !== null && isTransparentColor(local);
+      bgWhy = local === null ? `引用的颜色 ${ref} 找不到` : `引用的颜色是 ${local}`;
+    } else if (/^@drawable\/(.+)$/.test(ref)) {
+      const solids = resolveDrawableColors(ref.slice(9));
+      if (solids === null) bgWhy = `引用的 drawable 不存在：${ref}`;
+      else if (!solids.length) bgWhy = `引用的 drawable 里没有 <solid>，无法证明透明：${ref}`;
+      else {
+        const bad = solids.filter(v => !isTransparentColor(v));
+        bgOk = bad.length === 0;
+        bgWhy = bad.length ? `drawable 里有不透明色：${bad.join('/')}` : '';
+      }
+    } else {
+      bgWhy = `背景层指向了 ${ref}（无法证明透明）`;
+    }
   }
   check(`${name} 背景层是全透明（这一层就是"外圈"的来源）`, bgOk, bgWhy);
 }
@@ -273,12 +346,15 @@ check('drawable-v24/ic_launcher_foreground.xml 不存在（孤儿矢量）',
   !existsSync(join(RES, 'drawable-v24', 'ic_launcher_foreground.xml')));
 
 // ── 形状断言的判定阈值 ─────────────────────────────────────
-// 实测基准（**2026-12-05 第四版图标**的真实产物上量出来的，不是估的）：
-//   adaptive 前景（108dp 画布）：不透明占比 0.161–0.162，包围盒 0.481×0.472，
-//                         四条边中点 alpha 全 0，最远墨迹 29.6–29.9dp，
-//                         心轴最暗 97–98（柔光渐变的暗端）、最亮 172–173、对比 74–76
-//   legacy 图标（48dp 画布）：不透明占比 0.213，包围盒 0.552×0.542，
-//                         四条边中点 alpha 全 0，心轴最暗 94、最亮 173、对比 78
+// 实测基准（**2026-12-05 第四版图标**的真实产物上量出来的，不是估的；
+// 五个密度**逐个**量过 —— 不同密度的抗锯齿会让最暗/对比值有 ±15 的浮动，
+// 只看两个密度就写基准会让人把正常波动当成异常）：
+//   adaptive 前景（108dp 画布）：
+//     不透明占比 0.161–0.162，包围盒宽 0.481、高 0.472–0.475，四条边中点 alpha 全 0，
+//     最远墨迹 29.6–29.9dp，心轴最暗 77–101、最亮 172–173、对比 72–96
+//   legacy 图标（48dp 画布）：
+//     不透明占比 0.213，包围盒宽 0.542–0.563、高 0.53–0.55，四条边中点 alpha 全 0，
+//     最远墨迹 15.1–15.3dp，心轴最暗 81–106、最亮 173、对比 66–90
 //   PWA any（圆角方块）：不透明占比 0.957，心轴最暗 122、最亮 250、对比 128
 //   满版方块 / 启动图：不透明占比 1.0，心轴最暗 105–122、对比 128–132
 //
@@ -293,7 +369,7 @@ check('drawable-v24/ic_launcher_foreground.xml 不存在（孤儿矢量）',
 //   · 绝对阈值（心轴最暗像素 < 160）能抓住"亮色低跨度渐变"（灰阶 200→250，无心形）
 //   · 相对对比度（最亮 − 最暗 ≥ 30）能抓住"深色实心"（深玫红方块亮度 105，绝对阈值会放行）
 //   曾经把绝对阈值**替换**成对比度 ⇒ 丢了前者那一类覆盖。真实产物两条都远在阈值之内
-//   （最暗 94–98 < 160；对比 74–78 ≥ 30），同时保留不会误伤。
+//   （最暗 77–106 < 160；对比 66–96 ≥ 30），同时保留不会误伤。
 const HEART_SHAPE = {
   opaqueFrac: [0.12, 0.30],
   edgeMidAllZero: true,

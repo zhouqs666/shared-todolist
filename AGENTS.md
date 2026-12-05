@@ -397,9 +397,10 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   （启动器只裁形状、不加底色）⇒ `mipmap-anydpi-v26/ic_launcher.xml` 的 `<background>` 必须指向
   `@android:color/transparent`，守卫脚本会机器判定 —— **别再去删 adaptive**。
   ⚠️ **「检查脚本全绿」是一句没有信息量的话**：判据是"把产物搞坏之后它真的会红吗"。
-  反例已固化成用例进 CI：`scripts/test_icon_guards.mjs`（**10 个反例**：改源没重跑 / 手改产物 /
+  反例已固化成用例进 CI：`scripts/test_icon_guards.mjs`（**13 个反例**：改源没重跑 / 手改产物 /
   截断产物 / 粉色实心圆 / 裸心冒充 PWA 图标 / 圆角图冒充 maskable / 注释里塞假心形路径 /
-  渲染器没产出文件 / **adaptive 定义被删** / **背景层改成不透明** / **前景超出安全圆**）
+  渲染器没产出文件 / **adaptive 定义被删** / **背景层改成不透明** / **前景超出安全圆** /
+  **adaptive XML 注释里塞假 background** / **背景层指向不透明 drawable** / **根标签被写成 vector**）
   + `scripts/test_png_lib.mjs`（PNG 解码库单元测试）。
   ⚠️ **Chrome 的退出码不可信**（目录不存在/只读时它照样 exit 0 但一个字节都没写）⇒
   生成脚本以**产物本身**（存在/非空/是 PNG/尺寸对）为判据。
