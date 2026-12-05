@@ -22,6 +22,22 @@
  *   ⑫ 背景层指向"提到过 transparent 但其实不透明"的 drawable（宽松文本匹配 ⇒ 假绿）
  *   ⑬ adaptive XML 的根标签被写成 <vector>（aapt 照样编译通过，但设备会退回 legacy）
  *
+ * 2026-12-05 第五版图标（业主选定「粉底 + 奶白手写字标 l♥ve」）把 ⑨⑪⑫ **语义反转**，
+ * 并新增三条：
+ *   ⚠️ 第四版把"背景层必须透明"当成铁律写进了守卫 —— 那是**错的**：
+ *      Android 8.0 的 AdaptiveIconDrawable.draw() 会先 `drawColor(Color.BLACK)`
+ *      把整块画布铺成不透明黑，再画背景层 ⇒ 背景层写"透明色" = 在黑底上画透明色
+ *      = 什么都没画 ⇒ **黑底原样露出**（真机实证：纯黑圆盘）。
+ *      ⇒ 反过来：**背景层必须是不透明位图**（`@mipmap/ic_launcher_background`）。
+ *   ⇒ 反例 ⑨ 改成：背景层换成 `@android:color/transparent` ⇒ **必须变红**。
+ *   ⇒ 反例 ⑪ 改成：注释里塞一条假的 `@mipmap/ic_launcher_background`，
+ *      真实背景层改成透明色 ⇒ **必须变红**（不去注释的正则会先命中注释里的假值 ⇒ 假绿）。
+ *   ⇒ 反例 ⑫ 改成：背景层指向一个"文件里提到过 ic_launcher_background、但本身是透明
+ *      shape"的 drawable ⇒ **必须变红**（宽松文本匹配会放行）。
+ *   ⇒ 反例 ⑭：XML 正确、但背景位图本身是透明的 ⇒ 必须变红（位图层坏了）。
+ *   ⇒ 反例 ⑮：前景被换成上一版的粉心（不是奶白字标）⇒ 必须变红。
+ *   ⇒ 反例 ⑯：前景被换成纯白方块（一坨，不是字标）⇒ 必须变红。
+ *
  * 判据不是"输出为空"，而是"**能真的变红**"——与 AGENTS.md 凭据自查同一条纪律。
  *
  * 用法：node scripts/test_icon_guards.mjs
@@ -97,7 +113,7 @@ function assertRed(label, needle) {
     // ⚠️ 必须匹配 **✗ 行**，不能只判断"输出里出现过这个词"：
     //   输出里同时有 OK 行和 ✗ 行，只用 includes 会把**别的产物的 OK 行**当成命中，
     //   于是"把阈值放宽到形状层失效"这种回归照样判 PASS（复核实测过）。
-    const failing = r.out.split('\n').filter(l => l.includes('✗'));
+    const failing = r.out.split('\n').filter(l => l.includes('✗') && !l.includes('一致性检查失败'));
     check(`${label} —— 报的是预期的那条`, failing.some(l => l.includes(needle)),
       `✗ 行里找不到「${needle}」；实际的 ✗ 行：\n    ${failing.slice(0, 4).join('\n    ')}`);
   }
@@ -118,6 +134,21 @@ function syncLock(relPath) {
   writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
 }
 
+/**
+ * 把沙箱里 lock 文件的某条**源** hash 同步成磁盘现状。
+ *
+ * 为什么需要（反例 7）：改了源文件后，lock 会先于形状断言抓到"源与磁盘不一致"，
+ * 于是**心形路径那条断言根本没被测到** ⇒ 必须先对齐 lock，
+ * 让唯一的失败原因就是我们要验证的那条断言。
+ */
+function syncLockSource(key, relPath) {
+  const lockPath = join(SANDBOX, 'scripts', 'icon-assets.lock.json');
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+  const hash = createHash('sha256').update(readFileSync(join(SANDBOX, relPath))).digest('hex');
+  lock.sources[key].sha256 = hash;
+  writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
+}
+
 /** 把沙箱恢复到"干净"状态：重拷被改过的文件 */
 function restore(...rels) {
   for (const rel of rels) {
@@ -126,6 +157,21 @@ function restore(...rels) {
     rmSync(to, { force: true, recursive: true });
     cpSync(from, to, { recursive: true });
   }
+}
+
+/**
+ * 合成一颗"裸心"（没有底衬的粉色心形）。
+ *
+ * 用途：冒充"用错源生成"的产物（第四版反例 ⑤ 的第五版等价物）——
+ *   PWA 图标必须是不透明底 + 心；拿一颗裸心去 ⇒ 底没了。
+ */
+function bareHeartPng(size, scale = 0.42) {
+  return makePng(size, size, (x, y) => {
+    const u = (x - (size - 1) / 2) / (size * scale);
+    const v = (y - (size - 1) / 2) / (size * scale);
+    const t = Math.pow(u * u + v * v - 1, 3) - u * u * Math.pow(v, 3);
+    return t <= 0 ? [214, 101, 143, 255] : [0, 0, 0, 0];
+  });
 }
 
 // ── 反例 0：基准必须绿 ─────────────────────────────────────
@@ -171,7 +217,9 @@ console.log('\n== 反例 0b：渲染产物的落盘校验==');
 // ── 反例 1：改了源但没重跑生成脚本 ─────────────────────────
 console.log('\n== 反例 1：改了源却没重跑生成脚本==');
 {
-  const f = join(SANDBOX, 'scripts', 'icon-source', 'app-icon.svg');
+  // ⚠️ 第五版起，"桌面粉底"的渐变终点色在 **背景层源**（app-icon-bg.svg）里，
+  //    不在主源（app-icon.svg 已经是奶白字标）—— 改错文件等于没改。
+  const f = join(SANDBOX, 'scripts', 'icon-source', 'app-icon-bg.svg');
   const src = readFileSync(f, 'utf8');
   // ⚠️ 必须先确认"这一处颜色真的存在"：改一个不存在的字符串等于没改，
   // 而"没改"恰恰是这条反例要断言的场景 ⇒ 断言会**假绿**。
@@ -180,7 +228,7 @@ console.log('\n== 反例 1：改了源却没重跑生成脚本==');
   const changed = src.replace(needle, '#c03069');
   check('反例 1 的前提：文件内容真的变了', changed !== src);
   writeFileSync(f, changed);
-  assertRed('改了源没重跑', 'lock 里的源 heart 与磁盘一致');
+  assertRed('改了源没重跑', 'lock 里的源 bg 与磁盘一致');
   restore('scripts/icon-source');
 }
 
@@ -222,12 +270,14 @@ console.log('\n== 反例 4：把图标换成粉色实心圆==');
   restore(rel, 'scripts/icon-assets.lock.json');
 }
 
-// ── 反例 5：裸心形冒充 PWA any 图标（用错源生成）───────────
-console.log('\n== 反例 5：裸心形冒充 PWA 图标==');
+// ── 反例 5：裸心冒充 PWA 图标（用错源生成）───────────
+// 第五版：PWA 图标仍是「圆角方块底 + 奶白心」（网页端不改），
+// 所以"用错源生成"的等价物 = **拿一颗裸心去当 PWA 图标**（底没了）。
+console.log('\n== 反例 5：裸心冒充 PWA 图标==');
 {
   const rel = 'public/icons/icon-192.png';
   const f = join(SANDBOX, rel);
-  cpSync(join(SANDBOX, 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png'), f);
+  writeFileSync(f, bareHeartPng(192));
   syncLock(rel);
   assertRed('裸心冒充 PWA 图标', 'icon-192.png 不透明占比');
   restore(rel, 'scripts/icon-assets.lock.json');
@@ -248,26 +298,42 @@ console.log('\n== 反例 6：圆角图冒充 maskable==');
 console.log('\n== 反例 7：注释里塞一条假心形路径==');
 {
   const FAKE = '<path id="heart" d="M0 0 FAKE-PATH-IN-A-COMMENT"/>';
-  const files = ['app-icon.svg', 'app-icon-opaque.svg', 'app-icon-square.svg', 'app-icon-favicon.svg'];
+  // 第五版有 **5 个含心形的源**（app-icon-bg.svg 是纯底，没有心形）
+  const files = [
+    'app-icon.svg', 'app-icon-heart.svg', 'app-icon-opaque.svg',
+    'app-icon-square.svg', 'app-icon-favicon.svg',
+  ];
   for (const name of files) {
     const f = join(SANDBOX, 'scripts', 'icon-source', name);
     const src = readFileSync(f, 'utf8');
     // 注释放在**真实 path 之前** ⇒ 不去注释的正则会先命中注释里的假路径
-    writeFileSync(f, src.replace('  <defs>', `  <!-- ${FAKE} -->\n  <defs>`));
+    const changed = src.replace(/(<defs>)/, `<!-- ${FAKE} -->\n  $1`);
+    check(`反例 7 的前提：${name} 真的插入了假路径`, changed !== src);
+    writeFileSync(f, changed);
   }
-  // 再把其中一个源的真实心形改掉：去注释后应当能发现"四源不一致"
+  // 再把其中一个源的真实心形改掉：去注释后应当能发现"各源不一致"
   const f = join(SANDBOX, 'scripts', 'icon-source', 'app-icon-square.svg');
   const src = readFileSync(f, 'utf8');
   const changed = src.replace('M54 86 C54 86, 21 64', 'M54 86 C54 86, 21 65');
   check('反例 7 的前提：心形路径真的被改了', changed !== src);
   writeFileSync(f, changed);
 
+  // ⚠️ **必须先把 lock 的源 hash 对齐**，否则失败原因会是"lock 里的源与磁盘不一致"
+  //   （lock 抢戏）⇒ 这条反例就测不到"心形路径"那条断言了 ——
+  //   而"stripComments 被改坏 ⇒ 匹配到注释里的假路径"恰恰是它要测的回归。
+  for (const [key, name] of [['word', 'app-icon.svg'], ['heart', 'app-icon-heart.svg'],
+    ['opaque', 'app-icon-opaque.svg'], ['square', 'app-icon-square.svg'],
+    ['favicon', 'app-icon-favicon.svg']]) {
+    syncLockSource(key, `scripts/icon-source/${name}`);
+  }
   const r = runCheck();
   check('注释里的假路径不能骗过检查 —— 检查脚本变红', r.code !== 0, `退出码 ${r.code}`);
+  // ⚠️ 必须匹配 **✗ 行**（旧版用 out.includes 会命中 **OK 行** ⇒ 恒真 ⇒ 反例自欺）
+  const failing7 = r.out.split('\n').filter(l => l.includes('✗') && !l.includes('一致性检查失败'));
   check('报的是"心形路径不一致"那条',
-    r.out.includes('心形路径逐字一致') || r.out.includes('lock 里的源'),
-    r.out.split('\n').filter(l => l.includes('✗')).slice(0, 3).join(' | '));
-  restore('scripts/icon-source');
+    failing7.some(l => l.includes('心形路径逐字一致')),
+    `实际的 ✗ 行：\n    ${failing7.slice(0, 4).join('\n    ')}`);
+  restore('scripts/icon-source', 'scripts/icon-assets.lock.json');
 }
 
 // ── 反例 8：自适应图标定义被删掉 ───────────────────────────
@@ -281,90 +347,115 @@ console.log('\n== 反例 8：自适应图标定义被删掉==');
   restore(rel);
 }
 
-// ── 反例 9：背景层被改成不透明 ──────────────────────────────
-// 这一层就是"外圈"的来源；改成有颜色 ⇒ 桌面图标又是"底 + 心"。
-console.log('\n== 反例 9：自适应图标的背景层被改成不透明==');
+// ── 反例 9：背景层被改成透明色（**第五版语义已反转**）──────
+//
+// ⚠️ 第四版的反例是"背景层改成不透明 ⇒ 必须变红"，第五版**反过来**：
+//   桌面那层黑圆盘 = Android 8.0 的 AdaptiveIconDrawable 先 drawColor(BLACK)
+//   再画背景层 ⇒ 背景层写透明色 ⇒ 什么都没画 ⇒ 黑底原样露出。
+//   ⇒ 现在**必须不透明**：背景层 = `@mipmap/ic_launcher_background`（满幅粉底位图）。
+console.log('\n== 反例 9：自适应图标的背景层被改成透明色==');
 {
   const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml';
   const f = join(SANDBOX, rel);
   const src = readFileSync(f, 'utf8');
-  const changed = src.replace('@android:color/transparent', '@color/ic_launcher_bg');
+  const changed = src.replace(
+    'android:drawable="@mipmap/ic_launcher_background"',
+    'android:drawable="@android:color/transparent"');
   check('反例 9 的前提：背景层引用真的被改了', changed !== src);
   writeFileSync(f, changed);
-  assertRed('背景层不透明', '背景层是全透明');
+  assertRed('背景层透明色', '背景层是**不透明**');
   restore(rel);
 }
 
-// ── 反例 10：前景的心超出 66dp 安全圆 ──────────────────────
+// ── 反例 10：前景超出 66dp 安全圆 ──────────────────────────
 // 安全圆是**几何硬约束**：超了会被启动器的圆形遮罩裁掉一截，
 // 而"被裁掉一截"在缩略图上几乎看不出来。
-// ⚠️ 这个反例**故意只加一层半透明的大晕影**（不动不透明的心体）：
-//   这样不透明包围盒、不透明占比都还在合法区间 ⇒ 唯一能抓住它的就是安全圆断言。
-console.log('\n== 反例 10：前景的心超出安全圆（加一圈半透明晕影）==');
+//
+// ⚠️ 这个反例**造的是一张"字标合规、只有晕影越界"的图**：
+//   4 个白色字块（不透明占比 0.048、包围盒 0.48×0.20、连通块 4、轴上最亮 255）
+//   ⇒ 除了安全圆，**其它所有字标断言都通过**；
+//   唯一越界的是那圈 alpha=40 的半透明晕影（墨迹半径 0.35 > 0.3056）。
+//   ⇒ 失败原因必须**唯一**是安全圆那条（否则说明还有别的断言在替它背锅）。
+console.log('\n== 反例 10：前景的字标超出安全圆（半透明晕影越界）==');
 {
   const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png';
   const f = join(SANDBOX, rel);
   const S = 432;
+  // 4 个字块：横向铺开 0.48 画布宽、纵向 0.20 高、白色不透明
+  const LETTERS = [0.29, 0.43, 0.57, 0.71];
   writeFileSync(f, makePng(S, S, (x, y) => {
-    const dx = x - (S - 1) / 2;
-    const dy = y - (S - 1) / 2;
-    const r = Math.hypot(dx, dy) / S;
-    if (r <= 0.24) return [244, 105, 154, 255];       // 不透明心体（合法区间内）
-    if (r <= 0.35) return [0, 0, 0, 40];              // 半透明晕影 ⇒ 墨迹伸到 0.35
+    const fx = x / S, fy = y / S;
+    for (const c of LETTERS) {
+      if (fx >= c - 0.03 && fx <= c + 0.03 && fy >= 0.40 && fy <= 0.60) {
+        return [255, 255, 255, 255];
+      }
+    }
+    // 半透明晕影：半径 0.35 画布 ⇒ 37.8dp > 33dp 安全半径
+    const dx = x - (S - 1) / 2, dy = y - (S - 1) / 2;
+    if (Math.hypot(dx, dy) / S <= 0.35) return [255, 255, 255, 40];
     return [0, 0, 0, 0];
   }));
   syncLock(rel);
   const r = runCheck();
-  const failing = r.out.split('\n').filter(l => l.includes('✗'));
+  // ⚠️ 末尾那句"检查失败：N 项"也是 ✗ 行，但它不是**断言**失败 ⇒ 计数时要排除
+  const failing = r.out.split('\n').filter(l => l.includes('✗') && !l.includes('一致性检查失败'));
   check('反例 10 —— 检查脚本变红', r.code !== 0, `退出码 ${r.code}`);
   check('反例 10 —— 报的是安全圆那条',
     failing.some(l => l.includes('最远墨迹在安全圆内')),
     `实际的 ✗ 行：\n    ${failing.slice(0, 5).join('\n    ')}`);
+  check('反例 10 —— 失败原因**唯一**（其它字标断言都没误判）',
+    failing.length === 1,
+    `实际有 ${failing.length} 条 ✗：\n    ${failing.slice(0, 5).join('\n    ')}`);
   restore(rel, 'scripts/icon-assets.lock.json');
 }
 
-// ── 反例 11：adaptive XML 注释里塞一条"假"的透明背景 ────────
+// ── 反例 11：adaptive XML 注释里塞一条"假"的背景层 ────────
 // 不去注释的正则会先命中注释里的假值 ⇒ 守卫假绿（Y-1）。
+// ⚠️ 第五版把语义反转了：假注释里放的是"**指向背景位图**"的假 background，
+//    真实背景层改成透明色 ⇒ 不去注释的守卫会匹配到假值 ⇒ 判定"背景层 OK" ⇒ 假绿。
 console.log('\n== 反例 11：adaptive XML 注释里的假 background==');
 {
   const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml';
   const f = join(SANDBOX, rel);
   const src = readFileSync(f, 'utf8');
-  const FAKE = '<!-- <background android:drawable="@android:color/transparent" /> -->';
+  const FAKE = '    <!-- <background android:drawable="@mipmap/ic_launcher_background" /> -->';
   // ⚠️ **顺序很重要**：先改真实的 background，再插入假注释。
   //   反过来做的话，第二次 replace 会命中**刚插进去的假注释**里的那段字符串
-  //   ⇒ 假注释被改成不透明、真实背景层仍是透明 ⇒ 守卫当然放行 ⇒ 反例自欺。
+  //   ⇒ 假注释被改成透明色、真实背景层仍指着位图 ⇒ 守卫当然放行 ⇒ 反例自欺。
   //   （前提断言就是为这类"反例自身写错"准备的。）
   const changed = src
-    .replace('    <background android:drawable="@android:color/transparent" />',
-             '    <background android:drawable="@android:color/white" />')
-    .replace('<adaptive-icon', `${FAKE}\n<adaptive-icon`);
+    .replace('android:drawable="@mipmap/ic_launcher_background"',
+             'android:drawable="@android:color/transparent"')
+    .replace('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">',
+             `<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n${FAKE}`);
   check('反例 11 的前提：注释与真实背景层都改了',
-    changed !== src && changed.includes(FAKE) && changed.includes('@android:color/white'));
+    changed !== src && changed.includes(FAKE) && changed.includes('@android:color/transparent'));
   writeFileSync(f, changed);
-  assertRed('注释里的假 background', '背景层是全透明');
+  assertRed('注释里的假 background', '背景层是**不透明**');
   restore(rel);
 }
 
-// ── 反例 12：背景层指向"提到过 transparent 但其实不透明"的 drawable ──
-// 宽松的文本匹配（整体出现一次 transparent 就算透明）会放行它（Y-2）。
-console.log('\n== 反例 12：背景层指向不透明的 drawable（但文件里提到过 transparent）==');
+// ── 反例 12：背景层指向"文件里提到过 ic_launcher_background 但本身是透明"的 drawable ──
+// 宽松的文本匹配（整个 res 目录里搜到 'ic_launcher_background' 就算数）会放行它。
+console.log('\n== 反例 12：背景层指向一个"提到过背景位图但本身透明"的 drawable==');
 {
   const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml';
   const drawRel = 'android/app/src/main/res/drawable/ic_launcher_bg_probe.xml';
   const drawFile = join(SANDBOX, drawRel);
   writeFileSync(drawFile, `<?xml version="1.0" encoding="utf-8"?>
-<!-- 这里提到过 transparent，但这个 shape 其实是不透明的 -->
+<!-- 这个文件里提到过 @mipmap/ic_launcher_background，但它其实是个全透明的 shape -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#FF0000" />
+    <solid android:color="#00000000" />
 </shape>
 `);
   const f = join(SANDBOX, rel);
   const src = readFileSync(f, 'utf8');
-  const changed = src.replace('android:drawable="@android:color/transparent"', 'android:drawable="@drawable/ic_launcher_bg_probe"');
+  const changed = src.replace(
+    'android:drawable="@mipmap/ic_launcher_background"',
+    'android:drawable="@drawable/ic_launcher_bg_probe"');
   check('反例 12 的前提：背景层引用真的被改了', changed !== src);
   writeFileSync(f, changed);
-  assertRed('不透明的背景 drawable', '背景层是全透明');
+  assertRed('不透明的背景 drawable', '背景层是**不透明**');
   restore(rel);
   rmSync(drawFile, { force: true });
 }
@@ -382,6 +473,133 @@ console.log('\n== 反例 13：adaptive XML 根标签被改成 <vector>==');
   writeFileSync(f, changed);
   assertRed('根标签不是 adaptive-icon', '根标签是 <adaptive-icon>');
   restore(rel);
+}
+
+// ── 反例 14：背景位图本身是透明的（XML 对、位图坏）─────────
+// 这一条是第五版特有的：**光看 XML 是不够的** ——
+// 背景层指向 `@mipmap/ic_launcher_background`，但那个 PNG 要是半透明/空的，
+// 框架铺的黑底照样从它下面透出来（真机上 = 黑圆盘）。
+// ⇒ 守卫必须**逐密度查背景位图的像素**。
+console.log('\n== 反例 14：背景位图本身是透明的==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, makePng(432, 432, () => [0, 0, 0, 0]));
+  syncLock(rel);
+  assertRed('背景位图是透明的', 'ic_launcher_background.png 四角不透明');
+  restore(rel, 'scripts/icon-assets.lock.json');
+}
+
+// ── 反例 15：前景被换成上一版的粉心（不是奶白字标）─────────
+// 桌面图标改成字标之后，"前景还是上一版那颗心"是一个真实可能的回归
+// （源文件换回来 / 拿错源生成）。守卫必须靠"墨迹够亮 + 多个连通块"抓住它。
+console.log('\n== 反例 15：前景被换成上一版的粉心==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, bareHeartPng(432, 0.22));
+  syncLock(rel);
+  assertRed('前景是粉心不是奶白字标', '墨迹够亮');
+  restore(rel, 'scripts/icon-assets.lock.json');
+}
+
+// ── 反例 16：前景被换成纯白方块（一坨）─────────────────────
+// "够亮、在安全圆内、不透明占比达标"都能被一坨白色实心方块满足
+// ⇒ 只有"连通块 ≥ 3（是几个字形，不是一坨）"能抓住它。
+console.log('\n== 反例 16：前景被换成纯白方块==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, makePng(432, 432, () => [255, 255, 255, 255]));
+  syncLock(rel);
+  assertRed('前景是一坨白方块', '独立字形组成');
+  restore(rel, 'scripts/icon-assets.lock.json');
+}
+
+// ── 反例 17：背景位图换成**纯黑**（12-05 真机事故的形状）──────
+// 只查 alpha 的话，纯黑位图 alpha=255、占比 1.0 ⇒ 全绿通过。
+// ⇒ 守卫必须额外判定"这是品牌粉底，不是黑底"。
+console.log('\n== 反例 17：背景位图被换成纯黑==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, makePng(432, 432, () => [0, 0, 0, 255]));
+  syncLock(rel);
+  assertRed('背景是纯黑', '是品牌粉底');
+  restore(rel, 'scripts/icon-assets.lock.json');
+}
+
+// ── 反例 18：anydpi 目录里放**影子资源** ──────────────────────
+// Android 资源解析里 `anydpi-v26` 的优先级**高于所有密度限定目录**（v26 版本限定先于密度匹配）
+// ⇒ 一个同名 XML 会顶掉我们生成的 PNG，真机上背景层变成那个 shape ⇒ 框架铺的黑原样露出。
+console.log('\n== 反例 18：anydpi 目录里塞同名影子资源==');
+{
+  const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_background.xml';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#00000000" />
+</shape>
+`);
+  assertRed('anydpi 影子资源', '只有 PNG');
+  rmSync(f, { force: true });
+}
+
+// ── 反例 19：背景位图整体 alpha=200（半透明）──────────────────
+// opaqueFrac 用 alpha≥128 计数 ⇒ 这种图会被算成"满幅不透明" ⇒ 必须靠 minAlpha 抓住。
+console.log('\n== 反例 19：背景位图整体半透明（alpha=200）==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, makePng(432, 432, () => [237, 100, 149, 200]));
+  syncLock(rel);
+  assertRed('背景整体半透明', '没有半透明像素');
+  restore(rel, 'scripts/icon-assets.lock.json');
+}
+
+// ── 反例 20：legacy 合成图只剩粉底（字标没了）─────────────────
+// "轴上明暗对比"那条在"粉底 + 大白环"时会被白环满足 ⇒ 额外用"奶白字标在不在"来判。
+console.log('\n== 反例 20：legacy 合成图里字标没了==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, makePng(192, 192, () => [243, 119, 163, 255]));
+  syncLock(rel);
+  assertRed('legacy 只剩粉底', '奶白字标在');
+  restore(rel, 'scripts/icon-assets.lock.json');
+}
+
+// ── 反例 21：legacy 合成图 = 粉底 + 一个大白环 ─────────────────
+// 12-04 真机事故的形状（平台给 legacy 套白色圆形底衬）——
+// "轴上明暗对比"这条在白环存在时会被满足（白 255 − 粉 132 = 123 ≥ 90）⇒
+// 必须靠"奶白字标在不在 + 亮像素占比"来判。
+console.log('\n== 反例 21：legacy 是"粉底 + 大白环"==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, makePng(192, 192, (x, y) => {
+    const r = Math.hypot(x - 95.5, y - 95.5);
+    if (r <= 80) return [243, 119, 163, 255];       // 粉底
+    if (r <= 96) return [255, 255, 255, 255];       // 白环
+    return [255, 255, 255, 0];
+  }));
+  syncLock(rel);
+  assertRed('legacy 套了个白环', '奶白字标在');
+  restore(rel, 'scripts/icon-assets.lock.json');
+}
+
+// ── 反例 22：背景层中间有一条透明缝 ─────────────────────────
+// "不透明占比 ≥ 0.97"会放过一条 12px 的缝（实测 0.9726 ⇒ 全绿）——
+// 而真机上框架的黑底就从那条缝里透出来。⇒ 必须靠 minAlpha 抓住。
+console.log('\n== 反例 22：背景层中间有一条透明缝==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png';
+  const f = join(SANDBOX, rel);
+  writeFileSync(f, makePng(432, 432, (x) =>
+    (x >= 210 && x < 222) ? [0, 0, 0, 0] : [237, 100, 149, 255]));
+  syncLock(rel);
+  assertRed('背景有透明缝', '没有半透明像素');
+  restore(rel, 'scripts/icon-assets.lock.json');
 }
 
 // ── 汇总 ───────────────────────────────────────────────────

@@ -82,30 +82,6 @@ function withSvgSize(svg, size) {
   return out;
 }
 
-/**
- * 把 SVG 的 viewBox 改成指定的取景窗口。
- *
- * 为什么需要它（2026-12-05 第四版图标引入）：
- *   同一个心形要出**两种取景**——
- *     · 自适应前景：画布就是启动器坐标系（108dp 全画布），viewBox 保持 "0 0 108 108"
- *     · legacy 图标：整幅画布都可见，心要占得更大 ⇒ 取景窗口收窄（放大）
- *   用 viewBox 表达"取景"而不是改路径坐标 ⇒ 源只有一份，两种取景共用同一套图层，
- *   不会出现"改了源忘了改另一个取景"的漂移。
- *
- * ⚠️ fail-closed：根标签没有 viewBox 就报错（否则渲染器会按回退尺寸渲染）。
- */
-function withViewBox(svg, viewBox) {
-  const out = svg.replace(/<svg([^>]*)>/, (_m, attrs) =>
-    '<svg' + attrs.replace(/\sviewBox="[^"]*"/, ` viewBox="${viewBox}"`) + '>'
-  );
-  const root = out.match(/<svg[^>]*>/);
-  if (!root) throw new Error('SVG 里找不到 <svg> 根标签');
-  if (!new RegExp(`\\sviewBox="${viewBox}"`).test(root[0])) {
-    throw new Error(`<svg> 根标签 viewBox 没改成 "${viewBox}"：${root[0].slice(0, 120)}`);
-  }
-  return out;
-}
-
 function chromeScreenshot(args) {
   execFileSync(CHROME, [
     '--headless',
@@ -129,11 +105,10 @@ function chromeScreenshot(args) {
  *     还把陈旧产物的 hash 写进自洽的 lock）。
  *   · 先覆盖再校验的话，一次失败的生成会毁掉上一批好图标，工作树直接不可构建。
  */
-function render(svgPath, outPath, size, opts = {}) {
+function render(svgPath, outPath, size) {
   const tmpSvg = join(tmpdir(), `icon-render-${process.pid}-${size}.svg`);
   const tmpOut = join(tmpdir(), `icon-out-${process.pid}-${size}.png`);
-  let content = readFileSync(svgPath, 'utf8');
-  if (opts.viewBox) content = withViewBox(content, opts.viewBox);
+  const content = readFileSync(svgPath, 'utf8');
   writeFileSync(tmpSvg, withSvgSize(content, size));
   try {
     chromeScreenshot([
@@ -159,11 +134,11 @@ function render(svgPath, outPath, size, opts = {}) {
  * 背景色沿用启动主题的 #FFE4E6（styles.xml 的 splash_background），
  * 避免启动图与启动背景之间闪一下别的颜色。
  */
-function renderSplash(svgPath, outPath, w, h, opts = {}) {
-  const bg = opts.bg || '#FFE4E6';
+function renderSplash(svgPath, outPath, w, h) {
+  const bg = '#FFE4E6';
   // 心形在主源里占画布约 48%（51.8/108）⇒ heartRatio 0.79 ⇒ 实际约 38%，
   // 与第三版（旧心形占 58%）在启动图里的观感一致。
-  const heartRatio = opts.heartRatio ?? 0.79;
+  const heartRatio = 0.79;
   const side = Math.round(Math.min(w, h) * heartRatio);
   const svg = readFileSync(svgPath, 'utf8');
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -190,18 +165,63 @@ html,body{margin:0;padding:0;background:${bg};overflow:hidden}
   }
 }
 
+/**
+ * 渲染 legacy 图标：把「背景层 + 前景层」合成一张满幅不透明的位图。
+ *
+ * 为什么 legacy 要合成而不是直接用前景层：
+ *   legacy 路径**没有背景层**（只有一张位图），而平台会给 legacy 位图套一层白色圆形底衬
+ *   （12-04 真机实证）。若 legacy 位图是"透明底 + 奶白字标"，那张白底就会透出来。
+ *   ⇒ legacy 必须是**满幅不透明**的粉底 + 字标 ⇒ 白底被完全盖住。
+ *
+ * 取景：legacy 位图整幅可见，所以按启动器的可见窗口（108 画布中央 72dp）取景，
+ *   这样 legacy 与自适应两条路径上字标的**大小一致**（之前 legacy 用 94 单位窗口，
+ *   字标会小 1/5 —— 这正是 2026-12-05 实测出来的"legacy 路径心只占格子 55%"）。
+ */
+function renderComposite(bgSvgPath, fgSvgPath, outPath, size) {
+  const bg = readFileSync(bgSvgPath, 'utf8');
+  const fg = readFileSync(fgSvgPath, 'utf8');
+  // 两份 SVG 内联进同一份 HTML —— 渐变 id 必须不冲突（背景 bgClay / 前景 heart·wordShadow）
+  const layer = size * 1.5;
+  const off = -size * 0.25;
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;padding:0;overflow:hidden;background:transparent}
+.page{position:absolute;left:0;top:0;width:${size}px;height:${size}px;overflow:hidden}
+.layer{position:absolute;left:${off}px;top:${off}px;width:${layer}px;height:${layer}px}
+.layer svg{width:100%;height:100%;display:block}
+</style></head><body><div class="page">
+<div class="layer">${bg}</div>
+<div class="layer">${fg}</div>
+</div></body></html>`;
+
+  const tmpHtml = join(tmpdir(), `icon-composite-${process.pid}-${size}.html`);
+  const tmpOut = join(tmpdir(), `icon-composite-out-${process.pid}-${size}.png`);
+  writeFileSync(tmpHtml, html);
+  try {
+    chromeScreenshot([
+      `--window-size=${size},${size}`,
+      `--screenshot=${tmpOut}`,
+      `file://${tmpHtml}`,
+    ]);
+    assertProduct(tmpOut, size, size);
+    copyFileSync(tmpOut, outPath);
+  } finally {
+    rmSync(tmpHtml, { force: true });
+    rmSync(tmpOut, { force: true });
+  }
+}
+
 // ── 目标清单 ────────────────────────────────────────────────
 // Android 密度 → legacy 图标边长 / 自适应前景画布边长
 //
-// ⚠️ **必须同时出 adaptive 前景**（2026-12-05 第四版改回）：
-//   桌面上的白色圆圈**不是我们画的**，是 Android 8.0+ 给「传统图标(legacy)」
-//   自动套的固定白底。上一版删掉 adaptive 定义 ⇒ 退回 legacy ⇒ 白圈出现。
-//   ⇒ 恢复 adaptive 图标，并把**背景层做成全透明**：启动器只裁形状、不加底色，
-//     桌面上就只剩那颗心。
+// ⚠️ **必须同时出 adaptive 背景层**（2026-12-05 第五版）：
+//   桌面上那层**黑圆盘**不是我们画的 —— Android 8.0 的 AdaptiveIconDrawable.draw()
+//   会先把整块画布 `drawColor(Color.BLACK)` 铺成不透明黑，再画背景层。
+//   背景层写"透明色"= 在黑底上画透明色 = 什么都没画 ⇒ **黑底原样露出**。
+//   ⇒ 背景层必须是**不透明**的粉底（`ic_launcher_background.png`）。
 //
 //   两种取景，同一份源：
 //     · adaptive 前景 = 108dp 画布（启动器只显示中间 72dp，安全圆直径 66dp）
-//     · legacy 图标    = 整幅画布都可见 ⇒ 取景窗口收窄（心占更大）
+//     · legacy 图标    = 背景+前景合成，取景窗口 = 同样那 72dp ⇒ 两条路径观感一致
 const DENSITIES = [
   { dir: 'mdpi', legacy: 48, adaptive: 108 },
   { dir: 'hdpi', legacy: 72, adaptive: 162 },
@@ -209,11 +229,6 @@ const DENSITIES = [
   { dir: 'xxhdpi', legacy: 144, adaptive: 324 },
   { dir: 'xxxhdpi', legacy: 192, adaptive: 432 },
 ];
-
-// legacy 图标的取景窗口（viewBox）：主源画布 108，窗口 94 ⇒ 放大 1.149 倍，
-// 心在 48dp 图标上占约 **54–56%**（实测各密度不透明包围盒宽 0.542–0.563），
-// 既饱满又不会顶到系统白圈的边。
-const LEGACY_VIEWBOX = '7 7 94 94';
 
 // 启动图变体（文件名与尺寸沿用 Capacitor 模板原有的那套，别自创一套）
 const SPLASH_SQUARE = [
@@ -241,9 +256,13 @@ const SPLASH_LAND = [
 
 // ── 图标源 ──────────────────────────────────────────────────
 const SRC = {
-  // 透明底心形（柔光 3D + 双层柔影）—— Android adaptive 前景 + legacy 图标 + 启动图
-  //   （业主 2026-12-05 定：选「精修② 柔光 3D · 玫瑰粉」，桌面图标**不要底**）
-  heart: join(SRC_DIR, 'app-icon.svg'),
+  // 桌面自适应「前景层」：奶白手写字标 l♥ve（业主 2026-12-05 17:10 选定）
+  //   —— 透明底，底色由背景层负责
+  word: join(SRC_DIR, 'app-icon.svg'),
+  // 桌面自适应「背景层」：满幅不透明粉底（治框架那块黑）
+  bg: join(SRC_DIR, 'app-icon-bg.svg'),
+  // 透明底心形（柔光 3D + 双层柔影）—— 启动图专用（桌面图标已改成字标）
+  heart: join(SRC_DIR, 'app-icon-heart.svg'),
   // 不透明底（圆角方块）—— PWA 图标 purpose=any
   opaque: join(SRC_DIR, 'app-icon-opaque.svg'),
   // 不透明底（满版方形）—— apple-touch-icon + PWA 图标 purpose=maskable
@@ -261,14 +280,16 @@ for (const [k, p] of Object.entries(SRC)) {
 // ── 任务清单 ────────────────────────────────────────────────
 const jobs = [];
 
-// Android 图标：透明底心形
-//   · adaptive 前景（108dp 画布）—— 桌面图标真正用的就是这一张
-//   · legacy PNG（Android 8.0 以下 / 部分启动器）—— 同一份源，取景窗口收窄
+// Android 图标：背景层 + 前景层 + legacy 合成图
+//   · adaptive 背景（108dp 画布）—— 满幅不透明粉底
+//   · adaptive 前景（108dp 画布）—— 奶白字标（桌面图标真正用的就是这一张）
+//   · legacy PNG —— 背景+前景合成，满幅不透明（盖住平台给 legacy 套的白底）
 for (const d of DENSITIES) {
   jobs.push(
-    { kind: 'icon', src: SRC.heart, out: join(RES_DIR, `mipmap-${d.dir}`, 'ic_launcher_foreground.png'), size: d.adaptive },
-    { kind: 'icon', src: SRC.heart, out: join(RES_DIR, `mipmap-${d.dir}`, 'ic_launcher.png'), size: d.legacy, viewBox: LEGACY_VIEWBOX },
-    { kind: 'icon', src: SRC.heart, out: join(RES_DIR, `mipmap-${d.dir}`, 'ic_launcher_round.png'), size: d.legacy, viewBox: LEGACY_VIEWBOX },
+    { kind: 'icon', src: SRC.bg, out: join(RES_DIR, `mipmap-${d.dir}`, 'ic_launcher_background.png'), size: d.adaptive },
+    { kind: 'icon', src: SRC.word, out: join(RES_DIR, `mipmap-${d.dir}`, 'ic_launcher_foreground.png'), size: d.adaptive },
+    { kind: 'composite', bg: SRC.bg, fg: SRC.word, out: join(RES_DIR, `mipmap-${d.dir}`, 'ic_launcher.png'), size: d.legacy },
+    { kind: 'composite', bg: SRC.bg, fg: SRC.word, out: join(RES_DIR, `mipmap-${d.dir}`, 'ic_launcher_round.png'), size: d.legacy },
   );
 }
 
@@ -301,6 +322,7 @@ for (const job of jobs) {
   mkdirSync(dirname(job.out), { recursive: true });
   try {
     if (job.kind === 'splash') renderSplash(job.src, job.out, job.w, job.h);
+    else if (job.kind === 'composite') renderComposite(job.bg, job.fg, job.out, job.size);
     else if (job.kind === 'copy') {
       // 同 render()：先写、再校验写出来的字节与源一致（写一半被中断也要能发现）
       const bytes = readFileSync(job.src);
@@ -309,7 +331,7 @@ for (const job of jobs) {
         throw new Error('拷贝后的字节与源不一致（写盘被中断？）');
       }
     }
-    else render(job.src, job.out, job.size, { viewBox: job.viewBox });
+    else render(job.src, job.out, job.size);
     ok++;
   } catch (err) {
     failed.push({ out: job.out, err: err.message });

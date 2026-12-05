@@ -88,11 +88,12 @@ const WARM_HUE_ALLOWLIST = [
  *
  * 2026-12-04 换图标后：旧的 `res/values/ic_launcher_background.xml`（@color #be123c）
  * 与 `res/drawable/ic_launcher_background.xml`（矢量同色）已删除。
- * 2026-12-05 第四版：**自适应图标恢复**（`mipmap-anydpi-v26/ic_launcher*.xml` + 各密度
- * `ic_launcher_foreground.png`），但**背景层是全透明**（`@android:color/transparent`）——
- * 真正的原因是那层白圈是 **Android 8.0+ 给「传统图标」自动套的固定白底**，
- * 删掉 adaptive 反而会领到它（见 docs/lessons/2026-12-04-android-icon-transparent-background.md）。
- * 图标色板的新载体是 SVG 源（scripts/icon-source/），**四个变体**一并纳入扫描 ——
+ * 2026-12-05 第五版：**自适应图标 = 不透明粉底（背景层位图 `ic_launcher_background.png`）
+ * + 奶白手写字标（前景层 `ic_launcher_foreground.png`）**——
+ * 背景层**不能透明**：Android 8.0 的 `AdaptiveIconDrawable.draw()` 会先 `drawColor(BLACK)`
+ * 把整块画布铺成不透明黑，再画背景层 ⇒ 背景层写"透明色"等于在黑底上画透明 ⇒ 黑底原样露出
+ * （见 docs/lessons/2026-12-04-android-icon-transparent-background.md）。
+ * 图标色板的新载体是 SVG 源（scripts/icon-source/），**六个变体**一并纳入扫描 ——
  * 图标色同样是品牌资产，不该对退役色板隐形。
  */
 const NATIVE_TARGETS = [
@@ -100,6 +101,8 @@ const NATIVE_TARGETS = [
   'android/app/src/main/res/values/styles.xml',
   'android/app/src/main/res/drawable/splash_background.xml',
   'scripts/icon-source/app-icon.svg',
+  'scripts/icon-source/app-icon-bg.svg',
+  'scripts/icon-source/app-icon-heart.svg',
   'scripts/icon-source/app-icon-opaque.svg',
   'scripts/icon-source/app-icon-square.svg',
   'scripts/icon-source/app-icon-favicon.svg',
