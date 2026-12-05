@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 圆形变体：与 ic_launcher.xml 内容相同（背景层全透明）。
+     启动器请求圆形图标时用它；因为背景透明，圆/方两种取景的观感一致。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/transparent" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

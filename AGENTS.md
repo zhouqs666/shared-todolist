@@ -378,28 +378,33 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   ⚠️ **Capgo 版本会改变调用契约**：`@capgo/capacitor-updater` **≥8.52** 自建模式下 `download()`
   无条件要求 `checksum`（sha256），缺了抛 `Checksum required` 且被客户端静默吞掉 ⇒ 升依赖前
   必须核对客户端调用签名（见铁律三）
-- **图标资源（2026-12-04 第三版）**：源在 `scripts/icon-source/*.svg`（**4 个变体**：`app-icon.svg` 透明底心形 /
+- **图标资源（2026-12-05 第四版）**：源在 `scripts/icon-source/*.svg`（**4 个变体**：`app-icon.svg` 透明底主源（柔光 3D 粉心 + 双层柔影）/
   `app-icon-opaque.svg` 圆角方块底 / `app-icon-square.svg` 满版方形底 / `app-icon-favicon.svg` 标签页图标），
-  由 `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生**全部 32 个产物**
-  （31 个 PNG + `public/favicon.svg`：Android legacy 图标各密度 ×2、PWA icon-192/512 + maskable-512、
-  apple-touch-icon、启动图全套 17 变体）。
+  由 `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生**全部 37 个产物**
+  （36 个 PNG + `public/favicon.svg`：Android **自适应前景**各密度 + legacy 图标各密度 ×2、
+  PWA icon-192/512 + maskable-512、apple-touch-icon、启动图全套 17 变体）。
   **改了图标源必须重跑该脚本**，否则会出现"某个密度忘了换"的漂移。
   `node scripts/check-icon-assets.mjs` 把这条契约变成机器判定，含
   **lock 文件**（`scripts/icon-assets.lock.json`：源与产物的 sha256 —— 像素再对也不能证明
   "这张图是当前源生成的"）、**像素级 alpha 校验**（Android 图标四角必须 alpha=0、
   中心必须 alpha=255 —— 半透明玻璃心在 48dp 小图上会"发虚"，肉眼看 48px 的 PNG 看不出来）、
   **形状断言**（不透明占比 / 包围盒 / 边中点 / 穿心轴的最暗像素 —— 只看 alpha 采样点
-  分不出"心形"与"粉色实心圆"）。
+  分不出"心形"与"粉色实心圆"）、**自适应前景安全圆断言**（最远墨迹 ≤ 33dp / 108dp 画布 ——
+  超出就会被启动器圆形遮罩裁掉一截，肉眼在小图上发现不了）。
+  ⚠️ **桌面图标外圈的根因（2026-12-04 → 12-05 的教训）**：业主在真机看到的**白色圆圈不是我们画的**，
+  是 **Android 8.0+ 给「传统图标(legacy)」自动套的固定白底**；2026-12-04 那版为了"只要桃心"
+  把 adaptive 图标整个删掉 ⇒ 退回 legacy ⇒ 白圈反而出现。**唯一解 = 恢复 adaptive + 背景层全透明**
+  （启动器只裁形状、不加底色）⇒ `mipmap-anydpi-v26/ic_launcher.xml` 的 `<background>` 必须指向
+  `@android:color/transparent`，守卫脚本会机器判定 —— **别再去删 adaptive**。
   ⚠️ **「检查脚本全绿」是一句没有信息量的话**：判据是"把产物搞坏之后它真的会红吗"。
-  反例已固化成用例进 CI：`scripts/test_icon_guards.mjs`（8 个反例：改源没重跑 / 手改产物 /
+  反例已固化成用例进 CI：`scripts/test_icon_guards.mjs`（**10 个反例**：改源没重跑 / 手改产物 /
   截断产物 / 粉色实心圆 / 裸心冒充 PWA 图标 / 圆角图冒充 maskable / 注释里塞假心形路径 /
-  渲染器没产出文件）+ `scripts/test_png_lib.mjs`（PNG 解码库单元测试）。
+  渲染器没产出文件 / **adaptive 定义被删** / **背景层改成不透明** / **前景超出安全圆**）
+  + `scripts/test_png_lib.mjs`（PNG 解码库单元测试）。
   ⚠️ **Chrome 的退出码不可信**（目录不存在/只读时它照样 exit 0 但一个字节都没写）⇒
   生成脚本以**产物本身**（存在/非空/是 PNG/尺寸对）为判据。
-  ⚠️ **Android 自适应图标（adaptive icon）已整套删除**：业主要"只要桃心、不要外层圆形"，
-  而那层粉色圆底正是 adaptive 的**背景层**被启动器裁出来的 ⇒ 只留 legacy 透明底心形 PNG。
-  ⚠️ 部分国产启动器可能仍给传统图标套自己的圆形遮罩 —— 那是启动器加的，不是我们的资源，
-  真机见到再处理（解法是改回 adaptive 但把**背景层做成透明**）。
+  ⚠️ **自适应前景的取景 ≠ 预览的取景**：前景画布 108dp，启动器只显示中间 72dp ⇒
+  真机上心占可见图标约 72%，比"按整幅 108dp 渲染"的预览大 1.5 倍（预览别当真机）。
   ⚠️ **换图标必须同时 bump `public/sw.js` 的 `VERSION`**：图标被 SW 的 cache-first 策略缓存过，
   不 bump ⇒ 浏览器一直从旧缓存返回旧图（Web 端图标永远不变）。
   复盘见 [docs/lessons/2026-12-04-android-icon-transparent-background.md](docs/lessons/2026-12-04-android-icon-transparent-background.md)

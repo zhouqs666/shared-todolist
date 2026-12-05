@@ -14,6 +14,11 @@
  *   这五条现在都被守卫挡住。本文件把反例**固化成用例**，
  *   以后谁动了守卫（放宽阈值、删断言、改判定），CI 会立刻红。
  *
+ * 2026-12-05 第四版图标新增三个反例（配合"恢复自适应图标 + 背景层全透明"）：
+ *   ⑧ 自适应图标定义被删掉（退回 legacy ⇒ 桌面图标又套系统白圈）
+ *   ⑨ 背景层被改成不透明（"外圈"回来了）
+ *   ⑩ 前景的心超出 66dp 安全圆（会被启动器圆形遮罩裁掉一截）
+ *
  * 判据不是"输出为空"，而是"**能真的变红**"——与 AGENTS.md 凭据自查同一条纪律。
  *
  * 用法：node scripts/test_icon_guards.mjs
@@ -167,9 +172,9 @@ console.log('\n== 反例 1：改了源却没重跑生成脚本==');
   const src = readFileSync(f, 'utf8');
   // ⚠️ 必须先确认"这一处颜色真的存在"：改一个不存在的字符串等于没改，
   // 而"没改"恰恰是这条反例要断言的场景 ⇒ 断言会**假绿**。
-  const needle = '#f0a9cb';
+  const needle = '#c03068';
   check('反例 1 的前提：源里确实有要改的颜色', src.includes(needle), `没找到 ${needle}`);
-  const changed = src.replace(needle, '#f0a9cc');
+  const changed = src.replace(needle, '#c03069');
   check('反例 1 的前提：文件内容真的变了', changed !== src);
   writeFileSync(f, changed);
   assertRed('改了源没重跑', 'lock 里的源 heart 与磁盘一致');
@@ -250,7 +255,9 @@ console.log('\n== 反例 7：注释里塞一条假心形路径==');
   // 再把其中一个源的真实心形改掉：去注释后应当能发现"四源不一致"
   const f = join(SANDBOX, 'scripts', 'icon-source', 'app-icon-square.svg');
   const src = readFileSync(f, 'utf8');
-  writeFileSync(f, src.replace('M256 391C256 391 79 302', 'M256 391C256 391 78 302'));
+  const changed = src.replace('M54 86 C54 86, 21 64', 'M54 86 C54 86, 21 65');
+  check('反例 7 的前提：心形路径真的被改了', changed !== src);
+  writeFileSync(f, changed);
 
   const r = runCheck();
   check('注释里的假路径不能骗过检查 —— 检查脚本变红', r.code !== 0, `退出码 ${r.code}`);
@@ -258,6 +265,59 @@ console.log('\n== 反例 7：注释里塞一条假心形路径==');
     r.out.includes('心形路径逐字一致') || r.out.includes('lock 里的源'),
     r.out.split('\n').filter(l => l.includes('✗')).slice(0, 3).join(' | '));
   restore('scripts/icon-source');
+}
+
+// ── 反例 8：自适应图标定义被删掉 ───────────────────────────
+// 桌面图标上的白色圆圈 = Android 8.0+ 给「传统图标」自动套的固定白底。
+// 一旦 adaptive 定义没了 ⇒ 退回 legacy ⇒ 白圈回来（业主 2026-12-04 踩过）。
+console.log('\n== 反例 8：自适应图标定义被删掉==');
+{
+  const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml';
+  rmSync(join(SANDBOX, rel), { force: true });
+  assertRed('adaptive 定义被删', 'mipmap-anydpi-v26/ic_launcher.xml 存在');
+  restore(rel);
+}
+
+// ── 反例 9：背景层被改成不透明 ──────────────────────────────
+// 这一层就是"外圈"的来源；改成有颜色 ⇒ 桌面图标又是"底 + 心"。
+console.log('\n== 反例 9：自适应图标的背景层被改成不透明==');
+{
+  const rel = 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml';
+  const f = join(SANDBOX, rel);
+  const src = readFileSync(f, 'utf8');
+  const changed = src.replace('@android:color/transparent', '@color/ic_launcher_bg');
+  check('反例 9 的前提：背景层引用真的被改了', changed !== src);
+  writeFileSync(f, changed);
+  assertRed('背景层不透明', '背景层是全透明');
+  restore(rel);
+}
+
+// ── 反例 10：前景的心超出 66dp 安全圆 ──────────────────────
+// 安全圆是**几何硬约束**：超了会被启动器的圆形遮罩裁掉一截，
+// 而"被裁掉一截"在缩略图上几乎看不出来。
+// ⚠️ 这个反例**故意只加一层半透明的大晕影**（不动不透明的心体）：
+//   这样不透明包围盒、不透明占比都还在合法区间 ⇒ 唯一能抓住它的就是安全圆断言。
+console.log('\n== 反例 10：前景的心超出安全圆（加一圈半透明晕影）==');
+{
+  const rel = 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png';
+  const f = join(SANDBOX, rel);
+  const S = 432;
+  writeFileSync(f, makePng(S, S, (x, y) => {
+    const dx = x - (S - 1) / 2;
+    const dy = y - (S - 1) / 2;
+    const r = Math.hypot(dx, dy) / S;
+    if (r <= 0.24) return [244, 105, 154, 255];       // 不透明心体（合法区间内）
+    if (r <= 0.35) return [0, 0, 0, 40];              // 半透明晕影 ⇒ 墨迹伸到 0.35
+    return [0, 0, 0, 0];
+  }));
+  syncLock(rel);
+  const r = runCheck();
+  const failing = r.out.split('\n').filter(l => l.includes('✗'));
+  check('反例 10 —— 检查脚本变红', r.code !== 0, `退出码 ${r.code}`);
+  check('反例 10 —— 报的是安全圆那条',
+    failing.some(l => l.includes('最远墨迹在安全圆内')),
+    `实际的 ✗ 行：\n    ${failing.slice(0, 5).join('\n    ')}`);
+  restore(rel, 'scripts/icon-assets.lock.json');
 }
 
 // ── 汇总 ───────────────────────────────────────────────────

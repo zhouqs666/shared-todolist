@@ -16,17 +16,27 @@
  *   所以把"源 ↔ 产物"的契约变成机器判定。
  *
  * 检查项：
- *   1. 四个图标源都在；**心形路径四源一致**、**三个主源的心形图层逐字相同**；
- *      favicon 产物与它的源逐字相同
+ *   1. 四个图标源都在、**目录里没有多出来的源**、**心形路径四源一致**、
+ *      **两个 tile 源的心形图层逐字相同**、**每个源的渐变引用都在本文件内定义**
+ *      （悬空 url(#x) 会渲染成黑块）；favicon 产物与它的源逐字相同
  *   2. **lock 文件**（icon-assets.lock.json）里的源 hash 与产物 hash 都与磁盘一致
  *      —— 这是"改了源有没有重跑"的唯一判据（见下）
- *   3. 旧的 adaptive 专用源文件没有被带回来
- *   4. **没有 adaptive icon 定义与前景/背景资源**（那层粉色圆底就是它带来的）
- *   5. Android legacy 图标：尺寸对、**四角 alpha=0（透明底）**、**中心 alpha=255（实心）**、
- *      **形状是心形**（不透明占比 / 包围盒 / 边中点 / 描边最暗像素）
- *   6. PWA / apple-touch / maskable 图标：尺寸对、不透明、形状是心形
- *   7. 启动图全套变体：尺寸对、**满版不透明**（透明角会露出黑块）、形状是心形
- *   8. manifest 引用的图标文件都存在，且 maskable 指向满版方块
+ *   3. icon-source 目录里没有多出来的图标源
+ *   4. **自适应图标定义存在，且背景层是全透明**
+ *      （桌面图标外圈那个白圈的根因，见下）
+ *   5. Android adaptive 前景：尺寸对、**四角 alpha=0**、**中心 alpha=255**、
+ *      **最远墨迹落在 66dp 安全圆内**、形状是心形
+ *   6. Android legacy 图标：尺寸对、透明底、实心、形状是心形
+ *   7. PWA / apple-touch / maskable 图标：尺寸对、不透明、形状是心形
+ *   8. 启动图全套变体：尺寸对、**满版不透明**（透明角会露出黑块）、形状是心形
+ *   9. manifest 引用的图标文件都存在，且 maskable 指向满版方块
+ *
+ * ⚠️ **白圈的根因（2026-12-04 事故 → 2026-12-05 修正）**：
+ *   业主在真机看到「白圈 + 桃心」，那层白圈**不是我们画的** ——
+ *   那是 Android 8.0+ 给「传统图标(legacy)」自动套的固定白底。
+ *   2026-12-04 那版把自适应图标整个删掉（想"只要心"）⇒ 退回 legacy ⇒ 白圈出现。
+ *   ⇒ 唯一能去掉外圈的办法：**adaptive 存在 + 背景层全透明**（启动器只裁形状、不加底色）。
+ *   这条断言就是为了防止有人再把 adaptive 删掉、或把背景层改回有颜色。
  *
  * ⚠️ 两条踩过坑的断言设计（2026-12-04 独立审查实测）：
  *
@@ -39,10 +49,14 @@
  *      改了 SVG 但没重跑 ⇒ 产物还是旧的 ⇒ 像素全对 ⇒ 检查全绿。
  *      所以要有 **lock 文件**（源与产物的 sha256）—— 它才是"改了源有没有重跑"的判据。
  *
+ *   ③ **几何硬约束也要机器判定**（2026-12-05 新增）：
+ *      自适应前景的心超出 66dp 安全圆 ⇒ 被启动器圆形遮罩裁掉一截，
+ *      而"被裁掉一截"在缩略图上几乎看不出来 ⇒ 用 maxRadiusFrac 判定。
+ *
  * 运行：node scripts/check-icon-assets.mjs
  */
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { alphaSamples, decodePng, shapeStats } from './_lib-png.mjs';
@@ -114,21 +128,45 @@ if (heartPaths.every(Boolean)) {
     '心形路径在源文件之间不一致');
 }
 
-// 心形图层（<g transform="translate(256 262)..."> 整块）必须在三个主源之间逐字相同：
-// 三个源各写一遍心形，迟早有人只改一个 ⇒ 同一个 App 在不同平台长得不一样。
+// 心形图层（<g id="heartFill">…</g>）必须在**两个 tile 源**之间逐字相同：
+// opaque（圆角方块）与 square（满版方形）是同一套设计、只是底不同 ——
+// 各写一遍心形，迟早有人只改一个 ⇒ 同一个 App 在不同平台长得不一样。
+//
+// ⚠️ 2026-12-05 起**主源 app-icon.svg 的心体与 tile 源刻意不同**：
+//   主源 = 柔光 3D 粉心（桌面浮在壁纸上，要体积感）；
+//   tile 源 = 奶白实心心（网页图标要小尺寸下的最高辨识度）。
+//   所以"三个主源心体逐字相同"这条老断言改成"两个 tile 源逐字相同"+
+//   "心形路径四源逐字一致"（下面那条）——形状永远一致，质感按场景各自最优。
 const heartBlocks = SOURCES.map(s => {
   const f = join(ROOT, 'scripts', 'icon-source', s);
   if (!existsSync(f)) return null;
   const svg = stripComments(readFileSync(f, 'utf8'));
-  const m = svg.match(/<g transform="translate\(256 262\)[\s\S]*?\n  <\/g>/);
+  const m = svg.match(/<g id="heartFill">[\s\S]*?\n {4}<\/g>/);
   return m ? m[0] : null;
 });
 for (let i = 0; i < SOURCES.length; i++) {
-  check(`${SOURCES[i]} 含心形图层`, !!heartBlocks[i], '找不到 <g transform="translate(256 262)..."> 块');
+  check(`${SOURCES[i]} 含心形图层`, !!heartBlocks[i], '找不到 <g id="heartFill"> 块');
 }
-if (heartBlocks.every(Boolean)) {
-  check('三个主源的心形图层逐字相同', heartBlocks[0] === heartBlocks[1] && heartBlocks[1] === heartBlocks[2],
-    '心形图层在源文件之间不一致（改一个忘了改另一个）');
+const opaqueIdx = SOURCES.indexOf('app-icon-opaque.svg');
+const squareIdx = SOURCES.indexOf('app-icon-square.svg');
+if (heartBlocks[opaqueIdx] && heartBlocks[squareIdx]) {
+  check('两个 tile 源的心形图层逐字相同（圆角方块 vs 满版方形）',
+    heartBlocks[opaqueIdx] === heartBlocks[squareIdx],
+    '心形图层在 opaque 与 square 之间不一致（改一个忘了改另一个）');
+}
+
+// 每个源里心体填充引用的渐变**必须在该源自己的 <defs> 里定义**：
+// 悬空引用（url(#clay) 但 defs 里没有 clay）会渲染成黑色/空白 ——
+// 这是复制粘贴图标源时最容易犯、也最难用眼睛发现的错。
+for (const s of ALL_SOURCES) {
+  const f = join(ROOT, 'scripts', 'icon-source', s);
+  if (!existsSync(f)) continue;
+  const svg = stripComments(readFileSync(f, 'utf8'));
+  const refs = [...svg.matchAll(/fill="url\(#([^)]+)\)"/g)].map(m => m[1]);
+  const defined = new Set([...svg.matchAll(/<(?:linear|radial)Gradient[^>]*id="([^"]+)"/g)].map(m => m[1]));
+  const missing = [...new Set(refs)].filter(id => !defined.has(id));
+  check(`${s} 的渐变引用都在本文件内定义（悬空引用会渲染成黑块）`,
+    missing.length === 0, `未定义：${missing.join('/')}`);
 }
 
 // favicon 产物：必须与源逐字相同（它是生成脚本拷过去的，不是手工维护的）
@@ -180,55 +218,100 @@ if (!existsSync(LOCK_PATH)) {
   }
 }
 
-// ── 3. 旧的自适应图标专用源没有复活 ────────────────────────
-console.log('\n== 3. 旧的 adaptive 专用源没有被带回来==');
-for (const s of ['app-icon-round.svg', 'app-icon-foreground.svg', 'app-icon-background.svg']) {
-  check(`源不存在：${s}`, !existsSync(join(ROOT, 'scripts', 'icon-source', s)));
+// ── 3. 图标源目录里没有多出来的源 ──────────────────────────
+console.log('\n== 3. icon-source 目录里只有这 4 个源==');
+{
+  const dir = join(ROOT, 'scripts', 'icon-source');
+  const extra = readdirSync(dir).filter(n => n.endsWith('.svg') && !ALL_SOURCES.includes(n));
+  check('没有多余的图标源（多一个源就多一处会漂移的地方）',
+    extra.length === 0, `多出来：${extra.join('/')}`);
 }
 
-// ── 4. 没有 adaptive icon 定义与资源 ────────────────────────
-console.log('\n== 4. adaptive icon 定义与前景/背景资源都已删除==');
-for (const name of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
-  check(`mipmap-anydpi-v26/${name} 不存在`,
-    !existsSync(join(RES, 'mipmap-anydpi-v26', name)));
-}
-for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
-  for (const name of ['ic_launcher_foreground.png', 'ic_launcher_background.png']) {
-    check(`mipmap-${d}/${name} 不存在`, !existsSync(join(RES, `mipmap-${d}`, name)));
+// ── 4. 自适应图标定义：必须在，且背景层必须全透明 ──────────
+console.log('\n== 4. adaptive icon 定义存在，且背景层全透明==');
+//
+// ⚠️ 2026-12-05 改回 adaptive 的原因（**不要再去删它**）：
+//   桌面图标上那层**白色圆圈不是我们画的** —— 是 Android 8.0+ 给「传统图标(legacy)」
+//   自动套的固定白底。2026-12-04 那版把 adaptive 定义整个删掉 ⇒ 退回 legacy ⇒ 白圈出现。
+//   ⇒ 唯一能去掉外圈的办法：adaptive 存在 + **背景层全透明**（启动器只裁形状、不加底色）。
+const ADAPTIVE_XML = ['ic_launcher.xml', 'ic_launcher_round.xml'];
+for (const name of ADAPTIVE_XML) {
+  const f = join(RES, 'mipmap-anydpi-v26', name);
+  if (!existsSync(f)) { check(`mipmap-anydpi-v26/${name} 存在`, false, '文件缺失 —— 退回 legacy ⇒ 桌面图标会套系统白圈'); continue; }
+  check(`mipmap-anydpi-v26/${name} 存在`, true);
+  const xml = readFileSync(f, 'utf8');
+  const fg = xml.match(/<foreground[^>]*android:drawable="([^"]+)"/);
+  check(`${name} 指向自适应前景 @mipmap/ic_launcher_foreground`,
+    !!fg && fg[1] === '@mipmap/ic_launcher_foreground',
+    fg ? `实际指向 ${fg[1]}` : '没有 <foreground> 元素');
+
+  // 背景层必须透明：要么直接引用框架透明色，要么引用一个只含透明色的 drawable
+  const bg = xml.match(/<background[^>]*android:drawable="([^"]+)"/);
+  let bgOk = false;
+  let bgWhy = '没有 <background> 元素';
+  if (bg) {
+    const ref = bg[1];
+    if (/^@(?:android:)?color\/transparent$/.test(ref)) { bgOk = true; }
+    else if (/^@drawable\//.test(ref)) {
+      const df = join(RES, ref.replace('@drawable/', 'drawable/') + '.xml');
+      if (existsSync(df)) {
+        const body = readFileSync(df, 'utf8');
+        bgOk = /#00000000|transparent/i.test(body);
+        bgWhy = bgOk ? '' : '引用的 drawable 里没有透明色';
+      } else bgWhy = `引用的 drawable 不存在：${df}`;
+    } else bgWhy = `背景层指向了 ${ref}（不是透明色）`;
   }
+  check(`${name} 背景层是全透明（这一层就是"外圈"的来源）`, bgOk, bgWhy);
 }
-// ⚠️ 孤儿矢量也要删：旧的 Capacitor 模板前景（Android robot）。
-// 它唯一的引用者（mipmap-anydpi-v26/ic_launcher.xml）已删，但它仍会被 aapt 编译进 APK。
-check('drawable-v24/ic_launcher_foreground.xml 不存在（孤儿矢量）',
-  !existsSync(join(RES, 'drawable-v24', 'ic_launcher_foreground.xml')));
-check('values/ic_launcher_background.xml 不存在（旧的 @color 底）',
-  !existsSync(join(RES, 'values', 'ic_launcher_background.xml')));
+
+// 旧的矢量/颜色底仍然不许存在（它们是上一版"粉色圆底"的残留）
 check('drawable/ic_launcher_background.xml 不存在（旧的矢量底）',
   !existsSync(join(RES, 'drawable', 'ic_launcher_background.xml')));
+check('values/ic_launcher_background.xml 不存在（旧的 @color 底）',
+  !existsSync(join(RES, 'values', 'ic_launcher_background.xml')));
+check('drawable-v24/ic_launcher_foreground.xml 不存在（孤儿矢量）',
+  !existsSync(join(RES, 'drawable-v24', 'ic_launcher_foreground.xml')));
 
 // ── 形状断言的判定阈值 ─────────────────────────────────────
-// 实测基准（真实产物量出来的，不是估的）：
-//   Android legacy 心形：不透明占比 0.236–0.242，包围盒 0.604–0.625 × 0.531–0.542，
-//                         四条边中点 alpha 全 0，穿心轴最暗 92–102（深玫红描边）
-//   PWA any（圆角方块）：不透明占比 0.958–0.959，穿心轴最暗 92–93
-//   满版方块 / 启动图：不透明占比 1.0，穿心轴最暗 92
-//   **明暗对比**（最亮 − 最暗）：四种产物都是 151–163 ⇒ 阈值取 30，余量 4–5 倍
+// 实测基准（**2026-12-05 第四版图标**的真实产物上量出来的，不是估的）：
+//   adaptive 前景（108dp 画布）：不透明占比 0.161–0.162，包围盒 0.481×0.472，
+//                         四条边中点 alpha 全 0，最远墨迹 29.6–29.9dp，
+//                         心轴最暗 97–98（柔光渐变的暗端）、最亮 172–173、对比 74–76
+//   legacy 图标（48dp 画布）：不透明占比 0.213，包围盒 0.552×0.542，
+//                         四条边中点 alpha 全 0，心轴最暗 94、最亮 173、对比 78
+//   PWA any（圆角方块）：不透明占比 0.957，心轴最暗 122、最亮 250、对比 128
+//   满版方块 / 启动图：不透明占比 1.0，心轴最暗 105–122、对比 128–132
+//
 // 对照组（要能被判红）：
-//   粉色实心圆（业主投诉的那个）：不透明占比 ≈ 0.78 ⇒ 超出心形区间
-//   裸心（用错源）：不透明占比 ≈ 0.24，但 PWA any 要求 ≥ 0.85 ⇒ 红
-//   纯粉方块（删了 viewBox）：不透明占比 1.0 达标，但穿心轴最暗 = 背景亮度 182–236 ⇒ 红
+//   粉色实心圆（业主投诉的那个）：不透明占比 ≈ 0.60 ⇒ 超出心形区间
+//   裸心（用错源）：不透明占比 ≈ 0.16，但 PWA any 要求 ≥ 0.85 ⇒ 红
+//   纯粉方块（删了 viewBox）：不透明占比 1.0 达标，但心轴上只有背景亮度 ⇒ 红
+//   心画太大（超出安全圆）：最远墨迹 > 33dp ⇒ **只有新的安全圆断言能抓住**
+//     （上一版没这项指标，手绘的心画到 34.1dp 也测不出来，启动器会裁掉一截）
+//
 // ⚠️ **两条规则都要留，不能二选一**（复核实测）：
 //   · 绝对阈值（心轴最暗像素 < 160）能抓住"亮色低跨度渐变"（灰阶 200→250，无心形）
 //   · 相对对比度（最亮 − 最暗 ≥ 30）能抓住"深色实心"（深玫红方块亮度 105，绝对阈值会放行）
 //   曾经把绝对阈值**替换**成对比度 ⇒ 丢了前者那一类覆盖。真实产物两条都远在阈值之内
-//   （最暗 92–102 < 160；对比度 151–163 ≥ 30），同时保留不会误伤。
+//   （最暗 94–98 < 160；对比 74–78 ≥ 30），同时保留不会误伤。
 const HEART_SHAPE = {
-  opaqueFrac: [0.16, 0.38],
-  bboxW: [0.52, 0.70],
-  bboxH: [0.45, 0.64],
+  opaqueFrac: [0.12, 0.30],
   edgeMidAllZero: true,
   maxAxisLum: 160,
   minAxisContrast: 30,
+};
+// adaptive 前景：心必须完整落在 66dp 安全圆（半径 33dp）内 —— 108dp 画布
+const FOREGROUND_SHAPE = {
+  ...HEART_SHAPE,
+  bboxW: [0.42, 0.56],
+  bboxH: [0.41, 0.55],
+  maxRadiusFrac: 33 / 108,   // 0.3056
+};
+// legacy 图标：整幅画布可见，取景窗口收窄 ⇒ 占比比前景大
+const LEGACY_SHAPE = {
+  ...HEART_SHAPE,
+  bboxW: [0.48, 0.62],
+  bboxH: [0.47, 0.60],
 };
 const BG_SHAPE = {
   opaqueFracMin: 0.85,
@@ -273,21 +356,55 @@ function checkShape(label, shape, rule) {
       `实际 ${shape.edgeMid.join('/')}`);
   }
   if (rule.maxAxisLum !== undefined) {
-    check(`${label} 心轴上有深色描边（最暗像素 < ${rule.maxAxisLum}）`,
+    check(`${label} 心轴上有足够暗的像素（最暗 < ${rule.maxAxisLum}）`,
       shape.minAxisLum < rule.maxAxisLum,
       `实际 ${Math.round(shape.minAxisLum)}`);
+  }
+  if (rule.maxRadiusFrac !== undefined) {
+    // 安全圆断言：自适应前景的最远墨迹必须落在 66dp 安全圆（半径 33dp / 画布 108dp）内。
+    // 这条是**几何硬约束** —— 超了会被启动器的圆形遮罩裁掉一截，肉眼很难发现。
+    check(`${label} 最远墨迹在安全圆内（≤ ${(rule.maxRadiusFrac * 108).toFixed(1)}dp / 画布）`,
+      shape.maxRadiusFrac <= rule.maxRadiusFrac,
+      `实际 ${(shape.maxRadiusFrac * 108).toFixed(1)}dp`);
   }
   if (rule.minAxisContrast !== undefined) {
     // 相对对比度（亮部 − 暗部），不是绝对亮度阈值：
     // 绝对阈值在背景变深时会**静默失效**（深玫红实心方块亮度 105 < 160 ⇒ 旧规则放行）。
-    check(`${label} 心轴上明暗对比 ≥ ${rule.minAxisContrast}（心体 + 深玫红描边都在）`,
+    check(`${label} 心轴上明暗对比 ≥ ${rule.minAxisContrast}（心体渐变有明暗层次）`,
       shape.axisContrast >= rule.minAxisContrast,
       `实际 ${Math.round(shape.axisContrast)}（最暗 ${Math.round(shape.minAxisLum)} / 最亮 ${Math.round(shape.maxAxisLum)}）`);
   }
 }
 
-// ── 5. Android legacy 图标 ──────────────────────────────────
-console.log('\n== 5. Android legacy 图标：透明底 + 实心心形==');
+// ── 5. Android adaptive 前景（桌面图标真正用的那张）────────
+console.log('\n== 5. Android adaptive 前景：心在安全圆内 + 透明底==');
+const ADAPTIVE_DENSITIES = [
+  { dir: 'mdpi', px: 108 },
+  { dir: 'hdpi', px: 162 },
+  { dir: 'xhdpi', px: 216 },
+  { dir: 'xxhdpi', px: 324 },
+  { dir: 'xxxhdpi', px: 432 },
+];
+for (const d of ADAPTIVE_DENSITIES) {
+  const f = join(RES, `mipmap-${d.dir}`, 'ic_launcher_foreground.png');
+  const label = `mipmap-${d.dir}/ic_launcher_foreground.png`;
+  if (!existsSync(f)) { check(`${label} 存在`, false, '文件缺失'); continue; }
+  const s = pngSize(f);
+  check(`${label} = ${d.px}×${d.px}`,
+    s && s.width === d.px && s.height === d.px,
+    s ? `实际 ${s.width}×${s.height}` : '不是合法 PNG');
+
+  const r = pngInspect(f);
+  if (r.error) { check(`${label} 可解码`, false, r.error); continue; }
+  check(`${label} 四角透明（alpha=0）`,
+    r.alpha.corners.every(v => v === 0), `实际 ${r.alpha.corners.join('/')}`);
+  check(`${label} 心心实心（alpha=255）`,
+    r.alpha.center === 255, `实际 ${r.alpha.center}`);
+  checkShape(label, r.shape, FOREGROUND_SHAPE);
+}
+
+// ── 6. Android legacy 图标 ──────────────────────────────────
+console.log('\n== 6. Android legacy 图标：透明底 + 实心心形==');
 const DENSITIES = [
   { dir: 'mdpi', legacy: 48 },
   { dir: 'hdpi', legacy: 72 },
@@ -311,12 +428,12 @@ for (const d of DENSITIES) {
       r.alpha.corners.every(v => v === 0), `实际 ${r.alpha.corners.join('/')}`);
     check(`${label} 心心实心（alpha=255）`,
       r.alpha.center === 255, `实际 ${r.alpha.center}（半透明玻璃心在小图上会发虚）`);
-    checkShape(label, r.shape, HEART_SHAPE);
+    checkShape(label, r.shape, LEGACY_SHAPE);
   }
 }
 
-// ── 6. PWA / apple-touch / maskable 图标 ───────────────────
-console.log('\n== 6. PWA / apple-touch / maskable 图标==');
+// ── 7. PWA / apple-touch / maskable 图标 ───────────────────
+console.log('\n== 7. PWA / apple-touch / maskable 图标==');
 const WEB_ICONS = [
   // [文件, 边长, 形状规则, 说明]
   [join(ROOT, 'public', 'icons', 'icon-192.png'), 192, BG_SHAPE, 'PWA any（圆角方块，圆角外透明）'],
@@ -343,8 +460,8 @@ for (const [f, size, rule, desc] of WEB_ICONS) {
   checkShape(label, r.shape, rule);
 }
 
-// ── 7. 启动图全套变体 ──────────────────────────────────────
-console.log('\n== 7. 启动图全套变体（满版不透明 + 尺寸正确）==');
+// ── 8. 启动图全套变体 ──────────────────────────────────────
+console.log('\n== 8. 启动图全套变体（满版不透明 + 尺寸正确）==');
 const SPLASH = [
   ['drawable-ldpi', 240, 240], ['drawable-mdpi', 320, 320], ['drawable-hdpi', 480, 480],
   ['drawable-xhdpi', 640, 640], ['drawable-xxhdpi', 960, 960], ['drawable-xxxhdpi', 1280, 1280],
@@ -370,8 +487,8 @@ for (const [dir, w, h] of SPLASH) {
   checkShape(label, r.shape, FULLBLEED_SHAPE);
 }
 
-// ── 8. manifest 与实际文件一致 ─────────────────────────────
-console.log('\n== 8. manifest 引用的图标文件都存在==');
+// ── 9. manifest 与实际文件一致 ─────────────────────────────
+console.log('\n== 9. manifest 引用的图标文件都存在==');
 const manifestPath = join(ROOT, 'public', 'manifest.webmanifest');
 if (!existsSync(manifestPath)) {
   check('manifest 存在', false);
