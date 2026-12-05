@@ -34,7 +34,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
@@ -400,6 +400,30 @@ ${candidates.map((p) => '   - ' + p).join('\n')}
   if (degraded) {
     console.warn('    ⚠️ 已发布，但溯源没写进表：数据库还没执行 supabase/migration-dora-metrics.sql');
     console.warn(`      （${degraded}）⇒ DORA 的前置时间会缺这一行`);
+  }
+
+  // 10. 桌面留档：把**刚发布成功的那个** APK 拷到 ~/Desktop/有爱.apk
+  //     为什么必须有这一步（2026-12-05 实测）：脚本**原来不拷**，
+  //     而 runbook 却写着"本地跑时覆盖 ~/Desktop/有爱.apk" ⇒ 文档在说谎；
+  //     结果桌面上留着**上一个版本**的包（实测：发完 2.8.5，桌面还是 2.8.4），
+  //     而用户装的正是桌面上那个文件 ⇒ "发版成功"与"用户拿到新版"是两回事。
+  //     铁律三的口径：**桌面永远只有一个 有爱.apk，且它必须是最新的那个。**
+  //     ⇒ 拷完立刻比对 SHA-256：不一致就报错退出（宁可失败也不能留一个错文件）。
+  //     CI 上没有桌面目录 ⇒ 跳过（不报错）。
+  {
+    const desktopDir = join(homedir(), 'Desktop');
+    if (!existsSync(desktopDir)) {
+      console.log('  ⏭ 没有桌面目录（CI 环境）⇒ 跳过桌面留档');
+    } else {
+      const desktopApk = join(desktopDir, '有爱.apk');
+      copyFileSync(apkFile, desktopApk);
+      const copied = createHash('sha256').update(readFileSync(desktopApk)).digest('hex');
+      if (copied !== sha256) {
+        console.error(`✗ 桌面留档的 SHA-256 与刚发布的对不上（${copied.slice(0, 12)} ≠ ${sha256.slice(0, 12)}）`);
+        process.exit(1);
+      }
+      console.log(`  ✓ 桌面留档：${desktopApk}（SHA-256 与发布一致）`);
+    }
   }
 
   console.log('\n✅ 发布成功！');
