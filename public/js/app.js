@@ -435,7 +435,7 @@ async function reconcileRemoteState() {
   // 行为埋点：App 冷启动完成（init 链走通、用户已登录）。
   // 口径 = 「一次冷启动成功进入主界面」，不是「进程启动」——init 失败（登录失败）不算。
   // fire-and-forget：不能 await，写库失败也不影响主流程（track.js 内部兜底）。
-  track('app_opened');
+  track('app_opened', { from: 'cold_start' });
 
   // 环境角标（安全件）：测试环境在顶栏显示「测试」徽标——「以为在测试、其实在生产」
   // 是双环境切换唯一危险形态，判据就是看角标（登录页同款，见 login.js）
@@ -653,6 +653,24 @@ async function reconcileRemoteState() {
   // 通知插件当前版本可用，避免下次启动被误判为崩溃而回滚
   notifyAppReady();
 
+  // 行为埋点：热更「生效」的时刻。
+  // 判定 = 当前 bundle 来自热更（hot）且这个版本在本 bundle 的 localStorage 里还没记过。
+  // 恰好吃到 bundle 切换时 localStorage 隔离的特性（见 update.js getCurrentBundleInfo 注释）：
+  // 新 bundle 第一次启动 prev 为空 ⇒ 记一次；同一 bundle 再冷启动 prev 相等 ⇒ 不重复记。
+  // 这就是「热更生效后首次启动」的口径，不需要额外的服务端比对。
+  getCurrentBundleInfo().then((info) => {
+    if (!info || !info.hot || !info.version) return;
+    const KEY = 'youai_applied_version';
+    try {
+      const prev = localStorage.getItem(KEY);
+      if (prev === info.version) return;
+      localStorage.setItem(KEY, info.version);
+      track('update_applied', { from_version: prev || '', to_version: info.version });
+    } catch (_) {
+      // localStorage 不可用：宁可不记，也不要在每次冷启动都重复记一条
+    }
+  }).catch(() => {});
+
   // 冷启动补发离线队列（M2）：队列非空时确保联网监听已绑定，
   // 联网则立即重放补发，离线则等 online 事件触发（避免离线重启后丢监听）。
   if (getOfflineQueue().length) {
@@ -857,6 +875,8 @@ async function addTodo() {
         const url = await uploadTodoImage(todo.id, imageToUpload);
         // 走多图列 image_paths（统一存储；旧 image_path 列仅作历史回退读）
         await db.setImagePaths(todo.id, [url]);
+        // 行为埋点：图片真的传上去了才记（上传失败只走上面的 catch，不算）
+        track('image_attached', { count: 1 });
         todo.imagePaths = [url];
         todo.imagePath = url;
       } catch (imgErr) {
@@ -995,7 +1015,7 @@ async function replayOfflineQueue() {
 // 每个 id 的"最新意图"：解决连续点击竞态（用户在 API 返回前又改了）
 const latestIntent = new Map(); // id → boolean
 
-async function toggleComplete(id, nextCompleted) {
+async function toggleComplete(id, nextCompleted, via = 'card') {
   const current = getTodos().find((t) => t.id === id);
   if (!current || current.completed === nextCompleted) return; // 幂等
 
@@ -1018,7 +1038,7 @@ async function toggleComplete(id, nextCompleted) {
   // 本端完成 → 庆祝动画（彩带/震动，特效开关默认常开），附撤销按钮
   if (nextCompleted) {
     celebrateCompletion(current, false, () => {
-      toggleComplete(id, false);
+      toggleComplete(id, false, 'toast');
       showToast('已撤销完成');
     });
   }
@@ -1029,9 +1049,12 @@ async function toggleComplete(id, nextCompleted) {
       return; // 已被后续操作覆盖
     }
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? todo : t))));
-    // 行为埋点：完成成功才记（且只记「完成」方向 —— 撤销完成是 undo，不是一次新完成）。
+    // 行为埋点：完成/取消完成都记，但方向分开 —— 它们是两种不同的行为。
     // 放在竞态保护之后：被后续点击覆盖掉的这次响应不算。
+    // via 记录「从哪儿撤销的」（卡片 / toast 撤销按钮 / 长按菜单），
+    // 完成方向没有 via（入口只有复选框一处）。
     if (nextCompleted) track('todo_completed');
+    else track('todo_uncompleted', { via });
   } catch (err) {
     // 回滚（仅在意图未变时）
     if (latestIntent.get(id) === nextCompleted) {
@@ -1092,6 +1115,8 @@ async function uploadAndAttachTodoImages(id, prevPaths, files) {
     const combined = base.concat(newUrls);
     const todo = await db.setImagePaths(id, combined);
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? todo : t))));
+    // 行为埋点：一次配图操作记一条，张数放 count（2-3 张是常态，不必拆成多条事件）
+    track('image_attached', { count: newUrls.length });
     showToast(files.length > 1 ? '已配 ' + files.length + ' 张图' : '已配图');
   } catch (err) {
     console.error('[app] 配图失败:', err);
@@ -1466,6 +1491,7 @@ async function saveEditText(id, text) {
   }
   try {
     await db.updateTodoText(id, text);
+    track('todo_edited');
     showToast('已保存');
   } catch (err) {
     const target = getTodos().find((t) => t.id === id);
@@ -1493,6 +1519,8 @@ async function deleteTodo(id) {
   syncReminders(getTodos(), currentUser && currentUser.id);
   try {
     await db.deleteTodo(id);
+    // 行为埋点：软删真的落库了才记（乐观移除已在前面做了，失败会回滚）
+    track('todo_deleted');
     // 删除撤销：5 秒内可一键撤回软删除
     showToast('已移到回收站', {
       action: {
@@ -2044,6 +2072,8 @@ function renderItem(todo) {
   checkbox.setAttribute('role', 'checkbox');
   checkbox.setAttribute('aria-checked', String(todo.completed));
   checkbox.setAttribute('aria-label', todo.completed ? '标为未完成' : '标为已完成');
+  // 埋点：ui_click 的 element_id 用 shared/testids.json 的 key（todo.checkbox），不另起一套
+  checkbox.setAttribute('data-track', 'todo.checkbox');
   // 对勾 SVG（stroke-dasharray 动画由 CSS 控制）
   checkbox.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -2152,7 +2182,7 @@ function renderItem(todo) {
         onTogglePin: togglePin,
         onAddImage: attachImageToTodo,
         onDelete: deleteTodo,
-        onUncomplete: (t) => toggleComplete(t.id, false),
+        onUncomplete: (t) => toggleComplete(t.id, false, 'menu'),
       });
     }, 350); // 350ms 更跟手（原 500ms 偏长）
   };
@@ -2177,7 +2207,7 @@ function renderItem(todo) {
       onTogglePin: togglePin,
       onAddImage: attachImageToTodo,
       onDelete: deleteTodo,
-      onUncomplete: (t) => toggleComplete(t.id, false),
+      onUncomplete: (t) => toggleComplete(t.id, false, 'menu'),
     });
   });
 

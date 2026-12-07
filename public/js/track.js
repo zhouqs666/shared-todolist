@@ -66,6 +66,12 @@ let sessionId = '';
  */
 let hasSentOnce = false;
 
+/**
+ * 本次会话的起点（模块求值时 = 冷启动）。
+ * session_end 的 duration_ms 用它算 —— 而不是用 session_id 去反查（那要多一次请求）。
+ */
+const sessionStartedAt = Date.now();
+
 /** 当前环境的本地兜底队列键 */
 function localQueueKey() {
   return CURRENT_ENV === 'test' ? QUEUE_KEY_TEST : QUEUE_KEY;
@@ -383,7 +389,29 @@ try {
   if (pending.length) queue = pending.concat(queue);
 } catch (_) { /* 忽略 */ }
 
-// 页面转入后台：立即 flush（否则可能被系统杀掉，来不及发）
+// ===== ui_click：全局捕获器（capture 阶段，只认带 data-track 的关键入口）=====
+//
+// 做法见任务书「ui_click 的做法」：只在 8-10 个关键入口元素上加 data-track，
+// 命中才上报 { element_id }，element_id 与 shared/testids.json 的 key 一致。
+// 刻意不做的：像素热力图 / 坐标采集 / rrweb 录屏 —— 两个用户的热力图没有统计意义，
+// 数据量和隐私风险却是实打实的。
+//
+// 用 capture 阶段：即使某个入口自己被 stopPropagation 拦掉（历史上复选框就这么干过），
+// 捕获器仍能在事件到达它之前先看到。
+document.addEventListener('click', (e) => {
+  const target = e.target;
+  const el = target && typeof target.closest === 'function' ? target.closest('[data-track]') : null;
+  if (!el) return;
+  const id = el.getAttribute('data-track');
+  if (!id) return;
+  track('ui_click', { element_id: id });
+}, true);
+
+// 页面转入后台：先记 session_end，再立即 flush（否则可能被系统杀掉，来不及发）
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') flushNow();
+  if (document.visibilityState === 'hidden') {
+    // 口径 = 本次会话从模块加载到转后台的时长（切后台再回来不重置，也符合「一次使用」的直觉）
+    track('session_end', { duration_ms: Date.now() - sessionStartedAt });
+    flushNow();
+  }
 });

@@ -477,9 +477,10 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
 - **DORA 四指标**：`dora-metrics.mjs`（只读）；口径唯一事实来源在 `scripts/_lib-dora.mjs` 头部，别在别处抄；
   事故与否由人在 `rollback.mjs --incident` 标注，不标留 NULL（不计入失败率，报告单独提醒），**不猜**；
   纯计算由 `test_dora_metrics.mjs` 用合成夹具钉住（无凭据、进 CI），6 列表结构见 `supabase/migration-dora-metrics.sql`
-- **埋点状态**：⚠️ **阶段 0 已通链路，但还没有看板**（2026-12-07）：`events` 表（`supabase/migration-analytics-events.sql`，
-  RLS：只写自己 / 只给 `service_role` 读 / 无 update-delete 策略）+ `public/js/track.js`（**全项目唯一上报入口**，
-  fire-and-forget，调用方不得 await）+ 5 个事件（`app_opened` / `todo_created` / `todo_completed` /
-  `blindbox_opened` / `reveal_card_viewed`）。「哪个功能最常用」「两人一天互动几次」**仍答不了**——
-  admin 端读 `events` 需要 `service_role`（现在只有 anon key），阶段 1 开工前必须先定方案；
+- **埋点状态**：✅ **阶段 0 + 阶段 1 已上线**（2026-12-07）：`events` 表（`supabase/migration-analytics-events.sql`，
+  RLS：只写自己 / 只给 `service_role` 与 `app_metadata.role='admin'` 的看板账号读 / 无 update-delete 策略）
+  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **17 个事件**（含 `ui_click`）
+  + admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本 / 零事件清单）。事件口径与手动触发步骤见
+  `docs/analytics-events.md`；看板账号用 `admin/scripts/init-admin-user.mjs` 创建（**别给现有两个账号加 claim**——
+  那等于让其中一个人能看另一个人的行为数据）。
   props 白名单外的键一律丢弃，**待办正文/评论/图片/账号信息一律不许进 props**（北极星 = 双端同日活跃天数，在路线图 P0）
