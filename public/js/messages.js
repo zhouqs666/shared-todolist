@@ -57,6 +57,39 @@ let pressStart = 0;         // 本次按下的起点（充能进度用）
 let draftTimer = null;
 
 /**
+ * 关闭收尾的延时句柄（见 closeModal）。必须可取消 —— 否则会覆盖重开。
+ */
+let closeTimer = null;
+
+/**
+ * 发送动画的两个收尾句柄（见 submitNote）。同样必须可取消：
+ * 1050ms 那个会把 writePane 置 hidden 并清按钮的 --gone，
+ * 若用户在这之前重开了面板，它会把新面板打回隐藏 / 让按钮留在不可点状态。
+ */
+let sendCloseTimer = null;
+let sendResetTimer = null;
+
+/** 取消尚未到期的关闭收尾（重开面板时必须调用）。 */
+function cancelPendingClose() {
+  if (closeTimer !== null) {
+    clearTimeout(closeTimer);
+    closeTimer = null;
+  }
+}
+
+/** 取消尚未到期的发送收尾（重开面板 / 发送失败时调用）。 */
+function cancelPendingSendAnim() {
+  if (sendCloseTimer !== null) {
+    clearTimeout(sendCloseTimer);
+    sendCloseTimer = null;
+  }
+  if (sendResetTimer !== null) {
+    clearTimeout(sendResetTimer);
+    sendResetTimer = null;
+  }
+}
+
+/**
  * 「本次打开写作面板后，用户是否真的动过输入框」。
  *
  * 为什么不用「输入框有没有内容」来判断：openWriteMode 会把当天草稿回填进来
@@ -221,6 +254,20 @@ function refreshBell() {
 // ===== 写入态 =====
 
 function openWriteMode() {
+  // 上一次关闭 / 发送的收尾可能还没到期（淡出 300ms、发送 620/1050ms 三个窗口）——
+  // 必须先取消，否则它们到期会把本次刚打开的面板重新隐藏。见 closeModal 与 submitNote 的注释。
+  cancelPendingClose();
+  cancelPendingSendAnim();
+  // 干净重置上一次发送留下的中间态：按钮化作光点（--gone 期间 pointer-events 被关掉）、
+  // 回响文案、面板的 leaving 态。不重置的话第二次打开会出现「按钮点不动」。
+  if (sendBtn) {
+    sendBtn.disabled = false;
+    sendBtn.classList.remove('note-write__send--gone');
+  }
+  if (echoEl) {
+    echoEl.classList.remove('note-write__echo--show');
+    echoEl.hidden = true;
+  }
   // 埋点：漏斗第一段「产生了想写的意图」。
   // 口径 = 写作面板真的打开了（不是纪念日面板里那个按钮被点了一下），
   // 每次打开记一条 —— 这一段的绝对值不重要，重要的是它和后两段的比例。
@@ -286,8 +333,17 @@ async function submitNote() {
   // 两段收点编排（P1-8）**与网络解耦**：620ms 关弹窗（300ms 淡出）→ 950ms 光点入顶栏接收。
   // 曾经这两步排在 await db.sendNote 之后 —— 网络一慢，接收跳动就又落回弹窗未关的时段
   // （2026-10-03 E2E 实测：heartAdd 2242ms 早于 modalHidden 2783ms，语义被破坏）
-  const animClose = setTimeout(() => { hideEcho(); closeModal(); }, 620);
-  const animReset = setTimeout(() => {
+  // 句柄用模块级的：面板可能在这两个延时到期前被重新打开（发完一条立刻再写一条），
+  // 那时必须能取消 —— 否则 620ms 那个会把新面板关掉，1050ms 那个会把它隐藏、
+  // 并把按钮留在 --gone（不可点）态。
+  cancelPendingSendAnim();
+  sendCloseTimer = setTimeout(() => {
+    sendCloseTimer = null;
+    hideEcho();
+    closeModal();
+  }, 620);
+  sendResetTimer = setTimeout(() => {
+    sendResetTimer = null;
     writePane.hidden = true;
     writePane.classList.remove('note-write--leaving');
     sendBtn.classList.remove('note-write__send--gone');
@@ -305,8 +361,7 @@ async function submitNote() {
     clearDraft(); // 发送成功：清当天草稿
   } catch (err) {
     // 失败：撤销动画收尾（弹窗别关），恢复按钮和卡片
-    clearTimeout(animClose);
-    clearTimeout(animReset);
+    cancelPendingSendAnim();
     sendBtn.classList.remove('note-write__send--gone');
     writePane.classList.remove('note-write--leaving');
     hideEcho();
@@ -338,6 +393,8 @@ let ceremonyRunning = false;
 // ===== 阅读态（阅后即焚，逐条）=====
 
 function openReadMode(note) {
+  // 同 openWriteMode：取消上一次关闭的收尾，避免刚打开就被隐藏
+  cancelPendingClose();
   // 埋点：接收侧「对方真的打开了这条」。每次打开记一条（连读多条就是多条）。
   // 注意这不是「读完」——中途点遮罩关掉不会焚毁，留言还在；
   // 焚毁发生在 flipToNext / 长按珍藏里。
@@ -557,7 +614,17 @@ function onCherish() {
 function closeModal() {
   if (!modalEl || modalEl.hidden) return;
   modalEl.classList.remove('note-modal--show');
-  setTimeout(() => {
+  // 为什么这个收尾必须可取消（2026-12-07）：
+  // 它延迟 300ms 等淡出动画结束，然后才把 hidden 置 true。若用户在这个窗口里
+  // 重新打开面板（发完一条立刻再写一条、关闭途中点铃铛读新留言），到期的回调
+  // 会把刚打开的面板重新设成 hidden —— 表现是「点开了又自己消失」。
+  // test_note_ceremony 第 4 节（连续发两条）稳定复现：第二次 openWriteMode
+  // 已把 hidden 置 false、--show 加回，300ms 后被打回 hidden=true。
+  cancelPendingClose();
+  closeTimer = setTimeout(() => {
+    closeTimer = null;
+    // 双保险：等待期间面板若已被重新打开（--show 回来了），这次关闭作废
+    if (modalEl.classList.contains('note-modal--show')) return;
     modalEl.hidden = true;
     // 彻底重置两个 pane（防止关闭瞬间露出另一态）
     if (writePane) writePane.hidden = true;
