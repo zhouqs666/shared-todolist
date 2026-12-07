@@ -74,37 +74,60 @@ function localQueueKey() {
 // ===== 基础工具 =====
 
 /**
+ * 兜底 id 的模块内序号：同一毫秒内多次调用靠它区分。
+ * 刻意不用 `Math.random` —— 见 fallbackUuid 的说明。
+ */
+let fallbackSeq = 0;
+
+/**
+ * 极端兜底：`crypto` 完全不可用时生成 uuid 形状的 id。
+ *
+ * ⚠️ **刻意不用 `Math.random`**：可预测的随机数不该用来生成标识符
+ *    （CodeQL `js/insecure-randomness` —— 2026-12-07 的 alert #13 就是原来这处兜底）。
+ *    这里真正需要的性质只是「同一页面内不重复」，时间戳 + 自增序号就够；
+ *    跨会话由时间戳区分。
+ *    实测这条路径走不到：Chromium 11+ 就有 `crypto.getRandomValues`。
+ */
+function fallbackUuid() {
+  const t = Date.now();
+  const s = fallbackSeq++ & 0xffff;
+  // toString(16) 对小数会带小数点，先 Math.trunc；再按 hex 定长截断/补齐
+  const h = (n, w) => Math.trunc(Math.abs(n)).toString(16).padStart(w, '0').slice(-w);
+  return [
+    h(t, 8),                       // 8
+    h(t / 0x100000000, 4),         // 4
+    '4' + h(s, 3),                 // 4（版本位固定 4，形状与 v4 一致）
+    '8' + h(t / 0x1000, 3),        // 4（变体位固定 10xx）
+    h(t, 4) + h(s, 4) + h(t, 4),   // 12
+  ].join('-');
+}
+
+/**
  * 生成 UUID v4。
  * crypto.randomUUID 需要 Chrome 92+；测试包的资源转译目标是 chrome62（老 WebView 测试机），
  * 那上面没有这个方法 → 用 getRandomValues 拼一个同格式的 v4。
  */
 function uuid4() {
+  const c = typeof crypto !== 'undefined' ? crypto : null;
   try {
-    const c = typeof crypto !== 'undefined' ? crypto : null;
     if (c && typeof c.randomUUID === 'function') return c.randomUUID();
-    const bytes = new Uint8Array(16);
     if (c && typeof c.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
       c.getRandomValues(bytes);
-    } else {
-      for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+      bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
+      bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant 10xx
+      const hex = [];
+      for (let i = 0; i < 16; i++) hex.push(bytes[i].toString(16).padStart(2, '0'));
+      return (
+        hex.slice(0, 4).join('') + '-' + hex.slice(4, 6).join('') + '-' +
+        hex.slice(6, 8).join('') + '-' + hex.slice(8, 10).join('') + '-' +
+        hex.slice(10, 16).join('')
+      );
     }
-    bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
-    bytes[8] = (bytes[8] & 0x3f) | 0x80; // variant 10xx
-    const hex = [];
-    for (let i = 0; i < 16; i++) hex.push(bytes[i].toString(16).padStart(2, '0'));
-    return (
-      hex.slice(0, 4).join('') + '-' + hex.slice(4, 6).join('') + '-' +
-      hex.slice(6, 8).join('') + '-' + hex.slice(8, 10).join('') + '-' +
-      hex.slice(10, 16).join('')
-    );
   } catch (e) {
-    // 连随机数都拿不到（极端环境）：退回时间戳派生的伪 id（仍保证同一页面内不重复）
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
-      const r = (Math.random() * 16) | 0;
-      const v = ch === 'x' ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
-    });
+    /* 落到下面的兜底 */
   }
+  return fallbackUuid();
 }
 
 /** 会话 ID：模块加载时生成一次（冷启动即新会话），同时存 sessionStorage 备查 */
