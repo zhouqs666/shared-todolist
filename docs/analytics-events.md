@@ -1,0 +1,98 @@
+# 行为埋点：事件清单与手动触发清单
+
+> 阶段 0（链路）与阶段 1（补齐事件 + 看板）的落地记录。
+> 写这份文档的原因：事件名改了就是历史数据断层，看板上的数字也就失去意义。
+> **加事件只往后追加，不改名、不删名**。
+
+---
+
+## 怎么查
+
+```bash
+# 测试库（service_role 读，必要时先起测试服务器）
+cd app-e2e && node --input-type=module -e "
+import { createTestClient } from './utils/test-data.js';
+const c = createTestClient();
+const { data } = await c.from('events').select('name, props, app_version, platform, env, server_ts')
+  .order('server_ts', { ascending: false }).limit(20);
+console.table(data);
+"
+
+# 生产库：admin 站点用「看板账号」登录 → 使用分析；或 service_role 直查
+```
+
+`reset-test-db.mjs` 每次归零会**连 events 一起清**（不清理会让「这一轮产生了什么」不可信）。
+
+---
+
+## 17 个事件
+
+| 事件 | 触发点 | props | 手动怎么触发 | 期望落库 |
+|---|---|---|---|---|
+| `app_opened` | 主界面 init 完成（`data-app-ready=1` 之后） | `from: 'cold_start'` | 冷启动 App / 刷新主界面 | 进主界面后 1 次 |
+| `session_end` | 页面转入后台（`visibilitychange=hidden`） | `duration_ms` | 切到后台 / 切走标签页 | 与 `app_opened` 成对，`duration_ms` ≈ 停留时长 |
+| `todo_created` | `db.createTodo` 成功后 | `from`（`fab` / `empty_state` / `offline_replay`） | 点 ＋ → 输入 → 提交 | 1 条 |
+| `todo_completed` | `db.setCompleted(true)` 成功后 | — | 点待办左侧圆圈 | 1 条 |
+| `todo_uncompleted` | `db.setCompleted(false)` 成功后 | `via`（`card` / `toast` / `menu`） | 再点一次圆圈 / 完成 toast 上点「撤销」/ 长按菜单选「标为未完成」 | 1 条，`via` 反映入口 |
+| `todo_edited` | `db.updateTodoText` 成功后 | — | 长按卡片 → 编辑 → 保存 | 1 条 |
+| `todo_deleted` | `db.deleteTodo`（软删）成功后 | — | 长按卡片 → 删除 | 1 条 |
+| `comment_added` | `db.createComment` 成功后 | — | 卡片气泡 → 输入留言 → 发送 | 1 条 |
+| `reaction_added` | `db.addReaction` 成功后 | `type`（emoji 本身） | 长按卡片 → 贴表情 | 1 条（取消不记） |
+| `image_attached` | 图片上传 + `setImagePaths` 成功后 | `count`（张数） | ＋ 面板点图片图标 → 选图 → 提交 | 1 条，`count` = 本次张数 |
+| `blindbox_opened` | 命中隐藏款（`isHidden(rarity)`） | `rarity` | 靠概率，测试用 `localStorage.__e2e_force_rarity=<rarity>` 钉死 | 仅隐藏款才记 |
+| `sticker_unlocked` | `db.unlockSticker` 成功且拿到新贴纸 | `series` | 开出隐藏款后自动解锁；或图鉴里触发 | 1 条 |
+| `reveal_card_viewed` | 图鉴里点开一张已解锁的卡（`playReview`） | `rarity` | 图鉴 → 点任意贴纸 → 复看卡 | 1 条 |
+| `memorial_card_viewed` | `showMemorialCard` 且确实有已解锁贴纸 | — | 图鉴 → 点「纪念卡」按钮 / 集齐自动弹 | 1 条 |
+| `reminder_fired` | 本地通知在前台弹出（`localNotificationReceived`） | — | 给待办设 1 分钟后提醒，留在前台等 | 见「已知限制」 |
+| `update_applied` | 热更生效后首次启动（`hot` 且本 bundle 未记过） | `from_version` / `to_version` | 发一个热更 → 冷启动一次 | 每个新 bundle 首次启动 1 条 |
+| `ui_click` | 全局捕获器命中 `[data-track]` | `element_id` | 点下面 8 个入口中任意一个 | 每次点击 1 条 |
+
+---
+
+## `ui_click` 的 8 个入口
+
+`element_id` 一律用 `shared/testids.json` 的 key，不另起一套。
+
+| `data-track` | 元素 | 位置 | 备注 |
+|---|---|---|---|
+| `auth.submit` | 登录按钮 | `login.html` `#submitBtn` | |
+| `shell.avatar` | 顶栏头像 | `index.html` `#me` | 打开账号菜单 |
+| `add.fab` | 右下角 ＋ | `index.html` `#fabBtn` | |
+| `add.attach` | 配图按钮 | `index.html` `#attachBtn` | 面板内 |
+| `add.submit` | 面板提交 ✓ | `index.html` `#addBtn` | |
+| `todo.checkbox` | 待办复选框 | `app.js` renderItem 动态加 | 每张卡片都有 |
+| `sticker.entry` | 图鉴入口 | `index.html` `#stickerEntry` | |
+| `env.entry` | 环境切换 | `action-sheet.js` 动态加 | 测试专用入口 |
+
+**刻意不做**：像素热力图、坐标采集、rrweb 录屏。两个用户的热力图没有统计意义，
+数据量与隐私风险却是实打实的。
+
+---
+
+## 已知限制（无法完整验证的部分，写清楚而不是假装覆盖）
+
+1. **`reminder_fired` 只在前台可采**：`localNotificationReceived` 由 Capacitor 插件在
+   App 前台时回调；后台/进程被杀时通知由系统直接弹，JS 拿不到。所以「提醒真的响了」
+   在后台场景下统计不到 —— 这类提醒会表现为「有 `todo_created` 但没有 `reminder_fired`」。
+2. **`update_applied` 依赖 bundle 间 localStorage 隔离**：只有在 CapacitorUpdater
+   切换 bundle（localStorage 随之隔离）时才能判定"首次"。同一 bundle 内重复冷启动不会重复记；
+   若某天插件改成共享 localStorage，这条会退化成"每个版本只记一次"（仍然正确，只是判定依据变了）。
+3. **`session_end` 依赖页面进入 hidden**：直接杀进程（从最近任务划掉）不会触发，
+   这条会话就没有 `session_end` —— 因此「会话总数」应以 `app_opened` 为准，`session_end` 只用于算时长。
+4. **web 测试环境的 `app_version` 恒为 `0.0.0`**：`public/index.html` 里的 meta 是占位值，
+   真实版本号由发布流程注入（热更包 / APK）。所以看板上出现 `0.0.0` 代表"来自本地测试服务器"，
+   不是产品版本。
+5. **`todo_uncompleted` 的 `via` 是"撤销入口"而非"操作原因"**：卡片 / toast / 长按菜单三个入口，
+   记录的是用户从哪儿撤销的。
+
+---
+
+## 安全边界（改这张表之前先读）
+
+- 两人**互相看不到**对方的行为数据：`events` 的 `SELECT` 只给 `service_role`，
+  外加一条 `app_metadata.role = 'admin'` 的看板账号策略（`migration-analytics-admin-role.sql`）。
+- `props` 落库前过白名单：`from / via / count / dwell_ms / element_id / success /
+  with_reminder / rarity / series / type / duration_ms / from_version / to_version`。
+  白名单外的键一律丢弃；字符串 > 64 字符或含换行也丢弃。
+- **绝对禁止进 props**：待办正文、评论内容、图片 URL / base64、用户名、邮箱、任何 token。
+- 事件表**没有 UPDATE / DELETE 策略**：写入即历史，客户端改不了也删不了。

@@ -672,9 +672,9 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | 测试 | `scripts/test_achievements.py`（已注册进 `scripts/run-web-e2e.mjs` 全量清单）：入口与激活态、默认视图、切换后占位内容与图鉴元素隐藏、切回不重绘 / 不重拉 / 不新增本地存储、三种关闭方式、窄屏（360×640）标题行不换行、红点语义（成就视图关闭不清、图鉴视图关闭才清）、无模块级报错 |
 | 已知边界 | 集齐态下「已集齐」徽章与金色光晕在成就视图里被挡掉，但该路径需要 12 张贴纸的铺垫，由 `test_blindbox.py` 覆盖集齐本身；成就视图激活期间若恰好集齐，纪念卡仍会弹出（仪式优先，不因当前视图被吞掉） |
 
-### 5.22 行为埋点（阶段 0：只通链路）`F-22` ⚠️
+### 5.22 行为埋点与使用分析 `F-22`
 
-**当前只做到"链路通"，还没有看板**：`events` 表已建、客户端上报入口已接、5 个事件已埋；分析页（事件 Top 20 / 两人对比 / 按版本分组）属阶段 1，尚未开工。本节只描述已落地的事实。
+**阶段 1 已完成**：`events` 表 + 客户端唯一入口 + **17 个事件**（含 `ui_click`）+ admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本分组 / 零事件清单）。本节只描述已落地的事实，操作级细节见 `docs/analytics-events.md`（含逐事件的手动触发清单）。
 
 | 项 | 规格 |
 |----|------|
@@ -689,11 +689,13 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | 平台字段 | `platform` 在**发送时**判定（`window.Capacitor.isNativePlatform()` 同步调用，绝不 `await` 插件代理）：入队那一刻可能早于 Capacitor 注入（冷启动首条），那时会把原生端误记成 `web` |
 | 本地队列分键 | 生产 `youai_track_queue` / 测试 `youai_track_queue@test` —— 共用一个键会把测试数据补发进生产库（铁律一的事故形状） |
 | 双环境 | 行内 `env` 列区分 `test` / `prod`；测试包连测试库，产线上报进生产库，两边表结构相同 |
-| 安全 | 见 §6.4：两人**互相看不到对方的行为数据**，只有 `service_role`（admin 端）能读 |
-| 阶段 0 已埋的 5 个事件 | `app_opened`（冷启动进主界面）/ `todo_created`（待办真的落库；离线补发记为 `from=offline_replay`）/ `todo_completed`（完成成功，只记完成方向）/ `blindbox_opened`（开出隐藏款）/ `reveal_card_viewed`（图鉴复看一张卡） |
+| 安全 | 见 §6.4：两人**互相看不到对方的行为数据**。读取渠道只有两条 —— `service_role`，以及 `app_metadata.role = 'admin'` 的**看板账号**（第三个账号，`migration-analytics-admin-role.sql`）。`app_metadata` 只有服务端能写，用户改不了，判定发生在数据库层 |
+| 17 个事件 | `app_opened`（冷启动进主界面，`from=cold_start`）/ `session_end`（转后台，`duration_ms`）/ `todo_created`（含离线补发 `from=offline_replay`）/ `todo_completed` / `todo_uncompleted`（`via`=card/toast/menu）/ `todo_edited` / `todo_deleted` / `comment_added` / `reaction_added`（`type`=emoji，取消不记）/ `image_attached`（`count`=张数）/ `blindbox_opened`（`rarity`）/ `sticker_unlocked`（`series`）/ `reveal_card_viewed`（`rarity`）/ `memorial_card_viewed` / `reminder_fired` / `update_applied`（`from_version`/`to_version`）/ `ui_click`（`element_id`）。逐条触发步骤见 `docs/analytics-events.md` |
+| `ui_click` 口径 | 只在 8 个关键入口加 `data-track`，全局 capture 阶段捕获，`element_id` 用 `shared/testids.json` 的 key。**不做像素热力图 / 坐标采集 / 录屏**：两个用户的热力图没有统计意义，数据量与隐私风险却是实的 |
+| 使用分析页 | `admin/` 顶部导航「使用分析」：①最近 7 天事件 Top 20（带上一周期环比）②按 `user_id` 分组的两人功能分布（核心诉求）③按 `app_version` 的事件量 ④零事件功能清单。数据窗口按 **`server_ts`** 分桶（客户端时钟可能漂） |
 | 明确不做 | 像素热力图、A/B 实验、用户画像、第三方 SDK、任何形式的行为回放；**也不为数据好看伪造事件** |
 | 测试 | `app-e2e/scripts/check-rls.mjs` 对 `events` 有两条断言（anon 写被拦 42501 / anon 读不到任何行）；`scripts/reset-test-db.mjs` 每次归零时一并清空事件（否则统计口径不可信） |
-| 已知边界 | 阶段 0 **没有看板**：数据已经落库，但还只能直接查表看；admin 端读 `events` 需要 `service_role`，而 admin 目前只有 anon key —— 这是阶段 1 开工前必须先定的方案（后端代理 / Edge Function / 调整 RLS 角色） |
+| 已知边界 | ①看板必须用**看板账号**登录（`admin@todo.local`），普通账号打开分析页会被 RLS 过滤成 0 行并明确提示；②`reminder_fired` 只能采集**前台**通知（后台由系统弹，JS 拿不到）；③`session_end` 依赖页面进入 hidden，直接杀进程不会有这条；④`update_applied` 依赖 bundle 间 localStorage 隔离来判定"首次"；⑤web 测试环境的 `app_version` 恒为 `0.0.0`（真实版本由发布流程注入） |
 | 冷启动时延（实测，Android 模拟器） | 埋点链路本身：事件入队 → 落库 **约 1.3 秒**（含 50ms 早发窗口 + 网络往返）。但 `am start` → 落库合计 **5.0–6.9 秒**，因为 App 自身到 `appReady`（可交互）就要 **约 4.3–5 秒**（开屏 + auth + todos/profiles/stickers/comments 首屏并发拉取）。**「5 秒内」的口径在模拟器上未达标**；瓶颈在启动性能而非埋点。要知道精确的 `appReady` 占比，需要把事件触发点挪到更早（会改变 `app_opened` 的语义），属产品决策 |
 
 ---
@@ -727,12 +729,12 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 > 批次 4，迁移 `supabase/migration-sticker-star.sql`）、`unlocked_by` / `todo_id`（`ON DELETE SET NULL`，
 > 软删待办置空）/ `unlocked_at`。表定义见 `migration-blindbox-stickers.sql`。
 
-> `events`（埋点，F-22 阶段 0）字段：`id`（UUID 主键，**客户端生成** ⇒ 重发幂等）/
+> `events`（埋点，F-22）字段：`id`（UUID 主键，**客户端生成** ⇒ 重发幂等）/
 > `user_id`（`REFERENCES auth.users(id)`，只能写自己）/ `session_id`（一次会话，冷启动即新）/
 > `name`（事件名）/ `props`（JSONB，白名单过滤后的属性）/ `app_version`（上报时的客户端版本）/
 > `platform`（android/web）/ `env`（test/prod）/ `client_ts`（客户端时间）/ `server_ts`（服务端时间，看板排序以它为准）。
 > 索引 `(name, server_ts)` / `(user_id, server_ts)` / `(app_version, server_ts)`。表定义见
-> `supabase/migration-analytics-events.sql`。
+> `supabase/migration-analytics-events.sql`；17 个事件的口径与手动触发步骤见 `docs/analytics-events.md`。
 
 ### 6.2 `todos` 表字段
 
@@ -789,7 +791,7 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | 未登录（anon） | 完全拒绝 | 完全拒绝 |
 | 已登录（authenticated） | 可读写**全部** | 可读全部，只能改自己 |
 | 角色（留言板） | `todo_comments` / `comment_likes`：SELECT 对两人开放，**INSERT/UPDATE/DELETE 都收紧到 `author_id` / `user_id` = `auth.uid()`**（只能动自己的，由数据库硬保证，不靠 UI 自觉） | — |
-| 角色（埋点） | `events`：**SELECT 只给 `service_role`**（不给 anon、也不给 authenticated —— 两人互相看不到对方的行为数据）；**INSERT 只给 `authenticated` 且必须 `user_id = auth.uid()`**；**不建 UPDATE / DELETE 策略**（事件一旦写入就是历史，客户端改不了也删不了） | — |
+| 角色（埋点） | `events`：**SELECT 只给 `service_role`** + **`app_metadata.role = 'admin'` 的看板账号**（不给 anon、也不给普通 authenticated —— 两人互相看不到对方的行为数据）；**INSERT 只给 `authenticated` 且必须 `user_id = auth.uid()`**；**不建 UPDATE / DELETE 策略**（事件一旦写入就是历史，客户端改不了也删不了） | — |
 
 > ⚠️ **`events` 是全库唯一的例外**：业务表"两人互相可见"是产品前提（共享清单），而**行为数据不是**——
 > 对方几点开 App、点了哪些功能，属于个人行为痕迹，不该被对方翻看。

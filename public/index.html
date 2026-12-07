@@ -248,7 +248,7 @@
         </svg>
       </button>
       <!-- 图鉴入口：收集隐藏款解锁的贴纸，有新解锁时红点提示 -->
-      <button id="stickerEntry" class="sticker-entry" type="button" aria-label="图鉴">
+      <button id="stickerEntry" class="sticker-entry" type="button" aria-label="图鉴" data-track="sticker.entry">
         <svg class="sticker-entry__svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <!-- 收藏夹/书本图标 + 四瓣闪光点缀（呼应隐藏款 sparkle） -->
           <path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3V4z"/>
@@ -257,7 +257,7 @@
         </svg>
         <span id="stickerBadge" class="sticker-badge hidden"></span>
       </button>
-      <span id="me" class="topbar__me topbar__me--placeholder">加载中…</span>
+      <span id="me" class="topbar__me topbar__me--placeholder" data-track="shell.avatar">加载中…</span>
     </div>
   </header>
 
@@ -287,7 +287,7 @@
   </main>
 
   <!-- 添加待办：浮动按钮 + 展开式输入（移动端单手友好） -->
-  <button id="fabBtn" class="fab" type="button" aria-label="添加待办">
+  <button id="fabBtn" class="fab" type="button" aria-label="添加待办" data-track="add.fab">
     <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
       <line x1="12" y1="5" x2="12" y2="19"/>
       <line x1="5" y1="12" x2="19" y2="12"/>
@@ -308,10 +308,10 @@
       autocomplete="off"
     />
     <!-- 预挂图按钮（可选）：选好图后提交时自动附到这条待办。无图时不影响添加流程 -->
-    <button id="attachBtn" class="add-panel__attach" type="button" aria-label="添加图片">
+    <button id="attachBtn" class="add-panel__attach" type="button" aria-label="添加图片" data-track="add.attach">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
     </button>
-    <button id="addBtn" class="add-panel__btn" type="button" aria-label="添加">
+    <button id="addBtn" class="add-panel__btn" type="button" aria-label="添加" data-track="add.submit">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
     </button>
   </div>

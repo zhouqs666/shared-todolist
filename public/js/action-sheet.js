@@ -341,6 +341,7 @@ export function showAccountMenu(handlers = {}) {
     envBtn.type = 'button';
     envBtn.className = 'account-menu__item';
     envBtn.setAttribute('data-testid', 'switch-env');
+    envBtn.setAttribute('data-track', 'env.entry');
     envBtn.innerHTML = '<span class="account-menu__icon">'
       + '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-4 4"/><path d="M21 7H8"/><path d="M7 21l-4-4 4-4"/><path d="M3 17h13"/></svg>'
       + '</span><span class="account-menu__label">切换环境</span>';

@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase.js';
-import Header from './Header.jsx';
 import StatsBar from './StatsBar.jsx';
 import SearchBar from './SearchBar.jsx';
 import TodoList from './TodoList.jsx';
@@ -61,19 +60,16 @@ export default function Dashboard({ user }) {
   );
 
   return (
-    <div className="dashboard" data-testid="dashboard">
-      <Header user={user} />
-      <main className="dashboard-body">
-        <StatsBar todos={todos} />
-        <SearchBar keyword={keyword} onChange={setKeyword} />
-        <TodoList
-          todos={filtered}
-          total={todos.length}
-          loading={loading}
-          error={error}
-          onDelete={setPendingDelete}
-        />
-      </main>
+    <div className="dashboard-inner" data-testid="dashboard">
+      <StatsBar todos={todos} />
+      <SearchBar keyword={keyword} onChange={setKeyword} />
+      <TodoList
+        todos={filtered}
+        total={todos.length}
+        loading={loading}
+        error={error}
+        onDelete={setPendingDelete}
+      />
 
       {pendingDelete && (
         <ConfirmDialog

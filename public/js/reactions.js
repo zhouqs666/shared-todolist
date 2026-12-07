@@ -12,6 +12,7 @@
  */
 
 import { db } from './db.js';
+import { track } from './track.js';
 
 /** 表情定义：key → { label, svg }。
  *  heart 是当前唯一可新增的表情（action sheet 入口）。
@@ -157,6 +158,8 @@ export async function toggleReaction(todoId, emoji) {
     rerenderTodo(todoId);
     try {
       await db.addReaction(todoId, emoji, currentUser.id);
+      // 行为埋点：只记「贴」，取消不记（任务书事件清单只有 reaction_added）
+      track('reaction_added', { type: emoji });
     } catch (err) {
       removeLocal(todoId, emoji, currentUser && currentUser.id);
       rerenderTodo(todoId);
