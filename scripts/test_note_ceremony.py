@@ -163,8 +163,13 @@ with sync_playwright() as p:
     print("=" * 60)
     send_note(a, NOTE_FLIP_A)
     send_note(a, NOTE_FLIP_B)
-    check("B 铃铛再次亮起（Realtime）",
-          wait_until(b, lambda: b.locator("#noteBell").is_visible(), 15000, "铃铛出现"))
+    # 等「两条未读」而不是只等铃铛可见：铃铛在第一条到达时就亮了，
+    # 若此时点开，openReadMode 会按当时只有 1 条的状态绑成「长按珍藏」，
+    # 第二条稍后到达也不会改写已绑定的手势 —— 后续断言必假失败。
+    # aria-label 是产品给的可观测信号（ta 给你留了 N 条话）。
+    check("B 收到两条未读（Realtime）",
+          wait_until(b, lambda: "2 条" in (b.locator("#noteBell").get_attribute("aria-label") or ""),
+                     15000, "两条未读"))
     b.click("#noteBell")
     check("多条时按钮文案为「下一条」",
           wait_until(b, lambda: b.locator(".note-read__dismiss-text").inner_text() == "下一条", 5000, "下一条文案"))

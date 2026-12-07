@@ -368,10 +368,19 @@ async function reconcileRemoteState() {
       onStickerUpdated: handleStickerUpdatedFromRealtime,
       getInFlightIntent, // 完成切换竞态守卫：丢弃与本端意图相反的陈旧回声
       // 断线重连 → 对账（todos / 留言 / 表情，详见 reconcileRemoteState）
-      // ⚠️ 只在**重连**时做，不在冷启动（firstTime=true）时做：冷启动那次整体替换
-      // 会用旧快照覆盖掉刚被 Realtime 落地的更新（实测踩过，见 reconcileRemoteState 注释）。
+      // ⚠️ **整体对账**只在重连时做，不在冷启动（firstTime=true）时做：冷启动那次
+      // 整体替换会用旧快照覆盖掉刚被 Realtime 落地的更新（实测踩过，见 reconcileRemoteState 注释）。
+      // 但**留言必须单独补一次**（不是整体对账）：
+      // Supabase Realtime 不重放历史，而冷启动/刷新后到订阅就绪之间有 1~3 秒窗口，
+      // 期间对方落库的留言永远收不到推送 —— 表现是铃铛一直不亮，直到切后台再回来。
+      // 2026-12-07 由 test_note_ceremony 第 4 节实测：刷新后连发两条只收到后一条，
+      // 补拉立刻拿到两条。refreshNotes 内部有 noteEventSeq 守卫，
+      // 不会覆盖订阅就绪后经 Realtime 收到的新留言。
       onSubscribed: ({ firstTime }) => {
-        if (firstTime) return;
+        if (firstTime) {
+          bootReady.then(() => refreshNotes()).catch(() => {});
+          return;
+        }
         bootReady.then(() => reconcileRemoteState()).catch(() => {});
       },
     });
@@ -424,6 +433,18 @@ async function reconcileRemoteState() {
 
   // 核心交互尽早绑定（不依赖通知初始化，避免用户在通知加载期间点击无响应）
   bindEvents();
+
+  // 留言板入口（顶栏铃铛 + 纪念日面板里的「留一句心里话」）必须和 bindEvents 同一批绑定。
+  // 修复（2026-12-07）：initMessages 原来排在 initNotify / initReminder / reactions /
+  // comments / 首屏列表这五个 await 之后，而 appReady 在它们之前就置了 1 ——
+  // 这段间隙（冷启动实测 4~8 秒）里点留言入口毫无反应。E2E 的 test_note_ceremony
+  // 撞的正是这里（#noteInput 8s 不可见），但受害的是真实用户：列表已上屏、
+  // 按钮已可见、点了没反应。
+  // 为什么可以提前：initMessages 的同步段只取 DOM 引用 + 绑事件（无 await），
+  // 数据拉取在函数尾部 await refreshNotes() 异步进行，不会阻塞主 init 链。
+  initMessages({ currentUser, userMap }).catch((err) =>
+    console.error('[app] 留言板初始化失败:', err)
+  );
 
   // 可交互就绪标记（供 E2E 等待，见 scripts/e2e_common.py 的 login()）。
   // 为什么不能靠「头像出现」判断：renderMe() 之后还有 await db.listProfiles() 才走到这里，
@@ -537,10 +558,8 @@ async function reconcileRemoteState() {
   // （presence/lastSeenTimer 在下方 if(partnerId) 块内赋值，heartTintTimer 在紧跟其后，
   //   cleanup 需跨作用域访问，故提前用 let 声明在此）
 
-  // 初始化「每日留言板」（不阻塞主流程，异步加载）
-  initMessages({ currentUser, userMap }).catch((err) =>
-    console.error('[app] 留言板初始化失败:', err)
-  );
+  // 初始化「每日留言板」已在上方「核心交互尽早绑定」那一批完成（见那里的注释）。
+  // 这里不再重复调用 —— 重复 initMessages 会给同一个按钮挂两个监听器，点一次开两次面板。
 
   // 纪念日数字滚动动画：放在 init 末尾 + 延迟，确保开屏已淡出、
   // 用户能看到动画（放太早会被开屏盖住，慢网络下更明显）
@@ -1185,6 +1204,9 @@ async function saveReminderSetting(id, remindAtDate, scope) {
     const saved = await db.setReminder(id, iso, scope, currentUser.id);
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? saved : t))));
     syncReminders(getTodos(), currentUser && currentUser.id);
+    // 行为埋点：提醒真的设好了才记（失败走 catch 回滚，不算）。
+    // 记「设了几次」而不只是「响了几次」—— 后者只说明调度成功，前者才是使用意愿。
+    track('reminder_set', { scope });
     showToast('提醒已设置');
   } catch (err) {
     const target = getTodos().find((t) => t.id === id);
@@ -1557,6 +1579,9 @@ async function togglePin(todo) {
   )));
   try {
     await db.togglePin(todo.id, newPinned);
+    // 行为埋点：落库成功才记（失败会回滚到原状态，不算一次置顶操作）。
+    // 拆成两个事件而不是一条带 props：方向本身就是主要信息，看板不用再拆键。
+    track(newPinned ? 'todo_pinned' : 'todo_unpinned');
     showToast(newPinned ? '已置顶' : '已取消置顶');
   } catch (err) {
     // 回滚
@@ -2072,8 +2097,10 @@ function renderItem(todo) {
   checkbox.setAttribute('role', 'checkbox');
   checkbox.setAttribute('aria-checked', String(todo.completed));
   checkbox.setAttribute('aria-label', todo.completed ? '标为未完成' : '标为已完成');
-  // 埋点：ui_click 的 element_id 用 shared/testids.json 的 key（todo.checkbox），不另起一套
-  checkbox.setAttribute('data-track', 'todo.checkbox');
+  // 埋点：复选框**刻意不挂 data-track**（2026-12-07）。
+  // 勾选完成已经有专门的 todo_completed / todo_uncompleted 事件；
+  // 再记一条 ui_click{todo.checkbox} 只会让「点击入口」虚高，且回答不了任何新问题。
+  // ELEMENT_LABELS 里保留 todo.checkbox 映射，是为了历史数据还能读懂。
   // 对勾 SVG（stroke-dasharray 动画由 CSS 控制）
   checkbox.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
