@@ -479,8 +479,9 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   纯计算由 `test_dora_metrics.mjs` 用合成夹具钉住（无凭据、进 CI），6 列表结构见 `supabase/migration-dora-metrics.sql`
 - **埋点状态**：✅ **阶段 0 + 阶段 1 已上线**（2026-12-07）：`events` 表（`supabase/migration-analytics-events.sql`，
   RLS：只写自己 / 只给 `service_role` 与 `app_metadata.role='admin'` 的看板账号读 / 无 update-delete 策略）
-  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **17 个事件**（含 `ui_click`）
-  + admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本 / 零事件清单）。事件口径与手动触发步骤见
+  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **25 个事件**（含 `ui_click`，7 个关键入口）
+  + admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本 / 零事件清单，表格按事件属性拆行 ——
+  否则 `ui_click` 会聚成一行「点击入口 N」，看不出是加待办还是开图鉴）。事件口径与手动触发步骤见
   `docs/analytics-events.md`；看板账号用 `admin/scripts/init-admin-user.mjs` 创建（**别给现有两个账号加 claim**——
   那等于让其中一个人能看另一个人的行为数据）。
   props 白名单外的键一律丢弃，**待办正文/评论/图片/账号信息一律不许进 props**（北极星 = 双端同日活跃天数，在路线图 P0）

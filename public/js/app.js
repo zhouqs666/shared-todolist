@@ -1204,6 +1204,9 @@ async function saveReminderSetting(id, remindAtDate, scope) {
     const saved = await db.setReminder(id, iso, scope, currentUser.id);
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? saved : t))));
     syncReminders(getTodos(), currentUser && currentUser.id);
+    // 行为埋点：提醒真的设好了才记（失败走 catch 回滚，不算）。
+    // 记「设了几次」而不只是「响了几次」—— 后者只说明调度成功，前者才是使用意愿。
+    track('reminder_set', { scope });
     showToast('提醒已设置');
   } catch (err) {
     const target = getTodos().find((t) => t.id === id);
@@ -1576,6 +1579,9 @@ async function togglePin(todo) {
   )));
   try {
     await db.togglePin(todo.id, newPinned);
+    // 行为埋点：落库成功才记（失败会回滚到原状态，不算一次置顶操作）。
+    // 拆成两个事件而不是一条带 props：方向本身就是主要信息，看板不用再拆键。
+    track(newPinned ? 'todo_pinned' : 'todo_unpinned');
     showToast(newPinned ? '已置顶' : '已取消置顶');
   } catch (err) {
     // 回滚
@@ -2091,8 +2097,10 @@ function renderItem(todo) {
   checkbox.setAttribute('role', 'checkbox');
   checkbox.setAttribute('aria-checked', String(todo.completed));
   checkbox.setAttribute('aria-label', todo.completed ? '标为未完成' : '标为已完成');
-  // 埋点：ui_click 的 element_id 用 shared/testids.json 的 key（todo.checkbox），不另起一套
-  checkbox.setAttribute('data-track', 'todo.checkbox');
+  // 埋点：复选框**刻意不挂 data-track**（2026-12-07）。
+  // 勾选完成已经有专门的 todo_completed / todo_uncompleted 事件；
+  // 再记一条 ui_click{todo.checkbox} 只会让「点击入口」虚高，且回答不了任何新问题。
+  // ELEMENT_LABELS 里保留 todo.checkbox 映射，是为了历史数据还能读懂。
   // 对勾 SVG（stroke-dasharray 动画由 CSS 控制）
   checkbox.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 

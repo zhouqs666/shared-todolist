@@ -48,6 +48,9 @@ const SESSION_KEY = 'youai_track_session';
 const PROP_WHITELIST = new Set([
   'from', 'via', 'count', 'dwell_ms', 'element_id', 'success', 'with_reminder',
   'rarity', 'series', 'type', 'duration_ms', 'from_version', 'to_version',
+  // scope：提醒范围（both/self/partner）。三个固定枚举、来自代码常量，
+  // 不含任何用户输入 —— 加它是因为「谁在提醒谁」是提醒功能唯一有信息量的属性。
+  'scope',
 ]);
 
 /** 事件名规范：对象_动作，全小写蛇形（只加不改 —— 改名字 = 历史数据断层） */

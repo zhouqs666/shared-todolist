@@ -674,7 +674,7 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 
 ### 5.22 行为埋点与使用分析 `F-22`
 
-**阶段 1 已完成**：`events` 表 + 客户端唯一入口 + **17 个事件**（含 `ui_click`）+ admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本分组 / 零事件清单）。本节只描述已落地的事实，操作级细节见 `docs/analytics-events.md`（含逐事件的手动触发清单）。
+**已完成**：`events` 表 + 客户端唯一入口 + **25 个事件**（含 `ui_click`）+ admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本分组 / 零事件清单，表格按事件属性拆行）。本节只描述已落地的事实，操作级细节见 `docs/analytics-events.md`（含逐事件的手动触发清单）。
 
 | 项 | 规格 |
 |----|------|
@@ -690,8 +690,9 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | 本地队列分键 | 生产 `youai_track_queue` / 测试 `youai_track_queue@test` —— 共用一个键会把测试数据补发进生产库（铁律一的事故形状） |
 | 双环境 | 行内 `env` 列区分 `test` / `prod`；测试包连测试库，产线上报进生产库，两边表结构相同 |
 | 安全 | 见 §6.4：两人**互相看不到对方的行为数据**。读取渠道只有两条 —— `service_role`，以及 `app_metadata.role = 'admin'` 的**看板账号**（第三个账号，`migration-analytics-admin-role.sql`）。`app_metadata` 只有服务端能写，用户改不了，判定发生在数据库层 |
-| 21 个事件 | `app_opened`（冷启动进主界面，`from=cold_start`）/ `session_end`（转后台，`duration_ms`）/ `todo_created`（含离线补发 `from=offline_replay`）/ `todo_completed` / `todo_uncompleted`（`via`=card/toast/menu）/ `todo_edited` / `todo_deleted` / `comment_added` / `reaction_added`（`type`=emoji，取消不记）/ `image_attached`（`count`=张数）/ `blindbox_opened`（`rarity`）/ `sticker_unlocked`（`series`）/ `reveal_card_viewed`（`rarity`）/ `memorial_card_viewed` / `reminder_fired` / `update_applied`（`from_version`/`to_version`）/ `ui_click`（`element_id`）/ **心里话漏斗四个**：`note_compose_opened`（打开写信面板）/ `note_draft_started`（本次打开后首次把输入框写成非空）/ `note_sent`（发送落库成功）/ `note_read`（对方打开阅读）。逐条触发步骤见 `docs/analytics-events.md` |
-| `ui_click` 口径 | 只在 8 个关键入口加 `data-track`，全局 capture 阶段捕获，`element_id` 用 `shared/testids.json` 的 key。**不做像素热力图 / 坐标采集 / 录屏**：两个用户的热力图没有统计意义，数据量与隐私风险却是实的 |
+| 25 个事件 | `app_opened`（冷启动进主界面，`from=cold_start`）/ `session_end`（转后台，`duration_ms`）/ `todo_created`（含离线补发 `from=offline_replay`）/ `todo_completed` / `todo_uncompleted`（`via`=card/toast/menu）/ `todo_edited` / `todo_deleted` / `todo_pinned` / `todo_unpinned` / `comment_added` / `comment_liked` / `reaction_added`（`type`=emoji，取消不记）/ `image_attached`（`count`=张数）/ `blindbox_opened`（`rarity`）/ `sticker_unlocked`（`series`）/ `reveal_card_viewed`（`rarity`）/ `memorial_card_viewed` / `reminder_set`（`scope`=both/self/partner）/ `reminder_fired` / `update_applied`（`from_version`/`to_version`）/ `ui_click`（`element_id`）/ **心里话漏斗四个**：`note_compose_opened`（打开写信面板）/ `note_draft_started`（本次打开后首次把输入框写成非空）/ `note_sent`（发送落库成功）/ `note_read`（对方打开阅读）。逐条触发步骤见 `docs/analytics-events.md` |
+| `ui_click` 口径 | 只在 7 个关键入口加 `data-track`，全局 capture 阶段捕获，`element_id` 用 `shared/testids.json` 的 key。**复选框刻意不挂**：完成动作已有 `todo_completed`/`todo_uncompleted`，再记一次点击只会让入口计数虚高。**不做像素热力图 / 坐标采集 / 录屏** |
+| 看板拆维度 | 表格按「事件 + 属性」拆行（`ui_click.element_id` / `todo_created.from` / `todo_uncompleted.via` / `reaction_added.type` / `reminder_set.scope` / `blindbox_opened.rarity` / `sticker_unlocked.series` / `reveal_card_viewed.rarity`），显示成「点击入口 · 加待办」。不拆数值型（`image_attached.count`）和版本组合（`update_applied`）—— 拆完只会碎成一堆没有信息量的行 |
 | 使用分析页 | `admin/` 顶部导航「使用分析」：①最近 7 天事件 Top 20（带上一周期环比）②按 `user_id` 分组的两人功能分布（核心诉求）③按 `app_version` 的事件量 ④零事件功能清单。数据窗口按 **`server_ts`** 分桶（客户端时钟可能漂） |
 | 明确不做 | 像素热力图、A/B 实验、用户画像、第三方 SDK、任何形式的行为回放；**也不为数据好看伪造事件** |
 | 测试 | `app-e2e/scripts/check-rls.mjs` 对 `events` 有两条断言（anon 写被拦 42501 / anon 读不到任何行）；`scripts/reset-test-db.mjs` 每次归零时一并清空事件（否则统计口径不可信） |

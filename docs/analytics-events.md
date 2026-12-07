@@ -25,7 +25,7 @@ console.table(data);
 
 ---
 
-## 21 个事件
+## 25 个事件
 
 | 事件 | 触发点 | props | 手动怎么触发 | 期望落库 |
 |---|---|---|---|---|
@@ -36,7 +36,10 @@ console.table(data);
 | `todo_uncompleted` | `db.setCompleted(false)` 成功后 | `via`（`card` / `toast` / `menu`） | 再点一次圆圈 / 完成 toast 上点「撤销」/ 长按菜单选「标为未完成」 | 1 条，`via` 反映入口 |
 | `todo_edited` | `db.updateTodoText` 成功后 | — | 长按卡片 → 编辑 → 保存 | 1 条 |
 | `todo_deleted` | `db.deleteTodo`（软删）成功后 | — | 长按卡片 → 删除 | 1 条 |
+| `todo_pinned` | `db.togglePin(true)` 成功后 | — | 长按卡片 → 置顶 | 1 条 |
+| `todo_unpinned` | `db.togglePin(false)` 成功后 | — | 长按已置顶的卡片 → 取消置顶 | 1 条 |
 | `comment_added` | `db.createComment` 成功后 | — | 卡片气泡 → 输入留言 → 发送 | 1 条 |
+| `comment_liked` | `db.addCommentLike` 真写入后 | — | 留言右侧的爱心 | 1 条（已贴过返回 null，不重复计） |
 | `reaction_added` | `db.addReaction` 成功后 | `type`（emoji 本身） | 长按卡片 → 贴表情 | 1 条（取消不记） |
 | `image_attached` | 图片上传 + `setImagePaths` 成功后 | `count`（张数） | ＋ 面板点图片图标 → 选图 → 提交 | 1 条，`count` = 本次张数 |
 | `blindbox_opened` | 命中隐藏款（`isHidden(rarity)`） | `rarity` | 靠概率，测试用 `localStorage.__e2e_force_rarity=<rarity>` 钉死 | 仅隐藏款才记 |
@@ -47,13 +50,14 @@ console.table(data);
 | `note_draft_started` | 打开后**首次把输入框写成非空**（不计草稿回填） | — | 同上，然后开始打字 | 每次打开最多 1 条 |
 | `note_sent` | `db.sendNote` 落库成功后 | — | 写完点「悄悄送达」 | 1 条 |
 | `note_read` | `openReadMode()` —— 对方点铃铛打开阅读 | — | 用另一个账号发一条，本账号点顶栏铃铛 | 每条 1 次 |
+| `reminder_set` | `db.setReminder` 成功后 | `scope`（`both` / `self` / `partner`） | 长按卡片 → 提醒 → 选时间与范围 → 确定 | 1 条，改期也算 |
 | `reminder_fired` | 本地通知在前台弹出（`localNotificationReceived`） | — | 给待办设 1 分钟后提醒，留在前台等 | 见「已知限制」 |
 | `update_applied` | 热更生效后首次启动（`hot` 且本 bundle 未记过） | `from_version` / `to_version` | 发一个热更 → 冷启动一次 | 每个新 bundle 首次启动 1 条 |
-| `ui_click` | 全局捕获器命中 `[data-track]` | `element_id` | 点下面 8 个入口中任意一个 | 每次点击 1 条 |
+| `ui_click` | 全局捕获器命中 `[data-track]` | `element_id` | 点下面 7 个入口中任意一个 | 每次点击 1 条 |
 
 ---
 
-## `ui_click` 的 8 个入口
+## `ui_click` 的 7 个入口
 
 `element_id` 一律用 `shared/testids.json` 的 key，不另起一套。
 
@@ -64,9 +68,12 @@ console.table(data);
 | `add.fab` | 右下角 ＋ | `index.html` `#fabBtn` | |
 | `add.attach` | 配图按钮 | `index.html` `#attachBtn` | 面板内 |
 | `add.submit` | 面板提交 ✓ | `index.html` `#addBtn` | |
-| `todo.checkbox` | 待办复选框 | `app.js` renderItem 动态加 | 每张卡片都有 |
 | `sticker.entry` | 图鉴入口 | `index.html` `#stickerEntry` | |
 | `env.entry` | 环境切换 | `action-sheet.js` 动态加 | 测试专用入口 |
+
+**刻意不加**：待办复选框。完成动作已经有 `todo_completed` / `todo_uncompleted`，
+再记一条 `ui_click{todo.checkbox}` 只会让「点击入口」虚高，回答不了新问题
+（2026-12-07 移除；看板仍保留 `todo.checkbox` 的中文映射，历史数据还能读懂）。
 
 **刻意不做**：像素热力图、坐标采集、rrweb 录屏。两个用户的热力图没有统计意义，
 数据量与隐私风险却是实打实的。

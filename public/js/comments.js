@@ -779,6 +779,9 @@ async function toggleLike(commentId) {
     if (real) {
       const i = list.findIndex((l) => l.id === temp.id);
       if (i >= 0) list[i] = real;
+      // 行为埋点：真写进去了才记。addCommentLike 对「已贴过」返回 null
+      // （23505 视为成功），那种情况不重复计数 —— 否则连点会刷高数字。
+      track('comment_liked');
     }
     refreshLikes(commentId);
   } catch (err) {
