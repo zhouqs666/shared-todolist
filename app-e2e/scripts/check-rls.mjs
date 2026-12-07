@@ -74,6 +74,12 @@ function loadDotenv(filePath) {
 const GHOST_UUID = '00000000-0000-0000-0000-0000000000de';
 
 /**
+ * 埋点事件表的探针行主键（同样固定值，便于回查来源）。
+ * 与 GHOST_UUID 分开：events.id 是客户端生成的主键，不能复用 user_id 那个值。
+ */
+const GHOST_EVENT_ID = '00000000-0000-0000-0000-0000000000ef';
+
+/**
  * 每张业务表一个探针。
  * 规则：payload 必须**只**违反外键（指向 GHOST_UUID），不违反别的约束 ——
  * 这样「返回什么错」才只由「RLS 是否拦下」决定，结论唯一。
@@ -92,6 +98,24 @@ export const PROBES = [
   // 待办留言板（2026-10-09）：两张表的 INSERT 都收紧到「只能以自己的身份写」
   { table: 'todo_comments', row: () => ({ todo_id: GHOST_UUID, author_id: GHOST_UUID, content: 'rls-probe' }) },
   { table: 'comment_likes', row: () => ({ comment_id: GHOST_UUID, user_id: GHOST_UUID }) },
+  // 行为埋点事件表（2026-12-07 阶段 0）：安全模型比业务表更紧 ——
+  //   · INSERT 只给 authenticated 且必须 user_id = auth.uid()（只能写自己的）
+  //   · SELECT **只给 service_role**（不给 anon、也不给 authenticated）：
+  //     两个人互相看不到对方的行为数据（对方几点开 App、点了哪些功能）
+  // 两个额外断言：① anon 写被拦（user_id 指向 GHOST_UUID ⇒ 撞 auth.users 外键）；
+  //              ② anon 读不到任何行（这条比业务表更要紧：漏写 TO authenticated 就是互看隐私）。
+  {
+    table: 'events',
+    row: () => ({
+      id: GHOST_EVENT_ID,
+      user_id: GHOST_UUID,
+      session_id: GHOST_UUID,
+      name: 'rls_probe',
+      props: {},
+      client_ts: new Date().toISOString(),
+    }),
+    anonReadMustBeEmpty: true,
+  },
 ];
 
 /** RLS 放行时数据库会回报的「约束类」错误码 —— 见到它们就等于「策略没拦住」 */

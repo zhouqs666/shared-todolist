@@ -58,6 +58,8 @@ import { checkForUpdate, setUpdateSupabase, notifyAppReady, getCurrentBundleInfo
 // App 内 APK 更新（原生壳更新）：先查壳更新，无壳更新才回落 bundle 热更新
 import { checkNativeUpdate, showNativeUpdatePanel, setApkUpdateSupabase, bindForegroundCheck } from './apk-update.js';
 import { supabase } from './supabase.js';
+// 行为埋点（阶段 0）：全项目唯一上报入口 track()，fire-and-forget，绝不 await（见 track.js 头注释）
+import { track } from './track.js';
 import { showToast } from './toast.js';
 import { rollRarity, isHidden, applyRarity, celebrateRarity, onRollRarity, getStickerName, starLabel, isSelfStarEcho } from './blindbox.js';
 import { initStickerBook, handleStickerUnlocked, setPendingReveals, addPendingReveal } from './sticker-book.js';
@@ -430,6 +432,11 @@ async function reconcileRemoteState() {
   // 这行不改变任何行为，只是把「已经绑定完成」变成可观测的信号。
   document.body.dataset.appReady = '1';
 
+  // 行为埋点：App 冷启动完成（init 链走通、用户已登录）。
+  // 口径 = 「一次冷启动成功进入主界面」，不是「进程启动」——init 失败（登录失败）不算。
+  // fire-and-forget：不能 await，写库失败也不影响主流程（track.js 内部兜底）。
+  track('app_opened');
+
   // 环境角标（安全件）：测试环境在顶栏显示「测试」徽标——「以为在测试、其实在生产」
   // 是双环境切换唯一危险形态，判据就是看角标（登录页同款，见 login.js）
   applyEnvBadges();
@@ -684,8 +691,9 @@ function bindEvents() {
   }
 
   // FAB 浮动按钮：点开展开式添加面板
+  // ⚠️ 必须用箭头函数包一层：直接传 openAddPanel 会把 click 事件对象当成 source 传进去
   if (fabBtn) {
-    fabBtn.addEventListener('click', openAddPanel);
+    fabBtn.addEventListener('click', () => openAddPanel('fab'));
   }
   // 遮罩点击收起
   if (addOverlay) {
@@ -788,9 +796,18 @@ function resetPendingImage() {
   }
 }
 
+/**
+ * 本次添加面板的「打开来源」（埋点用：todo_created 的 from 属性）。
+ * 'fab' = 右下角悬浮按钮；'empty_state' = 空状态里的「加一条」CTA。
+ * 为什么记「面板从哪来」而不是「用哪个按钮提交」：当前 UI 里提交只有一条路径
+ * （面板内回车 / 点「添加」），两者在面板层就汇合了 —— 记提交按钮等于永远记同一个值。
+ */
+let addPanelSource = 'fab';
+
 /** 展开添加面板（从底部上滑） */
-function openAddPanel() {
+function openAddPanel(source = 'fab') {
   if (!addPanel || !addOverlay) return;
+  addPanelSource = source;
   addOverlay.classList.add('add-overlay--show');
   addPanel.classList.add('add-panel--show');
   // 软键盘：聚焦输入框（等面板上滑动画启动后）
@@ -832,6 +849,9 @@ async function addTodo() {
     // 先创建待办（拿 id），再上传图片挂到这条上。
     // 文字待办创建成功后，即使图片上传失败也保留待办 + 提示可长按补图。
     const todo = await db.createTodo(text, currentUser.id, null, rarity);
+    // 行为埋点：待办**真的落库**了才记（离线分支不走这里 —— 那时库里还没这行，
+    // 会在联网重放成功后补记，避免同一条待办被记两次）。
+    track('todo_created', { from: addPanelSource });
     if (imageToUpload) {
       try {
         const url = await uploadTodoImage(todo.id, imageToUpload);
@@ -850,6 +870,9 @@ async function addTodo() {
     // 解锁完成后立即弹开出卡片（卡面要显示贴纸本体，§11），合并提示由 silent 模式带回、
     // 仅在卡片无法播放（组件级异常的极端降级）时补弹；完成时刻的所有隐藏款专属表现已删除。
     if (isHidden(todo.rarity)) {
+      // 行为埋点：盲盒开出（命中隐藏款 → 进入揭晓流程）。
+      // 口径 = 「这一条待办开出了隐藏款」；普通款（common）没有盲盒，不记。
+      track('blindbox_opened', { rarity: todo.rarity });
       onRollRarity(todo, currentUser.id, { silent: true }).then(async (res) => {
         if (!res || !res.sticker) return; // 无新贴纸（失败/集齐兜底/升星）：onRollRarity 内已提示
         const r = await revealPlaySelf(todo, res.sticker, {
@@ -940,11 +963,16 @@ async function replayOfflineQueue() {
     for (const op of queue) {
       try {
         const real = await db.createTodo(op.text, currentUser.id, null, op.rarity);
+        // 行为埋点：离线补发真正落库的时刻（在线路径那次没记 —— 离线时库里无此行）
+        track('todo_created', { from: 'offline_replay' });
         // 离线时开出的隐藏款：补上在线路径会做的解锁（stashOfflineTodo 分支跳过了这一步，
         // 旧实现里这些隐藏款永远不解锁贴纸 —— 开出了却白开）。
         // 走非 silent 的 Toast 路径、不弹卡片：重放是联网瞬间的无人值守动作，
         // 全屏卡片会打断用户手头的事（合并提示在此处是常规通道而非降级）。
         if (isHidden(real.rarity)) {
+          // 行为埋点：离线补发开出的隐藏款同样算一次「盲盒开出」（否则离线创建的那部分
+          // 会从统计里凭空消失）。props 与在线路径一致，便于聚合。
+          track('blindbox_opened', { rarity: real.rarity });
           await onRollRarity(real, currentUser.id).catch((e) =>
             console.warn('[app] 离线隐藏款补解锁失败:', e.message)
           );
@@ -1001,6 +1029,9 @@ async function toggleComplete(id, nextCompleted) {
       return; // 已被后续操作覆盖
     }
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? todo : t))));
+    // 行为埋点：完成成功才记（且只记「完成」方向 —— 撤销完成是 undo，不是一次新完成）。
+    // 放在竞态保护之后：被后续点击覆盖掉的这次响应不算。
+    if (nextCompleted) track('todo_completed');
   } catch (err) {
     // 回滚（仅在意图未变时）
     if (latestIntent.get(id) === nextCompleted) {
@@ -1837,7 +1868,7 @@ function render() {
       // 更糟的是 closeAddPanel() 不清输入框：若框里残留上次没提交的草稿，
       // 这个"没反应"的按钮会静默把那条草稿提交成一条新待办。
       // （备用选择器 `.add-fab` 全仓不存在，佐证这里本来就写错了目标。）
-      openAddPanel();
+      openAddPanel('empty_state');
     });
     const ctaGhost = document.createElement('button');
     ctaGhost.type = 'button';
