@@ -198,7 +198,7 @@ export class CdpDriver {
    * @param {string} functionDeclaration 形如 `function (sel) { ... }`
    * @param {Array} args 依次传给函数的参数（走 RemoteObject 的 value）
    */
-  async _callOnPage(functionDeclaration, args = []) {
+  async callOnPage(functionDeclaration, args = []) {
     // ⚠️ 句柄**不能缓存**（2026-12-07 实测踩过）：页面导航后旧执行上下文可能还活着，
     //    拿旧 objectId 调 callFunctionOn 不会报错，而是在**旧页面的 document** 上求值 ——
     //    _hitPoint 因此返回旧坐标，touch 打在空气里（表现是登录后主界面一直不出现、
@@ -229,12 +229,35 @@ export class CdpDriver {
   }
 
   /**
+   * 轮询页面侧的判断函数，直到返回真值或超时；返回最后一个值（假值也返回，让断言看到真实状态）。
+   *
+   * 与 `evalPoll(expression)` 的区别：函数体和参数分开传，选择器不用拼进源码。
+   * 页面对象里凡是「等某个元素/状态出现」的地方都该用这个（见 LoginPage.getErrorMessage、
+   * DashboardPage.waitForLoaded），别再退回去拼字符串。
+   */
+  async pollOnPage(functionDeclaration, args = [], timeout = 15000, interval = 500) {
+    const deadline = Date.now() + timeout;
+    let last;
+    while (Date.now() < deadline) {
+      try {
+        last = await this.callOnPage(functionDeclaration, args);
+        if (last) return last;
+      } catch (e) {
+        // 导航过渡期上下文会瞬时失效，继续轮询（与 evalPoll 同语义）
+        last = `eval 失败: ${e.message}`;
+      }
+      await sleep(interval);
+    }
+    return last;
+  }
+
+  /**
    * 元素的「可点击命中点」：中心坐标 + elementFromPoint 命中验证。
    * 返回 null 表示：不在 DOM / 零尺寸 / 中心点落在视口外或压在别的元素上。
    * tap / longPress 共用（两处原来各抄一份相同的表达式）。
    */
   async _hitPoint(selector) {
-    return this._callOnPage(`function (sel) {
+    return this.callOnPage(`function (sel) {
       var el = document.querySelector(sel);
       if (!el) return null;
       var r = el.getBoundingClientRect();
@@ -249,7 +272,7 @@ export class CdpDriver {
 
   /** 元素中心坐标（CSS px，与 Input 域坐标一致）；元素不在 DOM 或零尺寸返回 null */
   async _centerOf(selector) {
-    return this._callOnPage(`function (sel) {
+    return this.callOnPage(`function (sel) {
       var el = document.querySelector(sel);
       if (!el) return null;
       var r = el.getBoundingClientRect();
@@ -357,17 +380,17 @@ export class CdpDriver {
       var el = document.querySelector(sel);
       return el ? el.value : null;
     }`;
-    const value = await this._callOnPage(readValue, [selector]);
+    const value = await this.callOnPage(readValue, [selector]);
     if (value !== text) {
       console.warn(`[cdp] keyevent 打字未落（value=${JSON.stringify(value)}），回退 value setter`);
-      await this._callOnPage(`function (sel, val) {
+      await this.callOnPage(`function (sel, val) {
         var el = document.querySelector(sel);
         var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
         setter.call(el, val);
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
       }`, [selector, text]);
-      const after = await this._callOnPage(readValue, [selector]);
+      const after = await this.callOnPage(readValue, [selector]);
       if (after !== text) throw new Error(`输入失败：value=${JSON.stringify(after)} 期望=${JSON.stringify(text)}`);
     }
   }

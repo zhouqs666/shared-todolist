@@ -25,13 +25,13 @@ export class DashboardPage {
 
   /** 主界面加载完成：FAB（静态）或列表容器任一可见 */
   async waitForLoaded(timeout = 60000) {
-    const sel = `(document.querySelector(${JSON.stringify(this.fabBtn)}) || document.querySelector(${JSON.stringify(this.todoList)}))`;
-    const found = await this.driver.evalPoll(`(() => {
-      const el = ${sel};
+    // 两个选择器都走参数传递（driver.pollOnPage），不拼进页面源码
+    const found = await this.driver.pollOnPage(`function (a, b) {
+      var el = document.querySelector(a) || document.querySelector(b);
       if (!el) return null;
-      const r = el.getBoundingClientRect();
+      var r = el.getBoundingClientRect();
       return (r.width === 0 && r.height === 0) ? null : true;
-    })()`, timeout, 1000);
+    }`, [this.fabBtn, this.todoList], timeout, 1000);
     if (!found) throw new Error(`主界面未在 ${timeout}ms 内出现（#fabBtn/#todoList 均不可见）`);
   }
 
@@ -56,11 +56,11 @@ export class DashboardPage {
       throw new Error('#fabBtn 不可见（主界面未加载）');
     }
     // FAB click 计数：区分「触摸没产生 click」与「click 了但面板没开」
-    await this.driver.eval(`(function () {
+    await this.driver.callOnPage(`function (sel) {
       window.__fabClicks = 0;
-      document.querySelector(${JSON.stringify(this.fabBtn)}).addEventListener('click', function () { window.__fabClicks++; });
+      document.querySelector(sel).addEventListener('click', function () { window.__fabClicks++; });
       return null;
-    })()`);
+    }`, [this.fabBtn]);
     // tap → 验证面板已开 → 未开则重试。
     // 为什么要重试：主界面刚渲染完（数据刚回来）的一瞬间，app.js 的 FAB 监听器
     // 可能尚未挂载（登录后立刻 tap 会 click 落空，实测 click 计数=1 但面板未开），
@@ -101,11 +101,11 @@ export class DashboardPage {
     await this.driver.type(this.todoInput, text);
 
     // 挂 click 计数（区分"没触发"与"触发了但提交失败"）
-    await this.driver.eval(`(function () {
+    await this.driver.callOnPage(`function (sel) {
       window.__addBtnClicks = 0;
-      document.querySelector(${JSON.stringify(this.addBtn)}).addEventListener('click', function () { window.__addBtnClicks++; });
+      document.querySelector(sel).addEventListener('click', function () { window.__addBtnClicks++; });
       return null;
-    })()`);
+    }`, [this.addBtn]);
 
     const submitSignal = async () => JSON.parse(await this.driver.eval(`(function () {
       const b = document.querySelector('#addBtn');
@@ -133,7 +133,12 @@ export class DashboardPage {
     }
     if (!submitted && clicks === 0) {
       console.warn('[addTodo] 真实触摸未触发 click，回退 JS click');
-      await this.driver.eval(`document.querySelector(${JSON.stringify(this.addBtn)}).click()`);
+      await this.driver.callOnPage(`function (sel) {
+        var el = document.querySelector(sel);
+        if (!el) throw new Error('元素不存在: ' + sel);
+        el.click();
+        return null;
+      }`, [this.addBtn]);
       for (let i = 0; i < 5; i++) {
         await new Promise((r) => setTimeout(r, 500));
         const st = await submitSignal();
