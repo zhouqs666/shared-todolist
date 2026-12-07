@@ -12,7 +12,7 @@
  * 用法：
  *   ADMIN_PASSWORD='<强密码>' node scripts/init-admin-user.mjs --project test
  *   ADMIN_PASSWORD='<强密码>' node scripts/init-admin-user.mjs --project prod
- *   （不传 ADMIN_PASSWORD 会生成一个并打印一次 —— 只此一次，记得存起来）
+ *   （必须显式传密码：脚本刻意不自动生成、不回显 —— 回显即进日志）
  *
  * 幂等：账号已存在时只补 / 纠正 app_metadata.role，不改密码。
  *
@@ -23,7 +23,6 @@ import { createClient } from '@supabase/supabase-js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
 import dotenv from 'dotenv';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -77,8 +76,15 @@ if (projectArg === 'test') {
   }
 }
 
-const password = process.env.ADMIN_PASSWORD || randomBytes(12).toString('base64url');
-const generated = !process.env.ADMIN_PASSWORD;
+// 密码只能由人传进来，脚本**不生成、不打印**：
+// 自动生成的密码要回显到终端才拿得到，而终端输出会进 CI 日志 / 会话记录 ——
+// CodeQL 的 js/clear-text-logging 命中的正是这一点（2026-12-07 的 alert #14）。
+const password = process.env.ADMIN_PASSWORD;
+if (!password) {
+  console.error('✗ 必须通过 ADMIN_PASSWORD 传入初始密码（脚本不在日志里输出密码）');
+  console.error("   例：ADMIN_PASSWORD='<你自己定的强密码>' node scripts/init-admin-user.mjs --project test");
+  process.exit(2);
+}
 
 const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 
@@ -119,12 +125,7 @@ if (existing) {
   }
   userId = data.user.id;
   console.log(`  ✓ 创建成功：${EMAIL} (id=${userId})`);
-  if (generated) {
-    console.log('  ⚠️ 密码为自动生成，只显示这一次，请立即保存到密码管理器：');
-    console.log(`     ${password}`);
-  } else {
-    console.log('  ✓ 密码取自 ADMIN_PASSWORD（未回显）');
-  }
+  console.log('  ✓ 密码取自 ADMIN_PASSWORD（未回显）');
 }
 
 // 自检：确认 app_metadata 真的落上了（createUser 的 app_metadata 在某些版本会被忽略）
