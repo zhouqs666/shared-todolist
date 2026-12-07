@@ -16,6 +16,7 @@
 import { db } from './db.js';
 import { textToHeart } from './text-to-heart.js';
 import { showToast } from './toast.js';
+import { track } from './track.js';
 
 /** @type {Object|null} 当前用户 */
 let currentUser = null;
@@ -54,6 +55,16 @@ let pressStart = 0;         // 本次按下的起点（充能进度用）
 
 // ===== 草稿（按天 localStorage，关闭保留、发送清除）=====
 let draftTimer = null;
+
+/**
+ * 「本次打开写作面板后，用户是否真的动过输入框」。
+ *
+ * 为什么不用「输入框有没有内容」来判断：openWriteMode 会把当天草稿回填进来
+ * （昨天写了一半没发的那种）。只看内容非空会把「打开看了一眼旧草稿又关掉」
+ * 误算成「这次开始写了」—— 那正是漏斗第一段要排除的情况。
+ * 这个标记在每次打开面板时重置，只在 input 事件真的把它从空变成非空时置位。
+ */
+let draftTouchedThisOpen = false;
 
 // ===== 文案池 =====
 const PLACEHOLDER_POOL = [
@@ -114,6 +125,12 @@ export async function initMessages({ currentUser: user, userMap: map }) {
     inputEl.addEventListener('input', () => {
       updateCounter();
       debouncedSaveDraft();
+      // 埋点：本次打开后第一次把输入框写成非空（漏斗第二段「真的开始写了」）。
+      // 每次打开最多记一条 —— 否则每敲一个字就上报一次。
+      if (!draftTouchedThisOpen && inputEl.value.trim()) {
+        draftTouchedThisOpen = true;
+        track('note_draft_started');
+      }
     });
   }
 
@@ -204,6 +221,11 @@ function refreshBell() {
 // ===== 写入态 =====
 
 function openWriteMode() {
+  // 埋点：漏斗第一段「产生了想写的意图」。
+  // 口径 = 写作面板真的打开了（不是纪念日面板里那个按钮被点了一下），
+  // 每次打开记一条 —— 这一段的绝对值不重要，重要的是它和后两段的比例。
+  draftTouchedThisOpen = false;
+  track('note_compose_opened');
   // 清理可能的 leaving 残留
   writePane.classList.remove('note-write--leaving');
   writePane.hidden = false;
@@ -273,6 +295,9 @@ async function submitNote() {
 
   try {
     const note = await db.sendNote(content, currentUser.id);
+    // 埋点：漏斗第三段「真的送出去了」。放在落库成功之后 ——
+    // 发送失败的路径走下面的 catch，不该被记成一次付出。
+    track('note_sent');
     // 本地追加（每条独立保留，连发多条互不覆盖）
     notes.push(note);
     notes.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -313,6 +338,10 @@ let ceremonyRunning = false;
 // ===== 阅读态（阅后即焚，逐条）=====
 
 function openReadMode(note) {
+  // 埋点：接收侧「对方真的打开了这条」。每次打开记一条（连读多条就是多条）。
+  // 注意这不是「读完」——中途点遮罩关掉不会焚毁，留言还在；
+  // 焚毁发生在 flipToNext / 长按珍藏里。
+  track('note_read');
   readingNote = note;
   // 清理可能的 leaving 残留（连续阅多条时），再显示
   readPane.classList.remove('note-read--leaving');

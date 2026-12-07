@@ -25,7 +25,7 @@ console.table(data);
 
 ---
 
-## 17 个事件
+## 21 个事件
 
 | 事件 | 触发点 | props | 手动怎么触发 | 期望落库 |
 |---|---|---|---|---|
@@ -43,6 +43,10 @@ console.table(data);
 | `sticker_unlocked` | `db.unlockSticker` 成功且拿到新贴纸 | `series` | 开出隐藏款后自动解锁；或图鉴里触发 | 1 条 |
 | `reveal_card_viewed` | 图鉴里点开一张已解锁的卡（`playReview`） | `rarity` | 图鉴 → 点任意贴纸 → 复看卡 | 1 条 |
 | `memorial_card_viewed` | `showMemorialCard` 且确实有已解锁贴纸 | — | 图鉴 → 点「纪念卡」按钮 / 集齐自动弹 | 1 条 |
+| `note_compose_opened` | `openWriteMode()` —— 写作面板打开 | — | 点顶栏桃心 → 纪念日面板 → 「留一句心里话」 | 每次打开 1 条 |
+| `note_draft_started` | 打开后**首次把输入框写成非空**（不计草稿回填） | — | 同上，然后开始打字 | 每次打开最多 1 条 |
+| `note_sent` | `db.sendNote` 落库成功后 | — | 写完点「悄悄送达」 | 1 条 |
+| `note_read` | `openReadMode()` —— 对方点铃铛打开阅读 | — | 用另一个账号发一条，本账号点顶栏铃铛 | 每条 1 次 |
 | `reminder_fired` | 本地通知在前台弹出（`localNotificationReceived`） | — | 给待办设 1 分钟后提醒，留在前台等 | 见「已知限制」 |
 | `update_applied` | 热更生效后首次启动（`hot` 且本 bundle 未记过） | `from_version` / `to_version` | 发一个热更 → 冷启动一次 | 每个新 bundle 首次启动 1 条 |
 | `ui_click` | 全局捕获器命中 `[data-track]` | `element_id` | 点下面 8 个入口中任意一个 | 每次点击 1 条 |
@@ -84,6 +88,11 @@ console.table(data);
    不是产品版本。
 5. **`todo_uncompleted` 的 `via` 是"撤销入口"而非"操作原因"**：卡片 / toast / 长按菜单三个入口，
    记录的是用户从哪儿撤销的。
+6. **`note_draft_started` 不认草稿回填**：`openWriteMode` 会把当天草稿填进输入框（昨天写了一半没发的），
+   这一步不触发 `input` 事件，所以不算「这次开始写」。只有本次真的敲了键盘、且值非空，才记一条。
+   这样漏斗第一段（打开）到第二段（开始写）的比例才有意义；否则「打开看了一眼旧草稿又关掉」会被误算成"写了"。
+7. **`note_read` ≠ 读完**：打开阅读弹窗只是"看到了"；中途点遮罩/ESC 关掉不会焚毁，留言还在。
+   焚毁（`markNoteRead` + `deleteNote`）发生在「下一条」翻页或长按珍藏里 —— 本轮没有为"焚毁完成"单独埋点。
 
 ---
 
