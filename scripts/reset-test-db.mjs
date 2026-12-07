@@ -116,6 +116,12 @@ async function readTable(table, select) {
 
 const allComments = (await readTable('todo_comments', 'id, todo_id, content, parent_id, deleted_at')) || [];
 
+// 行为埋点事件（2026-12-07 阶段 0）：全清。
+// 理由同贴纸/留言 —— 残留会让「这一轮跑出了哪些事件」的统计口径不可信，
+// 而且事件表只增不删（铁律九的只增语义），不主动清就会无限堆积。
+// 它只装埋点，不含任何用户内容，删掉没有信息损失。
+const allEvents = (await readTable('events', 'id, name, client_ts')) || [];
+
 console.log(`待删待办：${targets.length} 条（web 通道，${E2E_PREFIX} 前缀且非 ${APP_PREFIX}）`);
 targets.forEach((t) => console.log(`   ${t.deleted_at ? '[回收站]' : '[活跃  ]'} "${t.text}"  ${t.id}`));
 
@@ -130,6 +136,9 @@ allComments.forEach((c) =>
   console.log(`   ${c.deleted_at ? '[已删]' : '[活跃]'}${c.parent_id ? '[回复]' : '      '} "${String(c.content).slice(0, 18)}"  ${c.id}`)
 );
 
+console.log(`\n待删埋点事件：${allEvents.length} 条（events 全清，让本轮事件统计口径干净）`);
+allEvents.forEach((ev) => console.log(`   ${ev.name}  ${ev.id}`));
+
 if (appData.length) {
   console.log(`\nℹ️ APP 通道待办 ${appData.length} 条（${APP_PREFIX}）—— 不属于本通道，刻意不删：`);
   appData.forEach((t) => console.log(`   "${t.text}"  ${t.id}`));
@@ -140,7 +149,7 @@ if (others.length) {
   others.forEach((t) => console.log(`   "${t.text}"  ${t.id}`));
 }
 
-if (!targets.length && !allStickers.length && !allNotes.length && !allComments.length) {
+if (!targets.length && !allStickers.length && !allNotes.length && !allComments.length && !allEvents.length) {
   console.log('\n✅ 测试库已是干净初态，无需清理。\n');
   process.exit(0);
 }
@@ -155,6 +164,7 @@ const todoIds = targets.map((t) => t.id);
 const stickerIds = allStickers.map((s) => s.id);
 const noteIds = allNotes.map((n) => n.id);
 const commentIds = allComments.map((c) => c.id);
+const eventIds = allEvents.map((e) => e.id);
 
 if (stickerIds.length) {
   const { error } = await sb.from('stickers').delete().in('id', stickerIds);
@@ -182,11 +192,19 @@ if (todoIds.length) {
   console.log(`✓ 已删除待办 ${deleted.length} 条`);
 }
 
+if (eventIds.length) {
+  // events 表只给 service_role 读，删除同样走 service_role（显式 id，不按谓词一把梭）
+  const { data: deleted, error } = await sb.from('events').delete().in('id', eventIds).select('id');
+  if (error) abort(`删除埋点事件失败：${error.message}`);
+  console.log(`✓ 已删除埋点事件 ${deleted.length} 条`);
+}
+
 // ===== 3. 验证 =====
 const { data: leftTodos } = await sb.from('todos').select('id, text');
 const { data: leftStickers } = await sb.from('stickers').select('id');
 const { data: leftNotes } = await sb.from('daily_notes').select('id');
 const leftComments = (await readTable('todo_comments', 'id')) || [];
+const leftEvents = (await readTable('events', 'id')) || [];
 const leftE2E = leftTodos.filter(isWebE2E);
 const leftApp = leftTodos.filter(isAppE2E);
 
@@ -195,10 +213,11 @@ console.log(`  剩余 web 通道待办：${leftE2E.length} 条`);
 console.log(`  剩余贴纸：${leftStickers.length} 张`);
 console.log(`  剩余心里话：${leftNotes.length} 条`);
 console.log(`  剩余留言：${leftComments.length} 条`);
+console.log(`  剩余埋点事件：${leftEvents.length} 条`);
 console.log(`  剩余 APP 通道待办：${leftApp.length} 条（不属于本通道，未动）`);
 console.log(`  剩余其它待办：${leftTodos.length - leftE2E.length - leftApp.length} 条（非测试数据，未动）`);
 
-if (leftE2E.length === 0 && leftStickers.length === 0 && leftNotes.length === 0 && leftComments.length === 0) {
+if (leftE2E.length === 0 && leftStickers.length === 0 && leftNotes.length === 0 && leftComments.length === 0 && leftEvents.length === 0) {
   console.log('\n✅ 测试库已归零\n');
 } else {
   console.log('\n⚠️ 仍有残留，请检查\n');
