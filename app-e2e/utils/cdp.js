@@ -37,6 +37,16 @@ function adbShell(cmd, timeout = 30000) {
  */
 export function resetAndLaunchApp() {
   adbShell(`pm clear ${APP_PACKAGE}`);
+  // 通知权限预先授予。
+  // 为什么需要（2026-12-07 实测）：Android 13+ 在 pm clear 后首次启动会弹系统权限对话框
+  // 「Allow 有爱 to send you notifications?」，它盖在 WebView 之上 —— CDP 的
+  // elementFromPoint 命中不到 #username，tap 报「无有效命中点」，整轮用例白跑。
+  // 这不是产品问题，是测试环境该由测试自己安排好的前置条件（同 login() 里预置
+  // __e2e_force_rarity / __e2e_fx_off 的做法）。
+  // 低版本（API < 33）没有该运行时权限，pm grant 会以 "Unknown permission" 失败 —— 忽略。
+  try {
+    adbShell(`pm grant ${APP_PACKAGE} android.permission.POST_NOTIFICATIONS`);
+  } catch { /* 老系统无此权限，忽略 */ }
   adbShell(`am start -n ${APP_PACKAGE}/${APP_ACTIVITY}`);
 }
 
