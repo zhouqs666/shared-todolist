@@ -181,27 +181,95 @@ export class CdpDriver {
     return last;
   }
 
+  /**
+   * 在页面里执行一个函数，**参数走 CDP arguments 传值，不做字符串拼接**。
+   *
+   * 为什么不用 `eval(\`...querySelector(${JSON.stringify(sel)})...\`)`（原来的写法）：
+   *   `JSON.stringify` 不是合格的 JS 字面量清洗器 —— 它不转义 U+2028 / U+2029，
+   *   而这两个字符在 ES2019 之前是 JS 源码里的非法行终止符。CodeQL 的
+   *   `js/bad-code-sanitization` 正是针对「拿 JSON.stringify 当 sanitizer」告警
+   *   （2026-12-07 的 alert #10，位置就是 waitFor 那行拼接）。
+   *   参数化之后页面侧拿到的是真正的字符串**值**，不存在闭合引号/注入语句的可能，
+   *   也不用再讨论「清洗够不够」——sink 里根本没有拼接。
+   *
+   * 兼容性：`Runtime.callFunctionOn` 是 CDP 最早一批域方法，Chromium 62 支持。
+   * 页面侧函数体仍需 ES2019 以下语法（该机的 V8 解析不了 `?.` / `??`）。
+   *
+   * @param {string} functionDeclaration 形如 `function (sel) { ... }`
+   * @param {Array} args 依次传给函数的参数（走 RemoteObject 的 value）
+   */
+  async _callOnPage(functionDeclaration, args = []) {
+    // ⚠️ 句柄**不能缓存**（2026-12-07 实测踩过）：页面导航后旧执行上下文可能还活着，
+    //    拿旧 objectId 调 callFunctionOn 不会报错，而是在**旧页面的 document** 上求值 ——
+    //    _hitPoint 因此返回旧坐标，touch 打在空气里（表现是登录后主界面一直不出现、
+    //    点复选框 completed 不变，而错误信息完全不指向这里）。
+    //    每次重新 evaluate('globalThis') 才能保证落在当前默认上下文，多两次 WS 往返是必要成本。
+    const root = await this.send('Runtime.evaluate', { expression: 'globalThis' });
+    const objectId = root.result && root.result.objectId;
+    if (!objectId) throw new Error('Runtime.evaluate 未返回 globalThis 句柄');
+    try {
+      const r = await this.send('Runtime.callFunctionOn', {
+        objectId,
+        functionDeclaration,
+        arguments: args.map((v) => ({ value: v })),
+        returnByValue: true,
+        awaitPromise: false,
+      });
+      if (r.exceptionDetails) {
+        // 页面内异常是**业务结果**（例如选择器不存在），原样抛出，不做重试
+        const d = r.exceptionDetails;
+        throw new Error(
+          `页面调用异常: ${(d.exception && d.exception.description) || d.text} @ ${d.url || ''}:${d.lineNumber}`
+        );
+      }
+      return r.result ? r.result.value : undefined;
+    } finally {
+      try { await this.send('Runtime.releaseObject', { objectId }); } catch { /* 页面已导航时忽略 */ }
+    }
+  }
+
+  /**
+   * 元素的「可点击命中点」：中心坐标 + elementFromPoint 命中验证。
+   * 返回 null 表示：不在 DOM / 零尺寸 / 中心点落在视口外或压在别的元素上。
+   * tap / longPress 共用（两处原来各抄一份相同的表达式）。
+   */
+  async _hitPoint(selector) {
+    return this._callOnPage(`function (sel) {
+      var el = document.querySelector(sel);
+      if (!el) return null;
+      var r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return null;
+      var x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);
+      var hit = document.elementFromPoint(x, y);
+      if (!hit) return null;
+      if (!(hit === el || el.contains(hit) || hit.contains(el))) return null;
+      return { x: x, y: y };
+    }`, [selector]);
+  }
+
   /** 元素中心坐标（CSS px，与 Input 域坐标一致）；元素不在 DOM 或零尺寸返回 null */
   async _centerOf(selector) {
-    return this.eval(`(() => {
-      const el = document.querySelector(${JSON.stringify(selector)});
+    return this._callOnPage(`function (sel) {
+      var el = document.querySelector(sel);
       if (!el) return null;
-      const r = el.getBoundingClientRect();
+      var r = el.getBoundingClientRect();
       if (r.width === 0 && r.height === 0) return null;
       return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
-    })()`);
+    }`, [selector]);
   }
 
   async waitFor(selector, timeout = 15000) {
-    const r = await this.evalPoll(
-      `(() => { const el = document.querySelector(${JSON.stringify(selector)});
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        return (r.width === 0 && r.height === 0) ? null : { x: Math.round(r.x + r.width/2), y: Math.round(r.y + r.height/2) }; })()`,
-      timeout
-    );
-    if (!r) throw new Error(`元素 ${selector} 在 ${timeout}ms 内不可见（不在 DOM 或零尺寸）`);
-    return r;
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      try {
+        const r = await this._centerOf(selector);
+        if (r) return r;
+      } catch (e) {
+        // 导航过渡期页面上下文会瞬时失效，继续轮询即可（与 evalPoll 同语义）
+      }
+      await sleep(500);
+    }
+    throw new Error(`元素 ${selector} 在 ${timeout}ms 内不可见（不在 DOM 或零尺寸）`);
   }
 
   async exists(selector, timeout = 15000) {
@@ -223,21 +291,10 @@ export class CdpDriver {
    * 未命中就重算坐标重试——几何抖动期间总有一轮落在正确位置。
    */
   async tap(selector, timeout = 15000) {
-    const sel = JSON.stringify(selector);
     const deadline = Date.now() + timeout;
     let pt = null;
     while (Date.now() < deadline) {
-      pt = await this.eval(`(function () {
-        const el = document.querySelector(${sel});
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) return null;
-        const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);
-        const hit = document.elementFromPoint(x, y);
-        if (!hit) return null;
-        if (!(hit === el || el.contains(hit) || hit.contains(el))) return null;
-        return { x: x, y: y };
-      })()`);
+      pt = await this._hitPoint(selector);
       if (pt) break;
       await sleep(400);
     }
@@ -258,21 +315,10 @@ export class CdpDriver {
    * 命中验证同 tap。
    */
   async longPress(selector, ms = 600, timeout = 15000) {
-    const sel = JSON.stringify(selector);
     const deadline = Date.now() + timeout;
     let pt = null;
     while (Date.now() < deadline) {
-      pt = await this.eval(`(function () {
-        const el = document.querySelector(${sel});
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0) return null;
-        const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);
-        const hit = document.elementFromPoint(x, y);
-        if (!hit) return null;
-        if (!(hit === el || el.contains(hit) || hit.contains(el))) return null;
-        return { x: x, y: y };
-      })()`);
+      pt = await this._hitPoint(selector);
       if (pt) break;
       await sleep(400);
     }
@@ -306,25 +352,22 @@ export class CdpDriver {
     }
     await sleep(200);
 
-    const sel = JSON.stringify(selector);
-    // ⚠️ eval 表达式必须 ES2019 语法（Chromium 62 的 V8 解析不了 ?. / ??）
-    const value = await this.eval(`(function () {
-      const el = document.querySelector(${sel});
+    // ⚠️ 页面侧表达式必须 ES2019 以下语法（Chromium 62 的 V8 解析不了 ?. / ??）
+    const readValue = `function (sel) {
+      var el = document.querySelector(sel);
       return el ? el.value : null;
-    })()`);
+    }`;
+    const value = await this._callOnPage(readValue, [selector]);
     if (value !== text) {
       console.warn(`[cdp] keyevent 打字未落（value=${JSON.stringify(value)}），回退 value setter`);
-      await this.eval(`(function () {
-        const el = document.querySelector(${sel});
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        setter.call(el, ${JSON.stringify(text)});
+      await this._callOnPage(`function (sel, val) {
+        var el = document.querySelector(sel);
+        var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(el, val);
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
-      })()`);
-      const after = await this.eval(`(function () {
-        const el = document.querySelector(${sel});
-        return el ? el.value : null;
-      })()`);
+      }`, [selector, text]);
+      const after = await this._callOnPage(readValue, [selector]);
       if (after !== text) throw new Error(`输入失败：value=${JSON.stringify(after)} 期望=${JSON.stringify(text)}`);
     }
   }
