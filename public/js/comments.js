@@ -24,6 +24,7 @@ import { showToast } from './toast.js';
 import { formatRelativeTime } from './utils.js';
 import { ICONS } from './action-sheet.js';
 import { getReactionSvg } from './reactions.js';
+import { track } from './track.js';
 import {
   visibleComments,
   summarize,
@@ -697,6 +698,8 @@ async function submitNew(s, text, parent) {
   try {
     const real = await db.createComment(s.todoId, text, myId(), parent ? parent.id : null);
     replaceRowLocal(tempId, real);
+    // 行为埋点：留言真的落库了才记（乐观行先显示，失败会 removeRowLocal）
+    track('comment_added');
   } catch (err) {
     removeRowLocal(s.todoId, tempId);
     showToast('留言没发出去，再试试');
@@ -776,6 +779,9 @@ async function toggleLike(commentId) {
     if (real) {
       const i = list.findIndex((l) => l.id === temp.id);
       if (i >= 0) list[i] = real;
+      // 行为埋点：真写进去了才记。addCommentLike 对「已贴过」返回 null
+      // （23505 视为成功），那种情况不重复计数 —— 否则连点会刷高数字。
+      track('comment_liked');
     }
     refreshLikes(commentId);
   } catch (err) {

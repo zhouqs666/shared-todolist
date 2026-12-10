@@ -426,7 +426,35 @@ ${candidates.map((p) => '   - ' + p).join('\n')}
     }
   }
 
-  console.log('\n✅ 发布成功！');
+  // 11.【铁律三】发布后回读校验（写成功 ≠ 客户端装得上）
+  //     为什么并进脚本尾部：CD 侧（release-apk.yml）一直把 verify-apk-release.mjs 当必经步骤，
+  //     而本地发版从不跑它 —— 2.8.1 那类"服务端全绿、用户装不上"的事故正是缺这一环。
+  //     现在两条路径共用同一段：发出去 → 回读校验 → 不过就非 0 退出。
+  //     ⚠️ 只读（SELECT + 下载 Storage 对象），不改任何数据。
+  //     `--expect-sha256` 传的是**刚上传的那份字节**的哈希：回读下载的内容必须与它是同一份，
+  //     否则「表里的 sha256」与「用户下到的字节」对不上时，apk-update.js 会拒绝安装，
+  //     用户侧表现是"下载完成毫无反应"。
+  let verifyFailed = false;
+  {
+    const { spawnSync } = await import('node:child_process');
+    const r = spawnSync(
+      process.execPath,
+      [join(ROOT, 'scripts', 'verify-apk-release.mjs'), VERSION, '--expect-sha256', sha256],
+      { cwd: ROOT, stdio: 'inherit' }
+    );
+    if (r.error || r.status !== 0) {
+      verifyFailed = true;
+      console.error('\n✗ 回读校验未通过：版本已写进线上，但客户端视角不可安装。');
+      console.error('  处置：SHA-256 / 体积不一致多为上传中断或对象损坏 → 重跑发布（upsert 覆盖同一路径）；');
+      console.error('        包内 meta 是旧版本 → 上传了旧文件，先确认 APK 来源再重跑；');
+      console.error(`        紧急止血：node scripts/rollback.mjs ${VERSION} --native（只停止推送，`);
+      console.error('        已装坏包的用户不会降级 ⇒ 正确处置是尽快发一个修好的更高版本）。');
+    }
+  }
+
+  if (verifyFailed) process.exit(1);
+
+  console.log('\n✅ 发布成功（已回读校验）！');
   console.log(`   版本：${VERSION}（code ${code}）`);
   if (notes) console.log(`   说明：${notes}`);
   console.log(`\n   App 下次冷启动时自动弹出更新面板：下载 → 校验 → 唤起系统安装器。`);
