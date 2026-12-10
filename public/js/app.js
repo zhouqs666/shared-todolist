@@ -58,6 +58,8 @@ import { checkForUpdate, setUpdateSupabase, notifyAppReady, getCurrentBundleInfo
 // App 内 APK 更新（原生壳更新）：先查壳更新，无壳更新才回落 bundle 热更新
 import { checkNativeUpdate, showNativeUpdatePanel, setApkUpdateSupabase, bindForegroundCheck } from './apk-update.js';
 import { supabase } from './supabase.js';
+// 行为埋点（阶段 0）：全项目唯一上报入口 track()，fire-and-forget，绝不 await（见 track.js 头注释）
+import { track } from './track.js';
 import { showToast } from './toast.js';
 import { rollRarity, isHidden, applyRarity, celebrateRarity, onRollRarity, getStickerName, starLabel, isSelfStarEcho } from './blindbox.js';
 import { initStickerBook, handleStickerUnlocked, setPendingReveals, addPendingReveal } from './sticker-book.js';
@@ -366,10 +368,19 @@ async function reconcileRemoteState() {
       onStickerUpdated: handleStickerUpdatedFromRealtime,
       getInFlightIntent, // 完成切换竞态守卫：丢弃与本端意图相反的陈旧回声
       // 断线重连 → 对账（todos / 留言 / 表情，详见 reconcileRemoteState）
-      // ⚠️ 只在**重连**时做，不在冷启动（firstTime=true）时做：冷启动那次整体替换
-      // 会用旧快照覆盖掉刚被 Realtime 落地的更新（实测踩过，见 reconcileRemoteState 注释）。
+      // ⚠️ **整体对账**只在重连时做，不在冷启动（firstTime=true）时做：冷启动那次
+      // 整体替换会用旧快照覆盖掉刚被 Realtime 落地的更新（实测踩过，见 reconcileRemoteState 注释）。
+      // 但**留言必须单独补一次**（不是整体对账）：
+      // Supabase Realtime 不重放历史，而冷启动/刷新后到订阅就绪之间有 1~3 秒窗口，
+      // 期间对方落库的留言永远收不到推送 —— 表现是铃铛一直不亮，直到切后台再回来。
+      // 2026-12-07 由 test_note_ceremony 第 4 节实测：刷新后连发两条只收到后一条，
+      // 补拉立刻拿到两条。refreshNotes 内部有 noteEventSeq 守卫，
+      // 不会覆盖订阅就绪后经 Realtime 收到的新留言。
       onSubscribed: ({ firstTime }) => {
-        if (firstTime) return;
+        if (firstTime) {
+          bootReady.then(() => refreshNotes()).catch(() => {});
+          return;
+        }
         bootReady.then(() => reconcileRemoteState()).catch(() => {});
       },
     });
@@ -423,12 +434,29 @@ async function reconcileRemoteState() {
   // 核心交互尽早绑定（不依赖通知初始化，避免用户在通知加载期间点击无响应）
   bindEvents();
 
+  // 留言板入口（顶栏铃铛 + 纪念日面板里的「留一句心里话」）必须和 bindEvents 同一批绑定。
+  // 修复（2026-12-07）：initMessages 原来排在 initNotify / initReminder / reactions /
+  // comments / 首屏列表这五个 await 之后，而 appReady 在它们之前就置了 1 ——
+  // 这段间隙（冷启动实测 4~8 秒）里点留言入口毫无反应。E2E 的 test_note_ceremony
+  // 撞的正是这里（#noteInput 8s 不可见），但受害的是真实用户：列表已上屏、
+  // 按钮已可见、点了没反应。
+  // 为什么可以提前：initMessages 的同步段只取 DOM 引用 + 绑事件（无 await），
+  // 数据拉取在函数尾部 await refreshNotes() 异步进行，不会阻塞主 init 链。
+  initMessages({ currentUser, userMap }).catch((err) =>
+    console.error('[app] 留言板初始化失败:', err)
+  );
+
   // 可交互就绪标记（供 E2E 等待，见 scripts/e2e_common.py 的 login()）。
   // 为什么不能靠「头像出现」判断：renderMe() 之后还有 await db.listProfiles() 才走到这里，
   // 而 FAB / 图鉴入口在静态 HTML 里早就 visible 了 —— 测试若在这段间隙点击，
   // 会点在尚未绑定的处理器上（本项目 test_sticker_wiggle.mjs 被这个竞态坑过）。
   // 这行不改变任何行为，只是把「已经绑定完成」变成可观测的信号。
   document.body.dataset.appReady = '1';
+
+  // 行为埋点：App 冷启动完成（init 链走通、用户已登录）。
+  // 口径 = 「一次冷启动成功进入主界面」，不是「进程启动」——init 失败（登录失败）不算。
+  // fire-and-forget：不能 await，写库失败也不影响主流程（track.js 内部兜底）。
+  track('app_opened', { from: 'cold_start' });
 
   // 环境角标（安全件）：测试环境在顶栏显示「测试」徽标——「以为在测试、其实在生产」
   // 是双环境切换唯一危险形态，判据就是看角标（登录页同款，见 login.js）
@@ -530,10 +558,8 @@ async function reconcileRemoteState() {
   // （presence/lastSeenTimer 在下方 if(partnerId) 块内赋值，heartTintTimer 在紧跟其后，
   //   cleanup 需跨作用域访问，故提前用 let 声明在此）
 
-  // 初始化「每日留言板」（不阻塞主流程，异步加载）
-  initMessages({ currentUser, userMap }).catch((err) =>
-    console.error('[app] 留言板初始化失败:', err)
-  );
+  // 初始化「每日留言板」已在上方「核心交互尽早绑定」那一批完成（见那里的注释）。
+  // 这里不再重复调用 —— 重复 initMessages 会给同一个按钮挂两个监听器，点一次开两次面板。
 
   // 纪念日数字滚动动画：放在 init 末尾 + 延迟，确保开屏已淡出、
   // 用户能看到动画（放太早会被开屏盖住，慢网络下更明显）
@@ -646,6 +672,24 @@ async function reconcileRemoteState() {
   // 通知插件当前版本可用，避免下次启动被误判为崩溃而回滚
   notifyAppReady();
 
+  // 行为埋点：热更「生效」的时刻。
+  // 判定 = 当前 bundle 来自热更（hot）且这个版本在本 bundle 的 localStorage 里还没记过。
+  // 恰好吃到 bundle 切换时 localStorage 隔离的特性（见 update.js getCurrentBundleInfo 注释）：
+  // 新 bundle 第一次启动 prev 为空 ⇒ 记一次；同一 bundle 再冷启动 prev 相等 ⇒ 不重复记。
+  // 这就是「热更生效后首次启动」的口径，不需要额外的服务端比对。
+  getCurrentBundleInfo().then((info) => {
+    if (!info || !info.hot || !info.version) return;
+    const KEY = 'youai_applied_version';
+    try {
+      const prev = localStorage.getItem(KEY);
+      if (prev === info.version) return;
+      localStorage.setItem(KEY, info.version);
+      track('update_applied', { from_version: prev || '', to_version: info.version });
+    } catch (_) {
+      // localStorage 不可用：宁可不记，也不要在每次冷启动都重复记一条
+    }
+  }).catch(() => {});
+
   // 冷启动补发离线队列（M2）：队列非空时确保联网监听已绑定，
   // 联网则立即重放补发，离线则等 online 事件触发（避免离线重启后丢监听）。
   if (getOfflineQueue().length) {
@@ -684,8 +728,9 @@ function bindEvents() {
   }
 
   // FAB 浮动按钮：点开展开式添加面板
+  // ⚠️ 必须用箭头函数包一层：直接传 openAddPanel 会把 click 事件对象当成 source 传进去
   if (fabBtn) {
-    fabBtn.addEventListener('click', openAddPanel);
+    fabBtn.addEventListener('click', () => openAddPanel('fab'));
   }
   // 遮罩点击收起
   if (addOverlay) {
@@ -788,9 +833,18 @@ function resetPendingImage() {
   }
 }
 
+/**
+ * 本次添加面板的「打开来源」（埋点用：todo_created 的 from 属性）。
+ * 'fab' = 右下角悬浮按钮；'empty_state' = 空状态里的「加一条」CTA。
+ * 为什么记「面板从哪来」而不是「用哪个按钮提交」：当前 UI 里提交只有一条路径
+ * （面板内回车 / 点「添加」），两者在面板层就汇合了 —— 记提交按钮等于永远记同一个值。
+ */
+let addPanelSource = 'fab';
+
 /** 展开添加面板（从底部上滑） */
-function openAddPanel() {
+function openAddPanel(source = 'fab') {
   if (!addPanel || !addOverlay) return;
+  addPanelSource = source;
   addOverlay.classList.add('add-overlay--show');
   addPanel.classList.add('add-panel--show');
   // 软键盘：聚焦输入框（等面板上滑动画启动后）
@@ -832,11 +886,16 @@ async function addTodo() {
     // 先创建待办（拿 id），再上传图片挂到这条上。
     // 文字待办创建成功后，即使图片上传失败也保留待办 + 提示可长按补图。
     const todo = await db.createTodo(text, currentUser.id, null, rarity);
+    // 行为埋点：待办**真的落库**了才记（离线分支不走这里 —— 那时库里还没这行，
+    // 会在联网重放成功后补记，避免同一条待办被记两次）。
+    track('todo_created', { from: addPanelSource });
     if (imageToUpload) {
       try {
         const url = await uploadTodoImage(todo.id, imageToUpload);
         // 走多图列 image_paths（统一存储；旧 image_path 列仅作历史回退读）
         await db.setImagePaths(todo.id, [url]);
+        // 行为埋点：图片真的传上去了才记（上传失败只走上面的 catch，不算）
+        track('image_attached', { count: 1 });
         todo.imagePaths = [url];
         todo.imagePath = url;
       } catch (imgErr) {
@@ -850,6 +909,9 @@ async function addTodo() {
     // 解锁完成后立即弹开出卡片（卡面要显示贴纸本体，§11），合并提示由 silent 模式带回、
     // 仅在卡片无法播放（组件级异常的极端降级）时补弹；完成时刻的所有隐藏款专属表现已删除。
     if (isHidden(todo.rarity)) {
+      // 行为埋点：盲盒开出（命中隐藏款 → 进入揭晓流程）。
+      // 口径 = 「这一条待办开出了隐藏款」；普通款（common）没有盲盒，不记。
+      track('blindbox_opened', { rarity: todo.rarity });
       onRollRarity(todo, currentUser.id, { silent: true }).then(async (res) => {
         if (!res || !res.sticker) return; // 无新贴纸（失败/集齐兜底/升星）：onRollRarity 内已提示
         const r = await revealPlaySelf(todo, res.sticker, {
@@ -940,11 +1002,16 @@ async function replayOfflineQueue() {
     for (const op of queue) {
       try {
         const real = await db.createTodo(op.text, currentUser.id, null, op.rarity);
+        // 行为埋点：离线补发真正落库的时刻（在线路径那次没记 —— 离线时库里无此行）
+        track('todo_created', { from: 'offline_replay' });
         // 离线时开出的隐藏款：补上在线路径会做的解锁（stashOfflineTodo 分支跳过了这一步，
         // 旧实现里这些隐藏款永远不解锁贴纸 —— 开出了却白开）。
         // 走非 silent 的 Toast 路径、不弹卡片：重放是联网瞬间的无人值守动作，
         // 全屏卡片会打断用户手头的事（合并提示在此处是常规通道而非降级）。
         if (isHidden(real.rarity)) {
+          // 行为埋点：离线补发开出的隐藏款同样算一次「盲盒开出」（否则离线创建的那部分
+          // 会从统计里凭空消失）。props 与在线路径一致，便于聚合。
+          track('blindbox_opened', { rarity: real.rarity });
           await onRollRarity(real, currentUser.id).catch((e) =>
             console.warn('[app] 离线隐藏款补解锁失败:', e.message)
           );
@@ -967,7 +1034,7 @@ async function replayOfflineQueue() {
 // 每个 id 的"最新意图"：解决连续点击竞态（用户在 API 返回前又改了）
 const latestIntent = new Map(); // id → boolean
 
-async function toggleComplete(id, nextCompleted) {
+async function toggleComplete(id, nextCompleted, via = 'card') {
   const current = getTodos().find((t) => t.id === id);
   if (!current || current.completed === nextCompleted) return; // 幂等
 
@@ -990,7 +1057,7 @@ async function toggleComplete(id, nextCompleted) {
   // 本端完成 → 庆祝动画（彩带/震动，特效开关默认常开），附撤销按钮
   if (nextCompleted) {
     celebrateCompletion(current, false, () => {
-      toggleComplete(id, false);
+      toggleComplete(id, false, 'toast');
       showToast('已撤销完成');
     });
   }
@@ -1001,6 +1068,12 @@ async function toggleComplete(id, nextCompleted) {
       return; // 已被后续操作覆盖
     }
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? todo : t))));
+    // 行为埋点：完成/取消完成都记，但方向分开 —— 它们是两种不同的行为。
+    // 放在竞态保护之后：被后续点击覆盖掉的这次响应不算。
+    // via 记录「从哪儿撤销的」（卡片 / toast 撤销按钮 / 长按菜单），
+    // 完成方向没有 via（入口只有复选框一处）。
+    if (nextCompleted) track('todo_completed');
+    else track('todo_uncompleted', { via });
   } catch (err) {
     // 回滚（仅在意图未变时）
     if (latestIntent.get(id) === nextCompleted) {
@@ -1061,6 +1134,8 @@ async function uploadAndAttachTodoImages(id, prevPaths, files) {
     const combined = base.concat(newUrls);
     const todo = await db.setImagePaths(id, combined);
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? todo : t))));
+    // 行为埋点：一次配图操作记一条，张数放 count（2-3 张是常态，不必拆成多条事件）
+    track('image_attached', { count: newUrls.length });
     showToast(files.length > 1 ? '已配 ' + files.length + ' 张图' : '已配图');
   } catch (err) {
     console.error('[app] 配图失败:', err);
@@ -1129,6 +1204,9 @@ async function saveReminderSetting(id, remindAtDate, scope) {
     const saved = await db.setReminder(id, iso, scope, currentUser.id);
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? saved : t))));
     syncReminders(getTodos(), currentUser && currentUser.id);
+    // 行为埋点：提醒真的设好了才记（失败走 catch 回滚，不算）。
+    // 记「设了几次」而不只是「响了几次」—— 后者只说明调度成功，前者才是使用意愿。
+    track('reminder_set', { scope });
     showToast('提醒已设置');
   } catch (err) {
     const target = getTodos().find((t) => t.id === id);
@@ -1435,6 +1513,7 @@ async function saveEditText(id, text) {
   }
   try {
     await db.updateTodoText(id, text);
+    track('todo_edited');
     showToast('已保存');
   } catch (err) {
     const target = getTodos().find((t) => t.id === id);
@@ -1462,6 +1541,8 @@ async function deleteTodo(id) {
   syncReminders(getTodos(), currentUser && currentUser.id);
   try {
     await db.deleteTodo(id);
+    // 行为埋点：软删真的落库了才记（乐观移除已在前面做了，失败会回滚）
+    track('todo_deleted');
     // 删除撤销：5 秒内可一键撤回软删除
     showToast('已移到回收站', {
       action: {
@@ -1498,6 +1579,9 @@ async function togglePin(todo) {
   )));
   try {
     await db.togglePin(todo.id, newPinned);
+    // 行为埋点：落库成功才记（失败会回滚到原状态，不算一次置顶操作）。
+    // 拆成两个事件而不是一条带 props：方向本身就是主要信息，看板不用再拆键。
+    track(newPinned ? 'todo_pinned' : 'todo_unpinned');
     showToast(newPinned ? '已置顶' : '已取消置顶');
   } catch (err) {
     // 回滚
@@ -1837,7 +1921,7 @@ function render() {
       // 更糟的是 closeAddPanel() 不清输入框：若框里残留上次没提交的草稿，
       // 这个"没反应"的按钮会静默把那条草稿提交成一条新待办。
       // （备用选择器 `.add-fab` 全仓不存在，佐证这里本来就写错了目标。）
-      openAddPanel();
+      openAddPanel('empty_state');
     });
     const ctaGhost = document.createElement('button');
     ctaGhost.type = 'button';
@@ -1998,6 +2082,12 @@ function renderItem(todo) {
     + (todo.completed ? ' todo--done' : '')
     + (todo.pending ? ' todo--pending' : '');
   li.dataset.id = todo.id;
+  // 可测性钩子（2026-12-03，见 shared/testids.json → todo.item）：
+  // UiAutomator2 在**原生上下文**只把 DOM id 映射成 resource-id，
+  // data-id / data-testid 在那里读不到，所以必须落到 id 上。
+  // 加 todo- 前缀：一是与 comments/section 头区分，二是 uuid 若以数字开头，
+  // CSS 的 #id 选择器会失效（#1a2b 非法），加前缀后恒定合法。
+  li.id = `todo-${todo.id}`;
 
   // 自绘圆形复选框（取代原生方框，精致度核心）
   // 用 button + ARIA role=checkbox 保无障碍；状态用 class 控制
@@ -2007,6 +2097,10 @@ function renderItem(todo) {
   checkbox.setAttribute('role', 'checkbox');
   checkbox.setAttribute('aria-checked', String(todo.completed));
   checkbox.setAttribute('aria-label', todo.completed ? '标为未完成' : '标为已完成');
+  // 埋点：复选框**刻意不挂 data-track**（2026-12-07）。
+  // 勾选完成已经有专门的 todo_completed / todo_uncompleted 事件；
+  // 再记一条 ui_click{todo.checkbox} 只会让「点击入口」虚高，且回答不了任何新问题。
+  // ELEMENT_LABELS 里保留 todo.checkbox 映射，是为了历史数据还能读懂。
   // 对勾 SVG（stroke-dasharray 动画由 CSS 控制）
   checkbox.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -2115,7 +2209,7 @@ function renderItem(todo) {
         onTogglePin: togglePin,
         onAddImage: attachImageToTodo,
         onDelete: deleteTodo,
-        onUncomplete: (t) => toggleComplete(t.id, false),
+        onUncomplete: (t) => toggleComplete(t.id, false, 'menu'),
       });
     }, 350); // 350ms 更跟手（原 500ms 偏长）
   };
@@ -2140,7 +2234,7 @@ function renderItem(todo) {
       onTogglePin: togglePin,
       onAddImage: attachImageToTodo,
       onDelete: deleteTodo,
-      onUncomplete: (t) => toggleComplete(t.id, false),
+      onUncomplete: (t) => toggleComplete(t.id, false, 'menu'),
     });
   });
 

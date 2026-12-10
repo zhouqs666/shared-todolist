@@ -190,3 +190,25 @@
   text-align: center;
 }
 
+
+/* ===== 测试环境：停掉动画（理由同 style.css 末尾 / env-switch.js applyStabilityMode）===== */
+html.e2e-stable *,
+html.e2e-stable *::before,
+html.e2e-stable *::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+  transition-delay: 0ms !important;
+}
+
+/* 测试环境隐藏输入光标（2026-12-03）
+ * caret 闪烁是 Chromium 侧永不停止的重绘源：UIA2 每个动作后等 idle，
+ * 光标每 500ms 闪一次 ⇒ 永远等不到 ⇒ findElement 阻塞到 30s 服务端超时。
+ * 截图证据：登录页元素齐全、键盘已收、按钮可见，但光标在闪时查询挂死；
+ * 点空白失焦（光标消失）后页面立刻进入可读状态。
+ * caret-color:transparent 让光标不绘制，不改变输入行为。 */
+html.e2e-stable input,
+html.e2e-stable textarea {
+  caret-color: transparent !important;
+}

@@ -47,6 +47,38 @@ node scripts/release.mjs <版本号> --notes "<说明>"
 ```
 自动：注入版本号 → 打包 public/ 为 zip → 上传 Supabase Storage `app_updates` bucket → 写 `app_versions` 表。
 
+### ⚠️ checksum 列是发布前置（2026-12-04 起，fail-closed）
+
+`app_versions.checksum` 列必须存在，否则 `release.mjs` / `release-test.mjs` **在打包前就中止**。
+
+- **为什么**：CapacitorUpdater ≥ 8.52 自建模式下**无条件**要求 `download()` 带 sha256 校验和，
+  缺了就抛 `Checksum required`，而客户端把失败静默吞掉 ⇒ 发出去的版本**在所有新壳设备上装不上，
+  且界面毫无异常**（完整复盘见 [lessons/2026-12-04](lessons/2026-12-04-capgo-checksum-hot-update.md)）。
+- **列从哪来**：`supabase/migration-app-hot-update-checksum.sql`（幂等）。
+  **生产库和测试库是两个项目，两边都要执行**：
+
+  ```bash
+  # 测试库（先做，验证迁移本身没问题）
+  node scripts/apply-sql.mjs supabase/migration-app-hot-update-checksum.sql --project test --apply
+  # 生产库（写生产需逐字确认）
+  node scripts/apply-sql.mjs supabase/migration-app-hot-update-checksum.sql --project prod --apply \
+      --confirm migration-app-hot-update-checksum.sql
+  ```
+
+  PAT 无 Database write 权限时，走 Dashboard → SQL Editor 粘贴该文件内容执行（内容是幂等的）。
+- ⚠️ **PAT 会过期**（2026-12-04 实测）：`.env` 里的 `SUPABASE_ACCESS_TOKEN` 是 2026-10-09 配的，
+  到 12 月初就返回 `401 Invalid access token` —— **token 本身失效**，不是作用域不足。
+  ⇒ `apply-sql.mjs` 一旦报 401，先去 Dashboard → Account → Personal Access Tokens 重新签一个，
+  写回 `.env`（**别贴进聊天**，那是真实凭据）；或者直接走上面那条 Dashboard SQL Editor 兜底路。
+- **顺序：先加列，再发版**。客户端 `update.js` 的查询会带 `checksum` 列，库还没加这一列时
+  PostgREST 直接报错 ⇒ 客户端降级重查（退回不带 checksum 的老协议，老壳仍能收更新），
+  但新壳会因插件要求 checksum 而下载失败。**所以顺序不能反**：加列 → 发 web 版本 → 再打壳。
+- **不要**把 `checksum` 塞进 `upsertWithOptionalColumns` 的"可选列"列表 —— 那套是给 `commit_sha`
+  这类"缺了只是溯源缺失"的字段用的；checksum 缺了必须**中止发布**，不能降级写入。
+- 发布后 `verify-release.mjs` 会核对「表里的 checksum == 线上 zip 实际 sha256」，不一致即红。
+- 3.8.1 之前发布的历史版本行**没有** checksum：它们在 ≤8.51 的壳上正常，在 ≥8.52 的壳上装不上
+  （壳内置版本不受影响，因为不需要下载）。
+
 ### 执行环境二选一（同一套脚本，不是两条通道）
 
 - **本地直跑**（前置：在 main 上、工作区干净）
@@ -142,7 +174,7 @@ node scripts/release.mjs <版本号> --notes "<说明>"
 node scripts/release-apk.mjs <版本号> [--notes "..."]
 ```
 自动：**cap sync** → 注入 assets 版本 meta → gradle 打包 → 校验包内 meta + 签名 → 写 `app_native_versions`
-表 → 上传 APK → （本地跑时）覆盖 `~/Desktop/有爱.apk`。
+表 → 上传 APK → （本地跑时）**自动**留档到 `~/Desktop/有爱.apk`（并比对 SHA-256；CI 无桌面目录 ⇒ 跳过）。
 
 CD：GitHub Actions → `CD · APK 发布（原生壳）` → 先 `dry_run=true` 看预演报告（**真构建**，产物可从 run
 里下载安装验证）→ 确认后 `dry_run=false` + `confirm=<版本号>` → `production` 环境点 Approve。
@@ -177,6 +209,10 @@ SHA-256 是 APK 通道独有的关键项：`apk-update.js` 在唤起系统安装
 
 ⚠️ **CI 发布不覆盖 `~/Desktop/有爱.apk`**（runner 没有你的桌面）。需要桌面留档时从 run 的 artifact 下载，
 或本地跑一次。
+⚠️ **2026-12-05 实测**：这条留档**原来脚本根本没做**（而 runbook 却写着"本地跑时覆盖"）⇒
+发完 2.8.5，桌面上还是 2.8.4 的包 —— 而用户装的正是桌面上那个文件。
+⇒ 现在发布成功后会自动拷贝并**比对 SHA-256**（不一致直接报错退出），
+并由 `scripts/test_release_guards.mjs` 机器判定（拷了没有、比对了没有、顺序对不对）。
 
 ## APK 自更新机制（App 内提示升级，与"打 APK"区分）
 

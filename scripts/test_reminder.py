@@ -247,10 +247,16 @@ with sync_playwright() as p:
     ) <= 25, f"实际 remind_at={row and row['remind_at']}")
     check("remind_scope 默认 both", row and row["remind_scope"] == "both", f"实际 {row and row['remind_scope']}")
     check("remind_by 已记录（本人 id，非空）", row and bool(row["remind_by"]))
-    log = log_of(page)
-    check("对账 stub 已调度该提醒", log and any(
-        s.get("todoId") == (row or {}).get("id") for s in (log.get("scheduled") or [])
-    ), f"实际 scheduled={log and log.get('scheduled')}")
+    # 轮询而不是取一次快照：对账（reconcile）是异步的，徽标出现 ≠ stub 已记下调度。
+    # 实测这条与下面的「对账记录了取消」交替挂（40 次里 18 次非 PASS），形态是时序竞态而非功能坏了。
+    scheduled_ok = wait_until(
+        page,
+        lambda: any(s.get("todoId") == (row or {}).get("id")
+                    for s in ((log_of(page) or {}).get("scheduled") or [])),
+        desc="对账 stub 已调度该提醒",
+    )
+    check("对账 stub 已调度该提醒", scheduled_ok,
+          f"实际 scheduled={(log_of(page) or {}).get('scheduled')}")
 
     print("== 4. H3 范围三选（只提醒我）==", flush=True)
     open_reminder_panel(page, A, "修改提醒")
@@ -321,8 +327,14 @@ with sync_playwright() as p:
     check("remind_at/scope/by 全部 NULL", all(
         row_b2.get(k) is None for k in ("remind_at", "remind_scope", "remind_by")
     ), f"实际 {row_b2}")
-    check("对账记录了取消", len((log_of(page) or {}).get("canceled") or []) > before_cancel,
-          f"实际 canceled={log_of(page) and log_of(page).get('canceled')}")
+    # 同上：取消记录由对账异步写入，取快照会与它竞态（这条与「已调度」交替挂）。
+    canceled_ok = wait_until(
+        page,
+        lambda: len((log_of(page) or {}).get("canceled") or []) > before_cancel,
+        desc="对账记录了取消",
+    )
+    check("对账记录了取消", canceled_ok,
+          f"实际 canceled={(log_of(page) or {}).get('canceled')}")
 
     print("== 8. H7 冷启动 + 对端 Realtime ==", flush=True)
     check("丙已添加并设提醒（both）", add_todo(page, C))

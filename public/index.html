@@ -248,7 +248,7 @@
         </svg>
       </button>
       <!-- 图鉴入口：收集隐藏款解锁的贴纸，有新解锁时红点提示 -->
-      <button id="stickerEntry" class="sticker-entry" type="button" aria-label="图鉴">
+      <button id="stickerEntry" class="sticker-entry" type="button" aria-label="图鉴" data-track="sticker.entry">
         <svg class="sticker-entry__svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <!-- 收藏夹/书本图标 + 四瓣闪光点缀（呼应隐藏款 sparkle） -->
           <path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3V4z"/>
@@ -257,7 +257,7 @@
         </svg>
         <span id="stickerBadge" class="sticker-badge hidden"></span>
       </button>
-      <span id="me" class="topbar__me topbar__me--placeholder">加载中…</span>
+      <span id="me" class="topbar__me topbar__me--placeholder" data-track="shell.avatar">加载中…</span>
     </div>
   </header>
 
@@ -287,7 +287,7 @@
   </main>
 
   <!-- 添加待办：浮动按钮 + 展开式输入（移动端单手友好） -->
-  <button id="fabBtn" class="fab" type="button" aria-label="添加待办">
+  <button id="fabBtn" class="fab" type="button" aria-label="添加待办" data-track="add.fab">
     <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
       <line x1="12" y1="5" x2="12" y2="19"/>
       <line x1="5" y1="12" x2="19" y2="12"/>
@@ -308,10 +308,10 @@
       autocomplete="off"
     />
     <!-- 预挂图按钮（可选）：选好图后提交时自动附到这条待办。无图时不影响添加流程 -->
-    <button id="attachBtn" class="add-panel__attach" type="button" aria-label="添加图片">
+    <button id="attachBtn" class="add-panel__attach" type="button" aria-label="添加图片" data-track="add.attach">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
     </button>
-    <button id="addBtn" class="add-panel__btn" type="button" aria-label="添加">
+    <button id="addBtn" class="add-panel__btn" type="button" aria-label="添加" data-track="add.submit">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
     </button>
   </div>
@@ -323,27 +323,37 @@
     <div class="sticker-modal__panel">
       <div class="sticker-modal__header">
         <div class="sticker-modal__heading">
-          <h2 class="sticker-modal__title">收集图鉴</h2>
+          <!-- 视图切换（2026-12-04 成就骨架）：「收集图鉴」/「成就」并排，激活项高亮。
+               切换逻辑与"关闭时是否标记已看"的口径都在 sticker-book.js；成就内容在 achievements.js -->
+          <div class="sticker-modal__tabs" role="tablist" aria-label="收集图鉴与成就">
+            <button id="stickerTabBook" class="sticker-modal__tab sticker-modal__tab--active" type="button" role="tab" aria-selected="true" aria-controls="stickerBookView">收集图鉴</button>
+            <button id="stickerTabAchievements" class="sticker-modal__tab" type="button" role="tab" aria-selected="false" aria-controls="achievementView">成就</button>
+          </div>
           <span id="stickerCompleteChip" class="sticker-modal__complete-chip hidden">✨ 已集齐</span>
         </div>
         <button id="stickerModalClose" class="sticker-modal__close" type="button" aria-label="关闭">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
-      <!-- 分档图例：稀有/史诗/传说 各自进度（JS 渲染） -->
-      <div id="stickerLegend" class="sticker-legend"></div>
-      <p id="stickerHint" class="sticker-modal__hint">小概率出现隐藏款待办，解锁专属贴纸～</p>
-      <div id="stickerGrid" class="sticker-grid"></div>
-      <!-- 集齐纪念卡重看入口：金色完成态才显示（memorial-card.js） -->
-      <button id="stickerMemorialBtn" class="sticker-modal__memorial-btn hidden" type="button">📖 重看集齐纪念卡</button>
-      <!-- 贴纸故事卡：点击已解锁贴纸时浮现（稀有度渐变底，自动淡出） -->
-      <div id="stickerFlavor" class="sticker-modal__flavor" aria-live="polite"></div>
-      <div class="sticker-modal__progress">
-        <div class="sticker-modal__progress-bar"><span id="stickerProgressBar" class="sticker-modal__progress-fill"></span></div>
-        <span id="stickerProgress" class="sticker-modal__progress-text">0 / 12</span>
+      <!-- 图鉴视图（role=tabpanel）：册 tab 由 renderBookTabs 插到本容器首位；成就视图激活时整块隐藏 -->
+      <div id="stickerBookView" class="sticker-modal__view" role="tabpanel" aria-labelledby="stickerTabBook">
+        <!-- 分档图例：稀有/史诗/传说 各自进度（JS 渲染） -->
+        <div id="stickerLegend" class="sticker-legend"></div>
+        <p id="stickerHint" class="sticker-modal__hint">小概率出现隐藏款待办，解锁专属贴纸～</p>
+        <div id="stickerGrid" class="sticker-grid"></div>
+        <!-- 集齐纪念卡重看入口：金色完成态才显示（memorial-card.js） -->
+        <button id="stickerMemorialBtn" class="sticker-modal__memorial-btn hidden" type="button">📖 重看集齐纪念卡</button>
+        <!-- 贴纸故事卡：点击已解锁贴纸时浮现（稀有度渐变底，自动淡出） -->
+        <div id="stickerFlavor" class="sticker-modal__flavor" aria-live="polite"></div>
+        <div class="sticker-modal__progress">
+          <div class="sticker-modal__progress-bar"><span id="stickerProgressBar" class="sticker-modal__progress-fill"></span></div>
+          <span id="stickerProgress" class="sticker-modal__progress-text">0 / 12</span>
+        </div>
+        <!-- 常驻可点提示：该册有已解锁贴纸才显示（sticker-book.js 按解锁数切换；2026-10-07 替代轻晃演示） -->
+        <p id="stickerTapHint" class="sticker-modal__tap-hint hidden">戳戳贴纸，重温开出那天 ✨</p>
       </div>
-      <!-- 常驻可点提示：该册有已解锁贴纸才显示（sticker-book.js 按解锁数切换；2026-10-07 替代轻晃演示） -->
-      <p id="stickerTapHint" class="sticker-modal__tap-hint hidden">戳戳贴纸，重温开出那天 ✨</p>
+      <!-- 成就视图（骨架，2026-12-04）：只有占位空态，内容由 achievements.js 渲染；玩法未接入 -->
+      <div id="achievementView" class="achievement-view" role="tabpanel" aria-labelledby="stickerTabAchievements" hidden></div>
     </div>
   </div>
 

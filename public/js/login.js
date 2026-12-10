@@ -4,7 +4,7 @@
  */
 
 import { auth } from './auth.js';
-import { applyEnvBadges } from './env-switch.js';
+import { applyEnvBadges, isTestEnv } from './env-switch.js';
 
 (async function init() {
   const form = document.getElementById('loginForm');
@@ -65,7 +65,8 @@ import { applyEnvBadges } from './env-switch.js';
         '登录失败，请稍后重试';
       showError(msg);
       passwordInput.value = '';
-      passwordInput.focus();
+      // 测试环境不重新聚焦（理由见文件末尾「自动聚焦用户名」处注释）
+      if (!isTestEnv()) passwordInput.focus();
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = '登录';
@@ -77,6 +78,13 @@ import { applyEnvBadges } from './env-switch.js';
     el.addEventListener('input', clearError);
   });
 
-  // 自动聚焦用户名
-  usernameInput.focus();
+  // 自动聚焦用户名（生产环境：省一次点击，体验更好）
+  //
+  // 测试环境刻意不聚焦（2026-12-03 真机定位）：focus 会自动弹出软键盘，
+  // 输入光标持续闪烁 + 键盘弹出动画 ⇒ Chromium 侧永不停止重绘 ⇒
+  // UiAutomator2 等不到 idle，元素查询在第 N 次轮询时直接阻塞到超时
+  // （真机日志：冷启动后 17 次 findElements 每次 100ms 正常返回，第 18 次
+  //   挂 58 秒直到 waitForExist 超时；同屏截图显示键盘已弹、输入框聚焦）。
+  // 测试自己会 addValue 输入，不需要这份"省一次点击"。
+  if (!isTestEnv()) usernameInput.focus();
 })();

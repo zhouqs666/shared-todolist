@@ -10,6 +10,7 @@
  *      （只注入 anon key——它本来就是设计公开的，service_role 绝不进 APK）
  *   2. npx cap sync android（public/ → android assets）
  *   3. 替换 android assets 里 supabase.js 的 URL + anon key 为测试库
+ *      （并打开 assets 的 WebView 调试开关，正式包不含；见 enableWebViewDebuggingInAssets）
  *   4. gradlew assembleRelease
  *   5. 校验 APK 内的 supabase.js 确实指向测试库（unzip 抽查）
  *   6. 重新 cap sync 还原 assets 为生产配置（防止后续 release-apk 把测试配置打进正式包）
@@ -19,17 +20,19 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { transform as esbuildTransform } from 'esbuild';
 import { assertNewerThanLatest } from './_lib-version-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 const APK_PATH = join(ROOT, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 const ASSETS_SUPABASE = join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'public', 'js', 'supabase.js');
+const ASSETS_INDEX = join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'public', 'index.html');
 
 function loadDotenv(filePath) {
   if (!existsSync(filePath)) return {};
@@ -51,6 +54,7 @@ const prodUrl = loadDotenv(join(ROOT, '.env')).SUPABASE_URL;
 
 const testEnv = loadDotenv(join(ROOT, 'app-e2e', '.env.test'));
 const TEST_URL = testEnv.E2E_SUPABASE_URL;
+const TEST_ANON_KEY = testEnv.E2E_SUPABASE_ANON_KEY;
 const TEST_SERVICE_KEY = testEnv.E2E_SUPABASE_SERVICE_ROLE_KEY;
 
 // --publish：构建成功后把 APK 作为「壳更新」发布到测试项目
@@ -84,6 +88,130 @@ function capSync() {
   run('npx', ['cap', 'sync', 'android'], { cwd: ROOT });
 }
 
+/**
+ * 注入版本 meta 到 android assets 的 index.html（**只写 assets 副本**；仓库的 public/index.html
+ * 恒为占位 0.0.0 —— 仓库不持有版本真相，见 public/index.html 顶部注释）。
+ *
+ *   · app-version   = 测试通道**最新启用的 web 版本**（查不到就退回壳版本）
+ *   · shell-version = build.gradle 的 versionName（壳版本）
+ *
+ * 为什么测试包也要注入（2026-12-07 埋点阶段 0 引入）：
+ *   ① 不注入的话 assets 里的 app-version 恒是 0.0.0 ⇒ App 认定自己是全宇宙最旧 ⇒
+ *      冷启动立刻去下载测试通道上那个**旧** bundle（3.5.2），下完 reload ⇒
+ *      刚打进 APK 的本地新代码被整体覆盖 —— 测的就不是这个包了。
+ *      盖成与测试通道最新版本相同 ⇒ compareVersions == 0 ⇒ 不下载、不覆盖。
+ *   ② 埋点要按版本分组（events.app_version 列），0.0.0 没有区分度。
+ *
+ * 方向安全性：盖成**与线上相同**（而不是更高）⇒ 只会「不更新」，
+ * 不会落到「本地偏高 → 永远收不到更新」那个危险侧。
+ *
+ * 只影响本地测试 APK（不发布到任何通道）；生产通道的口径见 release-apk.mjs / release.mjs。
+ */
+async function injectVersionMeta() {
+  const gradle = readFileSync(join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
+  const shellVersion = (gradle.match(/versionName\s+"([^"]+)"/) || [])[1];
+  if (!shellVersion) throw new Error('build.gradle 里读不到 versionName，无法注入 shell-version');
+
+  let webVersion = shellVersion;
+  try {
+    if (!TEST_SERVICE_KEY) throw new Error('app-e2e/.env.test 没有 service_role key');
+    const sb = createClient(TEST_URL, TEST_SERVICE_KEY, { auth: { persistSession: false } });
+    const { data, error } = await sb
+      .from('app_versions')
+      .select('version')
+      .eq('enabled', true)
+      .order('released_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (data && data.version) webVersion = data.version;
+  } catch (e) {
+    console.warn(`  ⚠️ 查测试通道最新版本失败（${e.message}）→ app-version 退回壳版本 ${shellVersion}`);
+  }
+
+  if (!existsSync(ASSETS_INDEX)) throw new Error(`未找到 ${ASSETS_INDEX}（cap sync 没产出？）`);
+  const META_RE = /<meta name="app-version" content="[^"]*" \/>/;
+  const SHELL_META_RE = /<meta name="shell-version" content="[^"]*" \/>/;
+  let html = readFileSync(ASSETS_INDEX, 'utf8');
+  if (!META_RE.test(html) || !SHELL_META_RE.test(html)) {
+    throw new Error('assets index.html 缺少 app-version / shell-version meta，无法注入');
+  }
+  html = html
+    .replace(META_RE, `<meta name="app-version" content="${webVersion}" />`)
+    .replace(SHELL_META_RE, `<meta name="shell-version" content="${shellVersion}" />`);
+  writeFileSync(ASSETS_INDEX, html);
+  console.log(`  ✓ assets meta：app-version=${webVersion}（测试通道最新）· shell-version=${shellVersion}（壳版本）`);
+  return { webVersion, shellVersion };
+}
+
+/**
+ * 把 assets 里的全部 JS 转译为 Chromium 62 兼容语法（esbuild 只降语法、不动 DOM 逻辑）。
+ *
+ * 背景（2026-12-03，Smartisan DE106 / Android 8.1）：该机的 com.android.webview
+ * versionName 报 "4.4"，实际是定制 Chromium 62（V8 6.2，DevTools 自报
+ * Chrome/62.0.3202.84）。62 支持 ES Module（61+）所以界面能渲染，但解析不了
+ * ES2020 可选链 `?.`/空值合并 `??`（Chrome 80+）——实测 app.js 一处 `err?.code`
+ * 即 SyntaxError，主模块图整棵失败，App 永久卡在骨架屏（CDP 抓到
+ * `Uncaught SyntaxError: Unexpected token .`）。全库共 254 处（含 vendor 的
+ * supabase-js / capacitor），手改不现实，构建期统一转译。
+ * 只影响测试 APK（assets 打包前替换、finally 阶段 cap sync 还原），源码不动。
+ */
+async function transpileAssetsForChromium62() {
+  const JS_ROOT = join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'public', 'js');
+  const files = [];
+  (function walk(dir) {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (name.endsWith('.js')) files.push(p);
+    }
+  })(JS_ROOT);
+  for (const f of files) {
+    const { code } = await esbuildTransform(readFileSync(f, 'utf8'), {
+      loader: 'js',
+      target: ['chrome62'],
+      format: 'esm',
+      sourcemap: false,
+      logLevel: 'silent',
+    });
+    // esbuild 只降语法不补 API：Chromium 62 没有 globalThis（Chrome 71 才有），
+    // vendor 的 supabase-js 在模块顶层就引用它。每个文件头部注入带守卫的 polyfill
+    // 横幅（模块求值顺序不确定，逐文件自带守卫最稳；重复注入幂等）。
+    writeFileSync(f, CHROME62_POLYFILL_BANNER + code);
+  }
+  console.log(`  ✓ ${files.length} 个 JS 已转译为 Chromium 62 兼容语法（target=chrome62 + globalThis polyfill）`);
+}
+
+/**
+ * 打开测试包的 WebView 调试（app-e2e 走 CDP 直连的前提）。
+ *
+ * 为什么不在根 capacitor.config.json 里写：Capacitor 取的是
+ * `android.webContentsDebuggingEnabled`，缺省值 = isDebug（CapConfig.java:286），
+ * 而测试包是 assembleRelease 打的，缺省就是 false。
+ * 但写进根配置的话**正式包也会带上**——release APK 一旦可调试，任何人拿到手机
+ * adb forward 就能连 WebView，在 Console 里读 localStorage 的 Supabase session。
+ * 所以只写 assets 副本：第 6 步 cap sync 会把它冲掉，正式发布链路拿不到这个开关。
+ */
+function enableWebViewDebuggingInAssets() {
+  const p = join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'capacitor.config.json');
+  if (!existsSync(p)) throw new Error(`未找到 ${p}，请确认 cap sync 成功`);
+  const cfg = JSON.parse(readFileSync(p, 'utf8'));
+  cfg.android = cfg.android || {};
+  cfg.android.webContentsDebuggingEnabled = true;
+  writeFileSync(p, `${JSON.stringify(cfg, null, '\t')}\n`);
+  console.log('  ✓ assets capacitor.config.json 已打开 WebView 调试（仅测试包）');
+}
+
+// Chromium 62 缺失 API 的最小 polyfill（按需追加：每次 CDP 探针发现新缺失，在这里补）
+const CHROME62_POLYFILL_BANNER = `/* e2e-test-polyfill(chrome62): build-test-apk 注入，源码不含此内容 */
+if (typeof globalThis === 'undefined') {
+  (function () {
+    var g = typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this);
+    if (g) { g.globalThis = g; }
+  })();
+}
+`;
+
 try {
   console.log(`  测试库：${TEST_URL}`);
 
@@ -104,6 +232,15 @@ try {
   writeFileSync(ASSETS_SUPABASE, code);
   console.log('  ✓ assets supabase.js 已指向测试库');
 
+  // 2b. 转译 assets JS 为 Chromium 62 兼容语法（老 WebView 测试机必需）
+  await transpileAssetsForChromium62();
+
+  // 2c. 打开 WebView 调试（app-e2e CDP 直连前提；只写 assets 副本）
+  enableWebViewDebuggingInAssets();
+
+  // 2d. 注入版本 meta（只写 assets 副本）
+  const injected = await injectVersionMeta();
+
   // 3. 打包
   run('./gradlew', ['assembleRelease'], { cwd: join(ROOT, 'android') });
   if (!existsSync(APK_PATH)) throw new Error(`打包完成但未找到 ${APK_PATH}`);
@@ -113,6 +250,51 @@ try {
   if (check.status !== 0 || !check.stdout.includes(TEST_URL)) {
     throw new Error('APK 内 supabase.js 校验失败：未检出测试库 URL，禁止用于测试');
   }
+  // 4b. 抽查 APK 内 index.html 的 meta 是刚注入的值（gradle 打的是不是这份 assets）
+  const metaCheck = spawnSync('unzip', ['-p', APK_PATH, 'assets/public/index.html'], { encoding: 'utf8' });
+  const apkMeta = metaCheck.status === 0
+    ? (metaCheck.stdout.match(/<meta name="app-version" content="([^"]*)"/) || [])[1]
+    : null;
+  if (apkMeta !== injected.webVersion) {
+    throw new Error(`APK 内 app-version meta 是 ${apkMeta ?? '(无)'}，不等于注入值 ${injected.webVersion}`);
+  }
+  console.log(`  ✓ APK 内 meta：app-version=${apkMeta} · shell-version=${injected.shellVersion}`);
+
+  // 4c. 抽查 APK 内前端 JS 清单与源 public/js **逐个文件**一致
+  //
+  // 为什么需要（2026-12-07 实测踩过）：cap sync 复制到一半被 WorkBuddy 的安全删除
+  // shim 拦下（"批量删除需确认"），assets 只复制了一部分——`supabase.js` / `index.html`
+  // 都在，脚本的 4/4b 校验全过，于是**报了"构建完成"**，但 APK 里根本没有刚新增的
+  // `track.js`。装上机才发现埋点一条不发。
+  // 校验成本几乎为零，漏一次就是"交付的包缺文件"这类事故，所以按清单硬比。
+  const srcJs = [];
+  (function walk(dir, prefix = '') {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      const rel = prefix ? `${prefix}/${name}` : name;
+      if (statSync(p).isDirectory()) walk(p, rel);
+      else if (name.endsWith('.js')) srcJs.push(rel);
+    }
+  })(join(ROOT, 'public', 'js'));
+  const listOut = spawnSync('unzip', ['-Z1', APK_PATH], { encoding: 'utf8' });
+  if (listOut.status !== 0) throw new Error('无法列出 APK 内容（unzip -Z1 失败）');
+  const inApk = new Set(
+    listOut.stdout
+      .split('\n')
+      .filter((l) => l.startsWith('assets/public/js/') && l.endsWith('.js'))
+      .map((l) => l.slice('assets/public/js/'.length))
+  );
+  const missing = srcJs.filter((f) => !inApk.has(f));
+  const extra = [...inApk].filter((f) => !srcJs.includes(f));
+  if (missing.length || extra.length) {
+    throw new Error(
+      `APK 内前端 JS 与源不一致：缺 ${missing.length} 个${missing.length ? `（${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ' …' : ''}）` : ''}，` +
+      `多 ${extra.length} 个${extra.length ? `（${extra.slice(0, 5).join(', ')}）` : ''}。` +
+      '多半是 cap sync 没复制完整（构建机上有删除拦截时会出现）。'
+    );
+  }
+  console.log(`  ✓ APK 内前端 JS 与源一致（${srcJs.length} 个文件）`);
+
   const sha256 = createHash('sha256').update(readFileSync(APK_PATH)).digest('hex');
 
   // 5b.（可选）--publish：发布为测试项目的「壳更新」

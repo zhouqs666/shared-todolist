@@ -412,6 +412,14 @@ with sync_playwright() as p:
         check("复看为安静模式（无 NEW、无仪式）",
               rv is not None and rv["modeQuiet"] and not rv["modeNotify"] and not rv["newVisible"],
               f"实际: {rv}")
+        # 2026-11-25 真机闪烁修复：开卡期间背后完成态书架移出合成树（rv-open + display:none）
+        shelf_hidden = page.evaluate("""() => ({
+            rvOpen: document.body.classList.contains('rv-open'),
+            display: getComputedStyle(document.getElementById('stickerModal')).display,
+        })""")
+        check("复看卡打开期间背后书架移出合成树（rv-open + display:none）",
+              shelf_hidden["rvOpen"] is True and shelf_hidden["display"] == "none",
+              f"实际: {shelf_hidden}")
         # 翻面：idle 点卡片 → 档案铭牌出现（人称行「… 开出」+ 册编号 No.02/12）
         page.locator('#rvCard3d').click(position={"x": 120, "y": 300})
         flipped = wait_until(page, lambda: (reveal_card_snapshot(page) or {}).get("flippedVisible"),
@@ -420,6 +428,13 @@ with sync_playwright() as p:
         check("翻面档案铭牌可见（人称行=开出方称呼 + No.01/12）",
               flipped and "开出" in plaque and "No.01/12" in plaque, f"实际: {plaque}")
         check("复看卡可关闭（书架仍开着）", close_reveal_card(page))
+        shelf_restored = page.evaluate("""() => ({
+            rvOpen: document.body.classList.contains('rv-open'),
+            display: getComputedStyle(document.getElementById('stickerModal')).display,
+        })""")
+        check("关闭复看卡后书架恢复（rv-open 摘掉 + display 不是 none）",
+              shelf_restored["rvOpen"] is False and shelf_restored["display"] != "none",
+              f"实际: {shelf_restored}")
         check("关闭复看卡后图鉴弹层仍在", page.locator('#stickerModal').is_visible())
         page.locator('#stickerModalClose').click()
         wait_until(page, lambda: not page.locator('#stickerModal').is_visible(), desc="书架收起")
@@ -572,6 +587,12 @@ with sync_playwright() as p:
         snap6 = wait_reveal_card(page, desc="epic 开出卡片弹出")
         check("（epic）卡片弹出、卡面「心动」（epic_1）",
               snap6 is not None and snap6["name"] == "心动" and snap6["tierEpic"], f"实际: {snap6}")
+        self_holo = page.evaluate("""() => {
+            const o = document.querySelector('[data-testid="reveal-card"]');
+            return { holoOff: o ? o.classList.contains('holo-off') : null };
+        }""")
+        check("（epic 开出卡）不挂 holo-off（全息层默认开启）",
+              self_holo["holoOff"] is False, f"实际: {self_holo}")
         check("（epic）卡片可关闭", close_reveal_card(page))
         wait_add_settled(page, t6)
         heal = page.evaluate("""async () => {
@@ -594,6 +615,46 @@ with sync_playwright() as p:
         }""")
         check("本地状态滞后时自愈到 epic_2（旧实现撞车即静默放弃）",
               heal.get("key") == "epic_2" and heal.get("epicCount") == 2, f"实际: {heal}")
+
+        # --- 7.5a 全息层恢复（2026-11-26 按原设计实现）：复看 epic 卡也渲染 #rvHolo，
+        #     且 backing store 必须覆盖卡片布局尺寸（防退回 1×1 —— 这是此前流光从未生效的根因）---
+        page.evaluate("() => localStorage.removeItem('__e2e_fx_off')")  # review 走真实 idle 路径
+        page.locator('#stickerEntry').click()
+        check("复看（epic）：图鉴弹层打开", wait_until(
+            page, lambda: page.locator('#stickerModal').is_visible(), desc="图鉴弹层可见"))
+        epic_cell = page.locator('.sticker-cell--unlocked[data-key="epic_1"]').first
+        check("复看（epic）：epic_1 格子渲染", wait_until(
+            page, lambda: epic_cell.count() > 0, desc="epic_1 格子渲染"))
+        epic_cell.click()
+        rv_epic = wait_reveal_card(page, desc="epic 复看卡弹出")
+        check("复看（epic）：卡面为「心动」", rv_epic is not None and rv_epic["name"] == "心动",
+              f"实际: {rv_epic}")
+        review_holo = page.evaluate("""() => {
+            const o = document.querySelector('[data-testid="reveal-card"]');
+            const h = o && o.querySelector('#rvHolo');
+            return {
+                holoOff: o ? o.classList.contains('holo-off') : null,
+                display: h ? getComputedStyle(h).display : null,
+                backing: h ? [h.width, h.height] : null,
+                css: h ? [h.offsetWidth, h.offsetHeight] : null,
+            };
+        }""")
+        check("复看（epic）：全息层已恢复且 backing 覆盖布局尺寸（不再是 1×1）",
+              review_holo["holoOff"] is False and review_holo["display"] != "none"
+              and review_holo["backing"] is not None and review_holo["css"] is not None
+              and review_holo["backing"][0] > 1 and review_holo["backing"][1] > 1
+              and review_holo["backing"][0] >= review_holo["css"][0]
+              and review_holo["backing"][1] >= review_holo["css"][1],
+              f"实际: {review_holo}")
+        page.locator('#rvCard3d').click(position={"x": 120, "y": 300})
+        check("复看（epic）：翻面仍可用（全息层与交互共存）",
+              wait_until(page, lambda: (reveal_card_snapshot(page) or {}).get("flippedVisible"),
+                         timeout_ms=5000, desc="复看 epic 翻面"))
+        check("复看（epic）：可关闭且书架仍在", close_reveal_card(page)
+              and page.locator('#stickerModal').is_visible())
+        page.locator('#stickerModalClose').click()
+        wait_until(page, lambda: not page.locator('#stickerModal').is_visible(), desc="书架收起")
+        page.evaluate("() => localStorage.setItem('__e2e_fx_off', '1')")  # 装回跑批默认
 
         # --- 7.6 隐藏款写入 rarity_seen=false（对方端揭晓的前提；旧实现恒为 true，链路是死的）---
         seen = page.evaluate("""async () => {
@@ -624,6 +685,11 @@ with sync_playwright() as p:
               "第一条" in (serial.get("t0") or "") and "第一条" in (serial.get("t1") or ""),
               f"实际: {serial}")
         check("提示串行：第一条结束后第二条接上", "第二条" in (serial.get("t2") or ""), f"实际: {serial}")
+        # 2026-11-26 真机 A/B/A 确认的闪屏根因：Toast 隐藏后若仍留在 DOM
+        # （opacity:0 + backdrop-filter），会留下高于复看卡的固定合成层。修复后必须移除。
+        check("Toast 隐藏后从 DOM 移除（不留隐藏合成层）",
+              wait_until(page, lambda: page.locator('#toast').count() == 0,
+                         timeout_ms=5000, desc="Toast 从 DOM 移除"))
 
         # 清掉钩子，避免影响其它用例/后续断言
         page.evaluate("() => localStorage.removeItem('__e2e_force_rarity')")
