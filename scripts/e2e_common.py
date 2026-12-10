@@ -465,3 +465,79 @@ def cleanup_test_data():
         print("  ⚠️ 清理未完全成功（见上方输出）")
         return False
     return True
+
+
+# ============================================================================
+# 异常路径截图（2026-12-10 加）
+#
+# 为什么需要：wait_until() 超时会截图，但**裸 Playwright 调用**（wait_for_selector /
+# click / fill 等）抛 TimeoutError 时不走那条路径 —— 脚本直接崩，CI 上一个截图都没有。
+# 实测：test_note_ceremony 在 12-05/06/07 三天都是 `#noteInput` 8 秒超时崩溃，
+# 而那三天的失败截图 artifact 里**一张图都没有**（docs/cicd-audit.md 第二节）。
+# 「失败 → 先看截图」这条方法论在崩溃这条路上是断的。
+#
+# 做法：不在 12 个用例里各写一遍 try/except（易漏，而崩溃点正是最容易忘的地方），
+# 而是在本模块挂两个钩子（所有用例都 import 本模块，零改动覆盖全部）：
+#   1. 包住 Browser.new_page / BrowserContext.new_page → 记下所有打开的 page
+#   2. 包住 sync_playwright() 上下文管理器的 __exit__ → 异常正在传播时先截图，再交给原实现
+# 为什么钩 __exit__ 而不是 sys.excepthook：excepthook 触发时 with 块已经退完、
+# 浏览器已被关掉，截不到图。
+#
+# 边界：
+#   - 只在「异常正在传播」时动作；用例正常收尾走 sys.exit()（SystemExit），不产生噪音截图
+#   - 截图失败一律吞掉：诊断手段绝不能盖掉原始异常
+#   - 钩子装不上（playwright 结构变了）时打印一行警告后继续，绝不让测试因此跑不起来
+# ============================================================================
+
+_CRASH_PAGES = []
+
+
+def _register_page(page):
+    _CRASH_PAGES.append(page)
+    return page
+
+
+def _shoot_crash_pages(exc_type, exc):
+    """给所有还开着的 page 各截一张图，路径打到 stdout（CI 归档 /tmp/*.png）。"""
+    for i, page in enumerate(list(_CRASH_PAGES)):
+        try:
+            if page.is_closed():
+                continue
+            shot = f"/tmp/e2e-crash-{i}-{int(time.time())}.png"
+            page.screenshot(path=shot, full_page=True)
+            print(f"    [崩溃证据] {exc_type.__name__} → 截图已存 {shot}（CI 会作为制品归档）", flush=True)
+        except Exception as e:  # noqa: BLE001 - 诊断本身不能掩盖原始异常
+            print(f"    [崩溃证据] 截图失败：{e}", flush=True)
+
+
+def install_crash_screenshot():
+    """装上异常路径截图钩子。返回是否装成功（装不上只警告，不阻断测试）。"""
+    try:
+        from playwright.sync_api import Browser, BrowserContext, PlaywrightContextManager
+    except Exception as e:  # noqa: BLE001 - playwright 不可用时不该让用例起不来
+        print(f"[崩溃截图] 未启用（playwright 不可用：{e}）", flush=True)
+        return False
+
+    for cls in (Browser, BrowserContext):
+        orig_new_page = cls.new_page
+
+        def _make_new_page(orig):
+            def new_page(self, *args, **kwargs):
+                return _register_page(orig(self, *args, **kwargs))
+            return new_page
+
+        cls.new_page = _make_new_page(orig_new_page)
+
+    orig_exit = PlaywrightContextManager.__exit__
+
+    def __exit__(self, *args):
+        exc_type = args[0] if args else None
+        if exc_type is not None and not issubclass(exc_type, (SystemExit, KeyboardInterrupt)):
+            _shoot_crash_pages(exc_type, args[1] if len(args) > 1 else None)
+        return orig_exit(self, *args)
+
+    PlaywrightContextManager.__exit__ = __exit__
+    return True
+
+
+install_crash_screenshot()

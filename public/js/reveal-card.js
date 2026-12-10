@@ -21,6 +21,9 @@ import {
 } from './blindbox.js';
 import { REVEAL_SETS, REVEAL_TIERS, cardPct } from './reveal-card-data.js';
 import { avatarForUsername } from './avatars.js';
+// 行为埋点：图鉴复看（入口③）上报「这张卡被看过了」。
+// 依赖边界：track.js 只依赖 supabase.js，不反向依赖本组件 —— 不会形成循环依赖。
+import { track } from './track.js';
 
 // ===== 数据访问 =====
 
@@ -832,6 +835,10 @@ export function playReview(sticker, opts = {}) {
     fallback: opts.fallback,
   });
   if (!spec) return Promise.resolve({ played: false });
+  // 行为埋点：复看 = 用户在图鉴里主动回看一张已解锁的卡。
+  // 口径 = 「点了这张贴纸」（成功构造出卡片），不是「卡播完了」——
+  // 后者会漏掉中途关掉的情况，而那恰恰是值得知道的行为。
+  track('reveal_card_viewed', { rarity: sticker.rarity || '' });
   return enqueue(spec);
 }
 

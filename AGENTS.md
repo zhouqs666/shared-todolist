@@ -85,8 +85,8 @@
 **⚠️ 例外/边界：**
 - **门禁覆盖 ≠ 测试全覆盖**，这是有意的分层（2026-09-14 定型）：PR 门禁要「快而稳」（Node 回归 + admin
   Playwright E2E + workflow 静态检查——跑得慢拖住合并、跑得不稳让人无视红灯）；全量回归要「慢而全」——
-  10 个双账号 E2E（blindbox / offline / trash / undo_complete / pin / reminder / camera_image /
-  todo_comments / edit_todo / note_ceremony / env_switch）走 `e2e-web-full.yml`，**每晚 02:17（北京）**定时 + 手动。该工作流**不设 required check**
+  12 个双账号 E2E（blindbox / offline / trash / undo_complete / pin / reminder / camera_image /
+  todo_comments / edit_todo / note_ceremony / env_switch / achievements）走 `e2e-web-full.yml`，**每晚 02:17（北京）**定时 + 手动。该工作流**不设 required check**
   （不在 PR 上跑，设了会让 check 停在 "Expected" 卡死 PR）；夜里会跑，但**改动等待期内**要自己先跑一遍
 - **CI 绿灯 ≠ 交付物可用**——制品/发布结果单独回读验证（铁律三 `verify-release.mjs`）
 - 有硬限制无法验证的功能点：交付时明确列出 + 标注原因（如"无法模拟真机震动"、"无法测试 FCM 推送"）
@@ -116,6 +116,12 @@ E2E 默认降级通道 ⇒ 这类缺陷零覆盖；**模拟器与桌面都天然
   （不只是 enabled 的最新——已下线的版本号也算"用过"）；`release.mjs` 内置 `assertNewerThanLatest()` 兜底
 - **发布后回读校验**：通道 A `verify-release.mjs`；通道 B `verify-apk-release.mjs`（只读；B 多一项
   **SHA-256 一致性**——客户端安装前会比对，对不上用户侧"下载完成毫无反应"）。**写成功 ≠ 客户端拿得到**
+- **热更包必须带 checksum**（2026-12-04 起，fail-closed）：`app_versions.checksum` 列存 zip 的 sha256，
+  客户端 `download()` 必须带上它 —— CapacitorUpdater **≥8.52** 自建模式下**无条件**要求，缺了就
+  `Checksum required`，而客户端把失败**静默吞掉** ⇒ 用户界面毫无异常却永远收不到更新。
+  `release.mjs` / `release-test.mjs` 在打包前探测该列，**缺列直接中止**（不是降级写入）。
+  迁移见 `supabase/migration-app-hot-update-checksum.sql`（**生产库与测试库是两个项目，两边都要执行**）。
+  复盘：[docs/lessons/2026-12-04-capgo-checksum-hot-update.md](docs/lessons/2026-12-04-capgo-checksum-hot-update.md)
 - **通道 B 的 `build.gradle` 守卫**（`release-apk.mjs` 一次性报出全部不一致）：`versionName` 逐字等于发布号；
   `versionCode` 严格递增（基准含已下线行，Android 不允许同码覆盖安装；2.8.0 的 code 33 已用掉）；
   `--code` 不允许与 `build.gradle` 不一致
@@ -208,8 +214,11 @@ E2E 默认降级通道 ⇒ 这类缺陷零覆盖；**模拟器与桌面都天然
 
   | 层 | 何时跑 | 耗时（实测） | 角色 |
   |---|---|---|---|
-  | `ci.yml`（3 job） | 每次 push / PR | 约 70 秒 | 必需门禁：Node 回归 + admin E2E + actionlint |
-  | `e2e-web-full.yml` | 每晚 02:17 + 手动 | 约 4–7 分钟 | 全量业务回归（10 个双账号 E2E）+ 三项 preflight |
+  | `ci.yml`（3 job） | 每次 push / PR | 约 1.5–2 分钟 | 必需门禁：Node 回归 + admin E2E + actionlint |
+  | `e2e-web-full.yml` | 每晚 02:17 + 手动 | 约 8–13 分钟 | 全量业务回归（12 个双账号 E2E）+ 三项 preflight |
+
+  > 耗时口径复核于 **2026-12-10**（近 40 次 run 实测：CI 中位 1.6 分钟、夜间中位 8.9 分钟）。
+  > 写死的数字会过期——判断"这套还准不准"时看 `docs/cicd-audit.md` 的实测章节，别拿本表当基准。
 
 - **设备侧（模拟器）不进 CI**（2026-09-17 删除 e2e-app.yml，#78）：四条理由与明确接受的代价见
   [docs/lessons/2026-09-17-device-ci-removal.md](docs/lessons/2026-09-17-device-ci-removal.md)。
@@ -369,10 +378,76 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
 - **Capacitor 插件（2026-10-03 核实）**：`@capacitor/app`（`App.getInfo()`）/ `LocalNotifications` /
   `SplashScreen` / `@capgo/capacitor-updater`（热更）/ 自研 `ApkInstallerPlugin`；**状态栏无独立插件**
   （原生 `MainActivity` 的 WindowCompat/InsetsController + `styles.xml` 直接控制）
+  ⚠️ **Capgo 版本会改变调用契约**：`@capgo/capacitor-updater` **≥8.52** 自建模式下 `download()`
+  无条件要求 `checksum`（sha256），缺了抛 `Checksum required` 且被客户端静默吞掉 ⇒ 升依赖前
+  必须核对客户端调用签名（见铁律三）
+- **图标资源（2026-12-05 第五版）**：源在 `scripts/icon-source/*.svg`（**6 个变体**：
+  `app-icon.svg` 桌面**自适应前景**（奶白手写体字标 `l♥ve`，透明底，字形抽成路径写死 ⇒ 不依赖系统字体）/
+  `app-icon-bg.svg` 桌面**自适应背景**（满幅不透明粉底 clay 渐变）/
+  `app-icon-heart.svg` 透明底柔光 3D 粉心（**启动图专用**）/
+  `app-icon-opaque.svg` 圆角方块底 / `app-icon-square.svg` 满版方形底 / `app-icon-favicon.svg` 标签页图标
+  —— **网页端三个源保持原样，仍是桃心**），
+  由 `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生**全部 42 个产物**
+  （41 个 PNG + `public/favicon.svg`：Android **自适应背景**各密度 + **自适应前景**各密度 +
+  legacy 图标各密度 ×2、PWA icon-192/512 + maskable-512、apple-touch-icon、启动图全套 17 变体）。
+  **改了图标源必须重跑该脚本**，否则会出现"某个密度忘了换"的漂移。
+  `node scripts/check-icon-assets.mjs` 把这条契约变成机器判定，含
+  **lock 文件**（`scripts/icon-assets.lock.json`：源与产物的 sha256 —— 像素再对也不能证明
+  "这张图是当前源生成的"）、**像素级 alpha 校验**（**桌面背景层必须满幅不透明**
+  —— 四角 alpha=255、不透明占比 ≥ 0.97，逐密度查；legacy 合成图同样必须满幅不透明，
+  否则平台给 legacy 套的**白底**会从半透明位图里透出来）、
+  **字标形状断言**（不透明占比 / 包围盒 / 边中点 / 穿心轴的最暗像素 / **字标居中** /
+  **墨迹够亮 ≥200**（奶白字 244–245，换成粉心会掉到 ~139 ⇒ 判红）/
+  **墨迹连通块 ≥3**（`l`/心/`v`/`e` 四个独立字形 ⇒ 一坨白方块判红））、
+  **自适应前景安全圆断言**（最远墨迹 ≤ 33dp / 108dp 画布 ——
+  超出就会被启动器圆形遮罩裁掉一截，肉眼在小图上发现不了）。
+  ⚠️ **桌面图标外圈的根因（2026-12-04 → 12-05 的教训，两轮）**：桌面上那层底衬**从来不是我们画的**，
+  但**它也不是"启动器给所有图标统一铺的"** —— 12-05 抽屉真机实证：其它 App（音乐/萤石/云服务…）
+  一个黑底都没有，只有我们露馅了。
+  ① **legacy 路径**：Android 8.0+ 给传统图标套**固定白底**（12-04 真机实证：白圆圈 + 白玻璃心）⇒
+     2026-12-04 那版"删掉 adaptive"反而领来了它，**别再去删 adaptive**。
+  ② **adaptive 路径**：Android 8.0 的 `AdaptiveIconDrawable.draw()` 会**先把整块画布
+     `drawColor(Color.BLACK)` 铺成不透明黑**再画背景层与前景层（[源码出处](https://stackoverflow.com/a/50293279)）
+     ⇒ 背景层写"透明色"等于**在黑底上画透明色 = 什么都没画** ⇒ 黑底原样露出、被遮罩裁成图标形状。
+     **自适应图标的背景层在原理上就不可能是透明的。**
+  ⇒ **别的 App 没黑底，是因为它们位图不透明、把自己的形状整个画出来把底衬盖住了**；
+  我们是唯一"底衬之外什么都没有"的图标。**看到别人没底衬 ≠ 平台没铺底衬。**
+  ⇒ **第五版的最终解 = 放弃"心浮在壁纸上"，改成「不透明粉底 + 奶白字标」**：
+     背景层给满幅不透明品牌粉（`@mipmap/ic_launcher_background`，逐密度查像素），
+     底色由我们自己给，启动器只裁形状；legacy 走「背景+前景合成」的满幅不透明位图，
+     取景 = 108 画布中央 72dp（与自适应可见区一致 ⇒ 两条路径字标一样大）。
+  ⇒ **守卫要断言"平台最终会画出什么"，不是"我们声明了什么"** —— "背景层必须透明"那条断言当时
+     就是错的：它把一条**会产生黑底**的规则固化成了铁律（独立审查只查了 XML 正确性，没查平台渲染）。
+  ⇒ **给业主看"真机效果"前必须用真机截图反解取景方式**，别按规范推演。
+  ⚠️ **「检查脚本全绿」是一句没有信息量的话**：判据是"把产物搞坏之后它真的会红吗"。
+  反例已固化成用例进 CI：`scripts/test_icon_guards.mjs`（**22 个反例**：改源没重跑 / 手改产物 /
+  截断产物 / 粉色实心圆 / 裸心冒充 PWA 图标 / 圆角图冒充 maskable / 注释里塞假心形路径 /
+  渲染器没产出文件 / **adaptive 定义被删** / **背景层改成透明色** / **前景超出安全圆（失败原因唯一）** /
+  **adaptive XML 注释里塞假 background** / **背景层指向提到过位图但本身透明的 drawable** /
+  **根标签被写成 vector** / **背景位图本身是透明的** / **前景是粉心** / **前景是一坨白方块** /
+  **背景位图是纯黑** / **anydpi 目录里塞同名影子资源** / **背景整体半透明** /
+  **legacy 只剩粉底** / **legacy 套了个大白环** / **背景中间一条透明缝**）
+  + `scripts/test_png_lib.mjs`（PNG 解码库单元测试）。
+  ⚠️ **背景层除了"不透明"，还必须查"是不是粉的"**（2026-12-05 独立审查实测出的假绿）：
+  只查 alpha ⇒ 一张**纯黑**背景位图 exit=0 全绿 —— 而那正是 12-05 真机事故的形状。
+  ⇒ 守卫现在逐密度断言：四角 alpha=255、**minAlpha ≥ 250**（opaqueFrac 用 alpha≥128 计数，
+  整张 alpha=200 的图会被算成"不透明"）、**平均色 R−B ≥ 25 且 R ≥ 150**（黑/灰/白/紫都判红）、
+  **legacy 合成图里奶白字标必须在（亮像素占比 0.02–0.15）**。
+  ⚠️ **anydpi 目录里的同名影子资源会顶掉我们生成的 PNG**（v26 版本限定优先于密度匹配）⇒
+  守卫禁止 `ic_launcher_background/foreground` 名下出现任何**非 PNG** 资源。
+  ⚠️ **"取第一个匹配"在注释剥离失效时会恒真**：心形路径改成**收集全部候选再比集合**，
+  否则 stripComments 一坏，"各源心形一致"就变成永远通过（实测已复现并修掉）。
+  ⚠️ **Chrome 的退出码不可信**（目录不存在/只读时它照样 exit 0 但一个字节都没写）⇒
+  生成脚本以**产物本身**（存在/非空/是 PNG/尺寸对）为判据。
+  ⚠️ **自适应前景的取景 ≠ 预览的取景**：前景画布 108dp，启动器只显示中间 72dp ⇒
+  真机上心占可见图标约 72%，比"按整幅 108dp 渲染"的预览大 1.5 倍（预览别当真机）。
+  ⚠️ **换图标必须同时 bump `public/sw.js` 的 `VERSION`**：图标被 SW 的 cache-first 策略缓存过，
+  不 bump ⇒ 浏览器一直从旧缓存返回旧图（Web 端图标永远不变）。
+  复盘见 [docs/lessons/2026-12-04-android-icon-transparent-background.md](docs/lessons/2026-12-04-android-icon-transparent-background.md)
 - **Storage bucket**：`todo-attachments`（图片附件，公开读）/ `app_updates`（热更 zip + APK）
 - **CI/CD（5 个 workflow）**：`ci.yml`（Node 回归 + admin Playwright E2E + actionlint + 四个结构性检查）、
   `release-web.yml`（仅手动）、`release-apk.yml`（仅手动）、`e2e-web-full.yml`（每晚 02:17 北京，
-  10 个双账号 E2E）、`codeql.yml`（静态扫描）。两个写生产的工作流共用 `production` 审批门但**各有
+  12 个双账号 E2E）、`codeql.yml`（静态扫描）。两个写生产的工作流共用 `production` 审批门但**各有
   concurrency 组**（`release-web` / `release-apk`），写不同的表/对象，互不需串行。
   ⚠️ `schedule` cron **按 UTC 解释**（本项目 `17 18 * * *` = 北京 02:17，分钟位不要写 0——整点是调度器
   负载高峰），且定时任务只在**默认分支**运行
@@ -405,5 +480,11 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
 - **DORA 四指标**：`dora-metrics.mjs`（只读）；口径唯一事实来源在 `scripts/_lib-dora.mjs` 头部，别在别处抄；
   事故与否由人在 `rollback.mjs --incident` 标注，不标留 NULL（不计入失败率，报告单独提醒），**不猜**；
   纯计算由 `test_dora_metrics.mjs` 用合成夹具钉住（无凭据、进 CI），6 列表结构见 `supabase/migration-dora-metrics.sql`
-- **埋点状态**：⚠️ 目前零埋点，无法回答"哪个功能最常用""两人一天互动几次"（北极星 = 双端同日活跃天数，
-  在路线图 P0）
+- **埋点状态**：✅ **阶段 0 + 阶段 1 已上线**（2026-12-07）：`events` 表（`supabase/migration-analytics-events.sql`，
+  RLS：只写自己 / 只给 `service_role` 与 `app_metadata.role='admin'` 的看板账号读 / 无 update-delete 策略）
+  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **25 个事件**（含 `ui_click`，7 个关键入口）
+  + admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本 / 零事件清单，表格按事件属性拆行 ——
+  否则 `ui_click` 会聚成一行「点击入口 N」，看不出是加待办还是开图鉴）。事件口径与手动触发步骤见
+  `docs/analytics-events.md`；看板账号用 `admin/scripts/init-admin-user.mjs` 创建（**别给现有两个账号加 claim**——
+  那等于让其中一个人能看另一个人的行为数据）。
+  props 白名单外的键一律丢弃，**待办正文/评论/图片/账号信息一律不许进 props**（北极星 = 双端同日活跃天数，在路线图 P0）

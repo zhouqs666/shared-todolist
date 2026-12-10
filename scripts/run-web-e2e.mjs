@@ -1,5 +1,5 @@
 /**
- * Web 通道全量回归运行器（6 个双账号 Playwright E2E）
+ * Web 通道全量回归运行器（12 个双账号 Playwright E2E）
  *
  * 为什么要有这个脚本，而不是在工作流里写个 for 循环：
  *   1. **逐文件独立的干净初态**：每个文件跑之前先归零测试库（硬删 E2E- 待办 + 贴纸）。
@@ -16,18 +16,22 @@
  *
  * 用法：
  *   node scripts/serve-test.mjs &            # 先起测试服务器（本脚本不会替你起，隔离必须显式）
- *   node scripts/run-web-e2e.mjs             # 跑全部 6 个
+ *   node scripts/run-web-e2e.mjs             # 跑全部 12 个
  *   node scripts/run-web-e2e.mjs --files test_trash,test_offline
  *   node scripts/run-web-e2e.mjs --keep-data # 失败现场保留（E2E_KEEP_DATA=1，不归零）
  *   node scripts/run-web-e2e.mjs --no-retry  # 关闭重试（排查 flaky 时用，看清楚第一次到底怎么挂的）
  *   node scripts/run-web-e2e.mjs --fail-on-flaky  # 有 flaky 也判失败（想要「零容忍」时开）
+ *   node scripts/run-web-e2e.mjs --junitxml /tmp/web-e2e-junit.xml   # 额外产出结构化报告（CI 归档用）
+ *
+ * 隔离（quarantine）：见下方 QUARANTINE —— 长期红且短期修不掉的用例显式跳过，
+ *   记为 QUARANTINE（不计 PASS、不影响退出码），理由必填；`--files` 点名时一律照跑。
  *
  * 退出码：0 = 全部通过（含「第 1 次失败、重试通过」的 FLAKY，除非 --fail-on-flaky）；
- *         1 = 有文件重试后仍失败；2 = 隔离校验不通过（不碰任何测试）。
+ *         1 = 有文件重试后仍失败；2 = 隔离校验不通过 / 参数用法错误（不碰任何测试）。
  */
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,8 +40,23 @@ const SCRIPTS = join(ROOT, 'scripts');
 const BASE = process.env.E2E_BASE || 'http://localhost:3100';
 const PYTHON = process.env.PYTHON || 'python3';
 
-/** 全量清单（顺序刻意稳定：先不写库的完成撤销，再回收站，再离线，再置顶章节，再盲盒，再提醒，图片/相机，留言板，编辑待办，最后心里话仪式） */
-const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin', 'test_blindbox', 'test_reminder', 'test_camera_image', 'test_todo_comments', 'test_edit_todo', 'test_note_ceremony', 'test_env_switch'];
+/** 全量清单（顺序刻意稳定：先不写库的完成撤销，再回收站，再离线，再置顶章节，再盲盒，再提醒，图片/相机，留言板，编辑待办，最后心里话仪式、环境切换、成就骨架） */
+const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin', 'test_blindbox', 'test_reminder', 'test_camera_image', 'test_todo_comments', 'test_edit_todo', 'test_note_ceremony', 'test_env_switch', 'test_achievements'];
+
+/**
+ * 隔离名单（quarantine）：长期红、且已确认「短期内修不掉」的用例放这里。
+ *
+ * 行业做法是「连续失败自动 quarantine：打标签 + 跳过 + 开单」——不隔离，长期红会被无视，
+ * 等于没有红灯（docs/cicd-audit.md P1-4）。但**跳过必须是显式、可评审的决定**：
+ * 自动跳过会把真 bug 藏起来，所以这里由人改、由 PR 评审，不在 CI 里自动写入。
+ *
+ * 被隔离的用例：不跑、在汇总表与 JUnit 里显式记为 QUARANTINE（**绝不计为 PASS**），
+ * 也不影响退出码。理由写在 reason 里，隔离多久、什么时候放出来，看的是那行字。
+ *
+ * 例：{ file: 'test_reminder', reason: '对账时序竞态，2026-12-10 起隔离，待改轮询后放回' }
+ */
+const QUARANTINE = [
+];
 
 const argv = process.argv.slice(2);
 const hasFlag = (f) => argv.includes(f);
@@ -49,6 +68,12 @@ const argValue = (f) => {
 const KEEP_DATA = hasFlag('--keep-data');
 const RETRY = !hasFlag('--no-retry');
 const FAIL_ON_FLAKY = hasFlag('--fail-on-flaky');
+const JUNIT_PATH = argValue('--junitxml');
+// 传了 flag 却没给路径 = 用法写错，直接退出而不是静默不产出报告
+if (hasFlag('--junitxml') && !JUNIT_PATH) {
+  console.error('✗ --junitxml 需要跟一个输出路径（如 /tmp/web-e2e-junit.xml）');
+  process.exit(2);
+}
 
 const requested = argValue('--files');
 const files = requested ? requested.split(',').map((s) => s.trim()).filter(Boolean) : ALL_FILES;
@@ -61,6 +86,32 @@ if (unknown.length) {
   process.exit(2);
 }
 
+// 隔离名单里的文件名也必须是已知用例：拼错的话它会静默失效（该跑的照跑、该跳的没跳），
+// 而「以为隔离了其实没隔离」正是长期红的成因 —— 所以拼错直接拦下。
+const badQuarantine = QUARANTINE.filter((q) => !ALL_FILES.includes(q.file));
+if (badQuarantine.length) {
+  console.error(`✗ QUARANTINE 名单里有未知用例：${badQuarantine.map((q) => q.file).join(', ')}`);
+  console.error(`  可用：${ALL_FILES.join(', ')}`);
+  process.exit(2);
+}
+const quarantineDup = QUARANTINE.map((q) => q.file).filter((f, i, arr) => arr.indexOf(f) !== i);
+if (quarantineDup.length) {
+  console.error(`✗ QUARANTINE 名单里重复出现：${[...new Set(quarantineDup)].join(', ')}`);
+  process.exit(2);
+}
+// 理由必填：没有理由的隔离等于「永久不跑且没人知道为什么」，报告里会显示 undefined
+const noReason = QUARANTINE.filter((q) => !q.reason || !String(q.reason).trim());
+if (noReason.length) {
+  console.error(`✗ QUARANTINE 条目缺少 reason：${noReason.map((q) => q.file).join(', ')}`);
+  process.exit(2);
+}
+
+// ===== quarantine：隔离名单只在「全量跑」时生效 =====
+// 显式 --files 点名的用例一律跑 —— 你都点名了，说明就是要验证它（验证修复是否生效时必须能跑到）。
+const quarantineMap = new Map(QUARANTINE.map((q) => [q.file, q.reason]));
+const quarantined = requested ? [] : files.filter((f) => quarantineMap.has(f));
+const runFiles = files.filter((f) => !quarantined.includes(f));
+
 const bar = '='.repeat(64);
 console.log(`\n${bar}`);
 console.log('Web 通道全量回归（双账号 Playwright E2E）');
@@ -69,6 +120,10 @@ console.log(`  测试服务器：${BASE}`);
 console.log(`  用例：${files.length} 个 → ${files.join(', ')}`);
 console.log(`  失败重试：${RETRY ? '开（重试通过记为 FLAKY，不算通过）' : '关'}`);
 console.log(`  初态：${KEEP_DATA ? '保留现场（不归零）' : '每个文件前归零测试库'}`);
+if (quarantined.length) {
+  console.log(`  ⏭ 隔离跳过 ${quarantined.length} 个（记为 QUARANTINE，不计为 PASS）：`);
+  for (const f of quarantined) console.log(`     - ${f}.py：${quarantineMap.get(f)}`);
+}
 
 // ===== 硬闸：先证明对方是测试库（fail-closed，铁律一）=====
 function assertTestServer() {
@@ -142,9 +197,9 @@ assertTestServer();
 const results = [];
 let aborted = false;
 
-for (const [i, file] of files.entries()) {
+for (const [i, file] of runFiles.entries()) {
   console.log(`\n${'-'.repeat(64)}`);
-  console.log(`[${i + 1}/${files.length}] ${file}.py`);
+  console.log(`[${i + 1}/${runFiles.length}] ${file}.py`);
   console.log('-'.repeat(64));
 
   if (!KEEP_DATA) {
@@ -216,15 +271,21 @@ for (const r of results) {
   const verdict = r.attempt1 === 'PASS' ? 'PASS' : r.attempt2 === 'PASS' ? 'FLAKY' : r.attempt1 === 'RESET-FAIL' ? 'ABORT' : 'FAIL';
   console.log(`${pad(r.file + '.py', 24)}${pad(r.attempt1, 9)}${pad(r.attempt2, 9)}${pad(r.seconds.toFixed(1) + 's', 9)}${verdict}`);
 }
+for (const f of quarantined) {
+  console.log(`${pad(f + '.py', 24)}${pad('-', 9)}${pad('-', 9)}${pad('-', 9)}QUARANTINE`);
+}
 console.log('-'.repeat(64));
 
 const passed = results.filter((r) => r.attempt1 === 'PASS').length;
 const flaky = results.filter((r) => r.attempt1 !== 'PASS' && r.attempt2 === 'PASS').length;
 const failed = results.filter((r) => r.attempt1 !== 'PASS' && r.attempt2 !== 'PASS').length;
 const totalSeconds = results.reduce((a, r) => a + r.seconds, 0);
-const skipped = files.length - results.length;
+// 「未执行」只统计本该跑却没跑的（前置用例 abort 后剩下的）；隔离跳过单独计数，不混在一起
+const skipped = runFiles.length - results.length;
 
-console.log(`总耗时 ${totalSeconds.toFixed(1)}s ｜ ${passed} 直接通过 ／ ${flaky} flaky ／ ${failed} 失败` + (skipped ? ` ／ ${skipped} 未执行` : ''));
+console.log(`总耗时 ${totalSeconds.toFixed(1)}s ｜ ${passed} 直接通过 ／ ${flaky} flaky ／ ${failed} 失败`
+  + (skipped ? ` ／ ${skipped} 未执行` : '')
+  + (quarantined.length ? ` ／ ${quarantined.length} 隔离跳过` : ''));
 
 if (flaky) {
   console.log('\n⚠️ flaky 用例（首次失败、重试通过）：');
@@ -240,6 +301,9 @@ if (process.env.GITHUB_STEP_SUMMARY) {
     const verdict = r.attempt1 === 'PASS' ? '✅ PASS' : r.attempt2 === 'PASS' ? '⚠️ FLAKY' : r.attempt1 === 'RESET-FAIL' ? '⛔ ABORT' : '❌ FAIL';
     return `| ${r.file}.py | ${r.attempt1} | ${r.attempt2} | ${r.seconds.toFixed(1)}s | ${verdict} |`;
   });
+  const quarantineRows = quarantined.map(
+    (f) => `| ${f}.py | - | - | - | ⏭ QUARANTINE：${quarantineMap.get(f)} |`
+  );
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
     [
@@ -250,15 +314,87 @@ if (process.env.GITHUB_STEP_SUMMARY) {
       '| 用例 | 第 1 次 | 第 2 次 | 耗时 | 结论 |',
       '|---|---|---|---|---|',
       ...rows,
+      ...quarantineRows,
       '',
-      `**${passed} 直接通过 ／ ${flaky} flaky ／ ${failed} 失败**（总耗时 ${totalSeconds.toFixed(1)}s）`,
+      `**${passed} 直接通过 ／ ${flaky} flaky ／ ${failed} 失败**`
+        + (quarantined.length ? ` ／ ${quarantined.length} 隔离跳过` : '')
+        + `（总耗时 ${totalSeconds.toFixed(1)}s）`,
       '',
       '> FLAKY = 首次失败、重试通过。它**不算通过**：每日全量回归的价值在于发现趋势，',
       '> 每次出现 flaky 都应当按「截图 → 复现被测应用的原始请求 → 查环境契约」三步定位根因。',
+      ...(quarantined.length
+        ? ['', '> QUARANTINE = 隔离名单里的用例本次没跑。它**同样不算通过**，理由见表格最后一列。']
+        : []),
       '',
     ].join('\n')
   );
 }
+
+// ===== JUnit XML（结构化报告，机器可读）=====
+// 为什么需要它：Run Summary 只在 Actions 页面里看得见、产物一周后就消失；而「红灯必须归因」
+// 需要能长期留存、能被趋势分析消费的结构化结果（docs/cicd-audit.md P1-5）。
+// flaky 在这里**显式记为 `<failure type="flaky">`**：它不算通过，记成 pass 就等于把它洗绿了。
+function xmlEscape(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function writeJunit(outPath) {
+  const executed = new Set(results.map((r) => r.file));
+  const cases = [];
+  let errors = 0;
+
+  for (const r of results) {
+    const name = `${r.file}.py`;
+    const time = r.seconds.toFixed(3);
+    let body = '';
+    if (r.attempt1 === 'RESET-FAIL') {
+      errors++;
+      body = `<error type="reset-fail" message="测试库归零失败，后续用例已中止">${xmlEscape(r.note)}</error>`;
+    } else if (r.attempt1 === 'PASS') {
+      body = '';
+    } else if (r.attempt2 === 'PASS') {
+      body = `<failure type="flaky" message="首次失败、重试通过（不算通过）">首次判定：${xmlEscape(r.note || '见日志')}</failure>`;
+    } else {
+      body = `<failure type="failure" message="两次尝试均失败">首次判定：${xmlEscape(r.note || '见日志')}</failure>`;
+    }
+    cases.push(`    <testcase classname="scripts" name="${xmlEscape(name)}" time="${time}">${body}</testcase>`);
+  }
+
+  // 未执行的用例（前置用例 abort 后剩下的）也要出现在报告里 —— 缺行会被读成「它通过了」
+  for (const f of runFiles) {
+    if (executed.has(f)) continue;
+    cases.push(`    <testcase classname="scripts" name="${xmlEscape(`${f}.py`)}" time="0"><skipped message="前序用例中止，未执行" /></testcase>`);
+  }
+
+  // 隔离跳过的用例同样要出现在报告里，且必须带理由 —— 否则「跳过」与「通过」在报告里长得一样
+  for (const f of quarantined) {
+    cases.push(`    <testcase classname="scripts" name="${xmlEscape(`${f}.py`)}" time="0"><skipped message="quarantine：${xmlEscape(quarantineMap.get(f))}" /></testcase>`);
+  }
+
+  const failures = flaky + failed;
+  const skippedTotal = skipped + quarantined.length;
+  const time = totalSeconds.toFixed(3);
+  const attrs = `tests="${files.length}" failures="${failures}" errors="${errors}" skipped="${skippedTotal}" time="${time}"`;
+  const xml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<testsuites name="web-e2e-full" ${attrs}>`,
+    `  <testsuite name="web-e2e-full" ${attrs}>`,
+    ...cases,
+    '  </testsuite>',
+    '</testsuites>',
+    '',
+  ].join('\n');
+
+  writeFileSync(outPath, xml, 'utf8');
+  console.log(`\n📄 JUnit XML 已写入 ${outPath}（tests=${files.length} failures=${failures} errors=${errors} skipped=${skippedTotal}）`);
+}
+
+if (JUNIT_PATH) writeJunit(JUNIT_PATH);
 
 if (aborted || failed > 0 || (FAIL_ON_FLAKY && flaky > 0)) {
   console.log('\n✗ 有失败用例（或 flaky 被要求判失败），退出码 1\n');

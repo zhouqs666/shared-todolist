@@ -171,7 +171,7 @@
         ├── 留言板（底部上滑，可滚动列表 + 固定输入条，F-04）
         ├── 心里话写信页（全屏，阅后即焚）
         ├── 心里话阅读页（全屏，翻页即焚 / 长按珍藏）
-        ├── 收集图鉴弹层（12 格 + 进度 + 分档图例）
+        ├── 收集图鉴弹层（12 格 + 进度 + 分档图例；标题行并排「收集图鉴」/「成就」视图切换，F-21）
         ├── 图片全屏预览 (lightbox，支持双指缩放)
         └── 长按菜单（编辑 / 配图 / 留言 / 提醒 / 反应 / 删除）
 ```
@@ -456,8 +456,9 @@
 | 进度 | 分档图例「稀有 x/4 · 史诗 x/4 · 传说 x/4」+ 总进度条 + `x / 12` |
 | 专属短句 | 【批次 3 改版（2026-10-05，D7-③/D10）；批次 4（2026-10-06）起两册全覆盖】点击已解锁贴纸弹出**复看卡**（该贴纸的专属内容卡，日期=`unlocked_at`、无 NEW、无爆发、可翻面看档案铭牌）。第二册 12 张已于批次 4 上线，两册点击形态同构；「无专属卡回落故事卡」路径保留给未来新册（对已注册册不可达——回落卡才有星级行，两册复看卡的星级信息都在格子上，不进卡面） |
 | 集齐庆祝 | **全屏「集齐纪念卡」仪式**（2026-10-04 批次 1 改版，`memorial-card.js`）：12 张拼贴（各带解锁日期）+ 起止日期（`unlocked_at` min→max，同一天则显示「集于同一天」）+ 隐藏款开出总数（`countHiddenReveals()` 计 todos 隐藏三档行数，**软删行也计入**，语义"开出过"；查询失败该行留空不阻塞）+ 金色彩带（特效开关 / `prefers-reduced-motion` 双闸）。通过 localStorage 持久化只弹一次仪式（**按册**）；此后金色完成态面板常驻「📖 重看集齐纪念卡」入口，可**重复查看**（重看不撒花）。组件按册吃数据（`showMemorialCard(book)`），第二册起的卡片标题带册名 |
-| 红点提示 | 【批次 3 改版】两个信号取并集：① 有未看贴纸 key（已看集合口径，原逻辑）② 待查看的对方揭晓队列非空（`rarity_seen=false` 且非本人创建，D7-②）。点图鉴入口：有待查看揭晓先逐张弹**通知卡**（看完回标 `rarity_seen` + 标记贴纸已看，一个动作清两个信号）再进书架；无则直接进书架 |
+| 红点提示 | 【批次 3 改版】两个信号取并集：① 有未看贴纸 key（已看集合口径，原逻辑）② 待查看的对方揭晓队列非空（`rarity_seen=false` 且非本人创建，D7-②）。点图鉴入口：有待查看揭晓先逐张弹**通知卡**（看完回标 `rarity_seen` + 标记贴纸已看，一个动作清两个信号）再进书架；无则直接进书架。**关闭弹层时标记已看的口径自 2026-12-04 起只在「收集图鉴」视图下生效**（成就视图下关闭不标记、不清红点，见 F-21） |
 | 可点提示 | **常驻微文案**（2026-10-07 起，替代上线的轻晃引导）：书架进度条下方一行淡樱粉小字「戳戳贴纸，重温开出那天 ✨」，**当前册解锁数 = 0 时不显示**（无可点对象）；两册通用、不带册名、无持久化状态（不退场）。替代原因：轻晃引导按"学会即退场"设计（1.2s 后首张已解锁贴纸晃一次、累计 3 次、点过即退场，2026-10-05 起按引导代际 `@reveal-card` 重置重教），退场后书架重新变回零线索，触屏无 hover 的可点性问题依旧——改为常驻兜底后与提示合并：卡片弹出后仍由卡面自带文案教翻面 |
+| 视图切换（2026-12-04，成就骨架） | 弹层标题行是并排的两个 tab 文字：**「收集图鉴」/「成就」**（激活项高亮 + 底部指示条，非激活项弱化；均为 `role=tab` + `aria-selected`，两个面板 `role=tabpanel`；弹层 `aria-label` 随视图在「收集图鉴」/「成就」间切换）。每次打开默认「收集图鉴」，关闭弹层时回到默认视图。切换只改可见性与无障碍状态：**不拉数据、不重绘图鉴（不重放入场动画）、不动已看集合与红点**。成就视图内容见 F-21 |
 
 > 当前贴纸**仅用于收集展示**，不能贴到待办上做装饰（代码中无相关实现）。
 
@@ -581,7 +582,8 @@
 | 项 | 规格 |
 |----|------|
 | 安装 | `manifest.webmanifest`，`display: standalone`，竖屏，192/512 + maskable 图标，主题色 `#ffe4e6` → 可添加到手机主屏 |
-| Service Worker | 版本 `v15`，缓存名 `todo-shell-v15` |
+| App 图标 | **粉底 + 奶白手写字标「l♥ve」**（2026-12-05 第五版，业主 17:10 选定）。Android 桌面图标 = **自适应图标 + 不透明背景层**：背景层 = 满幅粉底（clay 径向渐变 #ff9ec2→#f4699a→#dd4278→#c03068，左上光源，108×108 铺满）⇒ 启动器只裁形状，底色由我们自己给；前景层 = **奶白手写体字标 `l♥ve`**（Chalkboard SE，字形抽成路径写死 ⇒ 不依赖系统字体；逐字随机倾斜/错位/大小/字距 ⇒ **刻意不规整**；字母 `o` 换成我们那颗心，缩到 o 的 0.54 倍宽；淡玫红柔影 #B03A66 @0.28）。⚠️ **为什么放弃"心浮在壁纸上"**：① legacy 路径 = Android 8.0+ 给传统图标套**固定白底**（12-04 真机实证）；② adaptive 路径 = 框架 `AdaptiveIconDrawable.draw()` 会**先 `drawColor(BLACK)` 把整块画布铺成不透明黑**再画背景层 ⇒ 背景层写"透明色" = 在黑底上画透明 = 什么都没画 ⇒ **黑底原样露出**（12-05 真机实证：纯黑圆盘）⇒ **自适应图标的背景层原理上不可能透明**。⇒ 结论：底色必须由 App 自己给。**几何硬约束**：前景画布 108dp，启动器只显示中间 72dp、安全圆直径 66dp ⇒ 墨迹最远半径必须 ≤ 33dp（实测 28.0–28.5dp）。**legacy 图标 = 背景+前景合成的满幅不透明位图**（半透明位图会让平台套的白底透出来），取景 = 108 画布中央 72dp ⇒ 与自适应可见区一致、两条路径字标一样大。**网页端不动**：PWA / apple-touch / maskable 三处按平台硬要求保留不透明底（圆角方块粉底 + 奶白实心心 / 满版方形）；浏览器标签页用简化版（粉底 + 实心奶白心，16–32px 下渐变与影子全是噪点）；启动图仍是「桃心 + 奶油底」。源在 `scripts/icon-source/*.svg`（**6 个变体**：`app-icon.svg` 桌面前景 / `app-icon-bg.svg` 桌面背景 / `app-icon-heart.svg` 启动图 / opaque / square / favicon），`node scripts/generate-icon-assets.mjs` 派生 **42 个产物**（41 个 PNG + favicon.svg：Android **自适应背景**各密度 + **自适应前景**各密度 + legacy 各密度 ×2、PWA icon-192/512 + maskable-512、apple-touch-icon、启动图全套 17 变体）；`node scripts/check-icon-assets.mjs` 做**像素级 + 形状 + 安全圆 + lock** 四层校验（背景层逐密度**必须满幅不透明且必须是粉底不是黑底**（minAlpha ≥ 250 + 平均色 R−B ≥ 25）+ 前景四角 alpha=0 + 字标居中 + 墨迹够亮 ≥200 + 连通块 ≥3 + 不透明占比/包围盒/边中点/轴上最暗像素 + 最远墨迹 ≤ 33dp + 源与产物的 sha256 lock）；反例已固化成用例进 CI（`scripts/test_icon_guards.mjs` **22 个反例** + `scripts/test_png_lib.mjs`）——判据是"把产物搞坏之后它真的会红吗"，不是"检查脚本全绿"。⚠️ 换图标必须同时 bump `public/sw.js` 的 `VERSION`，否则浏览器从 SW 缓存返回旧图 |
+| Service Worker | 版本 `v38`，缓存名 `todo-shell-v38`（真相在 `public/sw.js` 的 `VERSION` 常量，**换静态资源（图标/字体/样式）必须 bump 它**，否则浏览器从旧缓存返回旧文件） |
 | 缓存策略 | 原生环境（localhost https）**完全 bypass 不缓存**；浏览器端：导航 network-first 回退缓存、静态资源 cache-first、跨域（Supabase）全走网络 |
 | 离线能力 | 浏览器 PWA 可离线打开 app shell，但**数据仍需联网** |
 
@@ -616,8 +618,9 @@
 ② 把色板回归测试从「hex 字符串包含」升级为「全形态颜色解析 + 色相区间漂移网」，并纳入原生侧色值（登记制）。
 
 ⚠️ **原生侧未收口（需通道 B + 真机核对，本批刻意不动）**：`capacitor.config.json` 的原生开屏底色 `#ffe4e6`、
-spinner `#e11d48`、自适应图标底色 `#be123c` 仍是 Tailwind rose 系；且原生开屏底色可能被
+spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 `drawable/splash.png` 覆盖。这些值已登记进 `test_sakura_colors.mjs` 的 `NATIVE_ALLOWLIST`（可见但未改）。
+（曾列在本文的"自适应图标底色 `#be123c`"已作废：2026-12-04 删除自适应图标导致桌面图标被套上系统白圈，2026-12-05 恢复自适应图标；随后查明框架会先铺不透明黑 ⇒ **背景层改成满幅不透明粉底**（底色由 App 自己给），见 §5.16。）
 
 ### 5.19 反馈提示（Toast）的几何与材质（2026-09-18 实测修复）`F-19` ✅
 
@@ -655,6 +658,47 @@ spinner `#e11d48`、自适应图标底色 `#be123c` 仍是 Tailwind rose 系；�
 
 **边界说明**：网页端不做（浏览器一关没有常驻进程）；断线期间本端完成/删除待办 → 乐观更新后立即对账取消，不等回声；设备重启后由插件的 BOOT receiver 自动恢复调度。
 
+### 5.21 成就（骨架）`F-21` ⚠️
+
+**当前只有架子**：入口 + 占位视图。成就的条目、获取条件、进度、庆祝动效、双端同步都**尚未设计**，本节只描述已落地的事实，不描述玩法。
+
+| 项 | 规格 |
+|----|------|
+| 入口 | 图鉴弹层标题行并排的「成就」tab（与「收集图鉴」切换，见 F-09 视图切换）。**不在顶栏**——入口藏在图鉴弹层里，发现性依赖用户先点开图鉴，这是业主拍板的位置选择（2026-12-04） |
+| 视图内容 | 只有占位：标题「成就」+ 一句「成就系统正在准备中，敬请期待 ✨」+ 空态占位块（奖牌描边图标 + 「成就条目尚未上线」）。**没有任何成就条目、进度条、数值** |
+| 明确不做 | 不建数据库表、不订阅 Realtime、不读/写 localStorage、打开与切换过程不发起任何网络请求、不预留红点（成就暂无信号源） |
+| 模块边界 | `public/js/achievements.js` 只负责"成就视图里画什么"（`renderAchievementsView()`，幂等整块重绘）；**视图状态与切换逻辑留在 `sticker-book.js`** —— 切换与"关闭时是否标记贴纸已看"的口径耦合（成就视图下关闭不能清图鉴红点），放在同一个模块才不会把一条规则拆成两份真相。样式走独立的 `.achievement-*` 命名空间；面板级修饰类 `sticker-modal__panel--achievements` 负责把图鉴的「已集齐」徽章与金色完成态光晕挡在成就视图之外 |
+| 与图鉴的耦合点 | ① 成就视图下关闭弹层**不标记贴纸已看、不清红点**（否则用户没看图鉴、红点却被清掉）；② 每次打开默认「收集图鉴」，关闭时复位；③ 成就视图激活时图鉴元素（图例 / 提示 / 网格 / 进度 / 册 tab / 纪念卡重看入口 / 「已集齐」徽章）整块隐藏，切回后原样恢复 |
+| 测试 | `scripts/test_achievements.py`（已注册进 `scripts/run-web-e2e.mjs` 全量清单）：入口与激活态、默认视图、切换后占位内容与图鉴元素隐藏、切回不重绘 / 不重拉 / 不新增本地存储、三种关闭方式、窄屏（360×640）标题行不换行、红点语义（成就视图关闭不清、图鉴视图关闭才清）、无模块级报错 |
+| 已知边界 | 集齐态下「已集齐」徽章与金色光晕在成就视图里被挡掉，但该路径需要 12 张贴纸的铺垫，由 `test_blindbox.py` 覆盖集齐本身；成就视图激活期间若恰好集齐，纪念卡仍会弹出（仪式优先，不因当前视图被吞掉） |
+
+### 5.22 行为埋点与使用分析 `F-22`
+
+**已完成**：`events` 表 + 客户端唯一入口 + **25 个事件**（含 `ui_click`）+ admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本分组 / 零事件清单，表格按事件属性拆行）。本节只描述已落地的事实，操作级细节见 `docs/analytics-events.md`（含逐事件的手动触发清单）。
+
+| 项 | 规格 |
+|----|------|
+| 目标 | 回答"哪个功能最常用""两个人一天互动几次""谁在用哪个版本"——埋点是**为这些问题准备数据**，不是为了收集数据 |
+| 上报入口 | `public/js/track.js` 的 `track(name, props)` 是**全项目唯一**入口，别处不得直接写 `events` 表 |
+| 表 | `events`（表定义见 `supabase/migration-analytics-events.sql`，字段见 §6.1） |
+| 事件名规范 | 对象_动作，全小写蛇形（`app_opened` / `todo_created` / …）。**只加不改** —— 改名字 = 历史数据断层 |
+| props 白名单 | 只有 13 个固定键能落库（`from` / `via` / `count` / `dwell_ms` / `element_id` / `success` / `with_reminder` / `rarity` / `series` / `type` / `duration_ms` / `from_version` / `to_version`），白名单外的一律丢弃；值只收 string/number/boolean，字符串 > 64 字符或含换行丢弃 |
+| 绝对禁止 | props 里放待办正文、评论内容、图片 URL、用户名、邮箱、任何 token。**埋点比日志更危险**：日志只在本机，埋点会落库、会被查询、会长存 |
+| 上报时机 | fire-and-forget：`track()` **同步返回**，调用方不得 `await`（await 一个 undefined 只会误导后来人；且启动链上一次 await 就足以让首屏全废，见铁律八） |
+| 批量与兜底 | 内存队列满 20 条立即发；**首条**几乎立即发（50ms 窗口，冷启动验收要"5 秒内看到一条"），首批发成功后回到每 5 秒一批；页面转入后台（`visibilitychange=hidden`）立即发；发送失败落 `localStorage` 队列，**下次启动补发**（客户端生成的 UUID 主键 ⇒ 重发天然幂等：主键冲突视为"已写过"，逐行补投其余行。⚠️ 不能用 PostgREST 的 `upsert` —— 它走 `ON CONFLICT DO UPDATE`，需要 UPDATE 策略，而 `events` 刻意没有，会被 RLS 拒成 403） |
+| 平台字段 | `platform` 在**发送时**判定（`window.Capacitor.isNativePlatform()` 同步调用，绝不 `await` 插件代理）：入队那一刻可能早于 Capacitor 注入（冷启动首条），那时会把原生端误记成 `web` |
+| 本地队列分键 | 生产 `youai_track_queue` / 测试 `youai_track_queue@test` —— 共用一个键会把测试数据补发进生产库（铁律一的事故形状） |
+| 双环境 | 行内 `env` 列区分 `test` / `prod`；测试包连测试库，产线上报进生产库，两边表结构相同 |
+| 安全 | 见 §6.4：两人**互相看不到对方的行为数据**。读取渠道只有两条 —— `service_role`，以及 `app_metadata.role = 'admin'` 的**看板账号**（第三个账号，`migration-analytics-admin-role.sql`）。`app_metadata` 只有服务端能写，用户改不了，判定发生在数据库层 |
+| 25 个事件 | `app_opened`（冷启动进主界面，`from=cold_start`）/ `session_end`（转后台，`duration_ms`）/ `todo_created`（含离线补发 `from=offline_replay`）/ `todo_completed` / `todo_uncompleted`（`via`=card/toast/menu）/ `todo_edited` / `todo_deleted` / `todo_pinned` / `todo_unpinned` / `comment_added` / `comment_liked` / `reaction_added`（`type`=emoji，取消不记）/ `image_attached`（`count`=张数）/ `blindbox_opened`（`rarity`）/ `sticker_unlocked`（`series`）/ `reveal_card_viewed`（`rarity`）/ `memorial_card_viewed` / `reminder_set`（`scope`=both/self/partner）/ `reminder_fired` / `update_applied`（`from_version`/`to_version`）/ `ui_click`（`element_id`）/ **心里话漏斗四个**：`note_compose_opened`（打开写信面板）/ `note_draft_started`（本次打开后首次把输入框写成非空）/ `note_sent`（发送落库成功）/ `note_read`（对方打开阅读）。逐条触发步骤见 `docs/analytics-events.md` |
+| `ui_click` 口径 | 只在 7 个关键入口加 `data-track`，全局 capture 阶段捕获，`element_id` 用 `shared/testids.json` 的 key。**复选框刻意不挂**：完成动作已有 `todo_completed`/`todo_uncompleted`，再记一次点击只会让入口计数虚高。**不做像素热力图 / 坐标采集 / 录屏** |
+| 看板拆维度 | 表格按「事件 + 属性」拆行（`ui_click.element_id` / `todo_created.from` / `todo_uncompleted.via` / `reaction_added.type` / `reminder_set.scope` / `blindbox_opened.rarity` / `sticker_unlocked.series` / `reveal_card_viewed.rarity`），显示成「点击入口 · 加待办」。不拆数值型（`image_attached.count`）和版本组合（`update_applied`）—— 拆完只会碎成一堆没有信息量的行 |
+| 使用分析页 | `admin/` 顶部导航「使用分析」：①最近 7 天事件 Top 20（带上一周期环比）②按 `user_id` 分组的两人功能分布（核心诉求）③按 `app_version` 的事件量 ④零事件功能清单。数据窗口按 **`server_ts`** 分桶（客户端时钟可能漂） |
+| 明确不做 | 像素热力图、A/B 实验、用户画像、第三方 SDK、任何形式的行为回放；**也不为数据好看伪造事件** |
+| 测试 | `app-e2e/scripts/check-rls.mjs` 对 `events` 有两条断言（anon 写被拦 42501 / anon 读不到任何行）；`scripts/reset-test-db.mjs` 每次归零时一并清空事件（否则统计口径不可信） |
+| 已知边界 | ①看板必须用**看板账号**登录（`admin@todo.local`），普通账号打开分析页会被 RLS 过滤成 0 行并明确提示；②`reminder_fired` 只能采集**前台**通知（后台由系统弹，JS 拿不到）；③`session_end` 依赖页面进入 hidden，直接杀进程不会有这条；④`update_applied` 依赖 bundle 间 localStorage 隔离来判定"首次"；⑤web 测试环境的 `app_version` 恒为 `0.0.0`（真实版本由发布流程注入） |
+| 冷启动时延（实测，Android 模拟器） | 埋点链路本身：事件入队 → 落库 **约 1.3 秒**（含 50ms 早发窗口 + 网络往返）。但 `am start` → 落库合计 **5.0–6.9 秒**，因为 App 自身到 `appReady`（可交互）就要 **约 4.3–5 秒**（开屏 + auth + todos/profiles/stickers/comments 首屏并发拉取）。**「5 秒内」的口径在模拟器上未达标**；瓶颈在启动性能而非埋点。要知道精确的 `appReady` 占比，需要把事件触发点挪到更早（会改变 `app_opened` 的语义），属产品决策 |
+
 ---
 
 ## 6. 数据模型
@@ -670,6 +714,7 @@ spinner `#e11d48`、自适应图标底色 `#be123c` 仍是 Tailwind rose 系；�
 | `todo_comments` | 待办留言（平铺 + 回复，F-04） | ✅ |
 | `comment_likes` | 留言上的爱心（F-04） | ✅ |
 | `stickers` | 贴纸图鉴 | ✅ |
+| `events` | 行为埋点事件流（F-22 阶段 0；只增不删，无 Realtime） | ❌ |
 | `app_versions` | 热更新版本清单 | ❌ |
 | `app_native_versions` | 原生 APK 版本清单 | ❌ |
 
@@ -684,6 +729,13 @@ spinner `#e11d48`、自适应图标底色 `#be123c` 仍是 Tailwind rose 系；�
 > `rarity`（rare/epic/legendary）、`star_level SMALLINT NOT NULL DEFAULT 0`（升星：0=普通/1=闪卡/2=烫金，
 > 批次 4，迁移 `supabase/migration-sticker-star.sql`）、`unlocked_by` / `todo_id`（`ON DELETE SET NULL`，
 > 软删待办置空）/ `unlocked_at`。表定义见 `migration-blindbox-stickers.sql`。
+
+> `events`（埋点，F-22）字段：`id`（UUID 主键，**客户端生成** ⇒ 重发幂等）/
+> `user_id`（`REFERENCES auth.users(id)`，只能写自己）/ `session_id`（一次会话，冷启动即新）/
+> `name`（事件名）/ `props`（JSONB，白名单过滤后的属性）/ `app_version`（上报时的客户端版本）/
+> `platform`（android/web）/ `env`（test/prod）/ `client_ts`（客户端时间）/ `server_ts`（服务端时间，看板排序以它为准）。
+> 索引 `(name, server_ts)` / `(user_id, server_ts)` / `(app_version, server_ts)`。表定义见
+> `supabase/migration-analytics-events.sql`；17 个事件的口径与手动触发步骤见 `docs/analytics-events.md`。
 
 ### 6.2 `todos` 表字段
 
@@ -736,10 +788,17 @@ spinner `#e11d48`、自适应图标底色 `#be123c` 仍是 Tailwind rose 系；�
 ### 6.4 安全模型（RLS）
 
 | 角色 | `todos` / `reactions` / `stickers` / `daily_notes` | `profiles` |
-| 角色（留言板） | `todo_comments` / `comment_likes`：SELECT 对两人开放，**INSERT/UPDATE/DELETE 都收紧到 `author_id` / `user_id` = `auth.uid()`**（只能动自己的，由数据库硬保证，不靠 UI 自觉） | — |
 |------|---------------------------------------------------|-----------|
 | 未登录（anon） | 完全拒绝 | 完全拒绝 |
 | 已登录（authenticated） | 可读写**全部** | 可读全部，只能改自己 |
+| 角色（留言板） | `todo_comments` / `comment_likes`：SELECT 对两人开放，**INSERT/UPDATE/DELETE 都收紧到 `author_id` / `user_id` = `auth.uid()`**（只能动自己的，由数据库硬保证，不靠 UI 自觉） | — |
+| 角色（埋点） | `events`：**SELECT 只给 `service_role`** + **`app_metadata.role = 'admin'` 的看板账号**（不给 anon、也不给普通 authenticated —— 两人互相看不到对方的行为数据）；**INSERT 只给 `authenticated` 且必须 `user_id = auth.uid()`**；**不建 UPDATE / DELETE 策略**（事件一旦写入就是历史，客户端改不了也删不了） | — |
+
+> ⚠️ **`events` 是全库唯一的例外**：业务表"两人互相可见"是产品前提（共享清单），而**行为数据不是**——
+> 对方几点开 App、点了哪些功能，属于个人行为痕迹，不该被对方翻看。
+> 因此 `events` 的 SELECT **不能**图省事写成 `FOR SELECT TO authenticated USING (true)`（那等于把两人的行为数据互相公开）。
+> 这条由 `app-e2e/scripts/check-rls.mjs` 的两条断言机器判定（anon 写被拦 42501 / anon 读不到任何行），
+> 不靠"写的时候记得加 TO"。
 
 > **为什么已登录用户能读写所有人的数据？** 因为这是"双人共享清单"——两个账号必须能看到并操作同一份数据。安全性由"**只有 2 个固定账号能注册**"这一前提保证。这是一个明确的架构权衡：**牺牲数据隔离，换取零权限复杂度**。一旦开放注册，此模型必须推翻重做。
 > ⚠️ 该前提在**生产**项目由 `disable_signup=true` 保证（2026-09-16 实测确认）；**测试项目**是 `false`（它的数据是一次性的，可接受，但别把这个差异套到生产）。
@@ -817,11 +876,13 @@ spinner `#e11d48`、自适应图标底色 `#be123c` 仍是 Tailwind rose 系；�
 | `auth.js` / `login.js` | 认证与登录页 |
 | `messages.js` | 心里话（阅后即焚） |
 | `sticker-book.js` / `blindbox.js` | 贴纸图鉴 / 隐藏款盲盒 |
+| `achievements.js` | 成就（骨架，F-21）：只负责成就占位视图的渲染；视图切换状态与"关闭是否标记已看"的口径在 `sticker-book.js` |
 | `anniversary.js` | 纪念日 |
 | `reactions.js` | 爱心反应 |
 | `lightbox.js` / `image-utils.js` | 图片全屏预览 / 压缩上传 |
 | `confetti-effects.js` | 各类庆祝动效 |
 | `action-sheet.js` | 长按菜单 |
+| `track.js` | 行为埋点上报（F-22）：`track(name, props)` 是全项目唯一入口（fire-and-forget + 批量 + 白名单脱敏 + 按环境分键的本地兜底队列）。**只依赖 `supabase.js`**，不反向依赖 `app.js` / `env-switch.js`（防循环依赖） |
 | `notify.js` | 本地通知 |
 | `update.js` / `apk-update.js` | 热更新 / APK 更新 |
 | `theme.js` / `toast.js` / `utils.js` | 主题、轻提示、工具 |

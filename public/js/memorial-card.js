@@ -20,6 +20,7 @@ import confetti from './vendor/canvas-confetti.esm.min.js';
 import { isFxEnabled } from './theme.js';
 import { db } from './db.js';
 import { RARITY_META, getStickerIcon } from './blindbox.js';
+import { track } from './track.js';
 
 /** 解锁时间 → 「M月d日」；无效时间返回空串 */
 function formatDate(iso) {
@@ -103,6 +104,8 @@ export function showMemorialCard(book, opts = {}) {
   if (!modal || !book || !Array.isArray(book.stickers)) return;
   const unlocked = book.stickers.filter((s) => s.unlocked);
   if (!unlocked.length) return;
+  // 行为埋点：卡真的会展示才记（两个入口共用：集齐仪式 + 图鉴里主动重看）
+  track('memorial_card_viewed');
 
   const titleEl = document.getElementById('memorialCardTitle');
   if (titleEl) titleEl.textContent = book.title || `${unlocked.length} 张贴纸全部集齐`;

@@ -14,8 +14,11 @@ android {
         applicationId "com.love.todo"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 34
-        versionName "2.8.1"
+        // 2.8.5：桌面图标第五版 —— 不透明粉底 + 奶白手写字标「l♥ve」
+        //   （桌面图标是原生资源，热更改不了，必须重打壳）
+        // versionCode 必须严格递增，且基准含**已下线**版本 —— 2.8.5 的 code 38 已用掉 ⇒ 39
+        versionCode 39
+        versionName "2.8.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
