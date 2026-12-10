@@ -85,8 +85,8 @@
 **⚠️ 例外/边界：**
 - **门禁覆盖 ≠ 测试全覆盖**，这是有意的分层（2026-09-14 定型）：PR 门禁要「快而稳」（Node 回归 + admin
   Playwright E2E + workflow 静态检查——跑得慢拖住合并、跑得不稳让人无视红灯）；全量回归要「慢而全」——
-  10 个双账号 E2E（blindbox / offline / trash / undo_complete / pin / reminder / camera_image /
-  todo_comments / edit_todo / note_ceremony / env_switch）走 `e2e-web-full.yml`，**每晚 02:17（北京）**定时 + 手动。该工作流**不设 required check**
+  12 个双账号 E2E（blindbox / offline / trash / undo_complete / pin / reminder / camera_image /
+  todo_comments / edit_todo / note_ceremony / env_switch / achievements）走 `e2e-web-full.yml`，**每晚 02:17（北京）**定时 + 手动。该工作流**不设 required check**
   （不在 PR 上跑，设了会让 check 停在 "Expected" 卡死 PR）；夜里会跑，但**改动等待期内**要自己先跑一遍
 - **CI 绿灯 ≠ 交付物可用**——制品/发布结果单独回读验证（铁律三 `verify-release.mjs`）
 - 有硬限制无法验证的功能点：交付时明确列出 + 标注原因（如"无法模拟真机震动"、"无法测试 FCM 推送"）
@@ -214,8 +214,11 @@ E2E 默认降级通道 ⇒ 这类缺陷零覆盖；**模拟器与桌面都天然
 
   | 层 | 何时跑 | 耗时（实测） | 角色 |
   |---|---|---|---|
-  | `ci.yml`（3 job） | 每次 push / PR | 约 70 秒 | 必需门禁：Node 回归 + admin E2E + actionlint |
-  | `e2e-web-full.yml` | 每晚 02:17 + 手动 | 约 4–7 分钟 | 全量业务回归（10 个双账号 E2E）+ 三项 preflight |
+  | `ci.yml`（3 job） | 每次 push / PR | 约 1.5–2 分钟 | 必需门禁：Node 回归 + admin E2E + actionlint |
+  | `e2e-web-full.yml` | 每晚 02:17 + 手动 | 约 8–13 分钟 | 全量业务回归（12 个双账号 E2E）+ 三项 preflight |
+
+  > 耗时口径复核于 **2026-12-10**（近 40 次 run 实测：CI 中位 1.6 分钟、夜间中位 8.9 分钟）。
+  > 写死的数字会过期——判断"这套还准不准"时看 `docs/cicd-audit.md` 的实测章节，别拿本表当基准。
 
 - **设备侧（模拟器）不进 CI**（2026-09-17 删除 e2e-app.yml，#78）：四条理由与明确接受的代价见
   [docs/lessons/2026-09-17-device-ci-removal.md](docs/lessons/2026-09-17-device-ci-removal.md)。
@@ -444,7 +447,7 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
 - **Storage bucket**：`todo-attachments`（图片附件，公开读）/ `app_updates`（热更 zip + APK）
 - **CI/CD（5 个 workflow）**：`ci.yml`（Node 回归 + admin Playwright E2E + actionlint + 四个结构性检查）、
   `release-web.yml`（仅手动）、`release-apk.yml`（仅手动）、`e2e-web-full.yml`（每晚 02:17 北京，
-  10 个双账号 E2E）、`codeql.yml`（静态扫描）。两个写生产的工作流共用 `production` 审批门但**各有
+  12 个双账号 E2E）、`codeql.yml`（静态扫描）。两个写生产的工作流共用 `production` 审批门但**各有
   concurrency 组**（`release-web` / `release-apk`），写不同的表/对象，互不需串行。
   ⚠️ `schedule` cron **按 UTC 解释**（本项目 `17 18 * * *` = 北京 02:17，分钟位不要写 0——整点是调度器
   负载高峰），且定时任务只在**默认分支**运行
