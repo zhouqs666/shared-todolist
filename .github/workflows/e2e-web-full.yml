@@ -6,8 +6,9 @@ name: Web E2E Full (定时全量回归)
 # 分层触发的行业实践：
 #   - PR 门禁（ci.yml）要**快而稳**：跑得慢会拖住每一次合并，跑得不稳会让团队开始
 #     无视红灯。所以 required check 里只放 Node 回归 + admin Playwright + actionlint。
-#   - 全量回归（本工作流）可以**慢而全**：5 个双账号 Playwright E2E 覆盖回收站/
-#     删除撤销/完成撤销/离线补发/置顶章节/盲盒图鉴 —— 价值最高、但也最依赖时序，
+#   - 全量回归（本工作流）可以**慢而全**：12 个双账号 Playwright E2E 覆盖删除撤销/回收站/
+#     离线补发/置顶章节/盲盒图鉴/提醒/相机图片/留言板/编辑待办/心里话仪式/环境切换/成就
+#     —— 价值最高、但也最依赖时序，
 #     放夜里跑，红了不影响任何人当天的工作，第二天照诊断流程查即可。
 #   ⚠️ 因此本工作流**刻意不进 main 的 required checks**（也不该进）：
 #      它不在 PR 上运行，设成 required 只会让 check 永远停在 "Expected"（批次 B 的坑）。
@@ -54,8 +55,12 @@ on:
 
 # 最小权限（批次 D）：本工作流只读代码；测试库凭据走 Secrets，且刻意只给 URL 不给写权限。
 # 仓库默认已是 read，但**显式声明 > 依赖仓库默认值**（默认值能在 Settings 里被改掉）。
+# `issues: write` 只给「失败自动开 issue」这一步用（2026-12-10 加）：红灯必须有人接，
+# 而 12-07 之后仓库无提交、红灯挂着的实测说明「没人看的红灯等于没有红灯」。
+# 它写的是 issue，不是代码、不是测试库 —— 与上面的隔离边界不冲突。
 permissions:
   contents: read
+  issues: write
 
 # 并发组：仓库级组名，用来保护**共享的可变测试库** —— 凡是要写这个 Supabase 测试库的作业，
 # 都必须挂进同一个组（GitHub 的并发组是仓库范围的，不同工作流同名即互斥）。
@@ -91,13 +96,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Setup Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -180,7 +185,7 @@ jobs:
           INPUT_FAIL_ON_FLAKY: ${{ inputs.fail_on_flaky }}
         run: |
           set -euo pipefail
-          args=()
+          args=(--junitxml /tmp/web-e2e-junit.xml)
           if [ -n "${INPUT_FILES}" ]; then args+=(--files "${INPUT_FILES}"); fi
           if [ "${INPUT_KEEP_DATA}" = "true" ]; then args+=(--keep-data); fi
           if [ "${INPUT_FAIL_ON_FLAKY}" = "true" ]; then args+=(--fail-on-flaky); fi
@@ -192,22 +197,93 @@ jobs:
       - name: Upload failure screenshots
         # 失败时的第一动作是**看截图**（阶段 3 的方法论沉淀）：
         # 日志里的「元素找不到」永远只是表层现象。
+        # ⚠️ 崩溃路径（裸 wait_for_selector 抛 TimeoutError）现在也有截图了：
+        # e2e_common 挂了 sync_playwright 上下文管理器的钩子，异常传播时先截图再退出。
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-screenshots
           path: /tmp/*.png
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 30
+
+      - name: Upload JUnit XML
+        # 结构化报告：Run Summary 只在 Actions 页面里看得见、产物一周后就消失，
+        # 而「红灯必须归因」需要能长期留存、能被趋势分析消费的结果（docs/cicd-audit.md P1-5）。
+        # `if: always()` 而不是 `if: failure()`：全绿也要留报告，否则趋势断档。
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: web-e2e-junit
+          path: /tmp/web-e2e-junit.xml
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Upload server log
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: serve-test-log
           path: /tmp/serve-test.log
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 30
+
+      - name: 失败自动开 issue（红灯必须有人接）
+        # 为什么需要：12-07 之后仓库无提交、夜间红灯一直挂着没人处理 —— 长期红等于没有红灯。
+        # 这里把「红灯」变成「有编号的待办」：失败即开 issue，同一红灯后续再失败只追加评论，
+        # 不刷一堆新 issue。
+        # ⚠️ 它**不自动 quarantine**：自动跳过会把真 bug 藏起来。隔离是显式决定，
+        # 由人把用例加进 scripts/run-web-e2e.mjs 的 QUARANTINE（走 PR 评审）。
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          JUNIT_PATH: /tmp/web-e2e-junit.xml
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          # 从 JUnit XML 里挑出失败 / flaky / 归零失败的用例名。解析逻辑在独立脚本里：
+          # 内联 `node -e '...'` 的单引号会触发 shellcheck SC2016，而 workflow-lint 是
+          # required check —— 一条 info 级告警就能让 PR 合不进去；独立脚本还能被单测。
+          # 取不到就退化成「见 run 日志」，不能因此把这一步变成新的失败源。
+          cases=""
+          if [ -f "${JUNIT_PATH}" ]; then
+            cases="$(node scripts/junit-failures.mjs "${JUNIT_PATH}" || true)"
+          fi
+
+          body_file="$(mktemp)"
+          {
+            echo "夜间全量回归失败（触发方式：${EVENT_NAME}）。"
+            echo ""
+            echo "- run：${RUN_URL}"
+            echo "- JUnit XML：本 run 的 artifact \`web-e2e-junit\`（保留 30 天）"
+            echo "- 失败截图：本 run 的 artifact \`web-e2e-screenshots\`（崩溃路径也有截图）"
+            echo ""
+            echo "### 失败 / flaky 用例"
+            echo ""
+            if [ -n "${cases}" ]; then
+              echo "${cases}"
+            else
+              echo "（未取到用例清单：失败可能发生在预检或更早阶段，见 run 日志）"
+            fi
+            echo ""
+            echo "### 处置"
+            echo ""
+            echo "1. 先看失败截图，再按「截图 → 复现被测应用的原始请求 → 查环境契约」三步归因。"
+            echo "2. 确认是**用例问题**且短期修不掉 → 把它加进 \`scripts/run-web-e2e.mjs\` 的 \`QUARANTINE\`（走 PR），"
+            echo "   隔离后该用例记为 QUARANTINE、不计 PASS；**不要**靠重试或直接删断言掩盖。"
+            echo "3. 确认是**产品 bug** → 按铁律三走修复 + 发布流程。"
+          } > "${body_file}"
+
+          # 去重：已有同标题的 open issue 就追加评论，避免每晚刷一个新 issue
+          existing="$(gh issue list --state open --search 'in:title "夜间全量回归失败"' --json number --jq '.[0].number' || true)"
+          if [ -n "${existing}" ]; then
+            gh issue comment "${existing}" --body-file "${body_file}"
+            echo "✓ 已在 issue #${existing} 追加本次失败记录"
+          else
+            created="$(gh issue create --title "夜间全量回归失败（$(date -u +%Y-%m-%d)）" --body-file "${body_file}")"
+            echo "✓ 已开 issue：${created}"
+          fi
 
 # ---------------------------------------------------------------------------
 # 共享测试库：为什么两个工作流必须串行（2026-09-15 实测后落地）
