@@ -1,0 +1,72 @@
+{
+  "sources": {
+    "bg": {
+      "file": "scripts/icon-source/app-icon-bg.svg",
+      "sha256": "f92200626df4fe8287b3c8dac0c66b9c6e9df8b2f83ee5f4295f0971a2fa06d7"
+    },
+    "favicon": {
+      "file": "scripts/icon-source/app-icon-favicon.svg",
+      "sha256": "fe4e257b7d347839f623cbe7f6d6988bdb9081261a454a39ed2a04e87125c8bd"
+    },
+    "heart": {
+      "file": "scripts/icon-source/app-icon-heart.svg",
+      "sha256": "496c78fb1ebfc410bc9eac90056da44af093b6284ce4917810eb502fc627da23"
+    },
+    "opaque": {
+      "file": "scripts/icon-source/app-icon-opaque.svg",
+      "sha256": "bcc685c79f62fc151ef97c5c32ed917a2c3d7aa8a06992c5bcba19f91026bf80"
+    },
+    "square": {
+      "file": "scripts/icon-source/app-icon-square.svg",
+      "sha256": "af019f35815ee059e57f24da55e4916f8a376544c99d7cba63878954921d1ec7"
+    },
+    "word": {
+      "file": "scripts/icon-source/app-icon.svg",
+      "sha256": "d33dce085f5e9f086d8fee6cb2f32c5f3a5a113fd0e5003ceb8a818098ac5d77"
+    }
+  },
+  "products": {
+    "android/app/src/main/res/drawable-hdpi/splash.png": "87762ab9559ba120932744952738815d6b7e39b51985783a0edf7c03f643d2a9",
+    "android/app/src/main/res/drawable-land-hdpi/splash.png": "7809aae1b7db23550702da598d4649eb2519b69c5698397fcf8e161ea2a6330e",
+    "android/app/src/main/res/drawable-land-mdpi/splash.png": "702cd8b8265c57f8ece6ea3dca71e981b70c243aea6e7b44df7c6718a74036c9",
+    "android/app/src/main/res/drawable-land-xhdpi/splash.png": "ac4406894484b56e0d4d56a097166f791e5df31679682f490aa9e64d01cf1d17",
+    "android/app/src/main/res/drawable-land-xxhdpi/splash.png": "771f4431ee18cca4d3f099c3e8e62b405540ad1092ceb48cc04bb3216d050e78",
+    "android/app/src/main/res/drawable-land-xxxhdpi/splash.png": "dfbc8785333aa1ea5edfa2ca64be27c8154cdd01c55cd1d01798d3d5cae0e375",
+    "android/app/src/main/res/drawable-ldpi/splash.png": "39dc755efe29a32f19b6f2eb56cb937782a970ddff1a77c7025063e9440b19f1",
+    "android/app/src/main/res/drawable-mdpi/splash.png": "4147433d068231bb97a7da5490d9a35e66e9822b298a59f61bdbcf3ab18644c8",
+    "android/app/src/main/res/drawable-port-hdpi/splash.png": "a04d669e6fdeb9df0778ef8a3c52be18db05b08479e9da8387e85550a52e6646",
+    "android/app/src/main/res/drawable-port-mdpi/splash.png": "5b9ffabcbbee7f220af646823876c47a2eeecd7d7ab62702419d06931d508521",
+    "android/app/src/main/res/drawable-port-xhdpi/splash.png": "f186b05ac4c084b3dde3afe662a92e83c8e7db663377adfccd474838a0649f05",
+    "android/app/src/main/res/drawable-port-xxhdpi/splash.png": "c141b08f96358b516a8efe18194ae693403c35c2e773448cf2aa8322891154e3",
+    "android/app/src/main/res/drawable-port-xxxhdpi/splash.png": "75583e69202d538eb0b3fe8bc03f34e0bdb3a78415487c0714b3ee6c6756dd6d",
+    "android/app/src/main/res/drawable-xhdpi/splash.png": "f20833fd8a3493072eec4ab912012f9084e89af0db7dff0cf8fb881bffaf3b4d",
+    "android/app/src/main/res/drawable-xxhdpi/splash.png": "f6461aee3c7462a242788686b2f21ec658b6b2e9c95fbc194ce914511f327229",
+    "android/app/src/main/res/drawable-xxxhdpi/splash.png": "4d63f772126c331f23f1037f53a4dd8a1c7faeec891dc22a6a15ee68dedc952f",
+    "android/app/src/main/res/drawable/splash.png": "f20833fd8a3493072eec4ab912012f9084e89af0db7dff0cf8fb881bffaf3b4d",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_background.png": "3e154f87d62b6427c967942877f7b845765a3141a694b3d99fc7f05694c24f5c",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png": "cfb17bbf6bc74d64cc3bfa48a88e7af61ef57874c0c5e217cb46f369b0a46849",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png": "0d8ec73acb41327a97359c96573b5dae172701efb71f63673b333fa718442717",
+    "android/app/src/main/res/mipmap-hdpi/ic_launcher.png": "0d8ec73acb41327a97359c96573b5dae172701efb71f63673b333fa718442717",
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_background.png": "2c5916cf54f316c2e42bba2a78aa3163c91b3d56d2b4d604d6780b5bff4245fd",
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png": "eccfe9cdcad4c7cea14e066625402f173b3416c456220354d8c265553f7eb7e2",
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png": "55ced8cd97894df72b0ef53c9a784f5c25ee71808714386326fc32c8b367afde",
+    "android/app/src/main/res/mipmap-mdpi/ic_launcher.png": "55ced8cd97894df72b0ef53c9a784f5c25ee71808714386326fc32c8b367afde",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_background.png": "a4a3da48c4d1939f14bfcaaee30b789c00d04706bf13972e2175d7c2678bdbfa",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png": "5ebafd2df9c273436ba5e0a0a9356f63f3c12c732cd3587127505b97f96841e8",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png": "1c0e31f89637941c824f7e480a4843e58ca383a8fa0f713ce281d987488831e6",
+    "android/app/src/main/res/mipmap-xhdpi/ic_launcher.png": "1c0e31f89637941c824f7e480a4843e58ca383a8fa0f713ce281d987488831e6",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_background.png": "bcea7a04432f2139d3c07479d39994f8a448c20b9ead17168a96d4e61ca46709",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png": "868cac4791661b5f2e52283dbfa6e66521ffb852021d1060cd1ba6d3793a9515",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png": "f45b8bf07b5c5edae956689ab8ae667a2133637ec3276a6a826ad66b93f60f28",
+    "android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png": "f45b8bf07b5c5edae956689ab8ae667a2133637ec3276a6a826ad66b93f60f28",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png": "bd624726c036dfd64613972a761a1ef6aa9f4422662af716d132d3e3b83e7852",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png": "9f587977e44b7ed8658cc0a5e211f4eb25e7ab333466056008ffdda5ce2d9499",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png": "0879e55abe11551072024328ee648c3d5e5bd31efdbe120303aeaecd67424fe7",
+    "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": "0879e55abe11551072024328ee648c3d5e5bd31efdbe120303aeaecd67424fe7",
+    "public/favicon.svg": "fe4e257b7d347839f623cbe7f6d6988bdb9081261a454a39ed2a04e87125c8bd",
+    "public/icons/apple-touch-icon.png": "454558e0a378835a6b38bac2d4e012fe0de716c0b94eaca35aeab5abf3339c56",
+    "public/icons/icon-192.png": "6b94f63abe0890b5b66d71ad7ab80a29b935cec19cc6cb6d9cc7ef7328dbabe8",
+    "public/icons/icon-512.png": "bcb6d5f91928d64b92014b5f9c51cb73f73ce9c01261111b96e82005e4a51ea2",
+    "public/icons/icon-maskable-512.png": "86134e527b13f546b319d081178ad2a618dbeaab18027a8fe61aa4d301317786"
+  }
+}

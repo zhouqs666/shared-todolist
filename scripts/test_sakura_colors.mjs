@@ -85,15 +85,29 @@ const WARM_HUE_ALLOWLIST = [
  * 且**改了也要走通道 B（打 APK）才生效**，而原生开屏底色还可能被 drawable/splash.png
  * 盖住 —— 要改必须先真机核对。所以登记成「已知待办」而不是「已修」。
  * 扫描这些文件的价值在于：**下次换色板时它们会出现在报告里**，而不是继续隐形。
+ *
+ * 2026-12-04 换图标后：旧的 `res/values/ic_launcher_background.xml`（@color #be123c）
+ * 与 `res/drawable/ic_launcher_background.xml`（矢量同色）已删除。
+ * 2026-12-05 第五版：**自适应图标 = 不透明粉底（背景层位图 `ic_launcher_background.png`）
+ * + 奶白手写字标（前景层 `ic_launcher_foreground.png`）**——
+ * 背景层**不能透明**：Android 8.0 的 `AdaptiveIconDrawable.draw()` 会先 `drawColor(BLACK)`
+ * 把整块画布铺成不透明黑，再画背景层 ⇒ 背景层写"透明色"等于在黑底上画透明 ⇒ 黑底原样露出
+ * （见 docs/lessons/2026-12-04-android-icon-transparent-background.md）。
+ * 图标色板的新载体是 SVG 源（scripts/icon-source/），**六个变体**一并纳入扫描 ——
+ * 图标色同样是品牌资产，不该对退役色板隐形。
  */
 const NATIVE_TARGETS = [
   'capacitor.config.json',
   'android/app/src/main/res/values/styles.xml',
   'android/app/src/main/res/drawable/splash_background.xml',
-  'android/app/src/main/res/drawable/ic_launcher_background.xml',
-  'android/app/src/main/res/values/ic_launcher_background.xml',
+  'scripts/icon-source/app-icon.svg',
+  'scripts/icon-source/app-icon-bg.svg',
+  'scripts/icon-source/app-icon-heart.svg',
+  'scripts/icon-source/app-icon-opaque.svg',
+  'scripts/icon-source/app-icon-square.svg',
+  'scripts/icon-source/app-icon-favicon.svg',
 ];
-const NATIVE_ALLOWLIST = new Set(['#ffe4e6', '#e11d48', '#be123c']);
+const NATIVE_ALLOWLIST = new Set(['#ffe4e6', '#e11d48']);
 
 // ===== 颜色解析工具 =====
 

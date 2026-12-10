@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <!-- 图标源（不透明底 · 圆角方块）—— 用于 PWA 图标（icon-192 / icon-512，purpose=any）
+       为什么这一版还留底色：PWA 的"any"图标按平台习惯画成圆角方块；
+       而 maskable 图标、apple-touch-icon 另有各自的源（见其它文件）——
+       平台都会自己切形状或铺底色，透明角在那里会被填成黑或白。
+
+       ⚠️ 与桌面图标（app-icon.svg）**刻意不同**：第五版桌面要「**不透明粉底 + 奶白手写字标 l♥ve**」
+       （自适应背景层另有一个源 app-icon-bg.svg），而网页图标需要**小尺寸下的最高辨识度**——
+       粉底 + 奶白实心心（对比最强）。
+       两边共用的是**同一条心形路径**（由 check-icon-assets.mjs 机器判定）。 -->
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f497b8"/>
+      <stop offset="52%" stop-color="#d7658f"/>
+      <stop offset="100%" stop-color="#b0426a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="65%" stop-color="#ffffff" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blurGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4.5"/>
+    </filter>
+    <!-- 心形本体（四个源文件共用同一条路径） -->
+    <path id="heart" d="M54 86 C54 86, 21 64, 21 45 C21 30, 31 21, 43 21 C48.5 21, 52.5 25, 54 31 C55.5 25, 59.5 21, 65 21 C77 21, 87 30, 87 45 C87 64, 54 86, 54 86 Z"/>
+    <!-- 不透明奶白心体：左上最亮，右下转粉（深度线索） -->
+    <linearGradient id="body" x1="15%" y1="8%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="42%" stop-color="#fff2f8"/>
+      <stop offset="100%" stop-color="#f0a9cb"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="108" height="108" rx="24" fill="url(#bg)"/>
+  <circle cx="54" cy="50" r="36" fill="url(#glow)" filter="url(#blurGlow)"/>
+
+  <g transform="translate(54 54) scale(1.12) translate(-54 -54)">
+    <!-- 心体（与 app-icon-square.svg 里这块逐字相同，由 check-icon-assets.mjs 机器判定） -->
+    <g id="heartFill">
+      <use href="#heart" fill="url(#body)"/>
+    </g>
+  </g>
+</svg>

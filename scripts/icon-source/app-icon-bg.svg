@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <!-- 图标源（自适应「背景层」· 满幅不透明粉底）—— 2026-12-05 第五版
+
+       为什么单独一个源、为什么必须不透明：
+         Android 8.0 的 AdaptiveIconDrawable.draw() 会**先把整块画布 drawColor(Color.BLACK)
+         铺成不透明黑**，再画背景层与前景层。背景层写"透明色"= 在黑底上画透明色
+         = 什么都没画 ⇒ **黑底原样露出**，被遮罩裁成图标形状（真机实证：黑色圆盘）。
+         ⇒ 背景层**必须是不透明的**；"要透明底"这件事在自适应图标里做不到。
+
+       颜色 = 当前的粉（与心体 clay 渐变同一套），左上光源，与前景字标配套。
+       满幅（108×108 整幅铺满）⇒ 无论启动器裁成什么形状（圆 / 圆角方 / 水滴），
+       底色都铺满，不会露出框架那块黑。
+  -->
+  <defs>
+    <radialGradient id="bgClay" cx="30%" cy="22%" r="95%">
+      <stop offset="0%" stop-color="#ff9ec2"/>
+      <stop offset="46%" stop-color="#f4699a"/>
+      <stop offset="82%" stop-color="#dd4278"/>
+      <stop offset="100%" stop-color="#c03068"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="108" height="108" fill="url(#bgClay)"/>
+</svg>
