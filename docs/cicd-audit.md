@@ -4,9 +4,10 @@
 > 数据来源：GitHub Actions 运行记录与失败日志、`app_versions` / `app_native_versions` 表、git 历史、仓库设置 API、失败截图 artifact
 > 配套文档：`docs/cicd-map.md`（流程全图与文件对照）、`docs/release-runbook.md`（发版手册）
 
-> **进度（2026-12-10 15:30 更新）**：12 项里**已完成 4 项**——P0-2、P1-4、P1-5、P2-10；
-> 其余 8 项未动。已完成的改动**尚未提交**，在分支 `chore/cicd-hardening` 上。
-> ⚠️ 这意味着**夜间回归跑的仍是 main 上的旧代码**，本文件的改进尚未生效。
+> **进度（2026-12-10 16:10 更新）**：12 项里**已完成 4 项**（P0-2、P1-4 机制、P1-5、P2-10），
+> **部分完成 2 项**（P0-1 的 2a/2b、P1-6 的 critical 清零），其余未动。
+> ✅ 所有代码改动**已合并进 main**（PR #186 / #188 / #189 + 8 个依赖 PR），
+> 今晚 02:17 的夜间回归跑的就是这份代码。
 > 交接细节、复核命令、下一步顺序见文末 **[七、交接记录](#七交接记录任何工具从这里接手)**——
 > 不要只看本节的状态标记，状态是可以被声称的，复核命令才是证据。
 
@@ -107,7 +108,19 @@ JUnit 结构化报告 + 30 天留存 + 崩溃路径截图（P1-5）、文档实�
 
 **1. 换壳发布绕过 CD，审批门可自审、可绕过**
 
-**状态：⬜ 未开始**（当前最高优先级，见交接记录 7.3 的第 2 步）
+**状态：🟡 部分完成（2026-12-10）**——2a / 2b 已做，2c / 2d 未做
+
+> ✅ **2b 已完成**：`can_admins_bypass` 已改为 `false`（PUT 保留审批人与 `prevent_self_review=false`）。
+> 当前口径：这是**确认门**，不是审批门——单人项目不存在制衡，防的是手滑，不防判断失误。
+> ✅ **2a 已完成**：`release-apk.yml` 的 dry_run 预演跑通（run 48497182156，4m13s）——
+> keystore 可解码、凭据完整、`apksigner verify` 通过（`CN=LoveTodo, O=LoveTodo, L=Beijing, C=CN`，
+> 证书 SHA-256 `6817faae…5b02c2aa`）、三重守卫全过、包内 `shell-version == 2.8.6`。
+> ⚠️ **第一次预演失败**（run 48496921125）：`maven.aliyun.com` 返回 502，19 个依赖解析失败，
+> gradle 把整个仓库标记为 disabled。**重跑即成功** ⇒ 偶发，不是代码问题。
+> 但这是个真实风险：`android/build.gradle` 把阿里云镜像排在官方源前面，CI 跑在 GitHub runner 上
+> 本不需要它。下次动这个文件时，建议把 `google()` / `mavenCentral()` 提到阿里云之前。
+> ⬜ **2c 未做**：把"换壳只能走 CD"写进 `AGENTS.md` 铁律三——**改铁律前须问用户**。
+> ⬜ **2d 未做**：审批人补不上第二位，口径上已按"记录门"处理（见 2b 说明）。
 
 > ⚠️ 下面「动作①」有个坑：版本守卫在 `cap sync` / gradle **之前**就 exit，
 > 所以"跑一次预演验证 keystore"必须先升 versionCode 并合并，会**永久消耗一个号**。
@@ -182,7 +195,29 @@ JUnit 结构化报告 + 30 天留存 + 崩溃路径截图（P1-5）、文档实�
 
 **6. Dependabot 16 个 PR 积压两个月**
 
-**状态：⬜ 未开始**
+**状态：🟡 部分完成（2026-12-10）**——critical 清零，总量 49 → 28
+
+> **做了什么**：合并 8 个依赖 PR（#167 / #168 cross-spawn、#143 undici、#141 actions、
+> #144 serialize-javascript、#166 minimatch+rimraf、#187 glob+rimraf），
+> 另有一个自建 PR #189：`tar` 7.5.22 → 7.5.24（`@capacitor/cli` 的传递依赖，只改 lockfile 三行）。
+>
+> **结果**：critical **2 → 0**；high 30 → 18；medium 15 → 9；low 2 → 1；总计 **49 → 28**。
+>
+> **为什么没做完（三条硬约束，不是偷懒）**：
+> 1. **`tar` 还剩 18 条，升不上去**：部分 advisory 的 `first_patched_version` 是 `8.0.0`，
+>    而 `@capacitor/cli` 的约束是 `^7.5.3`。强加 `overrides` 升 8 会破坏 semver，
+>    且换壳流程刚验证可用，不值得为构建工具的告警去动它。**正确做法是等 `@capacitor/cli` 升级**。
+> 2. **PR #180 / #163 / #164 不能当 chore 合**：三个 group PR 都含 `@supabase/supabase-js`
+>    （2.117.2 → 2.120.0）。它是**运行时依赖**——经 esbuild 打包成
+>    `public/js/vendor/supabase-js.esm.js` 随热更包发给用户。合并只改 `package.json` 与 lockfile，
+>    **不会重新打包 vendor**，结果是「声明的版本与实际分发的文件不一致」。
+>    要升级必须走完整流程：改依赖 → 重新 esbuild 打包 vendor → 全量 E2E → 发版验证。
+> 3. **vite 5 条（#131 / #132）**：6.4 → 8.3 是 major，CI 已失败（构建不通过），需单独改 admin 代码。
+>    wdio 9→10（#129 / #172 / #169）同理，属独立工作。
+>
+> **下一步**：① 等 `@capacitor/cli` 升级自动消解 tar；② vite / wdio 的 major 单独开一轮；
+> ③ `@supabase/supabase-js` 按"运行时依赖"流程走，不要当 chore。
+> **复核**：`gh api repos/zhouqs666/shared-todolist/dependabot/alerts?state=open --jq 'length'`
 
 - 现状：全部为 Dependabot，最老 10-12；`dependabot.yml` **已配 5 个 group**（minor/patch 合组），但没有 auto-merge。
 - 主流：分组更新 + patch 级自动合并，每周例行清理。积压的代价是安全补丁进不来，且一次性升级时爆炸半径变大。
@@ -302,15 +337,15 @@ node scripts/dora-metrics.mjs --days 90
 > 本节写给**下一个接手的人或 AI**。上面各章是分析与历史数据，本节是**当前状态与下一步**。
 > 状态是可以被声称的，复核命令才是证据——每条都给了怎么验。
 
-### 7.1 工作区现状（2026-12-10 15:30）
+### 7.1 工作区现状（2026-12-10 16:10）
 
-- 分支：`chore/cicd-hardening`，基于 main `fd75a35`。
-- **改动未提交**。`git status --short` 应看到：
-  - 已修改：`.github/workflows/e2e-web-full.yml`、`AGENTS.md`、`scripts/e2e_common.py`、
-    `scripts/release-apk.mjs`、`scripts/release.mjs`、`scripts/run-web-e2e.mjs`、`scripts/test_reminder.py`
-  - 新增（未跟踪）：`docs/cicd-audit.md`（本文）、`docs/cicd-map.md`、`scripts/junit-failures.mjs`
-  - **与本任务无关**的未跟踪文件：`admin/scripts/reset-admin-password.mjs` —— 不要顺手提交。
+- **所有改动已合并进 main**，最新提交 `2923f05`（#187）。本次共 11 个 PR：
+  #186（CI/CD 改进）、#188（壳版本 2.8.6 / code 39）、#189（tar 7.5.24），
+  以及 #141 / #143 / #144 / #166 / #167 / #168 / #187（依赖升级）。
+- 工作区应只剩 1 个未跟踪文件：`admin/scripts/reset-admin-password.mjs`——
+  **与本任务无关，不要顺手提交**。
 - 测试服务器与 E2E 进程应已停止。复核：`pgrep -fl "serve-test|scripts/test_"` 应为空。
+- 若本文件显示为 modified，说明正在提交"状态更新"这次改动，属正常。
 
 ### 7.2 已完成项与复核方式
 
@@ -333,7 +368,7 @@ node scripts/run-web-e2e.mjs --junitxml /tmp/web-e2e-junit.xml
 
 ### 7.3 下一步执行顺序
 
-**第 0 步（阻塞项）：合并这批改动。**
+**第 0 步（阻塞项）：合并这批改动。** ✅ **已完成（2026-12-10，PR #186）**
 未合并 = 夜间跑的仍是 main 上的旧代码 = 本次所有改进不生效。
 
 ```bash
@@ -356,7 +391,7 @@ gh issue list --state open --search 'in:title "夜间全量回归失败"'
 
 通过标准：红灯时**确实自动开了 issue**；同一红灯只追加评论不刷屏；`test_reminder` 不再出现。
 
-**第 2 步：P0-1 —— 当前唯一没动的 P0，也是最高优先级。**
+**第 2 步：P0-1 —— 2a / 2b 已完成（2026-12-10），只剩 2c。**
 理由：2.8.1 事故正是本地直发换壳造成的，而审批门现在仍可自审、且 `can_admins_bypass=true`。
 
 - 2a. **先决条件（这条决定了成本，别跳过）**：`release-apk.mjs` 的版本守卫在 `cap sync` / gradle
@@ -389,7 +424,7 @@ gh issue list --state open --search 'in:title "夜间全量回归失败"'
 - 2c. 把"换壳只能走 CD"写进 `AGENTS.md` 铁律三。**改铁律前先问用户**——他明确反感大改。
 - 2d. 审批人补不上第二位，就把它降级为"记录门"，别对外称审批。
 
-**第 3 步：P1-6 Dependabot 清理**（低风险、可批量）
+**第 3 步：P1-6 Dependabot 清理** 🟡 **部分完成（critical 已清零）**，剩余与约束见 P1-6 条目
 16 个 PR 积压，最老 10-12。先按 group 分批合，再考虑 auto-merge。
 注意：随产品分发的运行时依赖（`@supabase/*` / `@capacitor/*` / `@capgo/*`）**不能**自动合。
 
