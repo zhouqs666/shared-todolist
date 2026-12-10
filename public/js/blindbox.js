@@ -18,6 +18,7 @@ import { db } from './db.js';
 import { getStickers, setStickers, addOrUpdateSticker } from './state.js';
 import { showToast } from './toast.js';
 import { STORY_META, STORY_ACCENT } from './sticker-series-story.js';
+import { track } from './track.js';
 
 // ===== 概率配置 =====
 const HIDDEN_RATE = 0.15; // 添加待办时开出隐藏款的总概率（15%）
@@ -553,6 +554,8 @@ export async function onRollRarity(todo, userId, opts = {}) {
 
     // 本端立即更新图鉴状态（Realtime 也会推回来，addOrUpdateSticker 幂等）
     addOrUpdateSticker(sticker);
+    // 行为埋点：真的解锁了一张新贴纸才记（撞序号跳过的、解锁失败的都不算）
+    track('sticker_unlocked', { series });
     // 撞过已占用的序号 = 本地状态本来就落后于数据库（冷启动/并发开奖）。
     // 只补这一张会让图鉴进度显示出偏小的数字（如 1/12 实际是 2/12），所以拉一次全量对齐。
     if (staleLocal) await syncStickersFromDb();

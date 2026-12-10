@@ -20,6 +20,7 @@ import confetti from './vendor/canvas-confetti.esm.min.js';
 import { isFxEnabled } from './theme.js';
 import { db } from './db.js';
 import { RARITY_META, getStickerIcon } from './blindbox.js';
+import { track } from './track.js';
 
 /** 解锁时间 → 「M月d日」；无效时间返回空串 */
 function formatDate(iso) {
@@ -103,6 +104,8 @@ export function showMemorialCard(book, opts = {}) {
   if (!modal || !book || !Array.isArray(book.stickers)) return;
   const unlocked = book.stickers.filter((s) => s.unlocked);
   if (!unlocked.length) return;
+  // 行为埋点：卡真的会展示才记（两个入口共用：集齐仪式 + 图鉴里主动重看）
+  track('memorial_card_viewed');
 
   const titleEl = document.getElementById('memorialCardTitle');
   if (titleEl) titleEl.textContent = book.title || `${unlocked.length} 张贴纸全部集齐`;
@@ -130,10 +133,13 @@ export function showMemorialCard(book, opts = {}) {
   if (opts.celebrate) fireCeremonyConfetti();
 }
 
-/** 关闭纪念卡（遮罩点击 / 关闭按钮 / ESC 共用） */
+/** 关闭纪念卡（遮罩点击 / 关闭按钮 / ESC 共用）
+ *  同时清掉 canvas-confetti 的全局画布：热更后纪念卡会重播，残留的全屏 canvas
+ *  可能压在复看卡上（2026-11-25 真机闪烁的同类合成层）。 */
 function hideMemorialCard() {
   const modal = document.getElementById('memorialCard');
   if (modal) modal.classList.add('hidden');
+  try { confetti.reset(); } catch (_e) { /* 降级环境忽略 */ }
 }
 
 /**

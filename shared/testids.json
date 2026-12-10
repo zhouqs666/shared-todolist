@@ -1,0 +1,64 @@
+{
+  "version": 2,
+  "note": "元素定位契约：web E2E 与 app E2E 都从这里取，禁止在测试代码里硬编码选择器。改这里必须同步改 public/ 的 DOM。",
+  "convention": {
+    "by_id": "用 DOM id。同时满足两层：浏览器/webview 用 #id；Android 原生上下文用 //*[@resource-id='id']。**能加 id 就不要加 testid**",
+    "by_testid": "用 data-testid。只在「同一元素会重复出现多次」（列表项、宫格项）时用，避免 id 冲突；APP 层需切 webview context 才能读到",
+    "by_role": "用无障碍角色，无需改 DOM",
+    "by_css": "结构性定位，仅用于稳定容器",
+    "placeholder": "{id} / {key} 表示按数据主键拼装",
+    "warning": "Android 原生上下文只能看到 resource-id（来自 DOM id），看不到 data-testid。这是选 id 还是 testid 的唯一判据"
+  },
+  "elements": {
+    "auth.form":        { "by": "by_id",     "value": "loginForm",  "status": "exists" },
+    "auth.username":    { "by": "by_id",     "value": "username",   "status": "exists" },
+    "auth.password":    { "by": "by_id",     "value": "password",   "status": "exists" },
+    "auth.submit":      { "by": "by_id",     "value": "submitBtn",  "status": "exists" },
+    "auth.error":       { "by": "by_id",     "value": "errorMsg",   "status": "exists" },
+
+    "shell.appReady":   { "by": "by_css",    "value": "body[data-app-ready='1']", "status": "exists", "note": "页面就绪信号，禁止用固定 sleep 替代" },
+    "shell.offlineBar": { "by": "by_id",     "value": "offlineBar", "status": "exists" },
+    "shell.avatar":     { "by": "by_id",     "value": "me",         "status": "exists" },
+
+    "todo.list":        { "by": "by_id",     "value": "todoList",   "status": "exists" },
+    "todo.item":        { "by": "by_id",     "value": "todo-{id}",  "status": "exists", "note": "2026-12-03 已落地：renderItem 里 li.id = `todo-${todo.id}`（app.js:2000 附近）。旧定位 //*[@text=...] 待迁移" },
+    "todo.itemText":    { "by": "by_css",    "value": ".todo__text","status": "exists" },
+    "todo.checkbox":    { "by": "by_role",   "value": "checkbox",   "status": "exists", "note": "已是 button[role=checkbox][aria-checked]，无需改 DOM" },
+    "todo.emptyState":  { "by": "by_css",    "value": ".todo-list__empty", "status": "exists" },
+
+    "add.fab":          { "by": "by_id",     "value": "fabBtn",     "status": "exists" },
+    "add.panel":        { "by": "by_id",     "value": "addPanel",   "status": "exists" },
+    "add.input":        { "by": "by_id",     "value": "todoInput",  "status": "exists" },
+    "add.submit":       { "by": "by_id",     "value": "addBtn",     "status": "exists" },
+    "add.attach":       { "by": "by_id",     "value": "attachBtn",  "status": "exists" },
+    "add.overlay":      { "by": "by_id",     "value": "addOverlay", "status": "exists" },
+
+    "toast.root":       { "by": "by_id",     "value": "toast",      "status": "exists" },
+    "toast.action":     { "by": "by_id",     "value": "toastAction","status": "to-add", "note": "撤销按钮，只活 5 秒，必须有稳定句柄" },
+    "toast.text":       { "by": "by_css",    "value": ".toast__text","status": "exists" },
+
+    "sheet.root":       { "by": "by_id",     "value": "actionSheet","status": "to-add", "note": "同一时刻只会有一个，用 id 安全" },
+    "sheet.overlay":    { "by": "by_id",     "value": "actionSheetOverlay", "status": "to-add" },
+    "sheet.item":       { "by": "by_testid", "value": "actionSheetItem",    "status": "to-add", "note": "一行多个，用 testid 避免 id 冲突；按 {text} 过滤" },
+
+    "reply.root":       { "by": "by_id",     "value": "replyPanel", "status": "to-add", "note": "留言/回复面板，需确认实际容器" },
+    "reply.input":      { "by": "by_id",     "value": "replyInput", "status": "to-add" },
+    "reply.send":       { "by": "by_id",     "value": "replySend",  "status": "to-add" },
+
+    "sticker.entry":    { "by": "by_id",     "value": "stickerEntry","status": "exists" },
+    "sticker.modal":    { "by": "by_id",     "value": "stickerModal","status": "exists" },
+    "sticker.grid":     { "by": "by_id",     "value": "stickerGrid", "status": "exists" },
+    "sticker.item":     { "by": "by_testid", "value": "stickerItem", "status": "to-add", "note": "宫格多项，用 testid；按 sticker_key 过滤" },
+    "sticker.progress": { "by": "by_id",     "value": "stickerProgress", "status": "exists" },
+
+    "reveal.root":      { "by": "by_testid", "value": "reveal-card", "status": "exists" },
+    "reveal.name":      { "by": "by_testid", "value": "reveal-card-name", "status": "exists" },
+    "reveal.meta":      { "by": "by_testid", "value": "reveal-card-meta", "status": "exists" },
+    "reveal.close":     { "by": "by_testid", "value": "reveal-card-close", "status": "exists" },
+    "reveal.plaque":    { "by": "by_testid", "value": "reveal-card-plaque", "status": "exists" },
+    "reveal.badge":     { "by": "by_testid", "value": "reveal-card-notify-badge", "status": "exists" },
+
+    "env.entry":        { "by": "by_testid", "value": "switch-env", "status": "exists" },
+    "env.confirm":      { "by": "by_testid", "value": "confirm-switch-env", "status": "exists" }
+  }
+}

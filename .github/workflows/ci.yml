@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -72,6 +72,15 @@ jobs:
         # 本脚本查两类：① 被调用但全项目未定义；② import 了目标模块没导出的名字
         # （删了 export 忘了删 import —— 那种错会让整页模块加载失败，更致命）。
         run: node scripts/check-undefined-refs.mjs
+
+      - name: Check icon assets consistency
+        # 第五例（2026-12-04 换图标）：图标源是 scripts/icon-source/*.svg，产物是三十几个
+        # PNG + favicon.svg，靠 `node scripts/generate-icon-assets.mjs` 手动连接 —— 人只会记得
+        # "改了 SVG"，不会记得"重跑脚本"。漏跑的后果不报错、不崩溃，只表现为"某个密度/某个
+        # 启动器上图标不对劲"：Android 按屏幕密度挑资源，于是同一台手机在不同 DPI 下显示两个图标。
+        # 这里把「源 ↔ 产物」的契约变成机器判定（纯静态、零依赖、秒级）：
+        # 含 lock 文件（源与产物的 sha256）、像素级 alpha 校验、形状断言。
+        run: node scripts/check-icon-assets.mjs
 
       - name: Install dependencies
         run: npm ci
@@ -113,6 +122,10 @@ jobs:
             scripts/test_reminder_logic.mjs \
             scripts/test_reminder_migration.mjs \
             scripts/test_update_count.mjs \
+            scripts/test_update_checksum.mjs \
+            scripts/test_release_guards.mjs \
+            scripts/test_png_lib.mjs \
+            scripts/test_icon_guards.mjs \
             scripts/test_timeline_grouping.mjs \
             scripts/test_sticker_key.mjs \
             scripts/test_reveal_card_data.mjs \
@@ -186,14 +199,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: admin/package-lock.json
 
       - name: Setup Java (Allure 报告依赖 JRE)
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -232,7 +245,7 @@ jobs:
 
       - name: Upload Allure report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: allure-report
           path: admin/allure-report
@@ -240,7 +253,7 @@ jobs:
 
       - name: Upload Playwright traces (on failure)
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-traces
           path: admin/test-results

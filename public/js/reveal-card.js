@@ -15,11 +15,15 @@
  */
 
 import { isFxEnabled } from './theme.js';
+import confetti from './vendor/canvas-confetti.esm.min.js';
 import {
   parseStickerKey, getStickerName, getStickerFlavor, getSeriesDef,
 } from './blindbox.js';
 import { REVEAL_SETS, REVEAL_TIERS, cardPct } from './reveal-card-data.js';
 import { avatarForUsername } from './avatars.js';
+// 行为埋点：图鉴复看（入口③）上报「这张卡被看过了」。
+// 依赖边界：track.js 只依赖 supabase.js，不反向依赖本组件 —— 不会形成循环依赖。
+import { track } from './track.js';
 
 // ===== 数据访问 =====
 
@@ -259,8 +263,9 @@ function initHolo() {
     + '  vec3 col = mix(u_colA, u_colB, 0.5+0.5*band);\n'
     + '  col = mix(col, col*(0.65+0.6*irid), 0.42);\n'
     + '  vec2 gp = uv*vec2(64.0,90.0);\n'
-    + '  float sp = hash(floor(gp) + floor(u_time*7.0)*0.371);\n'
-    + '  col += u_glint * step(0.9915, sp) * 0.9;\n'
+    + '  float sp = hash(floor(gp) + floor(u_time*1.4)*0.371);\n'
+    + '  float baseLum = dot(col, vec3(0.299,0.587,0.114));\n'
+    + '  col += u_glint * step(0.9915, sp) * 0.30 * (0.25 + 0.75*baseLum);\n'
     + '  vec2 g = vec2(0.5,0.42) + u_tilt*vec2(0.30,0.24);\n'
     + '  col += u_glint * smoothstep(0.55,0.0,distance(uv,g)) * 0.40;\n'
     + '  float edge = smoothstep(0.0,0.06,uv.x)*smoothstep(1.0,0.94,uv.x)*smoothstep(0.0,0.05,uv.y)*smoothstep(1.0,0.95,uv.y);\n'
@@ -290,7 +295,17 @@ function initHolo() {
   };
 }
 
-function sizeHolo() { if (GL) sizeCanvas(ui.holo); }
+function sizeHolo() {
+  if (!GL) return;
+  // 用布局尺寸（offsetWidth/Height），不用 getBoundingClientRect：后者是 3D 投影后的盒子，
+  // 倾斜一变纹理就被重新缩放采样。必须在遮罩可见后调用（display:none 时 offset 为 0）。
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = ui.holo.offsetWidth;
+  const h = ui.holo.offsetHeight;
+  if (!w || !h) return;
+  ui.holo.width = Math.max(1, Math.round(w * dpr));
+  ui.holo.height = Math.max(1, Math.round(h * dpr));
+}
 
 function renderHolo(tSec, tierKey) {
   const t = REVEAL_TIERS[tierKey];
@@ -300,7 +315,7 @@ function renderHolo(tSec, tierKey) {
   gl.viewport(0, 0, ui.holo.width, ui.holo.height);
   gl.uniform2f(GL.uRes, ui.holo.width, ui.holo.height);
   gl.uniform1f(GL.uTime, tSec);
-  gl.uniform2f(GL.uTilt, curTilt.x, curTilt.y);
+  gl.uniform2f(GL.uTilt, appliedTilt.x, appliedTilt.y);
   gl.uniform3f(GL.uColA, h.a[0], h.a[1], h.a[2]);
   gl.uniform3f(GL.uColB, h.b[0], h.b[1], h.b[2]);
   gl.uniform3f(GL.uGlint, h.g[0], h.g[1], h.g[2]);
@@ -317,6 +332,9 @@ function renderHoloStatic(tierKey) {
 
 const tgt = { x: 0, y: 0 };
 const curTilt = { x: 0, y: 0 };
+const appliedTilt = { x: 0, y: 0 };
+// 临时诊断（holo-diag.js）：整体关闭全息层做真机 A/B；默认开启
+let diagHoloOff = false;
 let gyroBase = null;
 let gyroOn = false;
 
@@ -354,8 +372,14 @@ function setupTiltSources() {
 }
 
 function applyTilt() {
-  ui.tiltWrap.style.transform = `rotateX(${-curTilt.y * 10}deg) rotateY(${curTilt.x * 12}deg)`;
-  ui.card3d.style.setProperty('--gx', `${50 + curTilt.x * 30}%`);
+  // 量化：变化小于 0.02（约 0.22°）不写 style —— 传感器噪声不配触发整棵 3D 子树重栅格。
+  // DOM 变换与 shader 的 u_tilt 共用 appliedTilt，永远一致（不再出现图案被拽回去）。
+  if (Math.abs(curTilt.x - appliedTilt.x) < 0.02
+    && Math.abs(curTilt.y - appliedTilt.y) < 0.02) return;
+  appliedTilt.x = curTilt.x;
+  appliedTilt.y = curTilt.y;
+  ui.tiltWrap.style.transform =
+    `rotateX(${-appliedTilt.y * 10}deg) rotateY(${appliedTilt.x * 12}deg)`;
 }
 
 // ===== 播放控制（分镜时间轴 + 队列） =====
@@ -403,6 +427,7 @@ function fillCard(spec) {
   overlay.classList.add(t.cls);
   if (spec.mode === 'notify') overlay.classList.add('mode-quiet', 'mode-notify');
   if (spec.mode === 'review') overlay.classList.add('mode-quiet');
+  overlay.classList.toggle('holo-off', diagHoloOff);
 
   ui.fTier.textContent = t.label;
   ui.fScene.innerHTML = spec.item.scene;
@@ -423,13 +448,19 @@ function fillCard(spec) {
   ui.fNotify.textContent = REVEAL_TIERS.notify.badge;
 }
 
+/** 全息层是否渲染：epic/legendary 默认开启（含复看）；临时诊断可整体关闭 */
+function holoActive() {
+  return !!(cur && !diagHoloOff
+    && REVEAL_TIERS[cur.tierKey] && REVEAL_TIERS[cur.tierKey].webgl);
+}
+
 function toIdle(instant) {
   phase = 'idle';
   ui.overlay.classList.remove('phase-suspense', 'phase-reveal', 'phase-hold');
   if (instant) ui.overlay.classList.add('no-anim');
   ui.overlay.classList.add('phase-idle');
   ui.btnClose.classList.remove('hidden');
-  if (!fxActive() || (cur && !REVEAL_TIERS[cur.tierKey].webgl)) renderHoloStatic(cur && cur.tierKey);
+  if (holoActive() && !fxActive()) renderHoloStatic(cur.tierKey);
 }
 
 async function playCeremony(spec) {
@@ -471,6 +502,60 @@ async function playCeremony(spec) {
   toIdle(false);
 }
 
+// ===== 背后书架：开卡期间移出合成树（2026-11-25 真机闪烁修复） =====
+// 完成态书架（12 格全解锁 + 金色 glow）是集齐后才出现的持久合成负载；与光柱叠加
+// 会把 Android 合成器推过 Tile 预算。开卡期间给 body 挂 rv-open 隐藏书架/纪念卡，
+// 关闭即恢复（遮罩本身 90–96% 不透明，视觉不可察）。光柱保留。
+let shelfHidden = false;
+let shelfScrollTop = 0;
+let prevShelfDisplay = '';
+let prevMemorialDisplay = '';
+
+function hideShelfForReveal() {
+  if (shelfHidden) return;
+  const modal = document.getElementById('stickerModal');
+  const memorial = document.getElementById('memorialCard');
+  const bookOpen = !!(modal && !modal.classList.contains('hidden'));
+  const memorialOpen = !!(memorial && !memorial.classList.contains('hidden'));
+  if (bookOpen) {
+    const panel = modal.querySelector('.sticker-modal__panel');
+    shelfScrollTop = panel ? panel.scrollTop : 0;
+    prevShelfDisplay = modal.style.display;
+    modal.style.display = 'none'; // 同时用行内样式，避免旧 CSS 缓存导致规则不生效
+  }
+  if (memorialOpen) {
+    prevMemorialDisplay = memorial.style.display;
+    memorial.style.display = 'none';
+  }
+  // rv-open 对**所有**开卡入口生效：除了书架/纪念卡，还负责把 Toast / 全屏彩带画布
+  // 这类会话级固定层移出合成（2026-11-26 真机 A/B/A：隐藏 Toast 层是闪屏根因）。
+  document.body.classList.add('rv-open');
+  shelfHidden = true;
+}
+
+function restoreShelfAfterReveal() {
+  if (!shelfHidden) return;
+  document.body.classList.remove('rv-open');
+  const modal = document.getElementById('stickerModal');
+  const memorial = document.getElementById('memorialCard');
+  const panel = modal && modal.querySelector('.sticker-modal__panel');
+  if (modal) modal.style.display = prevShelfDisplay;
+  if (memorial) memorial.style.display = prevMemorialDisplay;
+  if (panel) panel.scrollTop = shelfScrollTop;
+  prevShelfDisplay = '';
+  prevMemorialDisplay = '';
+  shelfHidden = false;
+}
+
+/** 清除 canvas-confetti 的全局画布：开卡前兜底，避免纪念卡重播的残留层压在卡上。
+ *  只删 body 直属、无 id 的 canvas（#rvHolo/#rvFx 在 #rvOverlay 内，不受影响）。 */
+function clearGlobalConfetti() {
+  try { confetti.reset(); } catch (_e) { /* 降级环境忽略 */ }
+  for (const c of document.querySelectorAll('body > canvas')) {
+    if (!c.id) c.remove();
+  }
+}
+
 /** 滚动锁释放：body.overflow 是单一状态，图鉴弹层（sticker-book）也在用它——
  *  复看卡叠在书架上时，卡关了锁不能放（否则背景可滚）。按「还有没有别的弹层开着」判定 */
 function releaseScrollLock() {
@@ -494,6 +579,7 @@ function finishPlay() {
     if (resolve) resolve({ played: true });
     draining = false;
     drainQueue(); // 下一张（若有）
+    if (!cur) restoreShelfAfterReveal(); // 队列空了才把书架放回来
   };
   if (fxActive()) {
     ui.card3d.classList.add('fly');
@@ -560,7 +646,7 @@ function loop(t) {
       if (now - lastTw > (tier.twinkleEvery || 0.6)) { lastTw = now; spawnTwinkle(r2, tier.palette); }
     }
     stepParts(dt);
-    if (phase === 'idle') renderHolo(now, cur.tierKey);
+    if (phase === 'idle' && holoActive()) renderHolo(now, cur.tierKey);
   } else {
     stepParts(0); // 清屏一次
   }
@@ -607,6 +693,7 @@ function failPlay({ spec, resolve }, err) {
   if (spec.fallback) { try { spec.fallback(); } catch (_e2) { /* 兜底再失败不阻塞 */ } }
   draining = false;
   drainQueue();
+  if (!cur) restoreShelfAfterReveal();
 }
 
 /**
@@ -622,12 +709,19 @@ function runPlay({ spec, resolve }) {
   leakOn = false;
   parts.length = 0;
   phase = 'closed';
+  // 每张卡从水平姿态开始：清掉上一张的倾斜/量化值，陀螺仪重新取基准
+  tgt.x = 0; tgt.y = 0; curTilt.x = 0; curTilt.y = 0;
+  appliedTilt.x = 0; appliedTilt.y = 0;
+  gyroBase = null;
+  ui.tiltWrap.style.transform = '';
   spec.resolve = resolve;
   fillCard(spec);
   fdpr = sizeCanvas(ui.fx);
-  sizeHolo();
+  clearGlobalConfetti();
+  hideShelfForReveal();
   document.body.style.overflow = 'hidden';
   ui.overlay.classList.remove('hidden');
+  sizeHolo(); // 遮罩可见后再量（offsetWidth/Height）；放前面会量成 1×1
   startLoop(); // rAF 主循环（tilt 缓动/粒子/holo）只在 overlay 打开期间工作
   if (!fxActive()) {
     toIdle(true); // 降级：静态精卡直达（信息全保留，D9）
@@ -639,7 +733,7 @@ function runPlay({ spec, resolve }) {
     phase = 'idle';
     ui.overlay.classList.add('phase-idle');
     ui.btnClose.classList.remove('hidden');
-    if (REVEAL_TIERS[spec.tierKey].webgl) renderHoloStatic(spec.tierKey);
+    if (holoActive()) renderHoloStatic(spec.tierKey);
   }
   if (spec.onClose) {
     const prevResolve = spec.resolve;
@@ -741,7 +835,37 @@ export function playReview(sticker, opts = {}) {
     fallback: opts.fallback,
   });
   if (!spec) return Promise.resolve({ played: false });
+  // 行为埋点：复看 = 用户在图鉴里主动回看一张已解锁的卡。
+  // 口径 = 「点了这张贴纸」（成功构造出卡片），不是「卡播完了」——
+  // 后者会漏掉中途关掉的情况，而那恰恰是值得知道的行为。
+  track('reveal_card_viewed', { rarity: sticker.rarity || '' });
   return enqueue(spec);
+}
+
+/** 临时诊断（holo-diag.js）：开/关全息层。默认开；关掉用于真机对比是否引入闪烁。 */
+export function setDiagHoloOff(off) {
+  diagHoloOff = !!off;
+  if (!ui) return;
+  ui.overlay.classList.toggle('holo-off', diagHoloOff);
+  if (!diagHoloOff && cur && REVEAL_TIERS[cur.tierKey] && REVEAL_TIERS[cur.tierKey].webgl) {
+    if (fxActive()) renderHolo(performance.now() / 1000, cur.tierKey);
+    else renderHoloStatic(cur.tierKey);
+  }
+}
+
+/** 临时诊断：当前全息层状态（backing store / 布局尺寸 / 是否被关） */
+export function getDiagHoloState() {
+  const h = ui && ui.holo;
+  const ov = ui && ui.overlay;
+  return {
+    off: diagHoloOff,
+    backing: h ? [h.width, h.height] : null,
+    css: h ? [h.offsetWidth, h.offsetHeight] : null,
+    display: h ? getComputedStyle(h).display : null,
+    offClass: ov ? ov.classList.contains('holo-off') : null,
+    tier: cur ? cur.tierKey : null,
+    mode: cur ? cur.mode : null,
+  };
 }
 
 /** 组件是否正在屏上（E2E / 弹层层叠判断用） */

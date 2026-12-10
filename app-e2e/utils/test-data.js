@@ -56,11 +56,35 @@ export function createTestClient() {
 }
 
 /**
+ * 网络瞬时错误重试（只针对 fetch 类故障，不吞业务错误/断言失败）。
+ * 依据：2026-12-03 本机到测试库的网络存在间歇性 ConnectTimeout
+ * （一天内复现 3 次，curl/node 都可能中招，重试即恢复）。
+ */
+const TRANSIENT_NET_ERR =
+  /fetch failed|ConnectTimeout|ECONNRESET|ECONNREFUSED|UND_ERR|AuthRetryableFetchError|socket hang up|terminated|other side closed/i;
+
+export async function withNetworkRetry(fn, tries = 8, delayMs = 5000) {
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      const msg = `${e?.message || ''} ${(e?.cause?.message || '')} ${(e?.code || '')}`;
+      if (!TRANSIENT_NET_ERR.test(msg) || i === tries - 1) throw e;
+      lastErr = e;
+      console.warn(`[test-data] 网络瞬时错误（第 ${i + 1}/${tries} 次尝试）：${msg.trim().slice(0, 120)}，${delayMs}ms 后重试`);
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+  throw lastErr;
+}
+
+/**
  * 获取测试账号的 user id
  */
 export async function getTestUserId(client, username) {
   const email = usernameToEmail(username);
-  const { data, error } = await client.auth.admin.listUsers();
+  const { data, error } = await withNetworkRetry(() => client.auth.admin.listUsers());
   if (error) throw error;
   const user = data.users.find((u) => u.email === email);
   if (!user) {
@@ -84,11 +108,9 @@ export async function seedTodo(client, { userId, text, completed = false }) {
     row.completed_by = userId;
     row.completed_at = new Date().toISOString();
   }
-  const { data, error } = await client
-    .from('todos')
-    .insert(row)
-    .select('id, text, completed')
-    .single();
+  const { data, error } = await withNetworkRetry(() =>
+    client.from('todos').insert(row).select('id, text, completed').single()
+  );
   if (error) throw error;
   return data;
 }
@@ -97,10 +119,9 @@ export async function seedTodo(client, { userId, text, completed = false }) {
  * 按 text 精确查待办
  */
 export async function findTodosByText(client, text) {
-  const { data, error } = await client
-    .from('todos')
-    .select('id, text, completed')
-    .eq('text', text);
+  const { data, error } = await withNetworkRetry(() =>
+    client.from('todos').select('id, text, completed').eq('text', text)
+  );
   if (error) throw error;
   return data;
 }
@@ -127,11 +148,9 @@ export async function waitForTodoCompleted(client, text, expected, timeout = 100
  * 清理所有 E2E-APP- 前缀的测试数据（只删带标记的，铁律一）
  */
 export async function cleanupE2EData(client) {
-  const { data, error } = await client
-    .from('todos')
-    .delete()
-    .like('text', `${E2E_PREFIX}%`)
-    .select('id');
+  const { data, error } = await withNetworkRetry(() =>
+    client.from('todos').delete().like('text', `${E2E_PREFIX}%`).select('id')
+  );
   if (error) throw error;
   return data ?? [];
 }

@@ -34,7 +34,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
@@ -235,7 +235,13 @@ async function main() {
   const assetsSupabasePath = resolve(ROOT, 'android', 'app', 'src', 'main', 'assets', 'public', 'js', 'supabase.js');
   if (existsSync(assetsSupabasePath)) {
     const assetsSupabase = readFileSync(assetsSupabasePath, 'utf8');
-    const embeddedUrl = assetsSupabase.match(/const SUPABASE_URL = '([^']*)'/)?.[1];
+    // ⚠️ 正则**必须带结尾分号**（`';`）——supabase.js 的文件头注释里写着这个正则字面量本身：
+    //   "改写目标（正则 `/const SUPABASE_URL = '[^']*';/` 的首个匹配必须是它），勿改格式"
+    //   少了分号就会匹配到**注释里那行**，取到的"URL"变成 `[^` ——
+    //   表现为「assets 未指向生产库」的假警报，把正式发布卡死（2026-12-04 实测：
+    //   这条门禁从 2026-10-06 双环境改造那次加注释起就一直是坏的 ⇒ 正式通道 B 半年没发过壳）。
+    //   其余三处（build-test-apk / release-test / serve-test）都带分号，这里保持一致。
+    const embeddedUrl = assetsSupabase.match(/const SUPABASE_URL = '([^']*)';/)?.[1];
     if (embeddedUrl !== SUPABASE_URL) {
       console.error('✗ android assets 的 supabase.js 未指向生产库（疑似测试构建残留），中止发布。');
       console.error(`   assets 内是：${embeddedUrl ?? '(未检出)'}`);
@@ -396,7 +402,59 @@ ${candidates.map((p) => '   - ' + p).join('\n')}
     console.warn(`      （${degraded}）⇒ DORA 的前置时间会缺这一行`);
   }
 
-  console.log('\n✅ 发布成功！');
+  // 10. 桌面留档：把**刚发布成功的那个** APK 拷到 ~/Desktop/有爱.apk
+  //     为什么必须有这一步（2026-12-05 实测）：脚本**原来不拷**，
+  //     而 runbook 却写着"本地跑时覆盖 ~/Desktop/有爱.apk" ⇒ 文档在说谎；
+  //     结果桌面上留着**上一个版本**的包（实测：发完 2.8.5，桌面还是 2.8.4），
+  //     而用户装的正是桌面上那个文件 ⇒ "发版成功"与"用户拿到新版"是两回事。
+  //     铁律三的口径：**桌面永远只有一个 有爱.apk，且它必须是最新的那个。**
+  //     ⇒ 拷完立刻比对 SHA-256：不一致就报错退出（宁可失败也不能留一个错文件）。
+  //     CI 上没有桌面目录 ⇒ 跳过（不报错）。
+  {
+    const desktopDir = join(homedir(), 'Desktop');
+    if (!existsSync(desktopDir)) {
+      console.log('  ⏭ 没有桌面目录（CI 环境）⇒ 跳过桌面留档');
+    } else {
+      const desktopApk = join(desktopDir, '有爱.apk');
+      copyFileSync(apkFile, desktopApk);
+      const copied = createHash('sha256').update(readFileSync(desktopApk)).digest('hex');
+      if (copied !== sha256) {
+        console.error(`✗ 桌面留档的 SHA-256 与刚发布的对不上（${copied.slice(0, 12)} ≠ ${sha256.slice(0, 12)}）`);
+        process.exit(1);
+      }
+      console.log(`  ✓ 桌面留档：${desktopApk}（SHA-256 与发布一致）`);
+    }
+  }
+
+  // 11.【铁律三】发布后回读校验（写成功 ≠ 客户端装得上）
+  //     为什么并进脚本尾部：CD 侧（release-apk.yml）一直把 verify-apk-release.mjs 当必经步骤，
+  //     而本地发版从不跑它 —— 2.8.1 那类"服务端全绿、用户装不上"的事故正是缺这一环。
+  //     现在两条路径共用同一段：发出去 → 回读校验 → 不过就非 0 退出。
+  //     ⚠️ 只读（SELECT + 下载 Storage 对象），不改任何数据。
+  //     `--expect-sha256` 传的是**刚上传的那份字节**的哈希：回读下载的内容必须与它是同一份，
+  //     否则「表里的 sha256」与「用户下到的字节」对不上时，apk-update.js 会拒绝安装，
+  //     用户侧表现是"下载完成毫无反应"。
+  let verifyFailed = false;
+  {
+    const { spawnSync } = await import('node:child_process');
+    const r = spawnSync(
+      process.execPath,
+      [join(ROOT, 'scripts', 'verify-apk-release.mjs'), VERSION, '--expect-sha256', sha256],
+      { cwd: ROOT, stdio: 'inherit' }
+    );
+    if (r.error || r.status !== 0) {
+      verifyFailed = true;
+      console.error('\n✗ 回读校验未通过：版本已写进线上，但客户端视角不可安装。');
+      console.error('  处置：SHA-256 / 体积不一致多为上传中断或对象损坏 → 重跑发布（upsert 覆盖同一路径）；');
+      console.error('        包内 meta 是旧版本 → 上传了旧文件，先确认 APK 来源再重跑；');
+      console.error(`        紧急止血：node scripts/rollback.mjs ${VERSION} --native（只停止推送，`);
+      console.error('        已装坏包的用户不会降级 ⇒ 正确处置是尽快发一个修好的更高版本）。');
+    }
+  }
+
+  if (verifyFailed) process.exit(1);
+
+  console.log('\n✅ 发布成功（已回读校验）！');
   console.log(`   版本：${VERSION}（code ${code}）`);
   if (notes) console.log(`   说明：${notes}`);
   console.log(`\n   App 下次冷启动时自动弹出更新面板：下载 → 校验 → 唤起系统安装器。`);
