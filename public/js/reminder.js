@@ -27,6 +27,7 @@ import {
   planReminderSync,
 } from './reminder-logic.js';
 import { showToast } from './toast.js';
+import { track } from './track.js';
 
 // ===== 通知渠道（与 notify.js 的同步提醒渠道分开，用户可在系统设置里分别管理）=====
 const CHANNEL_ID = 'todo-due';
@@ -84,6 +85,20 @@ export async function initReminder() {
   pluginInstance = getLocalNotifications();
   if (!pluginInstance) return; // 网页：全 no-op
   await ensureChannel();
+
+  // 行为埋点：通知真的弹出时记一条。
+  // ⚠️ 硬限制：`localNotificationReceived` 只在 App **前台**时回调；后台/进程被杀时
+  //    由系统直接弹，JS 拿不到 —— 那部分「提醒真的响了」统计不到（已在交付说明列明）。
+  // 不对插件返回的 handle 做 await（铁律八：插件代理是 thenable，只能 await 它的方法返回值；
+  // 这里连 handle 都不 await，只挂一个静默 catch 防 unhandled rejection）。
+  try {
+    const h = pluginInstance.addListener('localNotificationReceived', () => {
+      track('reminder_fired');
+    });
+    if (h && typeof h.catch === 'function') h.catch(() => {});
+  } catch (err) {
+    console.warn('[reminder] 绑定通知回调失败（不影响提醒本身）:', err && err.message);
+  }
 }
 
 /** 建通知渠道（安卓 O+ 必需；importance HIGH = 响铃 + 弹出） */

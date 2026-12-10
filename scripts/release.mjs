@@ -45,7 +45,7 @@ import {
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { assertNewerThanLatest } from './_lib-version-check.mjs';
 import { loadEnv, requireSupabaseEnv } from './_lib-env.mjs';
@@ -162,6 +162,10 @@ async function main() {
   const STAGE_DIR = join(TMP_DIR, 'stage');
   const GIT_SRC_DIR = join(TMP_DIR, 'git-src');
   const GIT_TAR_PATH = join(TMP_DIR, 'public-from-git.tar');
+
+  // 回读校验失败的标记：置位后跳过「发布成功」提示，并在 finally 清理完临时产物后以非 0 退出。
+  // 不用 process.exit() 直接退 —— 那会跳过 finally，.release-tmp/ 里会留下几十 MB 的 public/ 快照。
+  let verifyFailed = false;
 
   try {
     // 1. 准备暂存副本 + 注入版本号（不动仓库里的任何文件）
@@ -300,11 +304,31 @@ async function main() {
       console.warn(`      （${degraded}）⇒ DORA 的前置时间会缺这一行`);
     }
 
-    console.log('\n✅ 发布成功！');
-    console.log(`   版本：${VERSION}`);
-    if (notes) console.log(`   说明：${notes}`);
-    if (minApp) console.log(`   最低壳版本：${minApp}`);
-    console.log(`\n   App 下次冷启动时自动检查并下载；下载完成后再次启动生效。\n`);
+    // 5.【铁律三】发布后回读校验（写成功 ≠ 客户端拿得到）
+    //    为什么并进脚本尾部：CD 侧（release-web.yml）一直把 verify-release.mjs 当必经步骤，
+    //    而本地发版从不跑它 —— 59 次本地发版没有一条强制回读记录。回读靠记忆就等于没有。
+    //    现在两条路径共用同一段：发出去 → 回读校验 → 不过就非 0 退出。
+    //    ⚠️ 只读（SELECT + 下载 Storage 对象），不改任何数据。
+    {
+      const verifyArgs = [join(ROOT, 'scripts', 'verify-release.mjs'), VERSION];
+      if (effectiveMinApp) verifyArgs.push('--min-app', effectiveMinApp);
+      const r = spawnSync(process.execPath, verifyArgs, { cwd: ROOT, stdio: 'inherit' });
+      if (r.error || r.status !== 0) {
+        verifyFailed = true;
+        console.error('\n✗ 回读校验未通过：版本已写进线上，但客户端视角不可交付。');
+        console.error('  处置：先看上方校验输出定位是「写错了」还是「传坏了」；');
+        console.error(`        确认是坏包就立刻止血：node scripts/rollback.mjs ${VERSION}`);
+        console.error('        （只挡还没更新的设备；已更新的设备要发更高的修复版本）。');
+      }
+    }
+
+    if (!verifyFailed) {
+      console.log('\n✅ 发布成功（已回读校验）！');
+      console.log(`   版本：${VERSION}`);
+      if (notes) console.log(`   说明：${notes}`);
+      if (minApp) console.log(`   最低壳版本：${minApp}`);
+      console.log(`\n   App 下次冷启动时自动检查并下载；下载完成后再次启动生效。\n`);
+    }
 
   } finally {
     // 清理：临时 zip（成功时）、暂存副本、以及 --from-git 的中间产物（始终）
@@ -316,6 +340,9 @@ async function main() {
       if (existsSync(ZIP_PATH) && !dryRun) unlinkSync(ZIP_PATH);
     } catch { /* ignore */ }
   }
+
+  // 回读不过 → 非 0 退出（放在 finally 之后：临时产物先清干净，再让调用方/CI 看到失败）
+  if (verifyFailed) process.exit(1);
 }
 
 main().catch((err) => {

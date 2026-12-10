@@ -365,3 +365,111 @@ body {
     display: none;
   }
 }
+
+/* ===== 视图导航（待办 / 使用分析） ===== */
+.header-nav {
+  display: flex;
+  gap: 4px;
+  margin-left: 24px;
+  margin-right: auto;
+}
+
+.header-nav .btn.is-active {
+  background: rgba(51, 112, 255, 0.1);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+/* ===== 使用分析（行为埋点阶段 1） ===== */
+.analytics-meta {
+  color: var(--text-secondary);
+  font-size: 13px;
+  margin: 0 0 18px;
+}
+
+.analytics-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+  margin-bottom: 18px;
+}
+
+.analytics-section h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+
+.analytics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.analytics-table th,
+.analytics-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.analytics-table th {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.analytics-table tr:last-child td {
+  border-bottom: none;
+}
+
+.analytics-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-table .up {
+  color: var(--success);
+}
+
+.analytics-table .down {
+  color: var(--danger);
+}
+
+.analytics-label {
+  color: var(--text-secondary);
+  margin-left: 8px;
+  font-size: 12px;
+}
+
+.analytics-hint {
+  color: var(--text-secondary);
+  font-size: 13px;
+  padding: 6px 0;
+}
+
+.analytics-error {
+  background: #fdecec;
+  color: var(--danger);
+  border: 1px solid #f5c2c2;
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+.analytics-zero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.analytics-zero code {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
