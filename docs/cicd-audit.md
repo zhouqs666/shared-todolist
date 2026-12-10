@@ -4,9 +4,10 @@
 > 数据来源：GitHub Actions 运行记录与失败日志、`app_versions` / `app_native_versions` 表、git 历史、仓库设置 API、失败截图 artifact
 > 配套文档：`docs/cicd-map.md`（流程全图与文件对照）、`docs/release-runbook.md`（发版手册）
 
-> **进度（2026-12-10 16:10 更新）**：12 项里**已完成 4 项**（P0-2、P1-4 机制、P1-5、P2-10），
-> **部分完成 2 项**（P0-1 的 2a/2b、P1-6 的 critical 清零），其余未动。
-> ✅ 所有代码改动**已合并进 main**（PR #186 / #188 / #189 + 8 个依赖 PR），
+> **进度（2026-12-10 19:20 更新）**：12 项里**已完成 5 项**（P0-2、P1-4 机制、P1-5、P1-6、P2-10），
+> **部分完成 1 项**（P0-1 的 2a / 2b 已做，2c 待做），其余未动。
+> ✅ 所有改动已合并进 main（19 个 PR）；依赖漏洞 critical / low 清零（49 → 23），开放 PR 归零；
+> 热更 **3.10.2** 已发布（含 supabase-js 2.120，回读校验通过）。
 > 今晚 02:17 的夜间回归跑的就是这份代码。
 > 交接细节、复核命令、下一步顺序见文末 **[七、交接记录](#七交接记录任何工具从这里接手)**——
 > 不要只看本节的状态标记，状态是可以被声称的，复核命令才是证据。
@@ -195,28 +196,33 @@ JUnit 结构化报告 + 30 天留存 + 崩溃路径截图（P1-5）、文档实�
 
 **6. Dependabot 16 个 PR 积压两个月**
 
-**状态：🟡 部分完成（2026-12-10）**——critical 清零，总量 49 → 28
+**状态：🟢 基本完成（2026-12-10）**——critical / low 清零，总量 49 → 23，开放 PR 归零
 
-> **做了什么**：合并 8 个依赖 PR（#167 / #168 cross-spawn、#143 undici、#141 actions、
-> #144 serialize-javascript、#166 minimatch+rimraf、#187 glob+rimraf），
-> 另有一个自建 PR #189：`tar` 7.5.22 → 7.5.24（`@capacitor/cli` 的传递依赖，只改 lockfile 三行）。
+> **做了什么**：13 个 PR，按"能否验证"分四批。
+> 1. 直接合并 8 个：cross-spawn ×2、undici、actions、serialize-javascript、minimatch+rimraf、glob+rimraf
+> 2. 自建 #189：`tar` 7.5.22 → 7.5.24（`@capacitor/cli` 传递依赖，只改 lockfile 三行）
+> 3. 三个 group PR 拆开做：#163（app-e2e，devDep）、#164（admin，独立部署）直接合；
+>    #180 里的 supabase-js 走**运行时依赖流程**——#193 升级 + 重新 esbuild 打包 vendor，
+>    全量 E2E 12/12 通过后**已发版 3.10.2**（回读校验通过）；其余 pglite/playwright/sharp 由 #195 处理
+> 4. major 升级：#192（admin vite 6→8 + plugin-react 4→6，构建 + Admin E2E 6/6 通过）、
+>    #196（app-e2e wdio 9→10，真机 2/2 通过）
 >
-> **结果**：critical **2 → 0**；high 30 → 18；medium 15 → 9；low 2 → 1；总计 **49 → 28**。
+> **结果**：critical **2 → 0**；high 30 → 17；medium 15 → 6；low 2 → **0**；总计 **49 → 23**；开放 PR **16 → 0**。
 >
-> **为什么没做完（三条硬约束，不是偷懒）**：
-> 1. **`tar` 还剩 18 条，升不上去**：部分 advisory 的 `first_patched_version` 是 `8.0.0`，
->    而 `@capacitor/cli` 的约束是 `^7.5.3`。强加 `overrides` 升 8 会破坏 semver，
->    且换壳流程刚验证可用，不值得为构建工具的告警去动它。**正确做法是等 `@capacitor/cli` 升级**。
-> 2. **PR #180 / #163 / #164 不能当 chore 合**：三个 group PR 都含 `@supabase/supabase-js`
->    （2.117.2 → 2.120.0）。它是**运行时依赖**——经 esbuild 打包成
->    `public/js/vendor/supabase-js.esm.js` 随热更包发给用户。合并只改 `package.json` 与 lockfile，
->    **不会重新打包 vendor**，结果是「声明的版本与实际分发的文件不一致」。
->    要升级必须走完整流程：改依赖 → 重新 esbuild 打包 vendor → 全量 E2E → 发版验证。
-> 3. **vite 5 条（#131 / #132）**：6.4 → 8.3 是 major，CI 已失败（构建不通过），需单独改 admin 代码。
->    wdio 9→10（#129 / #172 / #169）同理，属独立工作。
+> **顺带发现并修复的真问题**：`app-e2e/tests/login.spec.js` 传的是 wdio 的 `browser`，
+> 而 Page 对象的方法属于 `CdpDriver` —— `browser.waitFor` 在 webdriverio **9 与 10 里都不存在**
+> （下载 v9.32.0 验证过）。这两个用例自 CDP 架构迁移后就跑不通，只是 09-17 从 CI 移除后没人跑过。
+> 已按 `todo.spec.js` 的写法统一为纯 CDP。
 >
-> **下一步**：① 等 `@capacitor/cli` 升级自动消解 tar；② vite / wdio 的 major 单独开一轮；
-> ③ `@supabase/supabase-js` 按"运行时依赖"流程走，不要当 chore。
+> **为什么还剩 23 条（两条硬约束，都是上游没提供兼容版本）**：
+> 1. **`tar` 17 条**：部分 advisory 的 `first_patched_version` 是 `8.0.0`，而 `@capacitor/cli`
+>    的约束是 `^7.5.3`。强升会破坏 semver，且换壳流程刚验证可用。**等 `@capacitor/cli` 升级**。
+> 2. **app-e2e 的 6 条**（minimatch / glob / css-what）：`mocha` 已是 12.0.3（最新）却仍锁
+>    `minimatch 10.2.6` / `glob 13.0.7`；`css-what` 受 `cheerio-select` / `css-select` 约束。
+>    只能 `overrides` 强升，会破坏刚验证通过的测试框架。
+>
+> **下一步**：① 等 `@capacitor/cli` 升级自动消解 tar；② mocha / cheerio 上游更新后重跑；
+> ③ 开 auto-merge 前先把运行时依赖排除规则写进 `dependabot.yml`（注释已有，但没落到配置）。
 > **复核**：`gh api repos/zhouqs666/shared-todolist/dependabot/alerts?state=open --jq 'length'`
 
 - 现状：全部为 Dependabot，最老 10-12；`dependabot.yml` **已配 5 个 group**（minor/patch 合组），但没有 auto-merge。
@@ -337,14 +343,16 @@ node scripts/dora-metrics.mjs --days 90
 > 本节写给**下一个接手的人或 AI**。上面各章是分析与历史数据，本节是**当前状态与下一步**。
 > 状态是可以被声称的，复核命令才是证据——每条都给了怎么验。
 
-### 7.1 工作区现状（2026-12-10 16:10）
+### 7.1 工作区现状（2026-12-10 19:20）
 
-- **所有改动已合并进 main**，最新提交 `2923f05`（#187）。本次共 11 个 PR：
-  #186（CI/CD 改进）、#188（壳版本 2.8.6 / code 39）、#189（tar 7.5.24），
-  以及 #141 / #143 / #144 / #166 / #167 / #168 / #187（依赖升级）。
+- **所有改动已合并进 main**，开放 PR 为 0。本次共 19 个 PR：
+  - CI/CD 与发布：#186（回读 + 自动开 issue + JUnit）、#188（壳版本 2.8.6 / code 39）、
+    #189（tar 7.5.24）、#191（本文档状态）、#192（admin vite 8）、#193（supabase-js + vendor，已发版 3.10.2）、
+    #195（pglite / playwright / sharp）、#196（wdio 10 + login.spec.js 修复）
+  - 依赖升级：#141 / #143 / #144 / #163 / #164 / #166 / #167 / #168 / #187 / #135
 - 工作区应只剩 1 个未跟踪文件：`admin/scripts/reset-admin-password.mjs`——
   **与本任务无关，不要顺手提交**。
-- 测试服务器与 E2E 进程应已停止。复核：`pgrep -fl "serve-test|scripts/test_"` 应为空。
+- 后台进程应已停止。复核：`pgrep -fl "serve-test|serve.mjs|qemu-system|appium"` 应为空。
 - 若本文件显示为 modified，说明正在提交"状态更新"这次改动，属正常。
 
 ### 7.2 已完成项与复核方式
@@ -424,7 +432,7 @@ gh issue list --state open --search 'in:title "夜间全量回归失败"'
 - 2c. 把"换壳只能走 CD"写进 `AGENTS.md` 铁律三。**改铁律前先问用户**——他明确反感大改。
 - 2d. 审批人补不上第二位，就把它降级为"记录门"，别对外称审批。
 
-**第 3 步：P1-6 Dependabot 清理** 🟡 **部分完成（critical 已清零）**，剩余与约束见 P1-6 条目
+**第 3 步：P1-6 Dependabot 清理** ✅ **基本完成（critical / low 清零，49 → 23，开放 PR 归零）**，剩余与约束见 P1-6 条目
 16 个 PR 积压，最老 10-12。先按 group 分批合，再考虑 auto-merge。
 注意：随产品分发的运行时依赖（`@supabase/*` / `@capacitor/*` / `@capgo/*`）**不能**自动合。
 
