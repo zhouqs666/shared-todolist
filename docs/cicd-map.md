@@ -36,7 +36,7 @@
 ③ required checks 全绿 → squash merge 进 main
       │  （分支保护：红灯合不进去，GH013 拒直推）
       ▼
-④ 每晚 02:17 定时全量回归（e2e-web-full.yml）
+④ 每晚 20:00 定时全量回归（e2e-web-full.yml）
       │  12 个双账号 .py 用例 + 3 项预检，慢而全，不卡合并
       ▼
 ⑤ 人工决定发版 → GitHub Actions 手动触发 CD
@@ -60,7 +60,7 @@
 |---|---|---|---|---|
 | ① | 分支与提交纪律 | 人工 | `AGENTS.md` 铁律五 | — |
 | ② | PR 门禁 | push / PR 到 main | `.github/workflows/ci.yml` | PR 页面的 checks、Actions run |
-| ③ | 夜间全量回归 | cron `17 18 * * *`（UTC） | `.github/workflows/e2e-web-full.yml` | Actions run + 失败截图 artifact |
+| ③ | 夜间全量回归 | cron `0 12 * * *`（UTC = 北京 20:00） | `.github/workflows/e2e-web-full.yml` | Actions run + 失败截图 artifact |
 | ④ | 测试隔离基建 | 被 ②③ 调用 | `scripts/serve-test.mjs`、`reset-test-db.mjs`、`check-test-*.mjs` | CI 日志的 preflight 段 |
 | ⑤ | 自动化打包 | `release-*.yml` 里调用 | `scripts/release.mjs`、`scripts/release-apk.mjs` | run 的 artifact、Run Summary |
 | ⑥ | 发布审批四道门 | `workflow_dispatch` | `.github/workflows/release-web.yml` / `release-apk.yml` | "Waiting for review" 卡点 |
@@ -119,7 +119,7 @@
   - `app-e2e/scripts/check-test-schema.mjs` —— schema 契约，缺列/缺表就打印修复 SQL
   - `app-e2e/scripts/check-rls.mjs` —— RLS 和函数权限真的生效（anon 视角探针）
 - 失败重试一次，但**重试通过记为 FLAKY 并打 warning**，不洗成绿灯；`--fail-on-flaky` 可以升级成零容忍。结果汇总成表写进 Run Summary。
-- cron 写的是 `17 18 * * *`，不是整点：GitHub 调度器在整点最堵，实测迟到过 2 小时 39 分。这条注释就写在文件里。
+- cron 写的是 `0 12 * * *`（UTC）= 北京 20:00。注意 GitHub 调度器不保证准点，实测延迟 1.3–20.9 小时。
 
 **为什么不进 PR 门禁**：12 个用例（实测 8–13 分钟），加上时序敏感，放 PR 上会拖慢合并、让人开始无视红灯。这是主动分层，理由和代价都写在 `docs/lessons/2026-09-17-device-ci-removal.md`。
 
