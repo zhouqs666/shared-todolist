@@ -198,7 +198,7 @@ jobs:
 
       - name: Upload JUnit XML
         # 结构化报告：Run Summary 只在 Actions 页面里看得见、产物一周后就消失，
-        # 而「红灯必须归因」需要能长期留存、能被趋势分析消费的结果（docs/cicd-audit.md P1-5）。
+        # 而「红灯必须归因」需要能长期留存、能被趋势分析消费的结果。
         # `if: always()` 而不是 `if: failure()`：全绿也要留报告，否则趋势断档。
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -72,3 +72,7 @@ backups/
 # Python 字节码缓存
 __pycache__/
 *.pyc
+
+# 过程性文档：仅本地留档，不进远端（2026-12-11）
+docs/cicd-audit.md
+docs/cicd-map.md
