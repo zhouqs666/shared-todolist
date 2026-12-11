@@ -47,7 +47,7 @@ const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin
  * 隔离名单（quarantine）：长期红、且已确认「短期内修不掉」的用例放这里。
  *
  * 行业做法是「连续失败自动 quarantine：打标签 + 跳过 + 开单」——不隔离，长期红会被无视，
- * 等于没有红灯（docs/cicd-audit.md P1-4）。但**跳过必须是显式、可评审的决定**：
+ * 等于没有红灯。但**跳过必须是显式、可评审的决定**：
  * 自动跳过会把真 bug 藏起来，所以这里由人改、由 PR 评审，不在 CI 里自动写入。
  *
  * 被隔离的用例：不跑、在汇总表与 JUnit 里显式记为 QUARANTINE（**绝不计为 PASS**），
@@ -332,7 +332,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 
 // ===== JUnit XML（结构化报告，机器可读）=====
 // 为什么需要它：Run Summary 只在 Actions 页面里看得见、产物一周后就消失；而「红灯必须归因」
-// 需要能长期留存、能被趋势分析消费的结构化结果（docs/cicd-audit.md P1-5）。
+// 需要能长期留存、能被趋势分析消费的结构化结果。
 // flaky 在这里**显式记为 `<failure type="flaky">`**：它不算通过，记成 pass 就等于把它洗绿了。
 function xmlEscape(s) {
   return String(s ?? '')
