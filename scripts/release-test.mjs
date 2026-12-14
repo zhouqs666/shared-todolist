@@ -141,7 +141,25 @@ async function main() {
   }
   console.log('  ✓ 热更新表就绪（service_role 写通道）');
 
-  // 2. 版本守卫：测试项目内版本号必须语义化大于历史最高（含已下线，同生产语义）
+  // 2. 幂等预检：这个号是不是已经发过？
+  //    2026-12-14 两次实发（3.5.3 / 3.10.4）都出现「✗ 版本号必须大于最高 X」而 X 正是本次的号，
+  //    但发布其实已经成功（行 + 对象 + checksum 全在）。原提示会把人引向"版本号太低"，
+  //    进而用更高号重发、浪费版本号。这里先查存在性，把语义纠正为"已发布过，别重发"。
+  const { data: existingRow } = await sb.from('app_versions')
+    .select('version, storage_path, enabled').eq('version', VERSION).maybeSingle();
+  if (existingRow) {
+    const { data: objList } = await sb.storage.from('app_updates').list('releases', { search: `${VERSION}.zip` });
+    const hasObj = Array.isArray(objList) && objList.some((o) => o.name === `${VERSION}.zip`);
+    console.error(`✗ 测试库已存在版本 ${VERSION}（enabled=${existingRow.enabled}，包对象${hasObj ? '在' : '缺失'}）。`);
+    console.error('  若上一次发布已成功（行为 enabled + 对象可下载 + checksum 一致），不要重发；');
+    console.error('  要改内容请用更高版本号（同号在客户端判定为「无更新」，覆盖不了设备）。');
+    if (!hasObj) {
+      console.error('  ⚠️ 对象缺失 = 客户端下载会失败且静默：先补发对象，或下线该行。');
+    }
+    process.exit(1);
+  }
+
+  // 3. 版本守卫：测试项目内版本号必须语义化大于历史最高（含已下线，同生产语义）
   await assertNewerThanLatest(sb, 'app_versions', 'version', VERSION,
     '  测试通道同理：版本号低，测试包判定无更新，永远收不到。');
 
