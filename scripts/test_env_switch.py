@@ -133,8 +133,22 @@ with sync_playwright() as p:
     badge_hidden = page.locator('[data-env-badge]').first
     check("生产环境角标隐藏", wait_until(
         page, lambda: page.locator('[data-env-badge]').first.is_hidden(), desc="角标隐藏"))
+    # 【2026-12-14 去 flaky】原先直接断言 len(blocked) > 0，隐含假设「切到生产后产品必然
+    # 自发向生产发请求」。这个假设不成立：本地无该 origin 的 session 时，supabase-js 的
+    # getSession 直接返回空、**不发网络探测**，于是拦截数可能是 0（全量跑批第一次就红了，
+    # 重试时因上一轮留下的状态才有请求 —— 典型的状态依赖，不是产品缺陷）。
+    # 改法：先给产品最多 6s 的自发请求时间；仍为 0 就**主动打一发生产 URL**。
+    # 断言对象回到它本来的语义 —— 「隔离闸真的能拦住出网」，且仍是 fail-closed：
+    # 主动探测都拦不住 = route 失效 = 红。
+    wait_until(page, lambda: len(blocked) > 0, timeout_ms=6000, desc="产品自发生产请求")
+    if not blocked:
+        page.evaluate(
+            "(h) => { fetch(`https://${h}.supabase.co/rest/v1/`).catch(() => {}); }",
+            PROD_HOST,
+        )
+        wait_until(page, lambda: len(blocked) > 0, timeout_ms=6000, desc="主动探测被拦截")
     check("对生产库的请求全部被拦截出网（铁律一）", len(blocked) > 0,
-          f"拦截 {len(blocked)} 条（0 条说明流程没走到网络层，隔离未被真正考验）")
+          f"拦截 {len(blocked)} 条（0 条 = 隔离闸未生效，连主动探测都放行了）")
     for u in blocked[:5]:
         print(f"      拦截: {u[:90]}")
 

@@ -151,6 +151,12 @@ function monthDayText(iso) {
   return p ? `${p.month}月${p.day}日` : '';
 }
 
+/** ISO → 「12月11日 01:47」（卡片上的解锁时刻：日期 + 时间，不带分隔符，省宽度） */
+function momentStamp(iso) {
+  const p = shanghaiParts(iso);
+  return p ? `${p.month}月${p.day}日 ${pad2(p.hour)}:${pad2(p.minute)}` : '';
+}
+
 /** ISO → 「12月11日 · 01:47」 */
 function dateTimeText(iso) {
   const p = shanghaiParts(iso);
@@ -874,16 +880,22 @@ function openTitleSheet(item) {
   sheet.setAttribute('role', 'dialog');
   sheet.setAttribute('aria-label', '成就称号');
 
+  // 一张白卡：名称 + 日期 + 佩戴行。**必须共用一个卡容器**——
+  // 直接挂在 .action-sheet 下会变成三块独立白底（日期是裸文字落在遮罩上），
+  // 2026-12-14 真机截图即此形态（.action-sheet__preview 只有上圆角、account-menu 自带白底）。
+  const card = document.createElement('div');
+  card.className = 'achievement-title-sheet__card';
+
   const preview = document.createElement('div');
   preview.className = 'action-sheet__preview achievement-title-sheet__name';
   preview.textContent = title;
-  sheet.appendChild(preview);
+  card.appendChild(preview);
 
   const meta = document.createElement('p');
   meta.className = 'achievement-title-sheet__meta';
-  const dateText = item.at ? `${monthDayText(item.at)}` : '';
+  const dateText = item.at ? momentStamp(item.at) : '';
   meta.textContent = dateText ? `${dateText} 解锁 · 可作称号佩戴` : '可作称号佩戴';
-  sheet.appendChild(meta);
+  card.appendChild(meta);
 
   const list = document.createElement('div');
   list.className = 'account-menu';
@@ -899,7 +911,8 @@ function openTitleSheet(item) {
     equipTitle(title);
   });
   list.appendChild(equipBtn);
-  sheet.appendChild(list);
+  card.appendChild(list);
+  sheet.appendChild(card);
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
@@ -1055,44 +1068,51 @@ function buildBloom(flower) {
   return box;
 }
 
-/** 5 个阶段的花（静态 SVG，无动画；颜色取 rose / gold primitive） */
+/** 5 个阶段的花（静态 SVG，无动画；颜色取 rose / gold primitive）
+ *  2026-12-14：整组重画 —— 原版内容只占 64px 画布底部一条，种子像两粒金点，
+ *  在一张 80px 的卡里视觉重量接近零。现在土堆占满宽度、种子/芽/叶/花按阶段长起来。 */
 function flowerSvg(stage) {
   const s = Math.max(0, Math.min(FLOWER_STAGES.length - 1, Number(stage) || 0));
-  const stemH = [0, 13, 21, 29, 33][s];
+  const stemH = [0, 12, 20, 28, 32][s];
   const headY = 57 - stemH;
   const base = [];
   const head = [];
-  // 土（一直都在）
-  base.push('<ellipse cx="32" cy="57" rx="21" ry="4.8" fill="#f7e4ec" stroke="none"/>');
+  // 土：椭圆底 + 土丘（一直都在，横跨画布）
+  base.push('<ellipse cx="32" cy="57.5" rx="25" ry="6" fill="#f6e3eb" stroke="none"/>');
+  base.push('<path d="M7 57.5C12 48 21 44 32 44s20 4 25 13.5" fill="#fbeada" stroke="none"/>');
   if (s === 0) {
-    // 种子：一小堆土 + 一枚种子（还没发芽，就是一切开始的样子）
-    base.push('<path d="M16 56c4-7 9-9.5 16-9.5S44 49 48 56" fill="#fbeada" stroke="none"/>');
-    base.push('<ellipse cx="32" cy="51.5" rx="6.4" ry="5.2" fill="#e6c39f" stroke="#cfa87f" stroke-width="1.1"/>');
-    base.push('<path d="M29.6 49.4c1.4 1.2 2.3 2.3 2.6 3.9" stroke="#b98e63" stroke-width="1.1" fill="none" stroke-linecap="round"/>');
-    base.push('<circle cx="35.2" cy="49.2" r="0.9" fill="#f7e3cd" stroke="none"/>');
+    // 种子：两粒落在土面上（一大一小），还没发芽 —— 一切开始的样子
+    base.push('<ellipse cx="27" cy="50" rx="9" ry="6.8" fill="#e8c8a5" stroke="#c9a077" stroke-width="1.2"/>');
+    base.push('<path d="M23.6 47.4c1.8 1.4 2.9 2.9 3.3 4.9" stroke="#b98e63" stroke-width="1.2" fill="none" stroke-linecap="round"/>');
+    base.push('<circle cx="23.4" cy="47.6" r="1.1" fill="#fbeeda" stroke="none"/>');
+    base.push('<ellipse cx="41" cy="53" rx="5.2" ry="4.2" fill="#f0d7b8" stroke="#cfa87f" stroke-width="1"/>');
+    base.push('<circle cx="33.5" cy="55.6" r=".9" fill="#dfc0a0" stroke="none"/>');
+    base.push('<circle cx="19" cy="55.8" r=".8" fill="#dfc0a0" stroke="none"/>');
   }
   if (s >= 1) {
-    base.push(`<path d="M32 57.4V${headY}" stroke="#8fbf8a" stroke-width="2.4" stroke-linecap="round"/>`);
-    base.push('<path d="M32 50.5c-6.2-.6-9.4-3.4-10.4-7.6 5.4-.2 8.8 2.6 10.4 7.6z" fill="#bcdcb2" stroke="none"/>');
+    base.push(`<path d="M32 57V${headY}" stroke="#8fbf8a" stroke-width="2.6" stroke-linecap="round"/>`);
+    // 左叶：位置随茎高上移，永远不会飘出画布
+    base.push(`<path d="M32 ${57 - Math.min(8, stemH * 0.55)}c-7-.8-10.6-3.8-11.8-8.4 6-.3 10 2.8 11.8 8.4z" fill="#bcdcb2" stroke="none"/>`);
   }
   if (s >= 2) {
-    base.push('<path d="M32 44.5c6.2-.6 9.4-3.4 10.4-7.6-5.4-.2-8.8 2.6-10.4 7.6z" fill="#d3e9c8" stroke="none"/>');
+    // 右叶（比左叶高一点，长成对的叶子）
+    base.push(`<path d="M32 ${57 - Math.min(14, stemH * 0.78)}c7-.8 10.6-3.8 11.8-8.4-6-.3-10 2.8-11.8 8.4z" fill="#d3e9c8" stroke="none"/>`);
   }
   if (s >= 3) {
     // 花头：5 枚花瓣（盛放更大、颜色更深一档）
-    const r = s >= 4 ? 7.4 : 6.1;
-    const ry = s >= 4 ? 5 : 4.2;
+    const r = s >= 4 ? 8.2 : 6.8;
+    const ry = s >= 4 ? 5.6 : 4.6;
     const fill = s >= 4 ? '#f8bcd2' : '#fbd9e6';
     for (let i = 0; i < 5; i++) {
       head.push(`<ellipse cx="0" cy="${-r}" rx="${ry * 0.74}" ry="${ry}" transform="rotate(${i * 72})"`
         + ` fill="${fill}" stroke="#f0b6cd" stroke-width="0.9"/>`);
     }
-    head.push(`<circle cx="0" cy="0" r="${s >= 4 ? 3.3 : 2.7}" fill="#f4b73f" stroke="none"/>`);
+    head.push(`<circle cx="0" cy="0" r="${s >= 4 ? 3.6 : 3}" fill="#f4b73f" stroke="none"/>`);
   }
   const sparkle = s >= 4
     // 盛放：两点花粉（固定坐标，不闪烁）
-    ? '<circle cx="17" cy="23" r="1.5" fill="#fcd34d" stroke="none"/>'
-      + '<circle cx="47.5" cy="19.5" r="1.2" fill="#fcd34d" stroke="none"/>'
+    ? '<circle cx="15.5" cy="16" r="1.6" fill="#fcd34d" stroke="none"/>'
+      + '<circle cx="48.5" cy="13.5" r="1.3" fill="#fcd34d" stroke="none"/>'
     : '';
   return '<svg viewBox="0 0 64 64" width="64" height="64" fill="none" aria-hidden="true">'
     + base.join('')
@@ -1175,7 +1195,7 @@ function buildCard(item, opts = {}) {
   card.dataset.key = item.key;
   card.dataset.stage = String(item.stage);
 
-  card.appendChild(iconBox(item.key, !locked && item.fullStar));
+  card.appendChild(iconBox(item.key, !locked && item.fullStar, locked));
 
   const body = document.createElement('div');
   body.className = 'achievement-card__body';
@@ -1201,7 +1221,7 @@ function buildCard(item, opts = {}) {
       right.className = 'achievement-card__right';
       const date = document.createElement('span');
       date.className = 'achievement-card__date';
-      date.textContent = monthDayText(item.at);
+      date.textContent = momentStamp(item.at);
       right.appendChild(date);
       if (item.triggeredBy) {
         const face = document.createElement('img');
@@ -1246,10 +1266,11 @@ function buildCard(item, opts = {}) {
   return card;
 }
 
-function iconBox(key, gold) {
+function iconBox(key, gold, locked = false) {
   const box = document.createElement('span');
   box.className = 'achievement-card__icon' + (gold ? ' achievement-card__icon--gold' : '');
-  box.innerHTML = iconSvg(key);
+  // 灰态压扁成一行（≈56px）：方块 28px + 图标 16px，与已解锁的 40/21 区分开
+  box.innerHTML = locked ? iconSvg(key, 16) : iconSvg(key);
   return box;
 }
 

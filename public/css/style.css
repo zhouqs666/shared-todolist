@@ -4157,13 +4157,43 @@ body.cherish-stage-on .topbar {
 }
 .achievement-rewards__more { color: var(--stone-500); }
 
-/* --- 称号 sheet 的日期行（弹层本体复用 .action-sheet / .account-menu）--- */
+/* --- 称号 sheet：一张白卡（名称 / 日期 / 佩戴行），取消按钮独立 ---
+   2026-12-14 真机截图：原先各件直挂 .action-sheet 下 —— preview 只有上圆角、
+   日期是裸文字落在遮罩上、account-menu 自带白底 ⇒ 看起来是三块白膏药。 */
+.achievement-title-sheet__card {
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--color-surface);
+  box-shadow: 0 -4px 24px rgba(184, 90, 124, 0.08);
+}
+.achievement-title-sheet__card .action-sheet__preview {
+  padding: 20px 18px 2px;
+  border-radius: 0;
+  box-shadow: none;
+  font-family: var(--font-cn);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--stone-900);
+  -webkit-line-clamp: 1;
+}
 .achievement-title-sheet__meta {
-  margin: 0 0 10px;
-  padding: 0 2px;
+  margin: 0;
+  padding: 6px 18px 16px;
   font-size: 12px;
   color: var(--stone-500);
   text-align: center;
+}
+.achievement-title-sheet__card .account-menu {
+  padding: 0 12px 12px;
+  border-top: 1px solid rgba(243, 185, 205, 0.28);
+  background: transparent;
+}
+.achievement-title-sheet__card .account-menu__item {
+  justify-content: center;
+  padding: 12px 8px;
+  font-size: 15px;
 }
 .account-menu__item--current {
   color: var(--rose-700);
@@ -4341,21 +4371,36 @@ body.cherish-stage-on .topbar {
 }
 
 /* --- 形态四：灰态（不显示条件/次数/日期/星阶）--- */
+/* 灰态：压扁成一行（≈56px，保留 28px 小图标）——设计稿 01 的「年表」密度。
+   2026-12-14 真机截图：原来沿用完整卡（40px 图标 + 12px 内距 ≈96px），
+   一屏只放 4 条，整页变成"一堆没解锁的卡"而不是年表。 */
 .achievement-card--locked {
+  padding: 8px 12px;
+  gap: 10px;
+  margin-bottom: 7px;
   border-color: var(--ach-locked-border);
   background: var(--ach-locked-bg);
   box-shadow: none;
 }
 .achievement-card--locked .achievement-card__icon {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
   border-color: transparent;
-  background: #faf7f9;
-  color: #b5a9b2;
+  background: #f4eef2;
+  color: #a99aa4;
 }
 .achievement-card--locked .achievement-card__name {
+  font-size: 15px;
   font-weight: 400;
   color: var(--ach-locked-name);
 }
-.achievement-card--locked .achievement-card__desc { color: var(--ach-locked-desc); }
+.achievement-card--locked .achievement-card__desc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ach-locked-desc);
+}
 
 /* --- 「一件一件」专属：双色进度条 + 187 / 365 --- */
 .achievement-card__progress { margin-top: 8px; }
