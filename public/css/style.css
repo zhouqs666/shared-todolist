@@ -1195,6 +1195,13 @@ input {
 }
 .toast__icon svg { width: 18px; height: 18px; display: block; }
 
+/* 称号前缀（F-21 S6）：「夜猫子 完成了「买菜」」里的称号部分加粗，与正文靠字重区分 */
+.toast__strong {
+  margin-right: 4px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
 /* 完成变体：白玻璃卡 + 品牌色勾图标 + 弹簧放大进入
    （2026-09-18 换掉原来的「品牌色渐变粉底 + 白字」，原因全部是实测出来的：
      · 白字压在 #e884a8 上对比度只有 **2.53:1**（正文 WCAG AA 要求 4.5:1），渐变暗端
@@ -4007,10 +4014,34 @@ body.cherish-stage-on .topbar {
   box-shadow: 0 -8px 32px rgba(245, 158, 11, 0.22);
 }
 
-/* ===== 成就（骨架，2026-12-04）=====
-   入口 = 图鉴弹层标题行并排的「成就」tab。本节只管两件事：
-   ① 成就视图自己的占位样式；② 面板级修饰 —— 把图鉴的「已集齐」徽章与金色完成态光晕
-   挡在成就视图之外（它们属于图鉴，不该出现在成就里）。 */
+/* ===== 成就（F-21，S4 视图 + S5 反馈，2026-12-14）=====
+   视觉真值 = ~/Desktop/成就设计稿/01-05（业主逐张确认）。本节三块：
+   ① 视图（列表 / 四种卡片形态 / 星阶 / 进度条 / 空态）
+   ② 全屏解锁卡（设计稿 02）
+   ③ 底部胶囊（设计稿 04）
+   颜色说明：卡片底色/描边是设计稿给定的档位色，**不是新色板**——
+   它们比 --stone 系浅一档，专用于成就卡片的四种形态（普通/合体/满星/灰态），
+   集中成 --ach-* 组件级 token，避免散落的十六进制被后人"看着差不多"对齐。
+   文字色、主色一律走 --stone-* / --rose-* / --gold-*。 */
+.achievement-view {
+  --ach-card-a: #fffefd;          /* 普通卡面（起点） */
+  --ach-card-b: #fdf8fb;          /* 普通卡面（收尾） */
+  --ach-card-border: #f0dce4;     /* 普通卡描边 */
+  --ach-merge-a: #fffdf6;         /* 合体卡面（起点） */
+  --ach-merge-b: #fff8e8;         /* 合体卡面（收尾） */
+  --ach-merge-border: #f0cd88;    /* 合体金边 */
+  --ach-full-a: #fffdfa;          /* 满星卡面（起点） */
+  --ach-full-b: #fdf7ee;          /* 满星卡面（收尾） */
+  --ach-full-border: #f0e2cd;     /* 满星暖边 */
+  --ach-locked-bg: #fefdfe;       /* 灰态底 */
+  --ach-locked-border: #f2e6ed;   /* 灰态边 */
+  --ach-locked-name: #8d8189;     /* 灰态名称（= --sticker-locked-ink 同源） */
+  --ach-locked-desc: #93858e;     /* 灰态文案 */
+  --ach-star-on: #e8a33d;         /* 亮星 */
+  --ach-star-off: #dcc2d0;        /* 空星描边 */
+  padding: 2px 0 6px;
+  text-align: left;
+}
 .sticker-modal__view[hidden],
 .achievement-view[hidden] {
   display: none !important; /* 必须压过内部元素自己的 display（UA 的 [hidden] 优先级太低） */
@@ -4021,35 +4052,670 @@ body.cherish-stage-on .topbar {
 .sticker-modal__panel--complete.sticker-modal__panel--achievements {
   box-shadow: 0 -8px 32px rgba(184, 90, 124, 0.10);
 }
-.achievement-view {
-  padding: 28px 8px 12px;
+
+/* --- 统计行：已解锁 7 / 11 · 合体 1 --- */
+.achievement-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin: 13px 0 15px;
+  font-size: 12px;
+  color: var(--stone-500);
+}
+.achievement-stat b {
+  margin-right: 1px;
+  font-family: var(--font-cn);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--stone-900);
+}
+.achievement-stat__total { color: var(--stone-500); }
+.achievement-stat__div {
+  width: 1px;
+  height: 10px;
+  margin: 0 7px;
+  background: var(--rose-200);
+  transform: translateY(1px);
+}
+
+/* --- 顶部：养花（S6 §4.2，约 80px：静态插画 + 一行小字，无施肥/浇水）--- */
+.achievement-bloom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 80px;
+  padding: 0 14px;
+  margin: 2px 0 4px;
+  border: 1px solid var(--ach-card-border);
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fffdfe 0%, #fdf5f9 100%);
+  box-shadow: inset 0 1px 0 #fff;
+}
+.achievement-bloom__art {
+  display: flex;
+  flex: 0 0 64px;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+}
+.achievement-bloom__art svg { display: block; }
+.achievement-bloom__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.achievement-bloom__name {
+  font-family: var(--font-cn);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--stone-900);
+  letter-spacing: 0.04em;
+}
+.achievement-bloom__hint {
+  font-size: 11.5px;
+  color: var(--stone-500);
+}
+
+/* --- 顶部：等级 + 已获得的装饰（S6 §4.1，本期只判定不换肤）--- */
+.achievement-stat__level {
+  align-self: center;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--rose-700);
+  background: linear-gradient(160deg, #fff2f6, #fde8f0);
+  border: 1px solid rgba(232, 132, 168, 0.22);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.achievement-stat__body {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.achievement-rewards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: -6px 0 14px;
+  font-size: 11px;
+  color: var(--stone-500);
+}
+.achievement-rewards.hidden { display: none; }
+.achievement-rewards__label { letter-spacing: 0.08em; }
+.achievement-rewards__item {
+  padding: 1.5px 8px;
+  border-radius: 999px;
+  color: var(--gold-600);
+  background: var(--gold-50);
+  border: 1px solid rgba(217, 119, 6, 0.16);
+}
+.achievement-rewards__more { color: var(--stone-500); }
+
+/* --- 称号 sheet 的日期行（弹层本体复用 .action-sheet / .account-menu）--- */
+.achievement-title-sheet__meta {
+  margin: 0 0 10px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--stone-500);
   text-align: center;
 }
-.achievement-view__title {
-  margin: 0 0 6px;
+.account-menu__item--current {
+  color: var(--rose-700);
+  background: var(--rose-100);
+}
+/* 已解锁卡片可点（打开称号 sheet）：按下有轻微回弹，与图鉴格子的手感一致 */
+.achievement-card--tappable { cursor: pointer; }
+.achievement-card--tappable:active { transform: scale(0.994); }
+
+/* --- 分组标题（继续 / 合体 / 十二月 / 等你去点亮）--- */
+.achievement-group { margin: 0 0 9px; }
+.achievement-group__label {
+  margin: 0 0 8px 2px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--stone-500);
+}
+.achievement-group + .achievement-group { margin-top: 15px; }
+
+/* --- 卡片骨架（四种形态共用）--- */
+.achievement-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px;
+  margin-bottom: 9px;
+  border: 1px solid var(--ach-card-border);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--ach-card-a) 0%, var(--ach-card-b) 100%);
+  box-shadow: 0 1px 2px rgba(184, 90, 124, 0.05), inset 0 1px 0 #fff;
+}
+.achievement-card__icon {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(232, 132, 168, 0.14);
+  border-radius: 12px;
+  background: linear-gradient(160deg, #fff2f6, #fde8f0);
+  color: var(--rose-500);
+}
+.achievement-card__icon--gold {
+  border-color: rgba(217, 119, 6, 0.16);
+  background: linear-gradient(160deg, #fffaea, #fdf1cd);
+  color: var(--gold-600);
+}
+.achievement-card__body { flex: 1; min-width: 0; }
+.achievement-card__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.achievement-card__line--merge {
+  justify-content: flex-start;
+  gap: 7px;
+}
+.achievement-card__name {
+  overflow: hidden;
+  font-family: var(--font-cn);
   font-size: 16px;
   font-weight: 600;
-  color: var(--color-text);
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  color: var(--stone-900);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.achievement-view__hint {
-  margin: 0 0 20px;
-  font-size: 13px;
-  color: var(--color-text-muted);
+.achievement-card__desc {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--stone-500);
+  /* 长文案最多两行，不让一张卡顶掉整个屏 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.achievement-view__empty {
+.achievement-card__right {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+}
+.achievement-card__date {
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  color: var(--stone-500);
+  white-space: nowrap;
+}
+.achievement-card__avatar {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 1px 3px rgba(184, 90, 124, 0.18);
+}
+.achievement-card__num {
+  font-size: 12px;
+  color: var(--stone-500);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- 星阶（11px / gap 4）--- */
+.achievement-stars {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+.achievement-star {
+  display: block;
+  width: 11px;
+  height: 11px;
+}
+.achievement-star path {
+  fill: none;
+  stroke: var(--ach-star-off);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.achievement-star--on path {
+  fill: var(--ach-star-on);
+  stroke: none;
+}
+
+/* --- 形态二：合体（金边 + 米金底 + 「合体」标签 + 双头像）--- */
+.achievement-card--merge {
+  border-color: var(--ach-merge-border);
+  background: linear-gradient(180deg, var(--ach-merge-a) 0%, var(--ach-merge-b) 100%);
+  box-shadow: 0 3px 12px rgba(217, 119, 6, 0.10), inset 0 1px 0 #fffef9;
+}
+.achievement-card--merge .achievement-card__name { font-size: 15.5px; }
+.achievement-card__tag {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 1px solid #f2d79b;
+  border-radius: 7px;
+  background: var(--gold-50);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: #a8701c;
+  transform: translateY(-1px);
+}
+.achievement-card__faces {
+  display: flex;
+  flex: 0 0 auto;
+  margin-left: 2px;
+}
+.achievement-card__face {
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 1px 3px rgba(184, 90, 124, 0.2);
+}
+.achievement-card__face--a { background: linear-gradient(160deg, #fbdce8, #f3bad0); }
+.achievement-card__face--b {
+  margin-left: -7px;
+  background: linear-gradient(160deg, #e7defc, #d3c6f7);
+}
+
+/* --- 形态三：满星（暖白卡面 + 金底图标 + 星阶全亮）--- */
+.achievement-card--full {
+  border-color: var(--ach-full-border);
+  background: linear-gradient(180deg, var(--ach-full-a) 0%, var(--ach-full-b) 100%);
+  box-shadow: 0 2px 10px rgba(217, 119, 6, 0.08), inset 0 1px 0 #fffef9;
+}
+
+/* --- 形态四：灰态（不显示条件/次数/日期/星阶）--- */
+.achievement-card--locked {
+  border-color: var(--ach-locked-border);
+  background: var(--ach-locked-bg);
+  box-shadow: none;
+}
+.achievement-card--locked .achievement-card__icon {
+  border-color: transparent;
+  background: #faf7f9;
+  color: #b5a9b2;
+}
+.achievement-card--locked .achievement-card__name {
+  font-weight: 400;
+  color: var(--ach-locked-name);
+}
+.achievement-card--locked .achievement-card__desc { color: var(--ach-locked-desc); }
+
+/* --- 「一件一件」专属：双色进度条 + 187 / 365 --- */
+.achievement-card__progress { margin-top: 8px; }
+.achievement-card__bar {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 2.5px;
+  background: #f7e9ef;
+}
+.achievement-card__bar-fill {
+  display: block;
+  height: 5px;
+  max-width: 100%;
+  border-radius: 2.5px;
+  background: linear-gradient(90deg, var(--rose-300) 0%, var(--rose-500) 52%, var(--violet-400) 100%);
+  transition: width 0.4s var(--ease);
+}
+.achievement-card__progress-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--stone-500);
+}
+
+/* --- 加载中 / 读不到（不留白屏）--- */
+.achievement-view__state {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 28px 16px;
-  border: 1.5px dashed var(--color-border);
-  border-radius: 16px;
-  font-size: 13px;
-  color: var(--color-text-muted);
+  gap: 12px;
+  padding: 46px 16px;
+  text-align: center;
 }
-.achievement-view__empty-icon {
-  display: inline-flex;
-  color: var(--rose-400);
+.achievement-view__state-text {
+  margin: 0;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  color: var(--stone-500);
+}
+.achievement-view__dots { display: flex; gap: 5px; }
+.achievement-view__dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rose-300);
+  animation: achievement-dot 1.1s var(--ease) infinite;
+}
+.achievement-view__dots i:nth-child(2) { animation-delay: 0.15s; }
+.achievement-view__dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes achievement-dot {
+  0%, 100% { opacity: 0.35; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-3px); }
+}
+.achievement-view__retry {
+  padding: 7px 18px;
+  border: 1px solid var(--rose-200);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 12px;
+  color: var(--rose-700);
+}
+
+/* ============================================================
+   全屏解锁卡（设计稿 02）：暗场 + 286×352 卡 + 双头像署名 +「收下」
+   纯 CSS 星空（radial-gradient 点阵），不引入 WebGL/粒子层。
+   ============================================================ */
+.achievement-unlock {
+  position: fixed;
+  inset: 0;
+  z-index: 10800; /* 高于图鉴(1000)/纪念卡(1100)/开出卡片(1200)，低于通用 Toast(11000) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(120% 78% at 50% 30%, #3d2c36 0%, #251b21 44%, #191216 100%);
+  opacity: 1;
+  transition: opacity 0.3s var(--ease);
+}
+.achievement-unlock.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.achievement-unlock__stars {
+  position: absolute;
+  inset: 0;
+  opacity: 0.62;
+  pointer-events: none;
+  background:
+    radial-gradient(1.6px 1.6px at 14% 12%, rgba(255, 240, 246, 0.9) 50%, transparent 51%),
+    radial-gradient(1.3px 1.3px at 79% 9%, rgba(255, 240, 246, 0.75) 50%, transparent 51%),
+    radial-gradient(1.9px 1.9px at 63% 23%, rgba(255, 240, 246, 0.6) 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 9% 31%, rgba(255, 240, 246, 0.6) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 91% 38%, rgba(255, 240, 246, 0.55) 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 30% 7%, rgba(255, 240, 246, 0.65) 50%, transparent 51%),
+    radial-gradient(1.4px 1.4px at 49% 4%, rgba(255, 240, 246, 0.45) 50%, transparent 51%),
+    radial-gradient(1.3px 1.3px at 22% 47%, rgba(255, 240, 246, 0.4) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 84% 57%, rgba(255, 240, 246, 0.35) 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 66% 68%, rgba(255, 240, 246, 0.3) 50%, transparent 51%),
+    radial-gradient(1.4px 1.4px at 11% 73%, rgba(255, 240, 246, 0.28) 50%, transparent 51%);
+}
+.achievement-unlock__stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: 8px;
+}
+.achievement-unlock__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 286px;
+  min-height: 352px;
+  padding: 24px 24px 18px;
+  border: 1px solid rgba(232, 132, 168, 0.34);
+  border-radius: 24px;
+  background: linear-gradient(180deg, #fffdfe 0%, #fdf5f9 58%, #fbf0f5 100%);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  animation: achievement-card-in 0.5s var(--ease) both;
+}
+.achievement-unlock__card::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border: 1px solid rgba(232, 132, 168, 0.17);
+  border-radius: 18px;
+  pointer-events: none;
+}
+@keyframes achievement-card-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.achievement-unlock__kicker {
+  margin: 0;
+  font-size: 10.5px;
+  letter-spacing: 0.36em;
+  text-indent: 0.36em;
+  color: var(--rose-700);
+  opacity: 0.72;
+}
+.achievement-unlock__rule {
+  width: 24px;
+  height: 1px;
+  margin: 11px 0 22px;
+  background: rgba(232, 132, 168, 0.42);
+}
+.achievement-unlock__badge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  border: 1px solid rgba(194, 128, 26, 0.4);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, rgba(254, 243, 199, 0.5), transparent 68%);
+}
+.achievement-unlock__badge::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(194, 128, 26, 0.18);
+  border-radius: 50%;
+}
+.achievement-unlock__badge-in {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #fff8e4, #fde7ba);
+  color: #b45309;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.9);
+}
+.achievement-unlock__name {
+  max-width: 100%;
+  margin: 19px 0 0;
+  overflow: hidden;
+  font-family: var(--font-cn);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-indent: 0.1em;
+  color: var(--stone-900);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.achievement-unlock__sub {
+  margin: 7px 0 0;
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  color: var(--stone-500);
+}
+.achievement-unlock__quote {
+  margin: 22px 0 0;
+  font-family: var(--font-cn);
+  font-size: 13.5px;
+  line-height: 1.85;
+  text-align: center;
+  color: #5d4a56;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.achievement-unlock__who {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: auto;
+  padding-top: 16px;
+}
+.achievement-unlock__face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #ece3e8;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  color: #a896a1;
+}
+.achievement-unlock__face + .achievement-unlock__face { margin-left: -9px; }
+.achievement-unlock__face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.achievement-unlock__face--on {
+  background: linear-gradient(160deg, #fbdce8, #f3bad0);
+  color: #a8496e;
+  box-shadow: 0 2px 6px rgba(184, 90, 124, 0.26);
+}
+.achievement-unlock__face--off { opacity: 0.55; filter: grayscale(0.65); }
+.achievement-unlock__btn {
+  height: 44px;
+  margin-top: 32px;
+  padding: 0 44px;
+  border: none;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #ea90b1, #d46e94);
+  box-shadow: 0 10px 26px rgba(212, 110, 148, 0.36);
+  font-size: 15px;
+  letter-spacing: 0.26em;
+  text-indent: 0.26em;
+  color: #fff;
+}
+.achievement-unlock__btn:active { transform: translateY(1px); }
+/* 合体卡：金边 + 米金底（设计稿 05 的卡面语言延伸到全屏卡） */
+.achievement-unlock--merge .achievement-unlock__card {
+  border-color: rgba(240, 205, 136, 0.9);
+  background: linear-gradient(180deg, #fffdf6 0%, #fff8e8 100%);
+}
+.achievement-unlock--merge .achievement-unlock__kicker { color: var(--gold-600); }
+.achievement-unlock--no-anim .achievement-unlock__card { animation: none; }
+
+/* ============================================================
+   底部胶囊（设计稿 04）：66 高 / 20 圆角 / 金底三星 / 4 秒消失 / 不阻断
+   ============================================================ */
+.achievement-capsule {
+  position: fixed;
+  left: 50%;
+  bottom: calc(96px + var(--safe-bottom));
+  z-index: 10500;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(calc(100% - 32px), 448px);
+  height: 66px;
+  padding: 0 14px;
+  border: 1px solid #f2e3cc;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(184, 90, 124, 0.16), 0 2px 4px rgba(184, 90, 124, 0.06);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(20px);
+  transition: opacity 0.3s var(--ease), transform 0.3s var(--ease), visibility 0.3s;
+}
+.achievement-capsule.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.achievement-capsule--in {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+.achievement-capsule__icon {
+  display: flex;
+  flex: 0 0 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(217, 119, 6, 0.18);
+  border-radius: 11px;
+  background: linear-gradient(160deg, #fff7e4, #fde9c2);
+}
+.achievement-capsule__icon .achievement-star { width: 8px; height: 8px; }
+.achievement-capsule__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.achievement-capsule__title {
+  overflow: hidden;
+  font-family: var(--font-cn);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  color: var(--stone-900);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.achievement-capsule__sub {
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--stone-500);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.achievement-capsule__sub.hidden { display: none; }
+.achievement-capsule__go {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  color: var(--rose-700);
+  opacity: 0.85;
+}
+
+/* 动效降级：系统要求减少动态效果时，不播放入场与呼吸动画 */
+@media (prefers-reduced-motion: reduce) {
+  .achievement-unlock__card,
+  .achievement-view__dots i { animation: none !important; }
+  .achievement-card__bar-fill { transition: none; }
 }
 
 /* ===== 进度条 ===== */

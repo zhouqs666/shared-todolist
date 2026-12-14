@@ -11,7 +11,7 @@
 -- 执行位置：测试项目 Supabase Dashboard → SQL Editor → 粘贴全部 → Run
 -- 对应生产迁移：migration-pin.sql / migration-blindbox-stickers.sql /
 --              migration-multi-images.sql / migration-add-last-seen.sql /
---              migration-login-count-glow.sql
+--              migration-login-count-glow.sql / migration-achievements.sql
 -- 校验：cd app-e2e && node scripts/check-test-schema.mjs（应输出 ✅ 无漂移）
 -- ============================================
 
@@ -190,6 +190,83 @@ BEGIN
       AND tablename = 'comment_likes'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE comment_likes;
+  END IF;
+END $$;
+
+-- ===== 9. 成就（migration-achievements.sql，F-21）=====
+-- 遗漏后果：成就视图/判定整体不可用（db.listAchievements 静默降级为空，其余功能正常）。
+-- ⚠️ 函数体**不在此重复定义**（六个 RPC 见 migration-achievements.sql，避免两份真相）：
+--    需要补齐函数时直接执行
+--    node scripts/apply-sql.mjs supabase/migration-achievements.sql --project test --apply
+CREATE TABLE IF NOT EXISTS achievements (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  key             TEXT NOT NULL,
+  stage           SMALLINT NOT NULL DEFAULT 0,
+  triggered_by    UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  unlocked_at     TIMESTAMPTZ,
+  upgraded_at     TIMESTAMPTZ,
+  merged_at       TIMESTAMPTZ,
+  last_counted_at TIMESTAMPTZ,
+  progress        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (key)
+);
+
+CREATE TABLE IF NOT EXISTS achievement_progress (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  achievement_key TEXT NOT NULL,
+  user_id         UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  value           INT NOT NULL DEFAULT 0,
+  observed_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (achievement_key, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_achievement_progress_key ON achievement_progress (achievement_key);
+
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS total_open_count INT NOT NULL DEFAULT 0;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS equipped_title TEXT;
+
+ALTER TABLE achievements ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "achievements_select_auth" ON achievements;
+CREATE POLICY "achievements_select_auth" ON achievements
+  FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "achievements_insert_auth" ON achievements;
+CREATE POLICY "achievements_insert_auth" ON achievements
+  FOR INSERT TO authenticated WITH CHECK (triggered_by IS NULL OR triggered_by = auth.uid());
+DROP POLICY IF EXISTS "achievements_update_auth" ON achievements;
+CREATE POLICY "achievements_update_auth" ON achievements
+  FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+
+ALTER TABLE achievement_progress ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "achievement_progress_select_auth" ON achievement_progress;
+CREATE POLICY "achievement_progress_select_auth" ON achievement_progress
+  FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "achievement_progress_insert_auth" ON achievement_progress;
+CREATE POLICY "achievement_progress_insert_auth" ON achievement_progress
+  FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+DROP POLICY IF EXISTS "achievement_progress_update_auth" ON achievement_progress;
+CREATE POLICY "achievement_progress_update_auth" ON achievement_progress
+  FOR UPDATE TO authenticated USING (true) WITH CHECK (user_id = auth.uid());
+
+ALTER TABLE achievements REPLICA IDENTITY FULL;
+ALTER TABLE achievement_progress REPLICA IDENTITY FULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'achievements'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE achievements;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'achievement_progress'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE achievement_progress;
   END IF;
 END $$;
 

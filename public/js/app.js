@@ -63,6 +63,8 @@ import { track } from './track.js';
 import { showToast } from './toast.js';
 import { rollRarity, isHidden, applyRarity, celebrateRarity, onRollRarity, getStickerName, starLabel, isSelfStarEcho } from './blindbox.js';
 import { initStickerBook, handleStickerUnlocked, setPendingReveals, addPendingReveal } from './sticker-book.js';
+// 成就（F-21）：视图 + 反馈，视图切换状态仍在 sticker-book.js（见 achievements.js 文件头）
+import { initAchievements, scheduleAchievementSync, disposeAchievements } from './achievements.js';
 // 图片全屏预览（lightbox）已从本文件拆出到 ./lightbox.js（技术清单第8条：app.js 过长）
 // 通过 handlers 注入 attachImageToTodo / removeImageFromTodo，避免与 db/state 形成紧耦合
 import { openImageLightbox } from './lightbox.js';
@@ -410,7 +412,13 @@ async function reconcileRemoteState() {
       const profiles = await profilesPromise;
       userMap = {};
       profiles.forEach((p) => {
-        userMap[p.id] = { displayName: p.displayName, avatar: p.avatar, lastSeenAt: p.lastSeenAt };
+        userMap[p.id] = {
+          displayName: p.displayName,
+          avatar: p.avatar,
+          lastSeenAt: p.lastSeenAt,
+          // 佩戴中的成就称号（F-21 奖励）：只给「完成待办」的庆祝文案做前缀
+          equippedTitle: p.equippedTitle || null,
+        };
       });
     } catch (err) {
       console.error('[app] 加载 profiles 失败:', err);
@@ -470,6 +478,21 @@ async function reconcileRemoteState() {
     onStickerUnlockedView: onStickerUnlockedView,
     // 通知卡/复看卡的档案铭牌人称行（D11「开出人写具体称呼」）
     displayNameOf: (userId) => displayOf(userId).name,
+  });
+
+  // 成就初始化（F-21）：冷启动对账一次（只入账不补弹）+ 打开计数 +1 + Realtime 订阅。
+  // 放在 initStickerBook 之后：成就视图的切换状态归 sticker-book.js，这里只接管"画什么"。
+  // 全部失败静默（成就永不阻断待办主流程）。
+  initAchievements({
+    currentUser,
+    partnerId: Object.keys(userMap).find((id) => id !== currentUser.id) || null,
+    nameOf: (userId) => displayOf(userId).name,
+    avatarOf: (userId) => displayOf(userId).avatar,
+    // 称号：userMap 是唯一真相（成就页写入后回灌，完成待办时从这里读）
+    titleOf: (userId) => displayOf(userId).title,
+    onTitleChange: (userId, title) => {
+      if (userMap[userId]) userMap[userId].equippedTitle = title || null;
+    },
   });
 
   // 初始化本地通知（APP 内弹系统通知；网页降级为 no-op）
@@ -618,6 +641,7 @@ async function reconcileRemoteState() {
     try {
       if (presence && typeof presence.unsubscribe === 'function') presence.unsubscribe();
     } catch (e) { /* 同上 */ }
+    try { disposeAchievements(); } catch (e) { /* 同上 */ }
     if (heartTintTimer) clearInterval(heartTintTimer);
     if (lastSeenTimer) clearInterval(lastSeenTimer);
   });
@@ -1059,7 +1083,7 @@ async function toggleComplete(id, nextCompleted, via = 'card') {
     celebrateCompletion(current, false, () => {
       toggleComplete(id, false, 'toast');
       showToast('已撤销完成');
-    });
+    }, displayOf(currentUser.id).title);
   }
   try {
     const todo = await db.setCompleted(id, nextCompleted, currentUser.id);
@@ -1206,7 +1230,8 @@ async function saveReminderSetting(id, remindAtDate, scope) {
     syncReminders(getTodos(), currentUser && currentUser.id);
     // 行为埋点：提醒真的设好了才记（失败走 catch 回滚，不算）。
     // 记「设了几次」而不只是「响了几次」—— 后者只说明调度成功，前者才是使用意愿。
-    track('reminder_set', { scope });
+    // todo_id 只用于成就「替 ta 记着」按待办去重（改期不算新的一次）。
+    track('reminder_set', { scope, todo_id: id });
     showToast('提醒已设置');
   } catch (err) {
     const target = getTodos().find((t) => t.id === id);
@@ -2016,6 +2041,10 @@ function render() {
   });
 
   todoListEl.appendChild(frag);
+
+  // 成就对账触发槽（F-21）：添加/完成/删除/远端变更都会走到 render。
+  // 内部 1.6s 合并 + 15s 最小间隔，不会每次渲染都打网络；失败静默，不阻断列表。
+  scheduleAchievementSync({ reason: 'render' });
 }
 
 /** 构建 meta 文本（创建者 · 时间 · 完成者完成于时间）
@@ -2302,10 +2331,11 @@ function updateItem(li, todo) {
 
 /** 根据 userId 返回 {name, avatar}（从 profiles 表查到，避免硬编码） */
 function displayOf(userId) {
-  if (!userId) return { name: '?', avatar: null };
+  if (!userId) return { name: '?', avatar: null, title: '' };
   const p = userMap[userId];
-  if (!p) return { name: '?', avatar: null };
-  return { name: p.displayName, avatar: p.avatar };
+  if (!p) return { name: '?', avatar: null, title: '' };
+  // title = 佩戴中的成就称号（F-21 S6）；未佩戴时为空串 → 完成文案保持原样
+  return { name: p.displayName, avatar: p.avatar, title: p.equippedTitle || '' };
 }
 
 // ===== UI 状态 =====
@@ -2353,7 +2383,8 @@ function updateOnlineUI(online) {
  */
 function handleRemoteCompleted(todo) {
   if (!todo || !todo.completed) return;
-  celebrateCompletion(todo, true);
+  // 称号用**完成者**的（对方戴什么就显示什么），不是本端佩戴的那个
+  celebrateCompletion(todo, true, null, displayOf(todo.completedBy).title);
 }
 
 /**

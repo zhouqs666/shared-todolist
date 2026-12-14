@@ -50,7 +50,7 @@ import { setStickers } from './state.js';
 import * as revealCard from './reveal-card.js';
 // TEMPORARY 2026-11-26：全息层诊断（图鉴标题长按 1.5s），真机确认后删除
 import { initHoloDiag } from './holo-diag.js';
-// 成就（骨架，2026-12-04）：只提供占位视图的渲染；视图切换状态留在本模块（见文件头「成就视图」）
+// 成就（F-21）：只提供成就视图的渲染；视图切换状态留在本模块（见文件头「成就视图」）
 import { renderAchievementsView, ACHIEVEMENTS_VIEW_ID } from './achievements.js';
 
 const TOTAL_STICKERS = STICKERS_PER_RARITY * 3; // 每册 12 张
@@ -637,6 +637,22 @@ async function openStickerBook() {
   }
   // 渲染（用最新数据 + 入场节奏）
   renderStickerBook({ animate: true });
+}
+
+/**
+ * 从成就提示（底部胶囊「看看」）直接打开弹层并切到成就视图。
+ * 视图状态仍归本模块（setView 是唯一出口）；打开后关闭不会标记贴纸已看 ——
+ * 用户没看图鉴，红点不该被清掉（closeStickerBook 的既有口径）。
+ */
+export function openAchievementsPanel() {
+  const modal = document.getElementById('stickerModal');
+  if (!modal) return;
+  if (modal.classList.contains('hidden')) {
+    // 不 await：openStickerBook 会先同步显示弹层，再异步拉贴纸；
+    // 等它拉完再切视图会让「看看」在慢网下显得点了没反应
+    openStickerBook().catch(() => {});
+  }
+  setView(VIEW_ACHIEVEMENTS);
 }
 
 /**

@@ -199,10 +199,15 @@ def login(page, base, username, password, timeout_ms=30000):
         全屏弹层/图鉴副作用带进断言（flaky 源，且污染共享图鉴计数）。
       __e2e_fx_off=1 —— E2E 跑批默认走降级通道（技术方案 §12）：开出卡片退化为
         静态精卡（信息全保留、立即可关）。fx 全开冒烟见 test_blindbox.py 7.0。
+      __e2e_achievement_feedback=off —— 关闭成就反馈层（全屏解锁卡 / 底部胶囊）。
+        它们是**整屏/贴底遮罩**，会在其它用例完成待办后挡住 toast 与长按菜单；
+        成就本身（列表、写库）不受影响。test_achievements.py 会主动清掉这个键，
+        真跑三层反馈（与 fx 全开冒烟同一思路）。
     """
     page.goto(f"{base}/login.html", wait_until="domcontentloaded")
     page.evaluate("() => localStorage.setItem('__e2e_force_rarity', 'common')")
     page.evaluate("() => localStorage.setItem('__e2e_fx_off', '1')")
+    page.evaluate("() => localStorage.setItem('__e2e_achievement_feedback', 'off')")
     page.wait_for_selector("#username", timeout=timeout_ms)
     page.fill("#username", username)
     page.fill("#password", password)
