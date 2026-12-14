@@ -32,7 +32,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { assertNewerThanLatest } from './_lib-version-check.mjs';
+import { assertNewerThanLatest, compareVersions } from './_lib-version-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -144,6 +144,39 @@ async function main() {
   // 2. 版本守卫：测试项目内版本号必须语义化大于历史最高（含已下线，同生产语义）
   await assertNewerThanLatest(sb, 'app_versions', 'version', VERSION,
     '  测试通道同理：版本号低，测试包判定无更新，永远收不到。');
+
+  // 2a.【fail-closed】测试版本还必须高于**生产通道最高版本**（2026-12-14 事故）
+  //
+  // 为什么测试库内的守卫不够：Capgo 的 bundle 是**跨环境共享**的 —— 设备切到测试环境时，
+  // 本地 bundle 仍是生产通道最后一次下发的那个版本，不会重置。而客户端判定是
+  // 「服务端版本 <= 本地版本 → 无更新」（update.js compareVersions），所以只要测试版本
+  // 低于生产最高，切环境后恒判定无更新：角标变了、库连对了、功能一条都不会来。
+  // 实测：测试发 3.5.3，生产已到 3.10.2 → 手机切测试环境后毫无变化。
+  // 这类"静默无更新"与 2026-08-07 同形（版本号低 → 用户永远收不到），只是错位发生在两条通道之间。
+  const prodKey = process.env.SUPABASE_KEY || loadDotenv(join(ROOT, '.env')).SUPABASE_KEY;
+  if (!PROD_URL || !prodKey) {
+    console.error('✗ 读不到生产库凭据（SUPABASE_URL / SUPABASE_KEY），无法校验跨通道版本号，已中止。');
+    console.error('  说明：bundle 跨环境共享，测试版本必须高于生产最高，否则设备收到的是"无更新"。');
+    process.exit(1);
+  }
+  const prodSb = createClient(PROD_URL, prodKey, { auth: { persistSession: false } });
+  const { data: prodRows, error: prodErr } = await prodSb.from('app_versions').select('version');
+  if (prodErr) {
+    console.error(`✗ 查询生产通道版本失败：${prodErr.message}（跨通道版本守卫无法判定，已中止）`);
+    process.exit(1);
+  }
+  let highestProd = null;
+  for (const row of prodRows || []) {
+    if (!highestProd || compareVersions(row.version, highestProd) > 0) highestProd = row.version;
+  }
+  if (highestProd && compareVersions(VERSION, highestProd) <= 0) {
+    console.error(`✗ 版本号 ${VERSION} 不高于生产通道最高 ${highestProd}，已中止发布。`);
+    console.error(`  原因：设备切环境时本地 bundle 仍是生产通道下发的 ${highestProd}，`);
+    console.error('        客户端判定「服务端版本 <= 本地版本 → 无更新」⇒ 测试环境看不到任何新功能。');
+    console.error(`  修复：用一个大于 ${highestProd} 的版本号重发（例如按生产序列下一个号）。`);
+    process.exit(1);
+  }
+  console.log(`  ✓ 跨通道版本守卫通过（生产最高 ${highestProd || '无记录'} < ${VERSION}）`);
 
   // 2b.【fail-closed】测试库也必须有 checksum 列 —— 测试壳正是带 Capgo ≥8.52 的那类，
   //     缺这一列 = 测试通道发出去的版本在真机上装不上（且失败是静默的）。
