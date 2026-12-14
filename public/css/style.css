@@ -4118,90 +4118,16 @@ body.cherish-stage-on .topbar {
   color: var(--stone-500);
 }
 
-/* --- 顶部：等级 + 已获得的装饰（S6 §4.1，本期只判定不换肤）--- */
-.achievement-stat__level {
-  align-self: center;
-  padding: 2px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: 0.02em;
-  color: var(--rose-700);
-  background: linear-gradient(160deg, #fff2f6, #fde8f0);
-  border: 1px solid rgba(232, 132, 168, 0.22);
-  border-radius: 999px;
-  white-space: nowrap;
-}
+/* --- 顶部统计行（Lv 徽标与「已获得」奖励标签已于 2026-12-14 随等级删除）--- */
 .achievement-stat__body {
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
 }
-.achievement-rewards {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: -6px 0 14px;
-  font-size: 11px;
-  color: var(--stone-500);
-}
-.achievement-rewards.hidden { display: none; }
-.achievement-rewards__label { letter-spacing: 0.08em; }
-.achievement-rewards__item {
-  padding: 1.5px 8px;
-  border-radius: 999px;
-  color: var(--gold-600);
-  background: var(--gold-50);
-  border: 1px solid rgba(217, 119, 6, 0.16);
-}
-.achievement-rewards__more { color: var(--stone-500); }
 
-/* --- 称号 sheet：一张白卡（名称 / 日期 / 佩戴行），取消按钮独立 ---
-   2026-12-14 真机截图：原先各件直挂 .action-sheet 下 —— preview 只有上圆角、
-   日期是裸文字落在遮罩上、account-menu 自带白底 ⇒ 看起来是三块白膏药。 */
-.achievement-title-sheet__card {
-  overflow: hidden;
-  border-radius: 24px;
-  background: var(--color-surface);
-  box-shadow: 0 -4px 24px rgba(184, 90, 124, 0.08);
-}
-.achievement-title-sheet__card .action-sheet__preview {
-  padding: 20px 18px 2px;
-  border-radius: 0;
-  box-shadow: none;
-  font-family: var(--font-cn);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-align: center;
-  color: var(--stone-900);
-  -webkit-line-clamp: 1;
-}
-.achievement-title-sheet__meta {
-  margin: 0;
-  padding: 6px 18px 16px;
-  font-size: 12px;
-  color: var(--stone-500);
-  text-align: center;
-}
-.achievement-title-sheet__card .account-menu {
-  padding: 0 12px 12px;
-  border-top: 1px solid rgba(243, 185, 205, 0.28);
-  background: transparent;
-}
-.achievement-title-sheet__card .account-menu__item {
-  justify-content: center;
-  padding: 12px 8px;
-  font-size: 15px;
-}
-.account-menu__item--current {
-  color: var(--rose-700);
-  background: var(--rose-100);
-}
-/* 已解锁卡片可点（打开称号 sheet）：按下有轻微回弹，与图鉴格子的手感一致 */
-.achievement-card--tappable { cursor: pointer; }
-.achievement-card--tappable:active { transform: scale(0.994); }
+/* 已删除（2026-12-14 减法）：.achievement-rewards*（等级奖励标签）、
+   .achievement-title-sheet__*（称号 sheet）、.account-menu__item--current、
+   .achievement-card--tappable（点击交互待「成就详情」定稿后重做）。 */
 
 /* --- 分组标题（继续 / 合体 / 十二月 / 等你去点亮）--- */
 .achievement-group { margin: 0 0 9px; }

@@ -32,10 +32,9 @@ import { db } from './db.js';
 import {
   ACHIEVEMENTS, ACHIEVEMENT_BY_KEY, ACHIEVEMENT_KEYS,
   evaluateAchievements, resolvePerson, momentText, formatMonthDayTime, shanghaiParts,
-  levelOf, flowerOf, fertilizerCount, titleOf, FLOWER_STAGES,
+  flowerOf, fertilizerCount, FLOWER_STAGES,
 } from './achievement-rules.js';
 import { isFxEnabled } from './theme.js';
-import { showToast } from './toast.js';
 import { supabase } from './supabase.js';
 import { FALLBACK_AVATAR } from './avatars.js';
 
@@ -112,15 +111,9 @@ let partner = null;
 /** app.js 注入的称呼/头像解析（惰性读 userMap，避免复制一份档案） */
 let nameOf = null;
 let avatarOf = null;
-/** app.js 注入的称号读写（profiles.equipped_title 的真相在 userMap，避免两处各存一份） */
-let titleOfUser = null;
-let onTitleChange = null;
-/** 我在佩戴的称号（本地缓存；写入成功后与 userMap 同步） */
-let equippedTitle = null;
-/** 默认佩戴写入进行中（防同一轮对账重复写） */
-let equipping = false;
-/** 称号 sheet（同一时刻只开一个） */
-let titleSheet = null;
+// 【2026-12-14 减法】称号与等级整条删除（用户决定 A 档）：
+//   称号 = 共享账本下两人称号集完全相同，无区分度；等级 = 「已解锁数 ÷ 2 + 1」的另一种写法。
+//   两者的状态变量、写入回调、sheet、奖励标签一并移除；profiles.equipped_title 列保留不用。
 
 /** 最近一次对账得到的视图快照（渲染只读它，渲染时绝不发请求） */
 let snapshot = null;
@@ -284,10 +277,8 @@ function buildSnapshot(result, ledger) {
     unlockedCount,
     mergeCount: merges.length,
     total: ACHIEVEMENT_KEYS.length,
-    // 奖励两条线（S6）：等级看全部 11 条，花只看那 8 条非里程碑成就（§4.3）
-    level: levelOf(unlockedCount),
+    // 奖励只保留养花一条线（S6 §4.2）：花肥只看那 8 条非里程碑成就
     flower: flowerOf(fertilizerCount(achievedItems)),
-    equippedTitle,
     loadedAt: Date.now(),
   };
 }
@@ -365,9 +356,6 @@ export function syncAchievements(opts = {}) {
       snapshot = buildSnapshot(result, mergeLedgerWithLive(ledger, result));
       loadError = null;
       renderIfMounted();
-      // 称号：从没佩戴过时自动戴上最新解锁的那个（§4.4「默认佩戴最新解锁的」）。
-      // 只补"空"、不在每次对账时改戴 —— 否则用户手动换的称号会被实时对账顶回去。
-      ensureDefaultTitle();
       if (celebrate) celebrateNew(wrote);
       else markAllPlayed(startedAt, wrote);
       return snapshot;
@@ -817,136 +805,10 @@ function capsuleText(payload) {
   return { title, sub };
 }
 
-// ===== 称号（S6，§4.4）=====
-// 口径：称号**直接取自成就名**，同时只能戴 1 个；默认戴最新解锁的（只在"从没戴过"时自动写入）。
-// 真相存在 profiles.equipped_title，本文件只持有一份缓存用于渲染与 sheet 状态。
-
-/** 最近解锁/升阶的那条已解锁成就（默认佩戴用它） */
-function latestUnlocked() {
-  if (!snapshot) return null;
-  const unlocked = snapshot.items.filter((i) => i.achieved);
-  if (!unlocked.length) return null;
-  return unlocked
-    .slice()
-    .sort((a, b) => (Date.parse(b.lastAt || b.at) || 0) - (Date.parse(a.lastAt || a.at) || 0))[0];
-}
-
-/** 首次进入：没戴过称号 + 已有解锁 → 自动戴上最新解锁的那个（失败静默，下轮再试） */
-function ensureDefaultTitle() {
-  if (equippedTitle || equipping || !viewer) return;
-  const latest = latestUnlocked();
-  if (!latest) return;
-  const title = titleOf(latest.key) || latest.name;
-  equipping = true;
-  db.updateEquippedTitle(viewer.id, title)
-    .then((saved) => {
-      equipping = false;
-      // 写失败（迁移未应用 / 网络）时**不在本地假装戴上了**：否则庆祝文案会先亮后暗
-      if (!saved) return;
-      applyEquippedTitle(saved);
-    })
-    .catch(() => { equipping = false; });
-}
-
-/** 本地缓存 + 渲染 + 通知 app.js（userMap 是称号的唯一真相，完成待办文案从这里读） */
-function applyEquippedTitle(title) {
-  equippedTitle = title || null;
-  if (snapshot) snapshot.equippedTitle = equippedTitle;
-  if (onTitleChange && viewer) {
-    try { onTitleChange(viewer.id, equippedTitle); } catch (err) {
-      console.warn('[achievements] 称号回调异常:', err && err.message);
-    }
-  }
-  renderIfMounted();
-}
-
-/**
- * 点已解锁条目 → 轻量 sheet（名称 + 解锁日期 + 佩戴）。
- * 结构与样式复用 action-sheet（`.action-sheet__overlay` / `.action-sheet`），不另写一套弹层。
- */
-function openTitleSheet(item) {
-  if (!item || !item.achieved) return;
-  closeTitleSheet();
-  // 称号直接取成就名（titleOf 是唯一出处，改成就名即改称号）
-  const title = titleOf(item.key) || item.name;
-
-  const overlay = document.createElement('div');
-  overlay.className = 'action-sheet__overlay';
-  overlay.dataset.testid = 'achievement-title-sheet';
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeTitleSheet(); });
-
-  const sheet = document.createElement('div');
-  sheet.className = 'action-sheet';
-  sheet.setAttribute('role', 'dialog');
-  sheet.setAttribute('aria-label', '成就称号');
-
-  // 一张白卡：名称 + 日期 + 佩戴行。**必须共用一个卡容器**——
-  // 直接挂在 .action-sheet 下会变成三块独立白底（日期是裸文字落在遮罩上），
-  // 2026-12-14 真机截图即此形态（.action-sheet__preview 只有上圆角、account-menu 自带白底）。
-  const card = document.createElement('div');
-  card.className = 'achievement-title-sheet__card';
-
-  const preview = document.createElement('div');
-  preview.className = 'action-sheet__preview achievement-title-sheet__name';
-  preview.textContent = title;
-  card.appendChild(preview);
-
-  const meta = document.createElement('p');
-  meta.className = 'achievement-title-sheet__meta';
-  const dateText = item.at ? momentStamp(item.at) : '';
-  meta.textContent = dateText ? `${dateText} 解锁 · 可作称号佩戴` : '可作称号佩戴';
-  card.appendChild(meta);
-
-  const list = document.createElement('div');
-  list.className = 'account-menu';
-  const worn = Boolean(equippedTitle) && equippedTitle === title;
-  const equipBtn = document.createElement('button');
-  equipBtn.type = 'button';
-  equipBtn.className = 'account-menu__item' + (worn ? ' account-menu__item--current' : '');
-  equipBtn.dataset.testid = 'achievement-equip-title';
-  equipBtn.innerHTML = '<span class="account-menu__label">'
-    + (worn ? '佩戴中' : `佩戴「${title}」`) + '</span>';
-  equipBtn.addEventListener('click', () => {
-    if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
-    equipTitle(title);
-  });
-  list.appendChild(equipBtn);
-  card.appendChild(list);
-  sheet.appendChild(card);
-
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'action-sheet__close';
-  closeBtn.textContent = '取消';
-  closeBtn.addEventListener('click', closeTitleSheet);
-  sheet.appendChild(closeBtn);
-
-  overlay.appendChild(sheet);
-  document.body.appendChild(overlay);
-  requestAnimationFrame(() => overlay.classList.add('action-sheet__overlay--show'));
-  titleSheet = overlay;
-}
-
-function closeTitleSheet() {
-  if (!titleSheet) return;
-  const el = titleSheet;
-  titleSheet = null;
-  el.classList.remove('action-sheet__overlay--show');
-  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 250);
-}
-
-async function equipTitle(title) {
-  if (!viewer || !title) return;
-  if (equippedTitle === title) { closeTitleSheet(); return; }
-  const saved = await db.updateEquippedTitle(viewer.id, title);
-  closeTitleSheet();
-  if (!saved) {
-    showToast('称号没换上，稍后再试');
-    return;
-  }
-  applyEquippedTitle(saved);
-  showToast(`已佩戴称号「${saved}」`);
-}
+// ===== 称号（已删除，2026-12-14）=====
+// 原实现：默认佩戴最新解锁、点条目弹 sheet 换戴、写入 profiles.equipped_title、
+// 完成待办文案带「{称号} 完成了「X」」前缀。整条删除，原因见模块状态区的注释。
+// 点击已解锁条目的交互暂时置空，等「成就详情」定稿后接上（见 docs/achievements-requirements.md）。
 
 // ===== 渲染（只读 snapshot，绝不发请求）=====
 
@@ -962,10 +824,9 @@ export function renderAchievementsView(root) {
     return;
   }
   root.textContent = '';
-  // 顶部（约 80px）：养花 + 等级 + 已获得的装饰（S6）。列表仍在下面，顺序与设计稿一致
+  // 顶部（约 80px）：养花（§4.2）。等级行已删（2026-12-14 减法：等级是「已解锁数 ÷ 2 + 1」的另一种写法）
   root.appendChild(buildBloom(snapshot.flower));
   root.appendChild(buildStat(snapshot));
-  root.appendChild(buildRewards(snapshot.level));
 
   if (snapshot.merges.length) {
     const group = section('合体');
@@ -1023,11 +884,6 @@ function section(label) {
 function buildStat(data) {
   const stat = document.createElement('div');
   stat.className = 'achievement-stat';
-  const lv = document.createElement('span');
-  lv.className = 'achievement-stat__level';
-  lv.dataset.level = String((data.level && data.level.level) || 1);
-  lv.textContent = `Lv.${(data.level && data.level.level) || 1}`;
-  stat.appendChild(lv);
   const body = document.createElement('span');
   body.className = 'achievement-stat__body';
   body.innerHTML = `已解锁 <b>${data.unlockedCount}</b><span class="achievement-stat__total">/ ${data.total}</span>`
@@ -1119,40 +975,6 @@ function flowerSvg(stage) {
     + (head.length ? `<g transform="translate(32 ${headY})">${head.join('')}</g>` : '')
     + sparkle
     + '</svg>';
-}
-
-/**
- * 等级奖励（§4.1）：本期只判定 + 显示「已获得」标记，**不做实际换肤**（换肤属下一期）。
- * Lv.7 起才显示灰字「还有更多在路上」（11 条成就下不可达，留给后续批次）。
- */
-function buildRewards(level) {
-  const l = level || levelOf(0);
-  const row = document.createElement('div');
-  row.className = 'achievement-rewards';
-  if (l.moreComing && l.moreText) {
-    const more = document.createElement('span');
-    more.className = 'achievement-rewards__more';
-    more.textContent = l.moreText;
-    row.appendChild(more);
-    return row;
-  }
-  if (!l.rewards || !l.rewards.length) {
-    // 没有任何装饰可得时不占位（Lv.1 的空白行会让顶部区显得更挤）
-    row.classList.add('hidden');
-    return row;
-  }
-  const label = document.createElement('span');
-  label.className = 'achievement-rewards__label';
-  label.textContent = '已获得';
-  row.appendChild(label);
-  for (const reward of l.rewards) {
-    const tag = document.createElement('span');
-    tag.className = 'achievement-rewards__item';
-    tag.dataset.level = String(reward.level);
-    tag.textContent = reward.name;
-    row.appendChild(tag);
-  }
-  return row;
 }
 
 function renderState(root, { kind, text }) {
@@ -1249,20 +1071,9 @@ function buildCard(item, opts = {}) {
 
   card.appendChild(body);
 
-  // 已解锁条目可点：轻量 sheet 里看名称 / 解锁日期 / 佩戴称号（§4.4 的更换入口）。
-  // 灰态不可点 —— 未解锁条目连条件都不给，更不能"点开看看"。
-  if (!locked) {
-    card.classList.add('achievement-card--tappable');
-    card.tabIndex = 0;
-    card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', `${item.name} · 称号`);
-    card.addEventListener('click', () => openTitleSheet(item));
-    card.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      openTitleSheet(item);
-    });
-  }
+  // 点击交互【2026-12-14】：称号已删，原「点条目 → 称号 sheet」整段移除。
+  // 详情（点开看这一刻）方案未定稿前**不做假按钮**：不加 tappable、不设 role=button。
+  // 灰态本来就不该可点（连条件都不给）。
   return card;
 }
 
@@ -1359,11 +1170,6 @@ export function initAchievements(opts = {}) {
   partner = opts.partnerId || null;
   nameOf = typeof opts.nameOf === 'function' ? opts.nameOf : null;
   avatarOf = typeof opts.avatarOf === 'function' ? opts.avatarOf : null;
-  // 称号的真相在 app.js 的 userMap（profiles.equipped_title）；这里只读一次 + 写入后回灌，
-  // 不再另存一份档案（否则「完成待办」的文案会和成就页显示不一致）
-  titleOfUser = typeof opts.titleOf === 'function' ? opts.titleOf : null;
-  onTitleChange = typeof opts.onTitleChange === 'function' ? opts.onTitleChange : null;
-  equippedTitle = (viewer && titleOfUser && titleOfUser(viewer.id)) || null;
   if (!viewer) return;
 
   subscribeRealtime();
@@ -1391,16 +1197,8 @@ export function initAchievements(opts = {}) {
     celebrate: (key, stage = 1) => celebrateForTest(key, stage),
     capsule: (payload) => showCapsule({ title: payload.title, sub: payload.sub }),
     channelState: () => (channel && channel.state) || 'none',
-    // S6：称号 / 等级 / 养花的只读探针（断言不需要猜 DOM）
-    equipped: () => equippedTitle,
-    level: () => (snapshot && snapshot.level) || null,
+    // 养花的只读探针（称号/等级已于 2026-12-14 删除）
     flower: () => (snapshot && snapshot.flower) || null,
-    titleSheet: (key) => {
-      const item = snapshot && snapshot.items.find((i) => i.key === key);
-      if (!item) return false;
-      openTitleSheet(item);
-      return true;
-    },
   };
 }
 
@@ -1475,7 +1273,6 @@ function subscribeRealtime() {
 export function disposeAchievements() {
   clearTimeout(debounceTimer);
   clearTimeout(capsuleTimer);
-  closeTitleSheet();
   try {
     if (channel && typeof channel.unsubscribe === 'function') channel.unsubscribe();
   } catch { /* 卸载失败不阻塞 */ }

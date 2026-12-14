@@ -416,8 +416,6 @@ async function reconcileRemoteState() {
           displayName: p.displayName,
           avatar: p.avatar,
           lastSeenAt: p.lastSeenAt,
-          // 佩戴中的成就称号（F-21 奖励）：只给「完成待办」的庆祝文案做前缀
-          equippedTitle: p.equippedTitle || null,
         };
       });
     } catch (err) {
@@ -488,11 +486,6 @@ async function reconcileRemoteState() {
     partnerId: Object.keys(userMap).find((id) => id !== currentUser.id) || null,
     nameOf: (userId) => displayOf(userId).name,
     avatarOf: (userId) => displayOf(userId).avatar,
-    // 称号：userMap 是唯一真相（成就页写入后回灌，完成待办时从这里读）
-    titleOf: (userId) => displayOf(userId).title,
-    onTitleChange: (userId, title) => {
-      if (userMap[userId]) userMap[userId].equippedTitle = title || null;
-    },
   });
 
   // 初始化本地通知（APP 内弹系统通知；网页降级为 no-op）
@@ -1083,7 +1076,7 @@ async function toggleComplete(id, nextCompleted, via = 'card') {
     celebrateCompletion(current, false, () => {
       toggleComplete(id, false, 'toast');
       showToast('已撤销完成');
-    }, displayOf(currentUser.id).title);
+    });
   }
   try {
     const todo = await db.setCompleted(id, nextCompleted, currentUser.id);
@@ -2334,8 +2327,8 @@ function displayOf(userId) {
   if (!userId) return { name: '?', avatar: null, title: '' };
   const p = userMap[userId];
   if (!p) return { name: '?', avatar: null, title: '' };
-  // title = 佩戴中的成就称号（F-21 S6）；未佩戴时为空串 → 完成文案保持原样
-  return { name: p.displayName, avatar: p.avatar, title: p.equippedTitle || '' };
+  // F-21：称号已删除（2026-12-14 减法），完成文案不再带称号前缀
+  return { name: p.displayName, avatar: p.avatar };
 }
 
 // ===== UI 状态 =====
@@ -2384,7 +2377,7 @@ function updateOnlineUI(online) {
 function handleRemoteCompleted(todo) {
   if (!todo || !todo.completed) return;
   // 称号用**完成者**的（对方戴什么就显示什么），不是本端佩戴的那个
-  celebrateCompletion(todo, true, null, displayOf(todo.completedBy).title);
+  celebrateCompletion(todo, true, null);
 }
 
 /**

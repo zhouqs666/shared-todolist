@@ -312,14 +312,15 @@ export const db = {
   },
 
   /**
-   * 拉取所有 profiles（用于构建 userId → displayName / avatar / lastSeenAt / equippedTitle 映射）。
-   * 容错：若 last_seen_at 或 equipped_title 列不存在（SQL 迁移未执行），降级为不带该字段重查，
+   * 拉取所有 profiles（用于构建 userId → displayName / avatar / lastSeenAt 映射）。
+   * 容错：若 last_seen_at 列不存在（SQL 迁移未执行），降级为不带该字段重查，
    *      避免加字段导致整个 profiles 加载失败 → 待办不显示创建者。
+   * 【2026-12-14】不再读 equipped_title：称号功能已删除（列保留不用）。
    */
   async listProfiles() {
     let { data, error } = await supabase
       .from('profiles')
-      .select('id, username, display_name, last_seen_at, equipped_title');
+      .select('id, username, display_name, last_seen_at');
     if (error) {
       // 列不存在的错误（Postgrest 错误码 42703 / PGRST204），降级为不带 last_seen_at
       // 保守起见：任何错误都尝试一次降级查询，失败才真正抛出
@@ -335,8 +336,6 @@ export const db = {
       displayName: p.display_name,
       avatar: avatarForUsername(p.username),
       lastSeenAt: p.last_seen_at || null,
-      // 佩戴中的称号（F-21 奖励）：只用于「完成待办」庆祝文案的前缀
-      equippedTitle: p.equipped_title || null,
     }));
   },
 
@@ -782,29 +781,6 @@ export const db = {
     const row = Array.isArray(data) ? data[0] : data;
     if (!row) return null;
     return { count: Number(row.new_count) || 0, counted: Boolean(row.counted) };
-  },
-
-  /**
-   * 佩戴/卸下称号（F-21 奖励，profiles.equipped_title；同时只能戴 1 个）。
-   * 传 null/空串 = 卸下。失败静默返回 null（称号只影响庆祝文案前缀，不能阻断主流程）。
-   * @param {string} userId 自己的 id
-   * @param {string|null} title 称号（= 成就名）
-   * @returns {Promise<string|null>} 写入后的称号；失败 null
-   */
-  async updateEquippedTitle(userId, title) {
-    const value = title ? String(title).trim() || null : null;
-    if (!userId) return null;
-    const { data, error } = await supabase
-      .from('profiles')
-      .update({ equipped_title: value })
-      .eq('id', userId)
-      .select('id, equipped_title')
-      .maybeSingle();
-    if (error) {
-      console.warn('[db] updateEquippedTitle 失败（已忽略）:', error.message);
-      return null;
-    }
-    return (data && data.equipped_title) || null;
   },
 
   /**

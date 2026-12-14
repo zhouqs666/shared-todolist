@@ -22,7 +22,6 @@
 import { RARITY_META } from './blindbox.js';
 import { showToast } from './toast.js';
 import { isFxEnabled } from './theme.js';
-import { completionText } from './achievement-rules.js';
 import confetti from './vendor/canvas-confetti.esm.min.js';
 import { playDing } from './utils.js';
 
@@ -69,15 +68,13 @@ const CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
  * 完成时刻的庆祝：撒花 + 文案 toast + 音效 + 震动。
  * 【D1，2026-10-05】不分稀有度：完成时刻所有待办一律平等，隐藏款的惊喜在开出时刻
  * （reveal-card.js）。撤销按钮照常附带（撤销 Toast 不受影响）。
- * 【F-21 S6，2026-12-14】称号的 P1 展示位就是这里：佩戴了称号 → 文案改成
- * 「**{称号}** 完成了「{待办正文}」」；没佩戴 → 保持原来的随机鼓励文案（不加前缀）。
- * 称号由 app.js 传入（profiles.equipped_title 的真相在 userMap，本模块不碰数据层）。
+ * 【F-21 S6，2026-12-14 → 当日删除】原「称号前缀」文案随称号功能整条移除：
+ * 完成时刻回到统一的随机鼓励文案（称号在共享账本下无区分度，见 achievements.js 模块注释）。
  * @param {Object|string} todo 待办对象（或早期字符串入参，向后兼容；rarity 字段不再读）
  * @param {boolean} [isRemote=false] 是否远端完成（对方完成）
  * @param {Function} [undoAction] 撤销完成回调（本端完成时传入，远端不传）
- * @param {string} [title] 完成者的称号（空 = 未佩戴，走原文案）
  */
-export function celebrateCompletion(todo, isRemote = false, undoAction = null, title = '') {
+export function celebrateCompletion(todo, isRemote = false, undoAction = null) {
   // todo / isRemote 仅保留签名兼容（handleRemoteCompleted 仍传 todo 对象）——
   // D1 后不再读 rarity，远端与本端完成走同一条庆祝路径（差异只有 undo 按钮的有无）
 
@@ -86,16 +83,9 @@ export function celebrateCompletion(todo, isRemote = false, undoAction = null, t
     toastOpts.action = { label: '撤销', onClick: undoAction };
     toastOpts.duration = 4000;
   }
-  // 称号文案优先（称号加粗，正文进书名号且过长会截断）
-  const withTitle = completionText(title, todo && typeof todo === 'object' ? todo.text : '');
-  if (withTitle) {
-    toastOpts.strong = withTitle.strong;
-    showToast(withTitle.text, toastOpts);
-  } else {
-    // ===== 普通完成：随机鼓励文案 + 品牌色 toast =====
-    const phrase = COMPLETE_PHRASES[Math.floor(Math.random() * COMPLETE_PHRASES.length)];
-    showToast(phrase, toastOpts);
-  }
+  // 普通完成：随机鼓励文案 + 品牌色 toast
+  const phrase = COMPLETE_PHRASES[Math.floor(Math.random() * COMPLETE_PHRASES.length)];
+  showToast(phrase, toastOpts);
 
   if (!isFxEnabled()) return;
   // 尊重 prefers-reduced-motion：前庭敏感用户跳过粒子/音效/震动，只留 Toast

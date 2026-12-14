@@ -33,6 +33,21 @@ from e2e_common import (
 BASE = resolve_base()
 TEST_USER, TEST_PASSWORD = load_test_creds()
 errors = []
+
+# 【2026-12-14 去 flaky】本用例**故意**用 route.abort() 掐断所有生产库请求（第 5 节的隔离硬闸），
+# 被 abort 的请求必然在控制台留下一条 `Failed to load resource: net::ERR_FAILED`。
+# 那是闸门生效的证据，不是页面 JS 错误；旧断言把它算进去 → 偶发红（全量跑批实测 18/1 重试才过）。
+# 只过滤这两类**无 URL 的网络层提示**，真正的脚本异常（pageerror / 其它 console.error）照常算错。
+ABORT_NOISE = ("net::ERR_FAILED", "net::ERR_ABORTED", "Failed to fetch")
+
+
+def _record_console(msg):
+    if msg.type != "error":
+        return
+    text = msg.text or ""
+    if any(noise in text for noise in ABORT_NOISE):
+        return
+    errors.append(f"[{msg.type}] {text}")
 test_results = {"pass": 0, "fail": 0, "checks": []}
 
 PROD_HOST = "zyceucmmtstszdnugimn"  # 生产库 host 片段（隔离拦截判据）
@@ -49,7 +64,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     page = browser.new_page()
     page.set_default_timeout(15000)
-    page.on("console", lambda m: errors.append(f"[{m.type}] {m.text}") if m.type == "error" else None)
+    page.on("console", _record_console)
     page.on("pageerror", lambda e: errors.append(f"[pageerror] {e}"))
 
     print("=" * 60)

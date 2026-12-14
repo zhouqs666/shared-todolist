@@ -812,69 +812,10 @@ export function momentText(key, result, opts = {}) {
   }
 }
 
-// ===== 奖励：等级 / 称号 / 养花（S6，2026-12-14）=====
-// 三条硬口径（改数值前先读 docs/achievements-requirements.md §4）：
-//   ① 等级**只由已解锁成就数**决定，不引入经验值、不做每日任务（§4.1）。
-//      等级不落库（每次由 listAchievements 的结果实时算），所以不存在"降级"需要迁移。
-//   ② 称号**直接取自成就名**，11 条各一个，不单独命名（§4.4）。
-//   ③ 花肥只有 8 条非里程碑成就产出（第一件事 / 一件一件 / 常来看看不产），只累积、不可消耗（§4.2）。
-// 这一段仍是纯逻辑：不碰 DOM、不写库。
-
-/**
- * 6 级等级表。`reward` 是本期**只判定不换肤**的装饰名（换肤属下一期）。
- * 阈值写成区间而不是"每 2 条"，是为了让「Lv.6 封顶」这件事在表里一眼可见。
- */
-export const LEVELS = [
-  { level: 1, min: 0, max: 1, reward: null },
-  { level: 2, min: 2, max: 3, reward: '头像边框 · 樱' },
-  { level: 3, min: 4, max: 5, reward: '添加按钮 · 暖光' },
-  { level: 4, min: 6, max: 7, reward: '头像边框 · 金' },
-  { level: 5, min: 8, max: 9, reward: '添加按钮 · 星光' },
-  { level: 6, min: 10, max: 11, reward: '称号金框' },
-];
-
-/** 本期最高级（11 条成就全部解锁 = Lv.6） */
-export const MAX_LEVEL = 6;
-
-/** Lv.7 起的预留提示（不显示条件，只说明"还有更多"） */
-export const MORE_COMING_TEXT = '还有更多在路上';
-
-/**
- * 已解锁数 → 等级与已获得的装饰。
- * `moreComing` = 已超出本期 11 条（>=12），成就页显示灰字「还有更多在路上」（§4.1 未来预留）。
- * @param {number} unlockedCount 已解锁成就数（0..11，未来可更多）
- * @returns {{level:number, count:number, reward:string|null, rewards:Array<{level:number,name:string}>,
- *   nextAt:number|null, remaining:number|null, moreComing:boolean, moreText:string}}
- *   nextAt / remaining = 距下一级还差几条（封顶后为 null）
- */
-export function levelOf(unlockedCount = 0) {
-  const n = Math.max(0, Math.floor(Number(unlockedCount) || 0));
-  const capped = Math.min(n, 11);
-  const level = Math.min(MAX_LEVEL, Math.floor(capped / 2) + 1);
-  const rewards = LEVELS.filter((l) => l.level <= level && l.reward)
-    .map((l) => ({ level: l.level, name: l.reward }));
-  const next = LEVELS.find((l) => l.level === level + 1) || null;
-  const moreComing = n >= 12;
-  return {
-    level: moreComing ? MAX_LEVEL + 1 : level,
-    count: n,
-    reward: moreComing ? null : (LEVELS[level - 1] || {}).reward || null,
-    rewards,
-    nextAt: next && !moreComing ? next.min : null,
-    remaining: next && !moreComing ? Math.max(0, next.min - n) : null,
-    moreComing,
-    moreText: moreComing ? MORE_COMING_TEXT : '',
-  };
-}
-
-/** 称号 = 成就名（§4.4：不另起名字，改成就名即改称号） */
-export function titleOf(key) {
-  const def = ACHIEVEMENT_BY_KEY[key];
-  return def ? def.name : '';
-}
-
-/** 11 个称号键（与 ACHIEVEMENT_KEYS 同源，另导出便于视图层按语义使用） */
-export const TITLE_KEYS = ACHIEVEMENT_KEYS.slice();
+// ===== 奖励：养花（S6，2026-12-14）=====
+// 【2026-12-14 减法】等级（LEVELS / levelOf / MORE_COMING）与称号（titleOf / completionText）
+// 整条删除：等级是「已解锁数 ÷ 2 + 1」的另一种写法，称号在共享账本下两人集合同完全相同。
+// 现在奖励只剩养花这一条线（纯视觉、零操作）。
 
 /**
  * 花肥来源：**只有这 8 条**非里程碑成就各产 1 份（§4.2）。
@@ -931,25 +872,6 @@ export function flowerOf(count = 0) {
     maxed: remaining === 0,
     hint: remaining === 0 ? '花开了，八份花肥都到了' : `还差 ${remaining} 份花肥`,
   };
-}
-
-/** 完成待办庆祝文案里正文的最大字数（超出截断，避免 Toast 被长待办撑满） */
-export const COMPLETION_TEXT_MAX = 20;
-
-/**
- * 「完成待办」庆祝文案（称号的 P1 展示位，§4.4）。
- * 佩戴了称号 → 返回 `{ strong: 称号, text: '完成了「正文」' }`（视图层把 strong 加粗）；
- * 未佩戴 → 返回 null，调用方保持原来的随机鼓励文案（**不加前缀**）。
- * @param {string} title 佩戴中的称号
- * @param {string} todoText 待办正文
- * @returns {{strong:string, text:string}|null}
- */
-export function completionText(title, todoText) {
-  const name = String(title || '').trim();
-  if (!name) return null;
-  let text = String(todoText || '').trim();
-  if (text.length > COMPLETION_TEXT_MAX) text = `${text.slice(0, COMPLETION_TEXT_MAX)}…`;
-  return { strong: name, text: `完成了「${text}」` };
 }
 
 // ===== 总入口 =====

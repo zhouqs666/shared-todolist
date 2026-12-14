@@ -14,7 +14,8 @@
     成就视图下关闭弹层不标记贴纸已看；图鉴视图下关闭才清红点
   · 窄屏 360×640：标题行不换行、列表不横向溢出
   · S6 奖励：等级（只由已解锁数算）、养花（8 条非里程碑成就各 1 份，5 阶段）、
-    称号（默认戴最新解锁的 / 点条目换戴 / **出现在完成待办的庆祝文案里** / 未佩戴保持原样）
+    称号与等级（2026-12-14 已整条删除：无 Lv 徽标、无「已获得」、点条目无 sheet、完成文案无前缀）
+    养花（花肥只数 8 条非里程碑成就 / 5 阶 / 80px 高）
   · S7 presence：切后台 = 离线（suspend → untrack，对方的「紧张心跳」随之熄灭）
 
 跑法（铁律二：必须连测试库）：
@@ -103,7 +104,7 @@ def cleanup_achievements(keys):
             print(f"⚠️ 清理 {table} 失败：{e}", flush=True)
 
 
-# ===== 称号（profiles.equipped_title）读写：仅测试库 =====
+# ===== 测试库直连（service_role）：仅测试数据准备/清理 =====
 
 def _sb_request(method, path, payload=None):
     """直连测试库 REST（service_role）。仅用于测试数据准备/清理，绝不指向生产库。"""
@@ -128,16 +129,6 @@ def _sb_request(method, path, payload=None):
     except Exception as e:  # noqa: BLE001 - 测试数据准备失败由断言体现
         print(f"⚠️ 测试库 {method} {path} 失败：{e}", flush=True)
         return None
-
-
-def set_equipped_title(user_id, title):
-    if user_id:
-        _sb_request("PATCH", f"profiles?id=eq.{user_id}", {"equipped_title": title})
-
-
-def equipped_title_of(user_id):
-    rows = _sb_request("GET", f"profiles?id=eq.{user_id}&select=equipped_title") or []
-    return rows[0].get("equipped_title") if rows else None
 
 
 def reset_open_count(user_ids):
@@ -352,6 +343,10 @@ with sync_playwright() as p:
     page = ctx_a.new_page()
     page.on("console", lambda m: errors.append(f"A[console.{m.type}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"A[pageerror] {e}"))
+    # 4xx/5xx 请求也收进来（console 只给「Failed to load resource」，没有 URL/方法，
+    # 409 这类唯一冲突无法定位；带上 URL 才能判断是哪张表/RPC）
+    page.on("response", lambda r: errors.append(
+        f"A[HTTP {r.status}] {r.request.method} {r.url}") if r.status >= 400 else None)
 
     print("== 1. 登录 + 标题行并排入口 ==", flush=True)
     check("alpha 登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD, timeout_ms=30000), page.url)
@@ -432,6 +427,8 @@ with sync_playwright() as p:
     page_b = ctx_b.new_page()
     page_b.on("console", lambda m: errors.append(f"B[console.{m.type}] {m.text}") if m.type == "error" else None)
     page_b.on("pageerror", lambda e: errors.append(f"B[pageerror] {e}"))
+    page_b.on("response", lambda r: errors.append(
+        f"B[HTTP {r.status}] {r.request.method} {r.url}") if r.status >= 400 else None)
     check("beta 登录成功", login(page_b, BASE, PARTNER_USER, TEST_PASSWORD, timeout_ms=30000), page_b.url)
     enable_feedback(page_b)
     check("beta 打开成就视图", open_achievements(page_b))
@@ -442,10 +439,7 @@ with sync_playwright() as p:
 
     alpha_id = my_id(page)
     beta_id = my_id(page_b)
-    check("拿到两个测试账号的 id（称号读写用）", bool(alpha_id) and bool(beta_id), f"{alpha_id} / {beta_id}")
-    # 本文件会写 equipped_title：先清成"从没戴过"，让下文的"默认佩戴"与"未佩戴"两条路都可测
-    set_equipped_title(alpha_id, None)
-    set_equipped_title(beta_id, None)
+    check("拿到两个测试账号的 id（打开计数归零用）", bool(alpha_id) and bool(beta_id), f"{alpha_id} / {beta_id}")
     reset_open_count([alpha_id, beta_id])
 
     print("== 7. 新解锁 → 触发者全屏卡（G-03.1）==", flush=True)
@@ -619,87 +613,48 @@ with sync_playwright() as p:
     check("夜猫子产花肥（已解锁）", "night_owl" in snap6["keys"])
     check("一件一件不产花肥（已解锁但未计入）",
           "one_by_one" in snap6["keys"] and "one_by_one" not in FERTILIZER)
-    exp_level = min(6, snap6["unlocked"] // 2 + 1)
-    check("等级只由已解锁数算出（min(6, n/2+1)）",
-          snap6["level"]["level"] == exp_level, f"{snap6['level']} / 已解锁 {snap6['unlocked']}")
-    check("统计行显示 Lv.N",
-          page.locator(".achievement-stat__level").inner_text().strip() == f"Lv.{exp_level}")
-    rewards_text = page.locator(".achievement-rewards").inner_text()
-    check("Lv.2 起显示「已获得 · 头像边框 · 樱」", "头像边框 · 樱" in rewards_text, rewards_text)
-    check("未到 Lv.6 不显示「称号金框」", "称号金框" not in rewards_text, rewards_text)
-    check("Lv.7 起的灰字当前不出现", "还有更多在路上" not in page.locator("#achievementView").inner_text())
     page.screenshot(path="/tmp/achievements-rewards.png", full_page=True)
 
-    print("== 13.6 称号：默认佩戴 / 更换入口 / 完成文案（S6 §4.4）==", flush=True)
-    # 清空 + 重载：称号缓存建在 userMap 上，只有重新进"首次进入"这一趟，
-    # 「从没戴过 → 自动戴最新解锁的」才是可复现的（内存缓存不会被库里的 NULL 覆盖）
-    set_equipped_title(alpha_id, None)
+    print("== 13.6 减法（2026-12-14）：称号与等级已整条删除 ==", flush=True)
+    # 多次 reload 会把 total_open_count 推到「常来看看」的 5 次档 → 中途弹全屏卡挡住一切点击
+    # （原 13.6 里那段 reset 顺带承担了这件事，删称号时不能一起删掉）
+    dismiss_unlock_card(page)
     reset_open_count([alpha_id, beta_id])
-    page.reload()
-    check("重载后 App 就绪（首次进入，无称号）", wait_until(
-        page, lambda: page.evaluate("() => document.body.dataset.appReady === '1'"),
-        timeout_ms=30000, desc="App 就绪"))
-    check("重载后收掉可能的全屏解锁卡", dismiss_unlock_card(page))
-    check("从没戴过时自动佩戴称号（已落库）", wait_until(
-        page, lambda: bool(equipped_title_of(alpha_id)), timeout_ms=20000, desc="默认称号落库"))
-    check("重载后重新打开成就视图", open_achievements(page))
-    check("本地称号缓存同步", wait_until(
-        page, lambda: bool(page.evaluate("() => window.__e2eAchievements.equipped()")),
-        timeout_ms=15000, desc="本地称号缓存"))
-    equipped_now = page.evaluate("() => window.__e2eAchievements.equipped()")
-    latest_name = page.evaluate("""() => {
-        const s = window.__e2eAchievements.snapshot();
-        const un = s.items.filter((i) => i.achieved).slice()
-          .sort((a, b) => (Date.parse(b.lastAt || b.at) || 0) - (Date.parse(a.lastAt || a.at) || 0));
-        return un.length ? un[0].name : '';
-    }""")
-    check("默认称号 = 最近解锁/升阶的那条", equipped_now == latest_name,
-          f"{equipped_now} vs {latest_name}")
-    check("称号已落库（profiles.equipped_title）", equipped_title_of(alpha_id) == equipped_now,
-          str(equipped_title_of(alpha_id)))
+    view_text = page.locator("#achievementView").inner_text()
+    check("统计行没有 Lv 徽标", page.locator(".achievement-stat__level").count() == 0)
+    check("快照里没有 level / equippedTitle 字段", page.evaluate(
+        "() => { const s = window.__e2eAchievements.snapshot();"
+        " return !('level' in s) && !('equippedTitle' in s); }"))
+    check("页面没有「已获得」装饰行", page.locator(".achievement-rewards").count() == 0)
+    check("页面没有「称号」字样", "称号" not in view_text)
+    check("E2E 探针不再暴露称号/等级", page.evaluate(
+        "() => !('equipped' in window.__e2eAchievements) && !('level' in window.__e2eAchievements)"
+        " && !('titleSheet' in window.__e2eAchievements)"))
 
+    # 点已解锁条目：详情方案未定稿前不做假按钮（无 sheet、无 tappable、无 role=button）
     card(page, "night_owl").click()
-    sheet = page.locator("[data-testid='achievement-title-sheet']")
-    check("点已解锁条目弹出称号 sheet", wait_until(page, lambda: sheet.is_visible(), desc="称号 sheet"))
-    check("sheet 复用项目已有的 action-sheet 结构", sheet.locator(".action-sheet").count() == 1)
-    sheet_text = sheet.inner_text()
-    check("sheet 显示称号名（= 成就名）", "夜猫子" in sheet_text, sheet_text)
-    check("sheet 显示解锁日期", re.search(r"\d+月\d+日", sheet_text) is not None, sheet_text)
-    check("sheet 有「佩戴」按钮", sheet.locator("[data-testid='achievement-equip-title']").count() == 1)
-    if "佩戴中" not in sheet_text:
-        sheet.locator("[data-testid='achievement-equip-title']").click()
-        check("点佩戴后称号落库为夜猫子", wait_until(
-            page, lambda: equipped_title_of(alpha_id) == "夜猫子", timeout_ms=12000, desc="称号落库"))
-        check("点佩戴后有提示", "已佩戴称号「夜猫子」" in toast_text(page), toast_text(page))
-        check("佩戴后 sheet 收起", wait_until(page, lambda: not sheet.is_visible(), desc="sheet 收起"))
-    check("本地称号缓存已更新", page.evaluate("() => window.__e2eAchievements.equipped()") == "夜猫子")
-    card(page, "night_owl").click()
-    if wait_until(page, lambda: sheet.is_visible(), timeout_ms=6000, desc="称号 sheet 再开"):
-        check("已佩戴时按钮显示「佩戴中」", "佩戴中" in sheet.inner_text(), sheet.inner_text())
-        sheet.locator(".action-sheet__close").click()
-        wait_until(page, lambda: not sheet.is_visible(), desc="sheet 关闭")
+    page.wait_for_timeout(600)
+    check("点已解锁条目不再弹出称号 sheet",
+          page.locator("[data-testid='achievement-title-sheet']").count() == 0)
+    night_cls = card(page, "night_owl").get_attribute("class") or ""
+    check("条目不再是按钮（无 tappable / role=button / tabindex）",
+          "achievement-card--tappable" not in night_cls
+          and card(page, "night_owl").get_attribute("role") != "button"
+          and card(page, "night_owl").get_attribute("tabindex") is None)
 
-    # 完成待办的庆祝文案 = 称号的 P1 展示位
+    # 完成文案回到随机鼓励（无称号前缀、无加粗）
     check("关闭弹层回到列表", close_book(page))
-    title_todo = "E2E-测试-称号文案"
-    check("添加一条待办（验证称号文案）", add_todo(page, title_todo))
-    wait_add_settled(page, title_todo)
+    plain_todo = "E2E-测试-完成文案"
+    check("添加一条待办（验证完成文案）", add_todo(page, plain_todo))
+    wait_add_settled(page, plain_todo)
     check("收起添加面板", close_add_panel(page))
     page.wait_for_timeout(400)
-    page.locator(".todo", has_text=title_todo).first.locator(".todo__check").click()
-    titled = wait_until(
-        page, lambda: "完成了「" in toast_text(page),
-        timeout_ms=10000, desc="完成文案带称号")
-    done_text = toast_text(page)
-    compact = re.sub(r"\s+", "", done_text)
-    check("完成文案形如「夜猫子 完成了「正文」」",
-          titled and f"夜猫子完成了「{title_todo}」" in compact, done_text)
-    check("称号部分加粗显示", page.locator("#toast .toast__strong").count() == 1
-          and page.locator("#toast .toast__strong").inner_text().strip() == "夜猫子")
-    check("称号字重 700", page.evaluate(
-        "() => getComputedStyle(document.querySelector('#toast .toast__strong')).fontWeight")
-        in ("700", "bold"))
-    page.screenshot(path="/tmp/achievements-title-toast.png")
+    page.locator(".todo", has_text=plain_todo).first.locator(".todo__check").click()
+    wait_until(page, lambda: bool(toast_text(page)), timeout_ms=10000, desc="完成提示")
+    plain_text = toast_text(page)
+    check("完成提示不再带「完成了「正文」」句式", "完成了「" not in plain_text, plain_text)
+    check("完成提示没有加粗前缀", page.locator("#toast .toast__strong").count() == 0)
+    page.screenshot(path="/tmp/achievements-completion.png")
 
     print("== 13.7 presence：切后台 = 离线（S7 · US-09 AC3/AC14）==", flush=True)
     # 判据分两层：
@@ -818,9 +773,9 @@ with sync_playwright() as p:
     page.screenshot(path="/tmp/achievements-narrow.png", full_page=True)
     close_book(page)
 
-    print("== 17.5 未佩戴称号：完成文案保持原样（S6 §4.4）==", flush=True)
-    # 清空称号 + 重载本端：称号缓存建在 userMap 上，reload 才读得到"未佩戴"
-    set_equipped_title(alpha_id, None)
+    print("== 17.5 完成文案不带称号（减法回归：称号已删）==", flush=True)
+    # 称号功能已整条删除（2026-12-14）：完成提示恒为随机鼓励文案，不再有前缀/加粗。
+    # 本段保留为回归保护 —— 防止以后误把称号前缀加回来。
     reset_open_count([alpha_id, beta_id])
     page.reload()
     check("重载后 App 就绪", wait_until(
@@ -838,10 +793,10 @@ with sync_playwright() as p:
         page, lambda: page.locator("#toast.toast--success.toast--show").count() == 1,
         timeout_ms=20000, desc="本端收到对方完成提示")
     plain_text = toast_text(page)
-    check("未佩戴称号时不出现「完成了「正文」」句式",
+    check("完成提示（远端）不出现「完成了「正文」」句式",
           seen and "完成了「" not in plain_text and "」" not in plain_text, plain_text)
-    check("未佩戴称号时没有加粗前缀", page.locator("#toast .toast__strong").count() == 0)
-    check("未佩戴时仍是既有鼓励文案之一",
+    check("完成提示（远端）没有加粗前缀", page.locator("#toast .toast__strong").count() == 0)
+    check("仍是既有鼓励文案之一",
           any(k in plain_text for k in ("太棒了", "又搞定一个", "干净利落",
                                         "一步一步来", "心头一件事")), plain_text)
 
@@ -852,9 +807,6 @@ with sync_playwright() as p:
     for e in real[:6]:
         print(f"    {e}", flush=True)
 
-    # 称号是 profiles 上的持久态：用完必须清回 null（否则后续用例的完成文案会被前缀污染）
-    set_equipped_title(alpha_id, None)
-    set_equipped_title(beta_id, None)
     cleanup_test_data()
     cleanup_achievements(TOUCHED_KEYS)
     browser.close()

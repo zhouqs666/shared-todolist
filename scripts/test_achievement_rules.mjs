@@ -41,15 +41,9 @@ import {
   stageFor,
   evaluateAchievements,
   ACHIEVEMENTS,
-  MORE_COMING_TEXT,
-  TITLE_KEYS,
   FERTILIZER_KEYS,
-  COMPLETION_TEXT_MAX,
-  levelOf,
-  titleOf,
   fertilizerCount,
   flowerOf,
-  completionText,
 } from '../public/js/achievement-rules.js';
 
 let pass = 0;
@@ -392,31 +386,7 @@ eq('多事件一起判：解锁条数', allIn.unlockedCount, 8);
 eq('夜猫子合体随主成就', allIn.merges.night_owl.merged, true);
 eq('一件一件档位', allIn.achievements.one_by_one.stage, 1);
 
-console.log('\n== 15. 奖励：等级 / 称号 / 养花（S6）==');
-// 等级只由已解锁数决定，6 级封顶；Lv.7 起才出灰字（本期 11 条不可达）
-eq('0 条 = Lv.1', levelOf(0).level, 1);
-eq('1 条仍是 Lv.1', levelOf(1).level, 1);
-eq('2 条 = Lv.2（头像边框·樱）', [levelOf(2).level, levelOf(2).rewards.length], [2, 1]);
-eq('3 条仍 Lv.2', levelOf(3).level, 2);
-eq('4 条 = Lv.3（+ 添加按钮·暖光）', [levelOf(4).level, levelOf(4).rewards.length], [3, 2]);
-eq('7 条 = Lv.4', levelOf(7).level, 4);
-eq('9 条 = Lv.5', levelOf(9).level, 5);
-eq('10 条 = Lv.6（称号金框）', [levelOf(10).level, levelOf(10).reward], [6, '称号金框']);
-eq('11 条 = Lv.6 封顶', levelOf(11).level, 6);
-eq('Lv.6 已获得 5 个装饰（Lv.1 无奖励）', levelOf(11).rewards.length, 5);
-eq('Lv.1 没有任何装饰', levelOf(1).rewards.length, 0);
-eq('Lv.6 之后不再提示下一级', [levelOf(11).nextAt, levelOf(11).remaining], [null, null]);
-eq('差 1 条升 Lv.3', levelOf(3).remaining, 1);
-eq('超出 11 条 = Lv.7 + 灰字', [levelOf(12).level, levelOf(12).moreComing], [7, true]);
-eq('灰字文案', levelOf(12).moreText, MORE_COMING_TEXT);
-eq('等级不降：负值/非法按 0', [levelOf(-3).level, levelOf('x').level], [1, 1]);
-
-// 称号：直接取自成就名，11 条各一个（不另起名字）
-eq('11 个称号', TITLE_KEYS.length, 11);
-eq('称号 = 成就名', TITLE_KEYS.map((k) => titleOf(k)), ACHIEVEMENT_KEYS.map((k) => ACHIEVEMENTS.find((a) => a.key === k).name));
-eq('示例：夜猫子', titleOf('night_owl'), '夜猫子');
-eq('示例：替 ta 记着', titleOf('remember_for_them'), '替 ta 记着');
-eq('未知 key 无称号', titleOf('nope'), '');
+console.log('\n== 15. 奖励：养花（S6；等级/称号已于 2026-12-14 删除）==');
 
 // 花肥：只有 8 条非里程碑成就产出（第一件事 / 一件一件 / 常来看看不产）
 eq('花肥来源 8 条', FERTILIZER_KEYS.length, 8);
@@ -444,15 +414,6 @@ eq('超出上限不越阶', flowerOf(99).stage, 4);
 eq('小字：还差 2 份', flowerOf(6).hint, '还差 2 份花肥');
 eq('小字：盛放不提还差', /还差/.test(flowerOf(8).hint), false);
 eq('小字：0 份还差 8', flowerOf(0).hint, '还差 8 份花肥');
-
-// 完成待办庆祝文案：佩戴 → {称号, 完成了「正文」}；未佩戴 → null（保持原样）
-eq('佩戴称号的文案', completionText('夜猫子', '买牛奶'), { strong: '夜猫子', text: '完成了「买牛奶」' });
-eq('未佩戴 = null', completionText('', '买牛奶'), null);
-eq('空称号/空白也不算佩戴', [completionText(null, 'x'), completionText('   ', 'x')], [null, null]);
-const longText = '一'.repeat(40);
-eq('超长正文截断', completionText('早鸟', longText).text, `完成了「${'一'.repeat(COMPLETION_TEXT_MAX)}…」`);
-eq('恰好 20 字不截断', completionText('早鸟', '一'.repeat(20)).text, `完成了「${'一'.repeat(20)}」`);
-eq('正文为空也成立', completionText('早鸟', '').text, '完成了「」');
 
 console.log('\n== 16. 回填口径（S8 复核：只有两条用历史数据）==');
 // 一条"上线前"的历史待办，把所有能想起来的口径都试一遍
