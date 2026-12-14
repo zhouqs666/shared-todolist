@@ -19,7 +19,7 @@
     "@wdio/mocha-framework": "^10.2.0",
     "@wdio/spec-reporter": "^10.2.0",
     "allure-commandline": "^2.46.2",
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "webdriverio": "^10.2.0"
   },
   "overrides": {
