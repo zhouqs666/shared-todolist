@@ -6182,10 +6182,20 @@ html.e2e-stable textarea {
 
 /* 植株舞台：占满剩余高度，底部对齐，底座下方渐隐 */
 .bloom-stage__garden {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
 }
+/* 环境光（窗光/光柱/日晕）拆成独立合成层：内容只栅格化一次，逐帧只改
+ * transform / opacity，避免真机每帧重跑整屏高斯模糊（见 bloom.js 顶部说明） */
+.bloom-stage__ambient {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.bloom-stage__ambient svg { display: block; width: 100%; height: 100%; }
 .bloom-stage__svg {
   display: block;
   width: 100%;

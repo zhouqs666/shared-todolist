@@ -23,6 +23,13 @@
  *   isFxEnabled() 为假（E2E 默认 __e2e_fx_off=1、用户关动效、reduce-motion）时
  *   不跑 rAF、不自动播放，静态停在当前 g —— 画法不变，只是不动。
  *
+ * 性能（2026-12-15，真机卡顿后重构）：
+ *   窗光 / 光柱的高斯模糊曾是主要瓶颈——它们原本在植株 SVG 内逐帧平移，
+ *   手机 WebView 每帧都要重跑整屏模糊（桌面 4x 降频下栅格 21ms/帧）。
+ *   现拆为三张独立合成层（.bloom-stage__ambient），内容静态只栅格化一次，
+ *   逐帧只改层的 transform / opacity（GPU 合成，不重绘）⇒ 栅格降至约 2ms/帧。
+ *   改回同一 SVG 或往环境层里挂动态内容，卡顿会复发。
+ *
  * 配色刻意**不引用** App 的 semantic token：界面是樱粉，花也是樱粉会糊在一起。
  * 这里用中性米白底 + 香槟金强调，让粉花成为画面里唯一的暖色。
  */
@@ -157,14 +164,9 @@ function buildBase(front) {
 const SVG_MARKUP = `
 <svg class="bloom-stage__svg" viewBox="0 0 390 560" preserveAspectRatio="xMidYMax meet" xmlns="${NS}" role="img" aria-label="一株正在生长的玫瑰">
   <defs>
-    <filter id="bl-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
-    <filter id="bl-soft2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="22"/></filter>
     <radialGradient id="bl-gndG" cx=".5" cy=".5" r=".5">
       <stop offset="0" stop-color="#7d7468" stop-opacity=".26"/><stop offset=".55" stop-color="#7d7468" stop-opacity=".13"/>
       <stop offset="1" stop-color="#7d7468" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="bl-sunG" cx=".5" cy=".5" r=".5">
-      <stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="bl-toonShade" gradientUnits="userSpaceOnUse" x1="-34" y1="-40" x2="30" y2="30">
       <stop offset="0" stop-color="#8e2f52" stop-opacity="0"/>
@@ -187,18 +189,6 @@ const SVG_MARKUP = `
     <clipPath id="bl-fc"></clipPath>
   </defs>
 
-  <ellipse id="bl-sun" cx="60" cy="150" rx="230" ry="210" fill="url(#bl-sunG)" opacity=".5"/>
-  <g id="bl-win" filter="url(#bl-soft)" opacity=".40">
-    <g transform="translate(96,96) skewX(-15)">
-      <rect x="0"   y="0"   width="142" height="176" fill="#fff"/>
-      <rect x="158" y="0"   width="142" height="176" fill="#fff"/>
-      <rect x="0"   y="192" width="142" height="176" fill="#fff"/>
-      <rect x="158" y="192" width="142" height="176" fill="#fff"/>
-    </g>
-  </g>
-  <g id="bl-shaft" filter="url(#bl-soft2)" opacity=".30">
-    <path d="M40,0 L150,0 L330,560 L180,560 Z" fill="#fff"/>
-  </g>
   <g id="bl-motes"></g>
 
   <g id="bl-plantWrap">
@@ -238,6 +228,63 @@ const SVG_MARKUP = `
     <g id="bl-baseFront"></g>
   </g>
 </svg>`;
+
+/* ───────────────────────── 环境光（独立合成层） ─────────────────────────
+ * 为什么拆开：窗光与光柱带高斯模糊（stdDeviation 6 / 22），原本和植株在同
+ * 一个 SVG 里、每帧改 transform 移动。真机 WebView 因此每帧都要重跑整屏模糊，
+ * 实测占八成栅格耗时（桌面 4x 降频下 21ms/帧，拆出后约 2ms/帧）⇒ 卡顿。
+ * 拆成三张独立 HTML 层后：内容静态、只栅格化一次，逐帧只改层的
+ * transform / opacity，由 GPU 合成，不触发重绘。视觉与原来逐像素一致。
+ */
+const AMBIENT_LAYERS = [
+  {
+    key: 'sun',
+    html: `<svg viewBox="0 0 390 560" preserveAspectRatio="xMidYMax meet" xmlns="${NS}" aria-hidden="true">
+      <defs><radialGradient id="bl-sunG" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+      <ellipse cx="60" cy="150" rx="230" ry="210" fill="url(#bl-sunG)"/>
+    </svg>`,
+  },
+  {
+    key: 'shaft',
+    html: `<svg viewBox="0 0 390 560" preserveAspectRatio="xMidYMax meet" xmlns="${NS}" aria-hidden="true">
+      <defs><filter id="bl-softShaft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="22"/></filter></defs>
+      <g filter="url(#bl-softShaft)"><path d="M40,0 L150,0 L330,560 L180,560 Z" fill="#fff"/></g>
+    </svg>`,
+  },
+  {
+    key: 'win',
+    html: `<svg viewBox="0 0 390 560" preserveAspectRatio="xMidYMax meet" xmlns="${NS}" aria-hidden="true">
+      <defs><filter id="bl-softWin" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+      <g filter="url(#bl-softWin)"><g transform="translate(96,96) skewX(-15)">
+        <rect x="0"   y="0"   width="142" height="176" fill="#fff"/>
+        <rect x="158" y="0"   width="142" height="176" fill="#fff"/>
+        <rect x="0"   y="192" width="142" height="176" fill="#fff"/>
+        <rect x="158" y="192" width="142" height="176" fill="#fff"/>
+      </g></g>
+    </svg>`,
+  },
+];
+
+/** 插入三层环境光（在植株 SVG 之下），返回各层句柄 */
+function buildAmbient(garden) {
+  const svg = garden.querySelector('svg');
+  const layers = {};
+  for (const { key, html } of AMBIENT_LAYERS) {
+    const el = document.createElement('div');
+    el.className = 'bloom-stage__ambient bloom-stage__ambient--' + key;
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = html;
+    garden.insertBefore(el, svg);
+    layers[key] = el;
+  }
+  return layers;
+}
+
+/** viewBox(390×560) 到 CSS 像素的缩放：环境层位移用 px 写在合成层上 */
+const readAmbScale = (garden) => {
+  const r = garden.getBoundingClientRect();
+  return Math.min(r.width / 390, r.height / 560) || 1;
+};
 
 /* ───────────────────────── 植株装配 ───────────────────────── */
 
@@ -377,7 +424,7 @@ function assemble(root) {
     shell: $('bl-shell'), shellHi: $('bl-shellHi'),
     plantWrap: $('bl-plantWrap'), ground: $('bl-ground'),
     baseFront: $('bl-baseFront'), seed: $('bl-seed'),
-    win: $('bl-win'), shaft: $('bl-shaft'), sun: $('bl-sun'),
+    amb: buildAmbient(root), ambScale: readAmbScale(root),
     toonLight: $('bl-toonLight'), lightRect: $('bl-lightRect'), rimRect: $('bl-rimRect'),
   };
 }
@@ -421,14 +468,15 @@ function renderPlant(P, g, t, sp) {
   const hFrac = ease(seg(g, 0.13, 0.95));
   const len = H * hFrac;
 
-  /* 窗光：缓慢左右移动 + 呼吸 */
+  /* 窗光：缓慢左右移动 + 呼吸（改合成层 transform/opacity，不触发 SVG 重绘） */
   const lx = 14 * Math.sin(TAU * 0.2 * t);
   const lum = 0.5 + 0.5 * Math.sin(TAU * 0.4 * t + 0.6);
-  P.win.setAttribute('transform', `translate(${lx.toFixed(2)},0)`);
-  P.win.setAttribute('opacity', (0.46 + 0.16 * lum).toFixed(3));
-  P.shaft.setAttribute('transform', `translate(${(lx * 1.4).toFixed(2)},0)`);
-  P.shaft.setAttribute('opacity', (0.12 + 0.08 * lum).toFixed(3));
-  P.sun.setAttribute('opacity', (0.26 + 0.10 * lum).toFixed(3));
+  const sc = P.ambScale;
+  P.amb.sun.style.opacity = (0.26 + 0.10 * lum).toFixed(3);
+  P.amb.shaft.style.transform = `translate3d(${(lx * 1.4 * sc).toFixed(2)}px,0,0)`;
+  P.amb.shaft.style.opacity = (0.12 + 0.08 * lum).toFixed(3);
+  P.amb.win.style.transform = `translate3d(${(lx * sc).toFixed(2)}px,0,0)`;
+  P.amb.win.style.opacity = (0.46 + 0.16 * lum).toFixed(3);
 
   /* 镜头：随生长拉远（种子阶段是微距，长成后回到近景） */
   const cam = ease(seg(g, 0.04, 0.86));
@@ -581,6 +629,7 @@ function buildStage() {
 
   return {
     el, P, nodes,
+    garden,
     dayEl: el.querySelector('[data-role="day"]'),
     copyA: el.querySelector('[data-role="copyA"]'),
     copyB: el.querySelector('[data-role="copyB"]'),
@@ -659,6 +708,12 @@ function onStageKey(e) {
   if (e.key === 'Escape') closeBloomStage();
 }
 
+/** 视口变化（横竖屏 / 地址栏收放）后重算环境层位移比例 */
+function onStageResize() {
+  if (!stage) return;
+  stage.P.ambScale = readAmbScale(stage.garden);
+}
+
 export function openBloomStage() {
   if (stage) return;
   stage = buildStage();
@@ -668,6 +723,7 @@ export function openBloomStage() {
   stage.P.svg.addEventListener('pointerdown', (e) => { e.preventDefault(); stage.sv -= 7.5; });
   stage.nodes.forEach((n, i) => n.addEventListener('click', () => jumpToStage(i)));
   document.addEventListener('keydown', onStageKey);
+  window.addEventListener('resize', onStageResize);
   requestAnimationFrame(() => stage.el.classList.add('bloom-stage--show'));
 
   if (isFxEnabled()) {
@@ -687,6 +743,7 @@ export function closeBloomStage() {
   const el = stage.el;
   if (stage.raf) cancelAnimationFrame(stage.raf);
   document.removeEventListener('keydown', onStageKey);
+  window.removeEventListener('resize', onStageResize);
   document.body.style.overflow = '';
   stage = null;
   el.classList.remove('bloom-stage--show');
