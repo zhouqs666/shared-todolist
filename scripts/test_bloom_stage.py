@@ -1,30 +1,36 @@
 """
-你们的花（真实养花玩法 + 花谱）E2E —— 测试通道 3.10.13
+你们的花（真实养花玩法 + 花谱）E2E —— 测试通道 3.10.14
 
 覆盖（全部在真实测试环境壳里跑，默认 html.e2e-stable + __e2e_fx_off=1 降级通道，
-末尾另开 FX 开启与 prefers-reduced-motion 两个上下文）：
+另开 FX 开启 / 测试包真实通道（保留 e2e-stable 仅开 FX）/ prefers-reduced-motion 三个上下文）：
   1. 登录入账（+1 水滴，每账号每天幂等）+ 初始状态（玫瑰种子形态，无金点）
   2. 顶栏布局 390/360：信封→更新箭头→花→图鉴→头像 顺序、互不相交、不溢出、36×36
-  3. 花房极简：无「第几天」/eyebrow/演示控件/生长演示文案；打开不自动播放
+  3. 花房极简：无「第几天」/eyebrow/演示控件/生长演示文案；打开不自动播放；
+     进度条「养分 0 / 30」可见、测试环境「测试重置」按钮可见、降级通道无动效
   4. 入账：新建 +1 化肥 / 完成 +2 化肥；取消再完成不重复；服务端幂等；
      每日每类前 3 个上限；非本人创建的待办 not_owner
   5. 手动浇灌：水滴 -1/+1、化肥 -1/+3；0/满 30 置灰 + 轻提示；
      差 1~2 点喂化肥溢出为「下一株余粮」+1/+2；满 30 保持盛放不自动重置；
-     降级通道下 g 瞬时到位；跨阈值顶栏图标/文案/花房文案同步
+     降级通道下 g 瞬时到位；阶段文案 6 段（0/5/8/16/23/27）与顶栏阈值 5/16/27 同步；
+     进度条文本 / aria-valuenow / 填充比例每步更新
   6. 盛放入谱：轻触花朵→入谱卡片（标题/花语/日期/已入谱/按钮）→点背板可取消→
-     点「收进花谱」→花谱更新，phase 进 seedbag / choosing
+     点「收进花谱」→花谱更新，phase 进 seedbag / choosing（空状态隐藏进度条）
   7. 种子袋：随机抽未解锁品种、不重复、直接落土、继承余粮（仍显示待盛开→浇灌后正在养）、
      花谱立即出现新卡、书本金点亮起、重复调用被拒
   8. 5 种全部解锁 → choosing 引导去花谱自选 → 选中即种下；再次盛开次数累计
   9. 花谱：只列已解锁卡片（花名/花语/状态/首次入谱日期/次数）+ 末尾留白卡四句轮换；
      不露未解锁名、无 x/5；打开后金点熄灭
- 10. 5 种 SPECIES 注册表 × 4 形态（46×46 迷你图标）与 5 种花房视觉不溢出
+ 10. 5 种 SPECIES 注册表 × 4 形态（46×46 迷你图标）与 5 种花房视觉不溢出（含进度条）
  11. 新 context 重登一致性（每日登录不重复入账、快照与库一致）
- 12. FX 开启路径（去掉 __e2e_fx_off 与 e2e-stable）：风动、g 平滑过渡、特效元素、
-     顶栏两层叠化、入谱卡片飞行、种子袋落土/选种特效
- 13. prefers-reduced-motion：移除 fx 关与 e2e-stable 后仍静止（无 rAF/特效/叠化）
- 14. 静态源码守卫：无 setInterval、无 console.error、顶栏入口段无 rAF/setTimeout
- 15. 全程零页面错误
+ 12. FX 开启路径（去掉 __e2e_fx_off 与 e2e-stable）：风动、g 弹簧平滑过渡、浇灌特效、
+     跨阶段柔光、顶栏两层叠化、入谱卡片飞行、种子袋落土/选种特效
+ 13. 测试包真实通道（保留 html.e2e-stable 仅去掉 __e2e_fx_off）：花房内动效/过渡/FX 生效
+     （计算样式 animationName/duration 非 none/1ms），顶栏常驻动画与 bloomhint 呼吸仍静止
+ 14. prefers-reduced-motion：移除 fx 关与 e2e-stable 后仍静止（无 rAF/特效/叠化）
+ 15. 测试重置 + 养分 1→30 全量逐档：点「测试重置」→ 钱包 60/60、花谱仅玫瑰；真实点水滴
+     30 次逐档核对文案 / 进度条（文本·aria·比例）/ 顶栏形态 / 玫瑰视觉指标（花苞闭合→开放）
+ 16. 静态源码守卫：无 setInterval、无 console.error、顶栏入口段无 rAF/setTimeout
+ 17. 全程零页面错误
 
 跑法（铁律二：必须连测试库）：
     node scripts/serve-test.mjs
@@ -80,9 +86,18 @@ STAGE_COPY = [
     "埋在土里，还没醒",
     "顶出土了，先伸出两片子叶探探",
     "真叶一片片舒开，子叶慢慢退场",
-    "收得紧紧的，还看不出开成什么颜色",
+    "枝头结出小花苞，还紧紧地合着",
+    "花瓣慢慢舒开，就快开好了",
     "开得正好，就今天",
 ]
+# 每档养分（0..30）应对应的阶段文案序号（与 bloom.js STAGES.min = 0/5/8/16/23/27 对齐）
+STAGE_BY_N = [0] * 5 + [1] * 3 + [2] * 8 + [3] * 7 + [4] * 4 + [5] * 4
+assert len(STAGE_BY_N) == 31
+# 每档养分应对应的顶栏形态（阈值 5 / 16 / 27）
+ENTRY_BY_N = (
+    ["seed"] * 5 + ["sprout"] * 11 + ["bud"] * 11 + ["bloom"] * 4
+)
+assert len(ENTRY_BY_N) == 31
 
 # ===== 测试库通道（service_role；仅测试库；fail-closed 见下方 _load_dbinfo）=====
 def _load_env(path):
@@ -251,9 +266,15 @@ STAGE_JS = r"""() => {
   const svg = q('.bloom-stage__svg');
   const water = q('[data-res="water"]');
   const fert = q('[data-res="fertilizer"]');
+  const progress = q('[data-role="progress"]');
+  const progressFill = q('[data-role="progressFill"]');
+  const progressTrack = q('.bloom-stage__progress-track');
+  const pf = progressFill ? progressFill.getBoundingClientRect() : null;
+  const pt = progressTrack ? progressTrack.getBoundingClientRect() : null;
   return {
     phase: stage.dataset.phase || '',
     g: stage.dataset.g || '',
+    motion: stage.classList.contains('bloom-stage--motion'),
     name: names('[data-role="name"]'),
     copy: copySpan ? copySpan.textContent : '',
     water: names('[data-role="water"]'),
@@ -264,6 +285,15 @@ STAGE_JS = r"""() => {
     fertAriaDisabled: fert ? fert.getAttribute('aria-disabled') : null,
     overflowHidden: q('[data-role="overflow"]') ? q('[data-role="overflow"]').hidden : null,
     overflowText: names('[data-role="overflow"]'),
+    progressHidden: progress ? progress.hidden : null,
+    progressRole: progress ? (progress.getAttribute('role') || '') : '',
+    progressNow: progress ? (progress.getAttribute('aria-valuenow') || '') : '',
+    progressMax: progress ? (progress.getAttribute('aria-valuemax') || '') : '',
+    progressLabel: names('[data-role="progressLabel"]'),
+    progressFillRatio: (pf && pt && pt.width > 0) ? (pf.width / pt.width) : null,
+    progressFillStyleWidth: progressFill ? (progressFill.style.width || '') : '',
+    testResetVisible: vis(q('[data-role="testReset"]')),
+    testResetText: names('[data-role="testReset"]'),
     bloomHintVisible: vis(q('[data-role="bloomHint"]')),
     bloomHintText: names('[data-role="bloomHint"]'),
     seedbagVisible: vis(q('[data-role="seedbag"]')),
@@ -393,6 +423,28 @@ STAGE_METRICS_JS = r"""() => {
     hScroll: stage.scrollWidth - stage.clientWidth,
     infoWithin: !!ir && ir.bottom <= innerHeight + 1 && ir.left >= -1 && ir.right <= innerWidth + 1,
     resWithin: !rr || (rr.left >= -1 && rr.right <= innerWidth + 1),
+  };
+}"""
+
+# 1→30 逐档视觉指标：玫瑰的种子 / 茎 / 花头 / 花苞壳 / 开放程度
+SWEEP_METRICS_JS = r"""() => {
+  const stage = document.querySelector('.bloom-stage');
+  if (!stage) return null;
+  const svg = stage.querySelector('.bloom-stage__svg');
+  if (!svg) return null;
+  const num = (sel, attr) => {
+    const el = svg.querySelector(sel);
+    if (!el) return null;
+    const v = parseFloat(el.getAttribute(attr));
+    return Number.isFinite(v) ? v : null;
+  };
+  return {
+    seedOpacity: num('#bl-seed', 'opacity'),
+    stemOpacity: num('#bl-stemFill', 'opacity'),
+    flowerOpacity: num('#bl-flower', 'opacity'),
+    shellOpacity: num('#bl-shell', 'opacity'),
+    plantOpacity: num('#bl-plant', 'opacity'),
+    flowerTransform: (svg.querySelector('#bl-flower') || { getAttribute: () => '' }).getAttribute('transform') || '',
   };
 }"""
 
@@ -609,6 +661,15 @@ def expected_aria(species, stage):
     return f"你们的花：{SPECIES_META[species][0]} · {STAGE_LABELS[stage]}"
 
 
+def fill_pct_style_ok(style, n):
+    """浏览器会把 0.00% / 100.00% 规范化成 0% / 100%，按数值比较（容差 0.05 个百分点）。"""
+    try:
+        got = float(str(style).strip().rstrip("%"))
+    except (TypeError, ValueError):
+        return False
+    return abs(got - min(1.0, n / 30) * 100) <= 0.05
+
+
 # ===== 开始 =====
 with sync_playwright() as p:
     cleanup_test_data()
@@ -706,8 +767,9 @@ with sync_playwright() as p:
         str(ev) + " text=" + st["text"][:120],
     )
     check(
-        "花房只保留：左上花谱按钮、右上关闭、植物、资源栏、花名、金线、阶段文案",
+        "花房只保留：左上花谱按钮、右上关闭、测试重置、植物、资源栏、花名、进度条、阶段文案",
         st["bookBtnVisible"] and st["closeVisible"] and st["plantAria"] == "一株正在生长的玫瑰"
+        and st["testResetVisible"] is True and st["testResetText"] == "测试重置"
         and st["name"] == "玫瑰" and st["copy"] == STAGE_COPY[0]
         and st["water"] == "1" and st["fertilizer"] == "0"
         and st["waterDisabled"] is False and st["fertDisabled"] is True
@@ -715,8 +777,18 @@ with sync_playwright() as p:
         and st["overflowHidden"] is True and st["bloomHintVisible"] is False
         and st["seedbagVisible"] is False and st["chooserVisible"] is False
         and st["archiveVisible"] is False and st["bookDotVisible"] is False
-        and st["g"] == "0.000" and st["evCounts"]["svg"] == 1,
+        and st["g"] == "0.000" and st["evCounts"]["svg"] == 1
+        and st["motion"] is False,
         str(st),
+    )
+    check(
+        "花房初始进度：progressbar「养分 0 / 30」可见、aria-valuenow=0 / max=30、填充 0%",
+        st["progressHidden"] is False and st["progressRole"] == "progressbar"
+        and st["progressNow"] == "0" and st["progressMax"] == "30"
+        and st["progressLabel"] == "养分 0 / 30"
+        and fill_pct_style_ok(st["progressFillStyleWidth"], 0)
+        and st["progressFillRatio"] is not None and abs(st["progressFillRatio"]) <= 0.02,
+        str({k: st[k] for k in ("progressHidden", "progressRole", "progressNow", "progressMax", "progressLabel", "progressFillRatio", "progressFillStyleWidth")}),
     )
     page.wait_for_timeout(1200)
     st2 = stage_snap(page)
@@ -738,13 +810,16 @@ with sync_playwright() as p:
         bloomhintAnim: gcs('.bloom-stage__bloomhint', 'animationName'),
         archiveTransition: gcs('.bloom-stage__archive', 'transitionProperty'),
         stageTransition: gcs('.bloom-stage', 'transitionProperty'),
+        copySpanTransition: gcs('.bloom-stage__copy span', 'transitionProperty'),
+        progressFillTransition: gcs('.bloom-stage__progress-fill', 'transitionProperty'),
       };
     }""")
     check(
-        "e2e-stable 下花房新增元素无动画/过渡（entry/hint/bloomhint 动画 none，stage 过渡 none）",
+        "e2e-stable + 降级（__e2e_fx_off=1）下花房无动画/过渡（entry/hint/bloomhint 动画 none，stage/copy/进度条过渡 none）",
         css_deg["entryAnim"] in ("none", "missing") and css_deg["hintAnim"] == "none"
         and css_deg["hintTransition"] == "none" and css_deg["bloomhintAnim"] == "none"
-        and css_deg["archiveTransition"] == "none" and css_deg["stageTransition"] == "none",
+        and css_deg["archiveTransition"] == "none" and css_deg["stageTransition"] == "none"
+        and css_deg["copySpanTransition"] == "none" and css_deg["progressFillTransition"] == "none",
         str(css_deg),
     )
     close_stage(page)
@@ -930,8 +1005,11 @@ with sync_playwright() as p:
     st = stage_snap(page)
     gl = g_log(page)
     check(
-        "水滴：扣 1 滴、养分 +1（g=0.033），降级通道瞬时到位（g 无中间值）",
+        "水滴：扣 1 滴、养分 +1（g=0.033），降级通道瞬时到位（g 无中间值），进度条同步到 1/30",
         st["water"] == "1" and st["g"] == "0.033" and gl == ["0.033"]
+        and st["progressHidden"] is False and st["progressLabel"] == "养分 1 / 30"
+        and st["progressNow"] == "1" and fill_pct_style_ok(st["progressFillStyleWidth"], 1)
+        and st["progressFillRatio"] is not None and abs(st["progressFillRatio"] - 1 / 30) <= 0.02
         and wait_state(page, lambda s: s["state"]["nutrients"] == 1 and s["state"]["fed"] is True, "养分 1/fed"),
         f"gLog={gl} stage={st}",
     )
@@ -951,8 +1029,10 @@ with sync_playwright() as p:
     st = stage_snap(page)
     gl = g_log(page)
     check(
-        "化肥：扣 1 份、养分 +3（0→4，g=0.133）；化肥 0 后按钮置灰、g 无中间值",
-        st["fertilizer"] == "0" and st["g"] == "0.133" and gl == ["0.033", "0.133"],
+        "化肥：扣 1 份、养分 +3（0→4，g=0.133）；化肥 0 后按钮置灰、g 无中间值、进度 4/30",
+        st["fertilizer"] == "0" and st["g"] == "0.133" and gl == ["0.033", "0.133"]
+        and st["progressLabel"] == "养分 4 / 30" and st["progressNow"] == "4"
+        and fill_pct_style_ok(st["progressFillStyleWidth"], 4),
         f"gLog={gl} stage={st}",
     )
     check(
@@ -962,12 +1042,12 @@ with sync_playwright() as p:
         str(st),
     )
     check(
-        "4 养分文案仍为阶段 0（g=0.133 < 0.22），topbar 仍为 seed",
+        "4 养分文案仍为阶段 0「埋在土里」，topbar 仍为 seed",
         st["copy"] == STAGE_COPY[0] and st["entry"]["stage"] == "seed",
         str(st),
     )
 
-    # 跨阈值：4→5（0.16 → sprout）
+    # 跨阈值：4→5（5/30 → sprout + 文案切「顶出土了」）
     patch_state(nutrients=4, fed=True)
     patch_wallet(water=1)
     refresh_bloom(page)
@@ -982,71 +1062,99 @@ with sync_playwright() as p:
     en = entry_snap(page)
     gl = g_log(page)
     check(
-        "5 养分跨 0.16 阈值：顶栏切幼苗（aria/形态），降级无叠化层，g 瞬时 0.167",
+        "5 养分跨 5/30 阈值：顶栏切幼苗（aria/形态），文案切「顶出土了」，进度 5/30，降级 g 瞬时 0.167",
         en["species"] == "rose" and en["stage"] == "sprout" and en["forms"] == ["sprout"]
         and en["aria"] == expected_aria("rose", "sprout") and en["sway"] is False and en["layers"] == 0
-        and st["g"] == "0.167" and gl == ["0.167"] and st["copy"] == STAGE_COPY[0]
+        and st["g"] == "0.167" and gl == ["0.167"] and st["copy"] == STAGE_COPY[1]
+        and st["progressLabel"] == "养分 5 / 30" and st["progressNow"] == "5"
         and st["waterDisabled"] is True and st["waterAriaDisabled"] == "true",
         f"entry={en} gLog={gl} stage={st}",
     )
 
-    # 跨阈值：16→19（0.55 → bud）
-    patch_state(nutrients=16, fed=True)
+    # 跨阈值：15→18（16/30 → bud；文案 15 真叶 → 18 花苞）
+    patch_state(nutrients=15, fed=True)
     patch_wallet(water=0, fertilizer=1)
     refresh_bloom(page)
-    wait_stage(page, lambda s: s["g"] == "0.533", "前置 16 养分")
+    wait_stage(page, lambda s: s["g"] == "0.500", "前置 15 养分")
     en0 = entry_snap(page)
-    check("16 养分（g=0.533）顶栏仍为幼苗，文案进入阶段 2", en0["stage"] == "sprout" and stage_snap(page)["copy"] == STAGE_COPY[2], str(en0))
+    st0 = stage_snap(page)
+    check(
+        "15 养分（g=0.500）顶栏仍为幼苗，文案阶段 2「真叶一片片舒开」",
+        en0["stage"] == "sprout" and st0["copy"] == STAGE_COPY[2]
+        and st0["progressLabel"] == "养分 15 / 30",
+        f"{en0} {st0}",
+    )
     rpc_before = rpc_count(page, "bloom_feed")
     page.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
     wait_rpc(page, "bloom_feed", rpc_before)
-    wait_stage(page, lambda s: s["g"] == "0.633" and s["fertilizer"] == "0", "19 养分 g=0.633")
+    wait_stage(page, lambda s: s["g"] == "0.600" and s["fertilizer"] == "0", "18 养分 g=0.600")
     wait_entry(page, lambda e: e["stage"] == "bud", "顶栏花苞形态")
     en = entry_snap(page)
     st = stage_snap(page)
     check(
-        "19 养分跨 0.55 阈值：顶栏切花苞（挂 sway、aria 花苞），文案仍为阶段 2",
+        "18 养分跨 16/30 阈值：顶栏切花苞（挂 sway、aria 花苞），文案切「枝头结出小花苞」，进度 18/30",
         en["stage"] == "bud" and en["forms"] == ["bud"] and en["aria"] == expected_aria("rose", "bud")
         and en["sway"] is True and en["layers"] == 0
-        and st["copy"] == STAGE_COPY[2] and st["g"] == "0.633",
+        and st["copy"] == STAGE_COPY[3] and st["g"] == "0.600"
+        and st["progressLabel"] == "养分 18 / 30" and st["progressNow"] == "18",
         f"entry={en} stage={st}",
     )
 
-    # 跨阈值：22→25（0.80 → bloom）
+    # 跨文案：22→25（花苞闭合 → 花瓣慢慢舒开；顶栏仍为花苞，27 才盛放）
     patch_state(nutrients=22, fed=True)
     patch_wallet(fertilizer=1)
     refresh_bloom(page)
     wait_stage(page, lambda s: s["g"] == "0.733", "前置 22 养分")
-    check("22 养分（g=0.733）文案进入阶段 3", stage_snap(page)["copy"] == STAGE_COPY[3], str(stage_snap(page)))
+    st22 = stage_snap(page)
+    check(
+        "22 养分（g=0.733，花苞闭合）文案「枝头结出小花苞，还紧紧地合着」，顶栏花苞，进度 22/30",
+        st22["copy"] == STAGE_COPY[3] and st22["entry"]["stage"] == "bud"
+        and st22["progressLabel"] == "养分 22 / 30" and st22["progressNow"] == "22",
+        str(st22),
+    )
     rpc_before = rpc_count(page, "bloom_feed")
     page.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
     wait_rpc(page, "bloom_feed", rpc_before)
     wait_stage(page, lambda s: s["g"] == "0.833" and s["fertilizer"] == "0", "25 养分 g=0.833")
-    wait_entry(page, lambda e: e["stage"] == "bloom", "顶栏盛放形态")
     en = entry_snap(page)
     st = stage_snap(page)
     check(
-        "25 养分跨 0.80 阈值：顶栏切盛放（挂 sway），文案仍为阶段 3，未到 30 不出现盛放提示",
-        en["stage"] == "bloom" and en["forms"] == ["bloom"] and en["aria"] == expected_aria("rose", "bloom")
-        and en["sway"] is True and st["copy"] == STAGE_COPY[3] and st["bloomHintVisible"] is False,
+        "25 养分（半开）：文案切「花瓣慢慢舒开，就快开好了」，顶栏仍花苞，未到 30 不出现盛放提示，进度 25/30",
+        en["stage"] == "bud" and en["forms"] == ["bud"] and en["aria"] == expected_aria("rose", "bud")
+        and en["sway"] is True and st["copy"] == STAGE_COPY[4] and st["bloomHintVisible"] is False
+        and st["progressLabel"] == "养分 25 / 30" and st["progressNow"] == "25",
         f"entry={en} stage={st}",
     )
 
-    # 差 2 点满 30：溢出余粮 +1，满 30 置灰 + 提示 + 不自动重置
+    # 跨顶栏阈值：25→28（27/30 → bloom + 文案「开得正好，就今天」）；差 2 点满 30 溢出 +1
     patch_state(nutrients=28, fed=False, overflow=0)
     patch_wallet(water=1, fertilizer=1)
     refresh_bloom(page)
     wait_stage(page, lambda s: s["g"] == "0.933", "前置 28 养分")
+    wait_entry(page, lambda e: e["stage"] == "bloom", "顶栏盛放形态")
+    st28 = stage_snap(page)
+    check(
+        "28 养分（g=0.933，全开）：文案「开得正好，就今天」，顶栏切盛放（挂 sway），进度 28/30",
+        st28["copy"] == STAGE_COPY[5] and st28["entry"]["stage"] == "bloom"
+        and st28["entry"]["aria"] == expected_aria("rose", "bloom")
+        and st28["progressLabel"] == "养分 28 / 30" and st28["progressNow"] == "28",
+        str(st28),
+    )
+    install_g_observer(page)
     rpc_before = rpc_count(page, "bloom_feed")
     page.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
     wait_rpc(page, "bloom_feed", rpc_before)
     wait_stage(page, lambda s: s["g"] == "1.000" and s["bloomHintVisible"] is True, "满 30 盛放")
     st = stage_snap(page)
     check(
-        "28 养分喂 1 份化肥立刻盛放：养分封顶 30、溢出记余粮 +1、提示「轻触花朵，收进花谱」",
+        "28 养分喂 1 份化肥立刻盛放：养分封顶 30、溢出余粮 +1、提示「轻触花朵，收进花谱」、进度 30/30",
         st["g"] == "1.000" and st["overflowHidden"] is False and st["overflowText"] == "下一株余粮 +1"
         and st["bloomHintVisible"] is True and st["bloomHintText"] == "轻触花朵，收进花谱"
-        and st["copy"] == STAGE_COPY[4] and st["waterDisabled"] is True and st["fertDisabled"] is True,
+        and st["copy"] == STAGE_COPY[5] and st["waterDisabled"] is True and st["fertDisabled"] is True
+        and st["progressLabel"] == "养分 30 / 30" and st["progressNow"] == "30"
+        and fill_pct_style_ok(st["progressFillStyleWidth"], 30)
+        and st["progressFillRatio"] is not None and abs(st["progressFillRatio"] - 1.0) <= 0.02
+        and g_log(page) == ["1.000"],
         str(st),
     )
     snap = bloom_snapshot(page)
@@ -1085,7 +1193,13 @@ with sync_playwright() as p:
     patch_wallet(water=0, fertilizer=1)
     refresh_bloom(page)
     wait_stage(page, lambda s: s["g"] == "0.967" and s["overflowHidden"] is True, "前置 29 养分")
-    check("29 养分（g=0.967）文案进入「开得正好，就今天」", stage_snap(page)["copy"] == STAGE_COPY[4], str(stage_snap(page)["copy"]))
+    st29 = stage_snap(page)
+    check(
+        "29 养分（g=0.967）文案「开得正好，就今天」，进度 29/30，顶栏盛放",
+        st29["copy"] == STAGE_COPY[5] and st29["progressLabel"] == "养分 29 / 30"
+        and st29["progressNow"] == "29" and st29["entry"]["stage"] == "bloom",
+        str(st29),
+    )
     rpc_before = rpc_count(page, "bloom_feed")
     page.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
     wait_rpc(page, "bloom_feed", rpc_before)
@@ -1128,12 +1242,12 @@ with sync_playwright() as p:
     wait_stage(page, lambda s: s["phase"] == "seedbag" and s["seedbagVisible"] is True, "入谱后进入种子袋阶段")
     st = stage_snap(page)
     check(
-        "点「收进花谱」后：卡片关闭、花谱入账、进入种子袋（名称/文案/余粮保留 +2/无植株 g=0）",
+        "点「收进花谱」后：卡片关闭、花谱入账、进入种子袋（名称/文案/余粮保留 +2/无植株 g=0/进度隐藏）",
         st["archiveVisible"] is False and st["bloomHintVisible"] is False
         and st["seedbagVisible"] is True and st["chooserVisible"] is False
         and st["name"] == "种子袋" and st["copy"] == "点开种子袋，看看下一朵是什么花"
         and st["overflowHidden"] is False and st["overflowText"] == "下一株余粮 +2"
-        and st["g"] == "0.000"
+        and st["g"] == "0.000" and st["progressHidden"] is True
         and st["entry"]["species"] == "rose" and st["entry"]["stage"] == "seed"
         and st["bookDotVisible"] is False,
         str(st),
@@ -1220,10 +1334,12 @@ with sync_playwright() as p:
     )
     en = entry_snap(page)
     check(
-        "落土后花房与顶栏切到新品种：名称/植株 aria/顶栏品种与种子形态/g=0.067/余粮提示隐藏",
+        "落土后花房与顶栏切到新品种：名称/植株 aria/顶栏品种与种子形态/g=0.067/余粮提示隐藏/进度 2/30",
         st["name"] == drawn_name and st["copy"] == STAGE_COPY[0]
         and st["plantAria"] == f"一株正在生长的{drawn_name}"
         and st["g"] == "0.067" and st["overflowHidden"] is True
+        and st["progressHidden"] is False and st["progressLabel"] == "养分 2 / 30"
+        and st["progressNow"] == "2"
         and en["species"] == drawn_first and en["stage"] == "seed"
         and en["forms"] == ["seed"] and en["aria"] == expected_aria(drawn_first, "seed")
         and en["sway"] is False and st["bookDotVisible"] is True,
@@ -1332,12 +1448,12 @@ with sync_playwright() as p:
     )
     st = stage_snap(page)
     check(
-        "choosing 引导界面：名称「下一株」/文案去花谱挑/按钮「去花谱挑一株」/无植株 g=0/顶栏显示最后品种种子形态",
+        "choosing 引导界面：名称「下一株」/文案去花谱挑/按钮「去花谱挑一株」/无植株 g=0/进度隐藏/顶栏显示最后品种种子形态",
         st["chooserVisible"] is True and st["seedbagVisible"] is False
         and "花开好了，去花谱挑一株，种下下一朵吧" in st["chooserText"]
         and st["chooserBtnText"] == "去花谱挑一株"
         and st["name"] == "下一株" and st["copy"] == "去花谱挑一株，种下下一朵花"
-        and st["g"] == "0.000"
+        and st["g"] == "0.000" and st["progressHidden"] is True
         and st["entry"]["species"] == last_species and st["entry"]["stage"] == "seed"
         and st["bookDotVisible"] is True,
         str(st),
@@ -1372,10 +1488,11 @@ with sync_playwright() as p:
     snap = bloom_snapshot(page)
     en = entry_snap(page)
     check(
-        "自选种下后：state planted/郁金香/养分 0/余粮 0/fed=false；花房与顶栏同步；提示「种下了「郁金香」」",
+        "自选种下后：state planted/郁金香/养分 0/余粮 0/fed=false；花房与顶栏同步；进度 0/30；提示「种下了「郁金香」」",
         snap["state"] == {"phase": "planted", "species": "tulip", "nutrients": 0, "overflow": 0, "fed": False}
         and stage_snap(page)["plantAria"] == "一株正在生长的郁金香"
         and stage_snap(page)["copy"] == STAGE_COPY[0] and stage_snap(page)["g"] == "0.000"
+        and stage_snap(page)["progressHidden"] is False and stage_snap(page)["progressLabel"] == "养分 0 / 30"
         and en["species"] == "tulip" and en["stage"] == "seed" and en["aria"] == expected_aria("tulip", "seed")
         and wait_hint(page, "种下了「郁金香」"),
         f"snap={snap['state']} entry={en} hints={hints(page)}",
@@ -1445,7 +1562,8 @@ with sync_playwright() as p:
       const m = await import('/js/bloom.js');
       const out = {
         T: { ...m.ENTRY_STAGE_THRESHOLDS },
-        seq: [0, 0.159, 0.16, 0.549, 0.55, 0.799, 0.80, 1].map((g) => m.entryStageOfG(g)),
+        seq: [0, 5 / 30 - 0.0001, 5 / 30, 16 / 30 - 0.0001, 16 / 30, 27 / 30 - 0.0001, 27 / 30, 1]
+          .map((g) => m.entryStageOfG(g)),
         blankLines: m.BLANK_CARD_LINES.slice(),
         species: {},
         renders: [],
@@ -1489,8 +1607,8 @@ with sync_playwright() as p:
       return out;
     }""")
     check(
-        "四形态阈值集中为常量 0.16 / 0.55 / 0.80，边界落点正确",
-        api["T"] == {"sprout": 0.16, "bud": 0.55, "bloom": 0.80}
+        "四形态阈值集中为常量 5/30、16/30、27/30（与画面/文案节点一致），边界落点正确",
+        api["T"] == {"sprout": 5 / 30, "bud": 16 / 30, "bloom": 27 / 30}
         and api["seq"] == ["seed", "seed", "sprout", "sprout", "bud", "bud", "bloom", "bloom"],
         str(api["T"]) + " " + str(api["seq"]),
     )
@@ -1560,7 +1678,7 @@ with sync_playwright() as p:
     refresh_bloom(page)
 
     print("== 10. 新 context 重登一致性（每日登录不重复入账）==", flush=True)
-    set_planted("rose", 16, 0, False, water=5, fertilizer=5)
+    set_planted("rose", 15, 0, False, water=5, fertilizer=5)
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
     patch_wallet(book_seen_at=now_iso)
     ledger_login_before = len(get_ledger("login"))
@@ -1579,9 +1697,9 @@ with sync_playwright() as p:
     snap_fx = bloom_snapshot(page_fx)
     book_counts = {b["species"]: b["bloomCount"] for b in snap_fx["book"]}
     check(
-        "新 context 快照与库一致：钱包 5/5、玫瑰 16 养分、5 张花谱卡（玫瑰1/郁金香2/其余1）、lockedCount=0、无新解锁",
+        "新 context 快照与库一致：钱包 5/5、玫瑰 15 养分、5 张花谱卡（玫瑰1/郁金香2/其余1）、lockedCount=0、无新解锁",
         snap_fx["wallet"] == {"water": 5, "fertilizer": 5}
-        and snap_fx["state"] == {"phase": "planted", "species": "rose", "nutrients": 16, "overflow": 0, "fed": False}
+        and snap_fx["state"] == {"phase": "planted", "species": "rose", "nutrients": 15, "overflow": 0, "fed": False}
         and len(snap_fx["book"]) == 5 and snap_fx["lockedCount"] == 0 and snap_fx["newUnlock"] is False
         and book_counts == {"rose": 1, "tulip": 2, "lily": 1, "sunflower": 1, "bellflower": 1},
         str(snap_fx),
@@ -1589,10 +1707,10 @@ with sync_playwright() as p:
     db_wallet = get_wallet()
     db_state = get_state_row()
     check(
-        "库内行与快照一致（bloom_wallet water=5/fertilizer=5，bloom_state rose/16/0/false）",
+        "库内行与快照一致（bloom_wallet water=5/fertilizer=5，bloom_state rose/15/0/false）",
         db_wallet["water"] == 5 and db_wallet["fertilizer"] == 5
         and db_state["phase"] == "planted" and db_state["species"] == "rose"
-        and db_state["nutrients"] == 16 and db_state["overflow"] == 0 and db_state["fed"] is False,
+        and db_state["nutrients"] == 15 and db_state["overflow"] == 0 and db_state["fed"] is False,
         f"wallet={db_wallet} state={db_state}",
     )
 
@@ -1613,7 +1731,7 @@ with sync_playwright() as p:
     )
     install_entry_observer(page_fx)
     open_stage(page_fx)
-    wait_stage(page_fx, lambda s: s["g"] == "0.533", "FX 花房打开 g=0.533")
+    wait_stage(page_fx, lambda s: s["g"] == "0.500", "FX 花房打开 g=0.500")
     page_fx.wait_for_timeout(200)
     wind1 = page_fx.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
     page_fx.wait_for_timeout(350)
@@ -1624,19 +1742,19 @@ with sync_playwright() as p:
     rpc_before = rpc_count(page_fx, "bloom_feed")
     page_fx.locator('.bloom-stage__resbtn[data-res="water"]').click()
     wait_rpc(page_fx, "bloom_feed", rpc_before)
-    wait_state(page_fx, lambda s: s["state"]["nutrients"] == 17 and s["wallet"]["water"] == 4, "FX 水滴后 17 养分")
+    wait_state(page_fx, lambda s: s["state"]["nutrients"] == 16 and s["wallet"]["water"] == 4, "FX 水滴后 16 养分")
     wait_entry(page_fx, lambda e: e["stage"] == "bud", "FX 跨阈值顶部切花苞")
-    wait_stage(page_fx, lambda s: s["g"] == "0.567", "FX g 平滑到 0.567", timeout_ms=5000)
+    wait_stage(page_fx, lambda s: s["g"] == "0.533", "FX g 平滑到 0.533", timeout_ms=5000)
     fx_seen = wait_until(
         page_fx,
         lambda: "bloom-fx--drop" in fx_log(page_fx) and "bloom-fx--ripple" in fx_log(page_fx),
         timeout_ms=2000, desc="水滴特效元素出现",
     )
-    check("FX 开启：水滴浇灌生成 drop/ripple 特效元素", fx_seen, str(fx_log(page_fx)[:8]))
+    check("FX 开启：水滴浇灌生成 drop/ripple 特效元素，跨阶段额外叠花头 glow 柔光", fx_seen and "bloom-fx--glow" in fx_log(page_fx), str(fx_log(page_fx)[:12]))
     gl = g_log(page_fx)
     check(
-        "FX 开启：g 平滑过渡（MutationObserver 记录到多个中间值，最终落到 0.567）",
-        len(gl) >= 3 and gl[-1] == "0.567",
+        "FX 开启：g 弹簧平滑过渡（MutationObserver 记录到多个中间值，最终落到 0.533）",
+        len(gl) >= 3 and gl[-1] == "0.533",
         str(gl[:12]) + " ... len=" + str(len(gl)),
     )
     layer_seen = wait_until(page_fx, lambda: page_fx.evaluate("() => window.__entryLayerMax || 0") >= 2, timeout_ms=1500, desc="顶栏叠化两层出现")
@@ -1651,18 +1769,23 @@ with sync_playwright() as p:
         and sway_anim == "bloom-sway",
         f"entry={en} swayAnim={sway_anim}",
     )
-    # 化肥特效（grain + spark）
+    # 化肥特效（grain + spark）；同一阶段（16→19）不跨阶段 ⇒ 不额外出 glow
     page_fx.evaluate("() => { window.__fxLog = []; }")
     rpc_before = rpc_count(page_fx, "bloom_feed")
     page_fx.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
     wait_rpc(page_fx, "bloom_feed", rpc_before)
-    wait_state(page_fx, lambda s: s["state"]["nutrients"] == 20 and s["wallet"]["fertilizer"] == 4, "FX 化肥后 20 养分")
+    wait_state(page_fx, lambda s: s["state"]["nutrients"] == 19 and s["wallet"]["fertilizer"] == 4, "FX 化肥后 19 养分")
     fert_fx = wait_until(
         page_fx,
         lambda: "bloom-fx--grain" in fx_log(page_fx) and "bloom-fx--spark" in fx_log(page_fx),
         timeout_ms=2000, desc="化肥特效元素出现",
     )
-    check("FX 开启：化肥浇灌生成 grain/spark 特效元素，最终 g 平滑到 0.667", fert_fx and wait_stage(page_fx, lambda s: s["g"] == "0.667", "FX g=0.667", timeout_ms=5000), str(fx_log(page_fx)[:10]))
+    check(
+        "FX 开启：化肥浇灌生成 grain/spark 特效元素（同阶段无 glow），最终 g 平滑到 0.633",
+        fert_fx and "bloom-fx--glow" not in fx_log(page_fx)
+        and wait_stage(page_fx, lambda s: s["g"] == "0.633", "FX g=0.633", timeout_ms=5000),
+        str(fx_log(page_fx)[:12]),
+    )
     # 入谱卡片：glow 特效 + 飞行入书（真实状态 phase planted rose 30 → choosing）
     page_fx.evaluate("() => { window.__fxLog = []; }")
     patch_state(phase="planted", species="rose", nutrients=30, overflow=0, fed=True)
@@ -1789,7 +1912,303 @@ with sync_playwright() as p:
     check("reduced-motion：花头无 rAF 风动（两次采样 transform 相同）", t1 == t2, f"{t1} vs {t2}")
     ctx_rm.close()
 
-    print("== 13. 静态源码守卫 ==", flush=True)
+    print("== 13. 测试包真实通道：保留 html.e2e-stable 仅开 FX（花房动效生效、顶栏仍静止）==", flush=True)
+    set_planted("rose", 15, 0, False, water=3, fertilizer=2)
+    ctx_te, page_te = new_test_context(browser)
+    check("测试包真实通道 context 登录成功", login(page_te, BASE, TEST_USER, TEST_PASSWORD), page_te.url)
+    wait_rpc(page_te, "bloom_daily_login", 0)
+    te_env = page_te.evaluate("""() => {
+      localStorage.removeItem('__e2e_fx_off');
+      return {
+        stable: document.documentElement.classList.contains('e2e-stable'),
+        fxOff: localStorage.getItem('__e2e_fx_off'),
+        reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      };
+    }""")
+    check(
+        "测试包真实前置：html.e2e-stable 仍在（测试包固有），__e2e_fx_off 已移除，非 reduced-motion",
+        te_env["stable"] is True and te_env["fxOff"] is None and te_env["reduced"] is False,
+        str(te_env),
+    )
+    install_entry_observer(page_te)
+    open_stage(page_te)
+    install_fx_observer(page_te)
+    wait_stage(page_te, lambda s: s["g"] == "0.500", "测试包真实通道花房打开 g=0.500")
+    te_st = stage_snap(page_te)
+    page_te.wait_for_timeout(200)
+    tw1 = page_te.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
+    page_te.wait_for_timeout(350)
+    tw2 = page_te.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
+    check(
+        "测试包真实通道：e2e-stable 下花房仍挂 bloom-stage--motion、rAF 风动在跑（不再被 e2e-stable 关掉）",
+        te_st["motion"] is True and tw1 != tw2,
+        f"motion={te_st['motion']} {tw1} vs {tw2}",
+    )
+    te_css = page_te.evaluate("""() => {
+      const cs = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return { missing: true };
+        const s = getComputedStyle(el);
+        return {
+          anim: s.animationName,
+          dur: s.animationDuration,
+          transProp: s.transitionProperty,
+          transDur: s.transitionDuration,
+        };
+      };
+      return {
+        stage: cs('.bloom-stage'),
+        copy: cs('.bloom-stage__copy span'),
+        progressFill: cs('.bloom-stage__progress-fill'),
+        bloomhint: cs('.bloom-stage__bloomhint'),
+        entry: cs('#bloomEntry'),
+        entryArt: cs('#bloomEntryArt'),
+        switcher: cs('.bloom-stage__testreset'),
+      };
+    }""")
+    check(
+        "测试包真实通道：白名单过渡已放行（stage opacity 0.22s / copy opacity 0.4s / 进度条 width 0.32s）",
+        te_css["stage"]["transProp"] == "opacity" and te_css["stage"]["transDur"] == "0.22s"
+        and te_css["copy"]["transProp"] == "opacity" and te_css["copy"]["transDur"] == "0.4s"
+        and te_css["progressFill"]["transProp"] == "width" and te_css["progressFill"]["transDur"] == "0.32s",
+        str({k: te_css[k] for k in ("stage", "copy", "progressFill")}),
+    )
+    check(
+        "测试包真实通道：顶栏常驻动画与 bloomhint 呼吸仍静止（Appium idle 前提不变）",
+        te_css["entry"]["anim"] == "none" and te_css["entryArt"]["anim"] == "none"
+        and te_css["bloomhint"]["anim"] == "none",
+        str({k: te_css[k] for k in ("entry", "entryArt", "bloomhint")}),
+    )
+    # 浇 1 滴（15→16，跨文案阶段 2→3 + 顶栏幼苗→花苞）
+    install_g_observer(page_te)
+    rpc_before = rpc_count(page_te, "bloom_feed")
+    page_te.locator('.bloom-stage__resbtn[data-res="water"]').click()
+    wait_rpc(page_te, "bloom_feed", rpc_before)
+    live_fx = wait_until(
+        page_te,
+        lambda: page_te.evaluate("() => !!document.querySelector('.bloom-fx--drop')"),
+        timeout_ms=2000, desc="测试包真实通道水滴特效出现",
+    )
+    fx_css = page_te.evaluate("""() => {
+      const el = document.querySelector('.bloom-fx--drop');
+      if (!el) return null;
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        anim: s.animationName, dur: s.animationDuration, count: s.animationIterationCount,
+        fill: s.animationFillMode, x: el.style.getPropertyValue('--fx-x'), y: el.style.getPropertyValue('--fx-y'),
+        w: r.width, h: r.height,
+      };
+    }""")
+    check(
+        "测试包真实通道：水滴特效真实可见（animationName=bloom-fx-drop、时长 0.62s 非 1ms、锚点为真实土壤坐标）",
+        live_fx and fx_css is not None and fx_css["anim"] == "bloom-fx-drop"
+        and fx_css["dur"] == "0.62s" and fx_css["count"] == "1" and fx_css["fill"] == "forwards"
+        and fx_css["x"].endswith("px") and fx_css["y"].endswith("px") and fx_css["w"] > 0 and fx_css["h"] > 0,
+        f"live={live_fx} css={fx_css}",
+    )
+    wait_state(page_te, lambda s: s["state"]["nutrients"] == 16 and s["wallet"]["water"] == 2, "测试包真实通道水滴后 16 养分")
+    wait_stage(page_te, lambda s: s["g"] == "0.533", "测试包真实通道 g 平滑到 0.533", timeout_ms=5000)
+    wait_entry(page_te, lambda e: e["stage"] == "bud", "测试包真实通道顶栏切花苞")
+    te_gl = g_log(page_te)
+    te_st = stage_snap(page_te)
+    te_en = entry_snap(page_te)
+    te_fx = fx_log(page_te)
+    check(
+        "测试包真实通道：浇灌有平滑中间帧（g_log 多值）、跨阶段出 glow、文案/进度同步、顶栏直接换形态不做叠化",
+        len(te_gl) >= 3 and te_gl[-1] == "0.533"
+        and "bloom-fx--glow" in te_fx and te_st["copy"] == STAGE_COPY[3]
+        and te_st["progressLabel"] == "养分 16 / 30" and te_st["progressNow"] == "16"
+        and te_en["stage"] == "bud" and te_en["layers"] == 0
+        and page_te.evaluate("() => window.__entryLayerMax || 0") == 0,
+        f"gLog={te_gl[:10]} fx={te_fx[:12]} stage={te_st['copy']} entry={te_en}",
+    )
+    # 同一阶段再浇 1 滴（16→17）：画面无阶段变化也要有轻量水滴动效（且无 glow）
+    page_te.evaluate("() => { window.__fxLog = []; }")
+    rpc_before = rpc_count(page_te, "bloom_feed")
+    page_te.locator('.bloom-stage__resbtn[data-res="water"]').click()
+    wait_rpc(page_te, "bloom_feed", rpc_before)
+    wait_state(page_te, lambda s: s["state"]["nutrients"] == 17 and s["wallet"]["water"] == 1, "测试包真实通道同阶段水滴后 17")
+    same_fx = wait_until(
+        page_te,
+        lambda: "bloom-fx--drop" in fx_log(page_te) and "bloom-fx--ripple" in fx_log(page_te),
+        timeout_ms=2000, desc="同阶段水滴特效出现",
+    )
+    wait_stage(page_te, lambda s: s["g"] == "0.567", "测试包真实通道 g 平滑到 0.567", timeout_ms=5000)
+    te_st2 = stage_snap(page_te)
+    check(
+        "测试包真实通道：花没有跨阶段（16→17）也有 drop/ripple 轻量动效、无 glow，进度即时 17/30",
+        same_fx and "bloom-fx--glow" not in fx_log(page_te)
+        and te_st2["copy"] == STAGE_COPY[3] and te_st2["progressLabel"] == "养分 17 / 30"
+        and te_st2["progressNow"] == "17" and te_st2["motion"] is True,
+        f"fx={fx_log(page_te)[:10]} stage={te_st2}",
+    )
+    ctx_te.close()
+
+    print("== 14. 测试重置 + 养分 1→30 全量逐档（真实点击水滴 30 次，逐档核对文案/进度/顶栏/画面指标）==", flush=True)
+    ctx_sw, page_sw = new_test_context(browser)
+    check("全量逐档 context 登录成功", login(page_sw, BASE, TEST_USER, TEST_PASSWORD), page_sw.url)
+    wait_rpc(page_sw, "bloom_daily_login", 0)
+    open_stage(page_sw)
+    wait_stage(page_sw, lambda s: s["testResetVisible"] is True, "全量逐档花房打开")
+    ledger_before = {
+        "login": len(get_ledger("login")),
+        "create": len(get_ledger("create")),
+        "complete": len(get_ledger("complete")),
+    }
+    reset_hints(page_sw)
+    rpc_before = rpc_count(page_sw, "bloom_test_reset")
+    page_sw.locator(".bloom-stage__testreset").click()
+    wait_rpc(page_sw, "bloom_test_reset", rpc_before)
+    wait_stage(
+        page_sw,
+        lambda s: s["g"] == "0.000" and s["water"] == "60" and s["fertilizer"] == "60"
+        and s["progressLabel"] == "养分 0 / 30" and s["copy"] == STAGE_COPY[0],
+        timeout_ms=5000, desc="测试重置后回到玫瑰 0 养分 / 60 水 / 60 肥",
+    )
+    rs = stage_snap(page_sw)
+    snap_rs = bloom_snapshot(page_sw)
+    book_rs = get_book()
+    check(
+        "测试重置「测试重置」按钮：重置为玫瑰 0 养分、水滴/化肥各 60、进度 0/30、提示「已重置」",
+        rs["phase"] == "planted" and rs["name"] == "玫瑰" and rs["g"] == "0.000"
+        and rs["copy"] == STAGE_COPY[0] and rs["water"] == "60" and rs["fertilizer"] == "60"
+        and rs["progressHidden"] is False and rs["progressLabel"] == "养分 0 / 30"
+        and rs["progressNow"] == "0" and fill_pct_style_ok(rs["progressFillStyleWidth"], 0)
+        and rs["waterDisabled"] is False and rs["fertDisabled"] is False
+        and wait_hint(page_sw, "已重置：养分清零，水滴/化肥各 60"),
+        f"stage={rs} hints={hints(page_sw)}",
+    )
+    check(
+        "测试重置落库：wallet 60/60、state planted/rose/0/0/false、花谱仅玫瑰（未入谱 0 次）、lockedCount=4、newUnlock=false",
+        snap_rs["wallet"] == {"water": 60, "fertilizer": 60}
+        and snap_rs["state"] == {"phase": "planted", "species": "rose", "nutrients": 0, "overflow": 0, "fed": False}
+        and len(snap_rs["book"]) == 1 and snap_rs["book"][0]["species"] == "rose"
+        and snap_rs["book"][0]["status"] == "waiting" and snap_rs["book"][0]["bloomCount"] == 0
+        and snap_rs["book"][0]["firstBloomAt"] is None
+        and snap_rs["lockedCount"] == 4 and snap_rs["newUnlock"] is False
+        and len(book_rs) == 1 and book_rs[0]["species"] == "rose"
+        and book_rs[0]["bloom_count"] == 0 and book_rs[0]["first_bloom_at"] is None
+        and book_rs[0]["last_bloom_at"] is None
+        and get_book_row("tulip") is None and get_book_row("lily") is None,
+        f"snap={snap_rs['wallet']}/{snap_rs['state']} book={book_rs}",
+    )
+    ledger_after = {
+        "login": len(get_ledger("login")),
+        "create": len(get_ledger("create")),
+        "complete": len(get_ledger("complete")),
+    }
+    check(
+        "测试重置保留 bloom_ledger（每日/待办入账幂等账本不被清空；重置后再登录不白送水滴）",
+        ledger_after == ledger_before and ledger_before["login"] == 1,
+        f"before={ledger_before} after={ledger_after}",
+    )
+    # 真实点击水滴 30 次（60 → 30），逐档收集快照与画面指标
+    sweep = []
+    for n in range(1, 31):
+        rpc_before = rpc_count(page_sw, "bloom_feed")
+        page_sw.locator('.bloom-stage__resbtn[data-res="water"]').click()
+        wait_rpc(page_sw, "bloom_feed", rpc_before)
+        target_g = f"{min(1.0, n / 30):.3f}"
+        ok = wait_stage(
+            page_sw,
+            lambda s, n=n, tg=target_g: s["g"] == tg and s["water"] == str(60 - n)
+            and s["progressNow"] == str(n) and s["progressLabel"] == f"养分 {n} / 30",
+            timeout_ms=5000, desc=f"逐档养分 {n}",
+        )
+        snap_n = stage_snap(page_sw)
+        metrics_n = page_sw.evaluate(SWEEP_METRICS_JS)
+        sweep.append({"n": n, "ok": ok, "snap": snap_n, "metrics": metrics_n})
+    check("逐档点击水滴 30 次全部到达（每档 g/水位/进度同步）", len(sweep) == 30 and all(r["ok"] for r in sweep), str([r["n"] for r in sweep if not r["ok"]]))
+    copy_bad, prog_bad, entry_bad, visual_bad = [], [], [], []
+    for r in sweep:
+        n, s, m = r["n"], r["snap"], r["metrics"]
+        want_copy = STAGE_COPY[STAGE_BY_N[n]]
+        if s["copy"] != want_copy:
+            copy_bad.append(f"n={n} copy={s['copy']!r} want={want_copy!r}")
+        ratio = s["progressFillRatio"]
+        if not (
+            s["progressHidden"] is False and s["progressRole"] == "progressbar"
+            and s["progressMax"] == "30" and s["progressNow"] == str(n)
+            and s["progressLabel"] == f"养分 {n} / 30"
+            and fill_pct_style_ok(s["progressFillStyleWidth"], n)
+            and ratio is not None and abs(ratio - n / 30) <= 0.02
+        ):
+            prog_bad.append(f"n={n} label={s['progressLabel']} now={s['progressNow']} width={s['progressFillStyleWidth']} ratio={ratio}")
+        want_entry = ENTRY_BY_N[n]
+        if not (s["entry"]["stage"] == want_entry and s["entry"]["species"] == "rose"
+                and s["entry"]["aria"] == expected_aria("rose", want_entry)
+                and s["name"] == "玫瑰" and s["plantAria"] == "一株正在生长的玫瑰"):
+            entry_bad.append(f"n={n} entry={s['entry']} name={s['name']}")
+        if m is None:
+            visual_bad.append(f"n={n} metrics=None")
+            continue
+        # 画面真实窗口（与 renderPlant 的 0.11/0.13/0.15/0.29/0.50/0.57/0.76/0.99 + 文案阈值对齐）
+        if m["plantOpacity"] != 1.0:
+            visual_bad.append(f"n={n} plantOpacity={m['plantOpacity']}")
+        if n <= 3:
+            if not (m["seedOpacity"] == 1.0 and m["stemOpacity"] == 0.0 and m["flowerOpacity"] == 0.0):
+                visual_bad.append(f"n={n} 埋土期 seed/stem/flower={m['seedOpacity']}/{m['stemOpacity']}/{m['flowerOpacity']}")
+        elif n == 4:
+            if not (0.0 < m["seedOpacity"] < 1.0 and m["stemOpacity"] == 0.0 and m["flowerOpacity"] == 0.0):
+                visual_bad.append(f"n=4 裂壳期 seed/stem/flower={m['seedOpacity']}/{m['stemOpacity']}/{m['flowerOpacity']}")
+        elif 5 <= n <= 7:
+            if not (0.0 < m["seedOpacity"] < 1.0 and m["stemOpacity"] == 1.0 and m["flowerOpacity"] == 0.0):
+                visual_bad.append(f"n={n} 子叶期 seed/stem/flower={m['seedOpacity']}/{m['stemOpacity']}/{m['flowerOpacity']}")
+        elif 8 <= n <= 15:
+            if not (m["seedOpacity"] == 0.0 and m["stemOpacity"] == 1.0 and m["flowerOpacity"] == 0.0):
+                visual_bad.append(f"n={n} 真叶期 seed/stem/flower={m['seedOpacity']}/{m['stemOpacity']}/{m['flowerOpacity']}")
+        elif n == 16:
+            if not (m["flowerOpacity"] is not None and 0.3 < m["flowerOpacity"] < 1.0 and (m["shellOpacity"] or 0) == 1.0):
+                visual_bad.append(f"n=16 初苞 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
+        elif n == 17:
+            if not (m["flowerOpacity"] is not None and 0.9 < m["flowerOpacity"] < 1.0 and m["shellOpacity"] == 1.0):
+                visual_bad.append(f"n=17 花苞渐显 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
+        elif 18 <= n <= 22:
+            if not (m["flowerOpacity"] == 1.0 and m["shellOpacity"] == 1.0):
+                visual_bad.append(f"n={n} 闭合花苞 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
+        elif n == 23:
+            if not (m["flowerOpacity"] == 1.0 and 0.0 < m["shellOpacity"] < 1.0):
+                visual_bad.append(f"n=23 初开 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
+        else:  # 24..30 已全开（壳消失）
+            if not (m["flowerOpacity"] == 1.0 and m["shellOpacity"] == 0.0):
+                visual_bad.append(f"n={n} 盛开 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
+    check("1→30 逐档文案与画面一致（6 段 0/5/8/16/23/27 全部命中）", not copy_bad, "; ".join(copy_bad[:6]))
+    check("1→30 逐档进度条：文本 / aria-valuenow / 填充宽度比例全部随养分变化", not prog_bad, "; ".join(prog_bad[:6]))
+    check("1→30 逐档顶栏形态与阈值 5/16/27 对齐（seed/sprout/bud/bloom）", not entry_bad, "; ".join(entry_bad[:6]))
+    check("1→30 逐档画面指标：种子→茎→花苞闭合壳=1→初开壳渐隐→全开壳=0，与阶段文案真实同步", not visual_bad, "; ".join(visual_bad[:8]))
+    st30 = stage_snap(page_sw)
+    check(
+        "30 养分终点：满进度 30/30（100%）、文案「开得正好，就今天」、盛放提示出现、资源按钮置灰、水位 30",
+        st30["g"] == "1.000" and st30["copy"] == STAGE_COPY[5]
+        and st30["progressLabel"] == "养分 30 / 30" and st30["progressNow"] == "30"
+        and fill_pct_style_ok(st30["progressFillStyleWidth"], 30)
+        and st30["bloomHintVisible"] is True and st30["bloomHintText"] == "轻触花朵，收进花谱"
+        and st30["waterDisabled"] is True and st30["fertDisabled"] is True
+        and st30["water"] == "30" and st30["entry"]["stage"] == "bloom",
+        str(st30),
+    )
+    # 再点一次重置：可反复测试；也把库留给后续人工测试（60/60）
+    rpc_before = rpc_count(page_sw, "bloom_test_reset")
+    page_sw.locator(".bloom-stage__testreset").click()
+    wait_rpc(page_sw, "bloom_test_reset", rpc_before)
+    ok_re = wait_stage(
+        page_sw,
+        lambda s: s["g"] == "0.000" and s["water"] == "60" and s["fertilizer"] == "60"
+        and s["progressLabel"] == "养分 0 / 30" and s["bloomHintVisible"] is False,
+        timeout_ms=5000, desc="再次重置回到 0 养分 / 60 水 / 60 肥",
+    )
+    snap_re = bloom_snapshot(page_sw)
+    check(
+        "再次点击「测试重置」可反复重置（回到 0 养分 / 60 水 / 60 肥 / 花谱仅玫瑰）",
+        ok_re and snap_re["wallet"] == {"water": 60, "fertilizer": 60}
+        and snap_re["state"]["species"] == "rose" and snap_re["state"]["nutrients"] == 0
+        and len(snap_re["book"]) == 1 and snap_re["book"][0]["species"] == "rose",
+        f"snap={snap_re['wallet']}/{snap_re['state']} book={snap_re['book']}",
+    )
+    ctx_sw.close()
+
+    print("== 15. 静态源码守卫 ==", flush=True)
     with open(os.path.join(ROOT, "public", "js", "bloom.js"), encoding="utf-8") as f:
         bloom_src = f.read()
     entry_marker = "/* ───────────────────────── 顶栏入口"
