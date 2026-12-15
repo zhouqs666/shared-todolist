@@ -45,6 +45,17 @@
  * （真机表现：花没有茎、抽叶出屏、动效僵硬）。style.css 已加 .bloom-stage 例外
  * 关掉过渡；别删那条规则，回归用例 scripts/test_bloom_stage.py。
  *
+ * 顶栏入口（2026-12-15 改造）：
+ *   · 不再常驻写死的盛放玫瑰：按生长参数 g 落入 4 个离散形态
+ *     （种子 g<0.16 / 苗 0.16≤g<0.55 / 苞 0.55≤g<0.80 / 花 g≥0.80），
+ *     阈值集中在 ENTRY_STAGE_THRESHOLDS。
+ *   · 名称、aria 文案与 4 张 46×46 迷你 SVG 收进 SPECIES 花种注册表（当前仅 rose）；
+ *     花房头部文案也从注册表取。顶栏由 renderBloomEntry(speciesId, stageKey) 生成，
+ *     以后真实玩法数据接入只需调用 updateBloomEntry({ species, stageKey })。
+ *   · 常驻动画只保留 CSS 5s 轻摆，且只有「苞 / 花」形态挂 sway；
+ *     形态跨阈值变化时 ~180ms 交叉淡入 + 轻微放大回弹；prefers-reduced-motion 与
+ *     测试环境 html.e2e-stable 下自动静止；顶栏不跑 rAF / setInterval 常驻循环。
+ *
  * 配色刻意**不引用** App 的 semantic token：界面是樱粉，花也是樱粉会糊在一起。
  * 这里用中性米白底 + 香槟金强调，让粉花成为画面里唯一的暖色。
  */
@@ -65,6 +76,21 @@ const H = SOIL - TOP;
 const BX = 195;
 /** 演示播放时长（毫秒）。正式版由真实时间驱动，不用这个值 */
 const PLAY_MS = 13000;
+
+/** 顶栏迷你图标 4 形态阈值（按生长参数 g 划分；集中定义，方便以后调） */
+export const ENTRY_STAGE_THRESHOLDS = Object.freeze({
+  sprout: 0.16, // 种子 → 苗
+  bud: 0.55,    // 苗 → 苞
+  bloom: 0.80,  // 苞 → 花（沿用现有盛放玫瑰图形）
+});
+
+/** 生长参数 g → 顶栏形态 key（'seed' | 'sprout' | 'bud' | 'bloom'） */
+export function entryStageOfG(g) {
+  if (g >= ENTRY_STAGE_THRESHOLDS.bloom) return 'bloom';
+  if (g >= ENTRY_STAGE_THRESHOLDS.bud) return 'bud';
+  if (g >= ENTRY_STAGE_THRESHOLDS.sprout) return 'sprout';
+  return 'seed';
+}
 
 const STAGES = [
   { at: 0.0, name: '种子', copy: '埋在土里，还没醒' },
@@ -194,7 +220,7 @@ function buildBase(front) {
 
 /** 全部 id 加 bl- 前缀：与页面其它 SVG 的 defs 不撞 */
 const SVG_MARKUP = `
-<svg class="bloom-stage__svg" viewBox="0 0 390 560" preserveAspectRatio="xMidYMax meet" xmlns="${NS}" role="img" aria-label="一株正在生长的玫瑰">
+<svg class="bloom-stage__svg" viewBox="0 0 390 560" preserveAspectRatio="xMidYMax meet" xmlns="${NS}" role="img" aria-label="">
   <defs>
     <radialGradient id="bl-gndG" cx=".5" cy=".5" r=".5">
       <stop offset="0" stop-color="#7d7468" stop-opacity=".26"/><stop offset=".55" stop-color="#7d7468" stop-opacity=".13"/>
@@ -341,8 +367,10 @@ const LAYERS = [
 ];
 
 /** 把 SVG 骨架挂到 root，并装配茎/叶/花。返回渲染所需的全部节点句柄。 */
-function assemble(root) {
+function assemble(root, species) {
   root.innerHTML = SVG_MARKUP;
+  const svgEl = root.querySelector('svg');
+  svgEl.setAttribute('aria-label', `一株正在生长的${species.name}`);
   const $ = (id) => root.querySelector('#' + id);
 
   const cracks = buildBase($('bl-baseFront'));
@@ -451,7 +479,7 @@ function assemble(root) {
   });
 
   return {
-    svg: root.querySelector('svg'),
+    svg: svgEl,
     cracks, motes, nodes, receptacle, cotyl, cotyls, sepals, petals,
     stemHull: $('bl-stemHull'), stemFill: $('bl-stemFill'), stemHi: $('bl-stemHi'),
     flower: $('bl-flower'), under: $('bl-under'), back: $('bl-back'), core: $('bl-core'),
@@ -669,15 +697,17 @@ function stageIndexOf(g) {
   return idx;
 }
 
-function buildStage() {
+function buildStage(speciesId = 'rose') {
+  const sp = SPECIES[speciesId] || SPECIES.rose;
+  const eyebrow = sp.name.split('').join(' ');
   const el = document.createElement('div');
   el.className = 'bloom-stage';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
-  el.setAttribute('aria-label', '你们的花');
+  el.setAttribute('aria-label', sp.entryLabel);
   el.innerHTML = `
     <div class="bloom-stage__top">
-      <span class="bloom-stage__eyebrow">玫 瑰 · 第 1 株</span>
+      <span class="bloom-stage__eyebrow">${eyebrow} · 第 1 株</span>
       <button class="bloom-stage__close" type="button" aria-label="关闭">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -685,7 +715,7 @@ function buildStage() {
     <div class="bloom-stage__garden"></div>
     <div class="bloom-stage__info">
       <div class="bloom-stage__day" data-role="day">第 1 天</div>
-      <div class="bloom-stage__name">玫瑰</div>
+      <div class="bloom-stage__name">${sp.name}</div>
       <div class="bloom-stage__hair"></div>
       <div class="bloom-stage__copy"><span data-role="copyA">埋在土里，还没醒</span><span data-role="copyB" class="off"></span></div>
       <div class="bloom-stage__path" data-role="path">
@@ -701,18 +731,19 @@ function buildStage() {
   document.body.appendChild(el);
 
   const garden = el.querySelector('.bloom-stage__garden');
-  const P = assemble(garden);
+  const P = assemble(garden, sp);
   const nodes = [...el.querySelectorAll('.bloom-node')];
 
   return {
     el, P, nodes,
     garden,
+    species: sp.id,
     dayEl: el.querySelector('[data-role="day"]'),
     copyA: el.querySelector('[data-role="copyA"]'),
     copyB: el.querySelector('[data-role="copyB"]'),
     // 演示态：g 由时间轴提供；玩法定稿后换成真实数据
     g: 0, playing: false, playFrom: 0, playStart: 0, tweenTo: null,
-    sp: 0, sv: 0, lastNow: 0, lastStage: -1, copyFlip: false, raf: 0,
+    sp: 0, sv: 0, lastNow: 0, lastStage: -1, lastEntryStage: null, copyFlip: false, raf: 0,
   };
 }
 
@@ -739,6 +770,13 @@ function paintStage() {
   const day = 1 + Math.round(s.g * 11);
   const dayText = `第 ${day} 天`;
   if (s.dayEl.textContent !== dayText) s.dayEl.textContent = dayText;
+
+  // 顶栏迷你图标：g 跨过阈值才换一次形态（花房关闭后保留最后形态）
+  const entryKey = entryStageOfG(s.g);
+  if (entryKey !== s.lastEntryStage) {
+    s.lastEntryStage = entryKey;
+    updateBloomEntry({ species: s.species, stageKey: entryKey });
+  }
 }
 
 function frame(now) {
@@ -791,9 +829,9 @@ function onStageResize() {
   stage.P.ambScale = readAmbScale(stage.garden);
 }
 
-export function openBloomStage() {
+export function openBloomStage(speciesId = 'rose') {
   if (stage) return;
-  stage = buildStage();
+  stage = buildStage(speciesId);
   document.body.style.overflow = 'hidden';
   stage.el.querySelector('.bloom-stage__close').addEventListener('click', closeBloomStage);
   stage.el.querySelector('.bloom-stage__play').addEventListener('click', playFrom0);
@@ -834,36 +872,183 @@ export function isBloomStageOpen() {
 
 /* ───────────────────────── 顶栏入口 ───────────────────────── */
 
-/** 顶栏的迷你花：静态盛放态 + CSS 轻微摆动（不跑 rAF，常驻不耗电） */
-const MINI_MARKUP = `
-<svg viewBox="0 0 46 46" xmlns="${NS}" aria-hidden="true">
+/*
+ * 花种注册表：名称 / 入口 aria 文案 / 4 个形态（每个形态一张独立 46×46 迷你 SVG）。
+ * 以后加郁金香、百合等只需在 SPECIES 里追加一项，顶栏与花房头部都从注册表取；
+ * 迷你图标沿用现有迷你花配色（LEAF_LINE #34533a、花房樱粉/香槟金体系），
+ * 刻意不引用 App 的 semantic token。
+ */
+const MPETAL = 'M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z';
+const MINIS = [{ n: 5, off: 0, r: 5.2, fill: '#f3a3bd' }, { n: 3, off: 30, r: 2.6, fill: '#e883a4' }];
+
+function miniPetalsMarkup() {
+  let out = '';
+  MINIS.forEach((L) => {
+    for (let i = 0; i < L.n; i++) {
+      out += `<g transform="rotate(${L.off + i * 360 / L.n}) translate(0,${-L.r})">`
+        + `<path d="${MPETAL}" fill="${PLINE}" stroke="${PLINE}" stroke-width="2.3" stroke-linejoin="round"/>`
+        + `<path d="${MPETAL}" fill="${L.fill}"/></g>`;
+    }
+  });
+  out += '<circle cx="0" cy="-1.5" r="2.1" fill="#a03f5e"/>';
+  return out;
+}
+
+/** 土堆底座：4 个形态共用，保持顶栏落点一致 */
+const ENTRY_EARTH = `<path d="M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z" fill="#8f6551" stroke="#553628" stroke-width="1.3" stroke-linejoin="round"/>`;
+const ENTRY_LEAF = 'M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z';
+
+/** 迷你叶片（与既有盛放迷你花里的两片叶同形同色） */
+function miniLeaf(tx, ty, rot, scale) {
+  return `<g transform="translate(${tx},${ty}) rotate(${rot}) scale(${scale})">`
+    + `<path d="${ENTRY_LEAF}" fill="#3d5c40" stroke="#3d5c40" stroke-width="1.5" stroke-linejoin="round"/>`
+    + `<path d="${ENTRY_LEAF}" fill="#6f9e66"/></g>`;
+}
+
+/** 苗的子叶（圆叶，沿用花房子叶 LEAF_LINE / 嫩绿 / 高光） */
+function sproutCotyl(x, rot) {
+  return `<g transform="translate(${x},29) rotate(${rot})">`
+    + `<ellipse cx="0" cy="-4.6" rx="3" ry="4.8" fill="${LEAF_LINE}" stroke="${LEAF_LINE}" stroke-width="1.8"/>`
+    + `<ellipse cx="0" cy="-4.6" rx="2.1" ry="3.9" fill="#8fb37c"/>`
+    + `<path d="M-1.1,-6.9 C-1.5,-5.2 -1.4,-3.6 -0.8,-2.3" fill="none" stroke="#c3e0ae" stroke-width="1.2" stroke-linecap="round"/>`
+    + `<path d="M0,-1.4 L0,-6.4" stroke="#6f9e66" stroke-width=".9" stroke-linecap="round"/>`
+    + '</g>';
+}
+
+/** 种子：土面一点种壳（静态，不挂 sway） */
+const ENTRY_SEED_INNER = `
+  <path d="M23,33.6 C27.8,35 29.8,39.6 23,43.4 C16.2,39.6 18.2,35 23,33.6 Z" fill="#6e4f38" stroke="#6e4f38" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M23,33.6 C27.8,35 29.8,39.6 23,43.4 C16.2,39.6 18.2,35 23,33.6 Z" fill="#cfa67c"/>
+  <path d="M23,33.6 C27.8,35 29.8,39.6 23,43.4 Z" fill="#a9825c"/>
+  <path d="M19.6,38.2 C20.3,36.6 21.3,35.6 22.6,35.1" fill="none" stroke="#f3dec4" stroke-width="1.5" stroke-linecap="round"/>
+  ${ENTRY_EARTH}`;
+
+/** 苗：短茎 + 两片子叶 + 一点小真叶（静态，不挂 sway） */
+const ENTRY_SPROUT_INNER = `
+  <path d="M23,42.6 C22.6,37.4 23.2,32.2 23,27.4" fill="none" stroke="#3d5c40" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M23,42.6 C22.6,37.4 23.2,32.2 23,27.4" fill="none" stroke="#6f9e66" stroke-width="1.8" stroke-linecap="round"/>
+  ${sproutCotyl(22.7, -55)}
+  ${sproutCotyl(23.3, 55)}
+  <path d="M23,28 C25.5,25.5 25.3,22.7 23,20.8 C20.7,22.7 20.5,25.5 23,28 Z" fill="#6f9e66" stroke="${LEAF_LINE}" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M23,26 L23,22.2" fill="none" stroke="#c3e0ae" stroke-width="1.1" stroke-linecap="round"/>
+  ${ENTRY_EARTH}`;
+
+/** 苞：茎叶 + 闭合花苞（挂 sway） */
+const ENTRY_BUD_INNER = `
+  <g class="bloom-entry__sway">
+    <path d="M23,42.6 C22.3,35 23.4,25 23,15.2" fill="none" stroke="#3d5c40" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M23,42.6 C22.3,35 23.4,25 23,15.2" fill="none" stroke="#6f9e66" stroke-width="1.9" stroke-linecap="round"/>
+    ${miniLeaf(23, 38, -26, 0.82)}
+    ${miniLeaf(23, 32, -154, 0.78)}
+    <g transform="translate(23,14.2)">
+      <path d="M0,-10.2 C3.8,-8 4.8,-1.8 2.4,3.6 C1.3,5.9 -1.3,5.9 -2.4,3.6 C-4.8,-1.8 -3.8,-8 0,-10.2 Z" fill="#c9607f" stroke="${PLINE}" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M-1.8,-5.8 C-2.8,-2.6 -2.7,0.8 -1.2,3.8" fill="none" stroke="#f7b9cd" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M-0.7,5.2 C-4,4.6 -6,2.2 -5.6,-0.6 C-3.2,0.8 -1.4,2.8 -0.7,5.2 Z" fill="#6f9e66" stroke="${LEAF_LINE}" stroke-width="1.4" stroke-linejoin="round"/>
+      <path d="M0.7,5.2 C4,4.6 6,2.2 5.6,-0.6 C3.2,0.8 1.4,2.8 0.7,5.2 Z" fill="#6f9e66" stroke="${LEAF_LINE}" stroke-width="1.4" stroke-linejoin="round"/>
+    </g>
+  </g>
+  ${ENTRY_EARTH}`;
+
+/** 花：沿用现有盛放玫瑰图形（形状/配色不改，挂 sway） */
+const ENTRY_BLOOM_INNER = `
   <g class="bloom-entry__sway">
     <path d="M23,43 C22.4,36 23.3,29 23,21" fill="none" stroke="#3d5c40" stroke-width="3.6" stroke-linecap="round"/>
     <path d="M23,43 C22.4,36 23.3,29 23,21" fill="none" stroke="#6f9e66" stroke-width="1.9" stroke-linecap="round"/>
-    <g transform="translate(23,40) rotate(-26) scale(0.86)"><path d="M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z" fill="#3d5c40" stroke="#3d5c40" stroke-width="1.5" stroke-linejoin="round"/><path d="M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z" fill="#6f9e66"/></g>
-    <g transform="translate(23,36) rotate(-154) scale(0.92)"><path d="M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z" fill="#3d5c40" stroke="#3d5c40" stroke-width="1.5" stroke-linejoin="round"/><path d="M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z" fill="#6f9e66"/></g>
-    <g transform="translate(23,20) scale(0.62)" data-role="miniFlower"></g>
+    ${miniLeaf(23, 40, -26, 0.86)}
+    ${miniLeaf(23, 36, -154, 0.92)}
+    <g transform="translate(23,20) scale(0.62)" data-role="miniFlower">${miniPetalsMarkup()}</g>
   </g>
-  <path d="M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z" fill="#8f6551" stroke="#553628" stroke-width="1.3" stroke-linejoin="round"/>
-</svg>`;
+  ${ENTRY_EARTH}`;
 
-const MPETAL = 'M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z';
+const entrySvg = (form, inner) => `<svg viewBox="0 0 46 46" xmlns="${NS}" aria-hidden="true" data-form="${form}">${inner}</svg>`;
 
-function fillMiniFlower(g) {
-  const MINIS = [{ n: 5, off: 0, r: 5.2, fill: '#f3a3bd' }, { n: 3, off: 30, r: 2.6, fill: '#e883a4' }];
-  MINIS.forEach((L) => {
-    for (let i = 0; i < L.n; i++) {
-      const pg = mk('g', { transform: `rotate(${L.off + i * 360 / L.n}) translate(0,${-L.r})` });
-      pg.appendChild(mk('path', { d: MPETAL, fill: PLINE, stroke: PLINE, 'stroke-width': 2.3, 'stroke-linejoin': 'round' }));
-      pg.appendChild(mk('path', { d: MPETAL, fill: L.fill }));
-      g.appendChild(pg);
-    }
-  });
-  g.appendChild(mk('circle', { cx: 0, cy: -1.5, r: 2.1, fill: '#a03f5e' }));
+export const SPECIES = {
+  rose: {
+    id: 'rose',
+    name: '玫瑰',
+    entryLabel: '你们的花',
+    stages: {
+      seed: { label: '种子', sway: false, svg: entrySvg('seed', ENTRY_SEED_INNER) },
+      sprout: { label: '幼苗', sway: false, svg: entrySvg('sprout', ENTRY_SPROUT_INNER) },
+      bud: { label: '花苞', sway: true, svg: entrySvg('bud', ENTRY_BUD_INNER) },
+      bloom: { label: '盛放', sway: true, svg: entrySvg('bloom', ENTRY_BLOOM_INNER) },
+    },
+  },
+};
+
+/** 当前顶栏入口状态：{ species, stage, svg } */
+let entryCurrent = null;
+
+/** 形态切换是否允许做 180ms 过渡（e2e-stable / 弱动效 / 关特效时直接换，保持静止） */
+function entryMotionAllowed() {
+  if (document.documentElement.classList.contains('e2e-stable')) return false;
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  return isFxEnabled();
+}
+
+/** 换图：允许动效时用两层叠化 + 轻微放大回弹（一次性 CSS 动画，animationend 清旧层，无定时器） */
+function replaceEntryArt(art, st) {
+  const animate = !!entryCurrent && !!entryCurrent.svg && entryMotionAllowed();
+  if (!animate) {
+    art.innerHTML = st.svg;
+    return;
+  }
+  const oldLayer = document.createElement('span');
+  oldLayer.className = 'bloom-entry__layer bloom-entry__layer--out';
+  oldLayer.setAttribute('aria-hidden', 'true');
+  oldLayer.innerHTML = entryCurrent.svg;
+  const nextLayer = document.createElement('span');
+  nextLayer.className = 'bloom-entry__layer bloom-entry__layer--in';
+  nextLayer.innerHTML = st.svg;
+  art.innerHTML = '';
+  art.appendChild(oldLayer);
+  art.appendChild(nextLayer);
+  const finish = (e) => {
+    if (e && e.target !== nextLayer) return;
+    nextLayer.removeEventListener('animationend', finish);
+    nextLayer.removeEventListener('animationcancel', finish);
+    if (oldLayer.parentNode) oldLayer.parentNode.removeChild(oldLayer);
+    nextLayer.classList.remove('bloom-entry__layer--in');
+  };
+  nextLayer.addEventListener('animationend', finish);
+  nextLayer.addEventListener('animationcancel', finish);
 }
 
 /**
- * 初始化顶栏入口：显示迷你花，点击打开全屏花房。
+ * 按花种 + 形态生成顶栏入口（名称 / aria / 4 形态迷你 SVG 全部来自 SPECIES）。
+ * 幂等：同一 species + stage 且 DOM 已在时不再改 DOM（避免每帧/对账无谓重绘）。
+ */
+export function renderBloomEntry(speciesId = 'rose', stageKey = 'seed') {
+  const btn = document.getElementById('bloomEntry');
+  const art = document.getElementById('bloomEntryArt');
+  if (!btn || !art) return null;
+  const sp = SPECIES[speciesId] || SPECIES.rose;
+  const key = sp.stages[stageKey] ? stageKey : 'seed';
+  const st = sp.stages[key];
+  btn.hidden = false;
+
+  const same = !!entryCurrent && entryCurrent.species === sp.id && entryCurrent.stage === key;
+  if (same && art.querySelector('svg')) return { species: sp.id, stage: key };
+
+  btn.dataset.bloomSpecies = sp.id;
+  btn.dataset.bloomStage = key;
+  btn.setAttribute('aria-label', `${sp.entryLabel}：${sp.name} · ${st.label}`);
+  replaceEntryArt(art, st);
+  entryCurrent = { species: sp.id, stage: key, svg: st.svg };
+  return { species: sp.id, stage: key };
+}
+
+/**
+ * 独立更新入口：以后真实玩法数据接入只换调用方（传 stageKey，或传 g 自动落形态）。
+ * 例：updateBloomEntry({ species: 'rose', stageKey: 'bud' })
+ */
+export function updateBloomEntry({ species = 'rose', stageKey, g } = {}) {
+  const key = stageKey || (typeof g === 'number' ? entryStageOfG(g) : 'seed');
+  return renderBloomEntry(species, key);
+}
+
+/**
+ * 初始化顶栏入口：显示当前形态的迷你花（初始为种子），点击打开全屏花房。
  * 幂等：重复调用只绑定一次。
  */
 export function initBloom() {
@@ -872,10 +1057,6 @@ export function initBloom() {
   if (!btn || !art) return;
   if (btn.dataset.bloomReady === '1') return;
   btn.dataset.bloomReady = '1';
-  art.innerHTML = MINI_MARKUP;
-  const flower = art.querySelector('[data-role="miniFlower"]');
-  if (flower) fillMiniFlower(flower);
-  btn.hidden = false;
-  btn.setAttribute('aria-label', '你们的花');
-  btn.addEventListener('click', openBloomStage);
+  btn.addEventListener('click', () => openBloomStage());
+  renderBloomEntry('rose', 'seed');
 }

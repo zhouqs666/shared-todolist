@@ -6127,14 +6127,44 @@ html.e2e-stable .bloom-stage *::after {
 }
 .bloom-entry:active { transform: scale(0.9); }
 .bloom-entry__art {
+  position: relative;
   display: block;
   width: 30px;
   height: 30px;
 }
 .bloom-entry__art svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* 形态切换（种子/苗/苞/花 跨阈值时）：两层叠化 ~180ms + 轻微放大回弹。
+ * 一次性 CSS 动画（animationend 清旧层），不跑 rAF / 定时器 */
+.bloom-entry__layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+.bloom-entry__layer--in {
+  animation: bloom-entry-in 0.18s cubic-bezier(0.22, 0.9, 0.35, 1.08) both;
+}
+.bloom-entry__layer--out {
+  animation: bloom-entry-out 0.18s ease-out both;
+}
+@keyframes bloom-entry-in {
+  0%   { opacity: 0; transform: scale(0.86); }
+  65%  { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes bloom-entry-out {
+  0%   { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.96); }
+}
 .bloom-entry__sway {
   transform-origin: 23px 44px;
   animation: bloom-sway 5s ease-in-out infinite;
+}
+/* 测试环境（html.e2e-stable）：顶栏入口完全静止 —— 不摆、不做形态切换过渡 */
+html.e2e-stable .bloom-entry,
+html.e2e-stable .bloom-entry * {
+  animation: none !important;
+  transition: none !important;
 }
 @keyframes bloom-sway {
   0%, 100% { transform: rotate(-1.2deg); }
@@ -6336,6 +6366,8 @@ html.e2e-stable .bloom-stage *::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bloom-entry,
+  .bloom-entry * { animation: none !important; transition: none !important; }
   .bloom-entry__sway { animation: none; }
   .bloom-stage,
   .bloom-stage__copy span,
