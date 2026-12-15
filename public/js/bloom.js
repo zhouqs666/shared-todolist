@@ -16,11 +16,14 @@
  *   · 反面外扩描边：每个形状先垫一层加粗深色副本，non-scaling-stroke 保证缩放时等宽
  *   · 逆光透射：花心厚而深、瓣缘薄而亮（径向硬边渐变）
  *   · 风动（2026-12-15 重做，去「僵直位移」）：
- *     - 茎的弯力按高度延迟传播（WAVE）：根部先动、梢部晚 0.45s 跟上，是鞭梢不是硬杆
+ *     - 茎的弯力按高度延迟传播（WAVE=0.22s）：根部先动、梢部滞后跟上，是柔软的拖尾
+ *     - 慢摆/细颤分开：茎干只吃 5s 一个来回的慢风（0.2Hz 为主 + 很轻 0.6Hz），
+ *       叶尖/小叶/瓣尖才叠加小幅 0.8/1.4Hz 细颤 —— 高频不进茎干，整株不再抖
  *     - 叶节固定在株高 n.frac 处：茎尖长过哪节哪节才冒叶，冒出来就不再往上滑
  *     - 叶柄从茎边缘抽出并带弯曲（petioleArc），叶梢滞后于叶基，三片小叶再各自迟一拍、
  *       带一点 skew 弯折；所有叶柄垫在叶片下面，不会压到旁边叶子上
- *     - 花头角度比茎切线晚 0.12s（微微跟一下再回正）；花瓣逐瓣延迟 + 径向呼吸 + 瓣尖 shear
+ *     - 花头角度比茎切线晚 0.10s 且只跟 0.82：微微跟一下再回正、保持朝上不甩头；
+ *       花瓣逐瓣延迟 + 径向呼吸 + 瓣尖 shear
  *     - 生长：叶柄先伸长、小叶再从贴轴（±8°）张开到 ±42°，不是整片缩放平移
  *     - 阵风节奏保留；所有频率仍是 1/5 Hz 的整数倍，延迟取常数 ⇒ 循环首尾无跳变
  *   · 弹性：花开用带回弹的缓动；点植株是阻尼弹簧的挤压拉伸
@@ -99,23 +102,23 @@ const mix = (a, b, u) => {
 
 /* ───────────────────────── 风 ───────────────────────── */
 
-/** 低频大起伏 + 中频 + 高频叶尖抖动，ph 错开相位 */
-const W = (t, ph = 0) => 0.62 * Math.sin(TAU * 0.2 * t + ph)
-  + 0.26 * Math.sin(TAU * 0.6 * t + ph * 1.7 + 1.1)
-  + 0.12 * Math.sin(TAU * 1.4 * t + ph * 2.3 + 2.4);
-/** 叶面/花瓣细抖：比早先的 2.6/1.4Hz 慢一档，去掉「哆嗦」感（仍为 1/5Hz 整数倍） */
-const FLUT = (t, ph) => Math.sin(TAU * 1.0 * t + ph * 3.1 + 0.4) * 0.62 + Math.sin(TAU * 1.6 * t + ph * 1.9) * 0.38;
-/** 阵风包络：静止 → 一阵风 → 静止（节奏比幅度更重要，匀速小幅摆动像故障） */
-const GUST = (t) => 0.10 + 0.90 * ioCubic(seg(t, 1.55, 2.05)) * (1 - ioCubic(seg(t, 3.0, 3.95)));
+/** 主风（慢摆）：5s 一个来回的 0.2Hz 大摆 + 很轻的 0.6Hz 余波。
+ *  茎干只吃这一种信号——高频只允许出现在叶尖/瓣尖（FLUT），否则整株会抖得像筛糠。 */
+const W = (t, ph = 0) => 0.84 * Math.sin(TAU * 0.2 * t + ph * 0.9 + 0.5)
+  + 0.16 * Math.sin(TAU * 0.6 * t + ph * 1.7 + 1.9);
+/** 叶尖/花瓣细颤：只挂在末端（叶梢、小叶、瓣尖），不参与茎干；频率与幅度都压低 */
+const FLUT = (t, ph) => 0.66 * Math.sin(TAU * 0.8 * t + ph * 2.7 + 0.4) + 0.34 * Math.sin(TAU * 1.4 * t + ph * 1.9);
+/** 阵风包络：静止 → 缓慢起风 → 回落（1.5s 起、1.6s 落）：拂过的感觉，不是突袭 */
+const GUST = (t) => 0.18 + 0.82 * ioCubic(seg(t, 0.7, 2.2)) * (1 - ioCubic(seg(t, 3.1, 4.7)));
 
-/** 弯力从根部向梢部传播的延迟（秒）：梢端比根部晚 0.45s，摆动才像活的鞭梢而不是整根硬杆 */
-const WAVE = 0.45;
+/** 弯力从根部向梢部传播的延迟（秒）：梢部迟 0.22s 跟上（慢摆下刚好是柔软的拖尾，不会反相抖动） */
+const WAVE = 0.22;
 
 /** hAbs：相对「长成后的株高」的高度（0~1）；矮的时候弯得少 */
 function stemPoint(hAbs, t) {
   const E = GUST(t);
-  const tt = t - hAbs * WAVE; // 越高的位置取越早时刻的风 ⇒ 根部先响应、梢部滞后跟上
-  const bend = Math.pow(hAbs, 1.85) * (E * (9 + 5 * W(tt, 0.3)) + 1.6 * W(tt, 0.3));
+  const tt = t - hAbs * WAVE; // 越高取越早时刻的风 ⇒ 根部先响应、梢部滞后跟上
+  const bend = Math.pow(hAbs, 1.85) * (E * (7.2 + 3.0 * W(tt, 0.3)) + 1.0 * W(tt, 0.3));
   return [150 + Math.sin(hAbs * 2.5) * 2.0 * (1 - 0.35 * hAbs) + bend, SOIL - H * hAbs];
 }
 function stemAngle(hAbs, t) {
@@ -555,11 +558,11 @@ function renderPlant(P, g, t, sp) {
     const op = ease(seg(hFrac, n.frac, n.frac + 0.035));
 
     const elev = 30 - 8 * n.frac;
-    const sway = (W(tt, n.ph) * 2.6 + FLUT(tt, n.ph) * 1.4) * amp * (0.35 + 0.65 * n.frac);
+    const sway = (W(tt, n.ph) * 2.2 + FLUT(tt, n.ph) * 0.7) * amp * (0.35 + 0.65 * n.frac);
     const baseDeg = n.side > 0 ? (-elev + ang + sway) : (elev + ang + sway);
 
     // 叶柄/叶轴弯曲（正值=向下垂）：静止时略微下垂，阵风里梢端再滞后摆动
-    const bendRad = (2 + 8 * amp + (W(tt - 0.18, n.ph + 0.8) * 3.0 + FLUT(tt - 0.18, n.ph + 1.6) * 1.6) * amp * (0.4 + 0.6 * n.frac)) * Math.PI / 180;
+    const bendRad = (2 + 6 * amp + (W(tt - 0.12, n.ph + 0.8) * 2.6 + FLUT(tt - 0.12, n.ph + 1.6) * 0.9) * amp * (0.4 + 0.6 * n.frac)) * Math.PI / 180;
     const sz = n.size * (0.55 + 0.45 * hFrac);
     // 叶柄从茎边缘抽出（不是从茎中心线），留有清楚的叶腋，不会像从茎里穿到对侧
     const ox = (3.0 - 1.5 * hAbs) * (0.42 + 0.58 * hFrac) * 0.9 / sz;
@@ -582,11 +585,11 @@ function renderPlant(P, g, t, sp) {
     const my = 0.25 * arc.p2y;
     const openDeg = 8 + 34 * oLeaf;                // 未展开时贴轴，长开后 ±42°
     const kB = 0.32 + 0.68 * oLeaf;
-    const f = (k, dly) => (W(tt - dly, n.ph + k) * 2.4 + FLUT(tt - dly, n.ph + k * 2.3) * 1.8) * amp * (0.35 + 0.65 * n.frac);
+    const f = (k, dly) => (W(tt - dly, n.ph + k) * 1.7 + FLUT(tt - dly, n.ph + k * 2.3) * 1.1) * amp * (0.35 + 0.65 * n.frac);
     const setLeaf = (el, px, py, rotDeg, k, dly) => {
       const fl = f(k, dly);
       el.setAttribute('transform',
-        `translate(${px.toFixed(2)},${py.toFixed(2)}) rotate(${(rotDeg + fl).toFixed(2)}) skewY(${clampN(fl * 0.55, -3.5, 3.5).toFixed(2)}) scale(${kB.toFixed(3)})`);
+        `translate(${px.toFixed(2)},${py.toFixed(2)}) rotate(${(rotDeg + fl).toFixed(2)}) skewY(${clampN(fl * 0.4, -2.8, 2.8).toFixed(2)}) scale(${kB.toFixed(3)})`);
     };
     setLeaf(l1, mx, my, -openDeg + midDeg, 1.9, 0.10);
     setLeaf(l2, mx, my, openDeg + midDeg, 3.1, 0.15);
@@ -599,10 +602,11 @@ function renderPlant(P, g, t, sp) {
   P.receptacle.setAttribute('transform', `translate(${ax.toFixed(2)},${(ay + 7).toFixed(2)}) scale(${(0.4 + 0.6 * budScale).toFixed(3)})`);
   P.receptacle.setAttribute('opacity', seg(g, 0.50, 0.62).toFixed(3));
 
-  // 花头：随茎尖走，但角度比茎切线晚 0.12s —— 花头微微「跟一下」再回正，不是钉在茎上
-  const headLag = 0.12;
-  const headAng = stemAngle(hFrac, t - headLag) * 0.98
-    + (W(t - headLag, 1.4) * 1.9 + FLUT(t - headLag, 1.4) * 0.8) * amp + sp * 5;
+  // 花头：随茎尖走，但角度比茎切线晚 0.10s 且只跟 0.82 —— 花头保持微微朝上，
+  // 不是跟着茎一起大幅甩头（甩头就是之前「摇晃很怪异」的主因）
+  const headLag = 0.10;
+  const headAng = stemAngle(hFrac, t - headLag) * 0.82
+    + (W(t - headLag, 1.4) * 1.1 + FLUT(t - headLag, 1.4) * 0.25) * amp + sp * 5;
   P.flower.setAttribute('transform',
     `translate(${ax.toFixed(2)},${ay.toFixed(2)}) rotate(${headAng.toFixed(2)}) scale(${(1.04 * budScale).toFixed(3)},${(1.04 * budScale * 0.88).toFixed(3)})`);
   P.flower.setAttribute('opacity', seg(g, 0.50, 0.57).toFixed(3));
@@ -612,10 +616,10 @@ function renderPlant(P, g, t, sp) {
     // 逐瓣延迟：外层先动、内层跟上，绕一圈的相位差让花冠起伏而不是整朵一起转
     const lag = 0.06 + 0.07 * p.li + (p.a / 360) * 0.05;
     const tp = t - lag;
-    const fl = (W(tp, p.ph) * 1.8 + FLUT(tp, p.ph) * 0.9) * amp * lo;
-    const breath = 1 + 0.02 * Math.sin(TAU * 0.6 * tp + p.ph * 1.7) * lo;
+    const fl = (W(tp, p.ph) * 1.0 + FLUT(tp, p.ph) * 0.5) * amp * lo;
+    const breath = 1 + 0.012 * Math.sin(TAU * 0.6 * tp + p.ph * 1.7) * lo;
     const k = (0.5 + 0.5 * lo) * p.jit * (1 + 0.12 * (-Math.cos(p.a * Math.PI / 180))) * breath;
-    const sk = clampN(fl * 0.9, -4, 4); // 瓣尖轻微滞后于瓣根（shear 近似弯曲）
+    const sk = clampN(fl * 0.8, -3, 3); // 瓣尖轻微滞后于瓣根（shear 近似弯曲）
     const tr = `rotate(${(p.a * lo).toFixed(2)}) translate(0,${(-p.L.r * lo).toFixed(2)}) rotate(${(p.L.tilt * lo + fl).toFixed(2)}) skewX(${sk.toFixed(2)}) scale(${(k * p.L.sx).toFixed(3)},${(k * p.L.sy).toFixed(3)})`;
     p.g.setAttribute('transform', tr);
     p.clip.setAttribute('transform', tr);
@@ -641,7 +645,7 @@ function renderPlant(P, g, t, sp) {
   /* 浮尘 */
   P.motes.forEach((m) => {
     const u = (t / LOOP + m.ph) % 1;
-    const gx = E * 26 * Math.sin(TAU * 0.4 * t + m.ph * 5);
+    const gx = E * 20 * Math.sin(TAU * 0.2 * t + m.ph * 5);
     m.el.setAttribute('cx', (m.x + Math.sin(TAU * u + m.ph * 9) * m.drift * 0.5 + gx).toFixed(2));
     m.el.setAttribute('cy', (m.y0 - u * 52).toFixed(2));
     m.el.setAttribute('opacity', (Math.sin(Math.PI * u) * (0.45 + 0.45 * lum)).toFixed(3));
