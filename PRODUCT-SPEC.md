@@ -151,8 +151,9 @@
     │   │       ├── 大宝贝生日倒计时
     │   │       └── 「留一句心里话」入口
     │   ├── 留言信封（有未读时显现 + 呼吸光晕）
-    │   ├── 图鉴入口（有新解锁时红点）
     │   ├── 壳更新入口（有新 APK 时显现）
+    │   ├── 你们的花入口（迷你花图标：种子/幼苗/花苞/盛放随真实养分更新）
+    │   ├── 图鉴入口（有新解锁时红点）
     │   └── 当前用户名
     ├── 离线提示条（网络断开时顶部滑出）
     ├── 待办列表
@@ -171,6 +172,8 @@
         ├── 留言板（底部上滑，可滚动列表 + 固定输入条，F-04）
         ├── 心里话写信页（全屏，阅后即焚）
         ├── 心里话阅读页（全屏，翻页即焚 / 长按珍藏）
+        ├── 你们的花·花房（全屏：花谱入口 / 资源按钮 / 植株 / 花名与阶段文案，F-23）
+        ├── 你们的花·花谱（花房内弹层：已解锁卡片 + 留白卡 + 满足条件时的「种这株」，F-23）
         ├── 收集图鉴弹层（12 格 + 进度 + 分档图例；标题行并排「收集图鉴」/「成就」视图切换，F-21）
         ├── 图片全屏预览 (lightbox，支持双指缩放)
         └── 长按菜单（编辑 / 配图 / 留言 / 提醒 / 反应 / 删除）
@@ -729,6 +732,32 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | 已知边界 | ①看板必须用**看板账号**登录（`admin@todo.local`），普通账号打开分析页会被 RLS 过滤成 0 行并明确提示；②`reminder_fired` 只能采集**前台**通知（后台由系统弹，JS 拿不到）；③`session_end` 依赖页面进入 hidden，直接杀进程不会有这条；④`update_applied` 依赖 bundle 间 localStorage 隔离来判定"首次"；⑤web 测试环境的 `app_version` 恒为 `0.0.0`（真实版本由发布流程注入） |
 | 冷启动时延（实测，Android 模拟器） | 埋点链路本身：事件入队 → 落库 **约 1.3 秒**（含 50ms 早发窗口 + 网络往返）。但 `am start` → 落库合计 **5.0–6.9 秒**，因为 App 自身到 `appReady`（可交互）就要 **约 4.3–5 秒**（开屏 + auth + todos/profiles/stickers/comments 首屏并发拉取）。**「5 秒内」的口径在模拟器上未达标**；瓶颈在启动性能而非埋点。要知道精确的 `appReady` 占比，需要把事件触发点挪到更早（会改变 `app_opened` 的语义），属产品决策 |
 
+### 5.23 你们的花（真实养花玩法与花谱）`F-23` ✅
+
+用真实待办数据驱动的共享养成玩法：登录、新建、完成待办产出的水滴与化肥存入两人共享钱包，
+手动浇灌当前植株到盛放，轻触盛放的花朵收进花谱，再从种子袋抽出下一朵未解锁的花。
+**彻底移除旧的「第几天」与 13 秒演示时间轴**（无自动播放、无演示控件/文案）。
+
+| 项 | 规格 |
+|----|------|
+| 入口 | 顶栏「你们的花」46×46 迷你花图标（位于信封与图鉴之间，四形态随真实品种 + 真实养分更新；无新内容不闪动）。点击进入全屏花房 |
+| 花房极简 | 只保留：左上花谱按钮（有新解锁时金点）+ 右上关闭、植物 SVG、资源栏（水滴/化肥）、花名、金线、阶段文案。打开不自动播放 |
+| 5 种花 | 玫瑰（花语「偏爱 · 爱」）、郁金香（「温柔且热烈」）、百合（「长久顺遂」）、向日葵（「向着你」）、桔梗（「真诚永恒」）；每种都有独立的幼苗/花苞/盛放美术与 4 形态迷你图标（种子/幼苗/花苞/盛放） |
+| 入账 | 每日登录 **水滴 +1**；新建待办 **化肥 +1**；完成待办 **化肥 +2**。每个账号每天每种入账前 3 次计入（服务端账本计数），第 4 次起 `daily_limit` 不计也不提示；同一待办重复入账返回 `already_rewarded`；非本人创建/完成的待办返回 `not_owner`。日界按 `Asia/Shanghai` |
+| 钱包 | 全局共享一行（`bloom_wallet`）：水滴、化肥、花谱已看时间；双端 Realtime 同步 |
+| 养分与生长 | 当前植株 `nutrients` 0–30；`g = nutrients / 30`。阶段阈值 `0.16 / 0.55 / 0.80` → 顶栏四形态 `seed / sprout / bud / bloom`；文案按 `g` 分 5 段（埋在土里 → 顶出土 → 真叶 → 收得紧紧 → 开得正好） |
+| 手动浇灌 | 点资源按钮：水滴 +1 养分、化肥 +3 养分；零余额点击提示（今天登录就有 1 滴水啦 / 新建或完成待办可以攒化肥），按钮置灰但不消耗；满 30 后再点提示「花开好了，先收进花谱吧」且不产生 RPC；服务端同样返回 `no_resource` / `full`。超出 30 的部分记入 `overflow`（0–2，供下一株继承的「余粮」） |
+| 盛放入谱 | 养分满 30 时花朵盛放并提示「轻触花朵，收进花谱」；轻触花朵弹出「入谱卡片」（花名 · 第 N 次入谱 / 花语 / 日期 / 已入谱印章 / 收进花谱按钮）。点背板关闭卡片不消失盛放；点「收进花谱」后写入花谱（首次/最近入谱时间、盛开次数 +1）、清空当前养分、保留 `overflow`、进入种子袋阶段（或全解锁且需要选种时进入自选） |
+| 种子袋 | 从尚未解锁的品种中随机抽 1 种并直接落土（解锁写入花谱、继承余粮作为初始养分、`fed=false` 待盛开、余粮清零）；提示「种子袋里是「X」」；非种子袋阶段调用被拒（`no_seedbag`） |
+| 自选品种 | 全部品种已解锁后进入 `choosing` 阶段：花房引导「花开好了，去花谱挑一株，种下下一朵吧」；花谱内已解锁卡片提供「种这株」；未解锁品种不露名、不显示 x/5 进度 |
+| 花谱 | 只展示已解锁品种卡片 + 1 张留白卡（四句文案按打开次数轮换：这里还空着… / 土已经松好了… / 别急，下一朵花也在挑好日子。 / 空花盆一只，先晒晒太阳。）；卡片显示花名、花语、状态与入谱信息：已盛开（`已盛开` / 首次入谱日期 / 盛开 N 次）、正在养（`正在养`）、待盛开（`待盛开` / 尚未入谱 / 盛开 0 次） |
+| 状态口径 | 花谱状态优先级：已盛开（盛开次数 > 0）> 正在养（当前在种且该品种且 `fed=true`）> 待盛开。花开房内轻触花朵只对当前满 30 的植株有效 |
+| 金点（新解锁提示） | 共享 `bloom_wallet.book_seen_at`；解锁新花后 `unlocked_at > book_seen_at` 即亮金点；打开花谱调用 `bloom_mark_book_seen` 后熄灭；初始玫瑰在初始化时即视为已看，不亮金点 |
+| 降级与动效 | `html.e2e-stable`、`prefers-reduced-motion: reduce` 或特效关闭（`__e2e_fx_off=1`）时全部静态瞬时（无风动/无平滑过渡/无粒子/无叠化/无飞行）；特效开启时保留风动、数值平滑、浇灌与入谱粒子、顶栏两层叠化、入谱卡片飞入花谱与种子落土动画 |
+| 数据与安全 | 5 张表（§6.1）+ 8 个原子 RPC（§6.4）；authenticated 仅可读，所有写操作必须经 RPC（幂等 + 上限 + 归属校验） |
+| 模块 | `public/js/bloom.js`（玩法 UI 与状态）、`public/js/db.js`（8 个 `bloom*` RPC 封装）、`public/js/app.js`（新建/完成钩子）、`public/css/style.css`（`.bloom-*` 命名空间） |
+| 测试 | `scripts/test_bloom_stage.py`（全链路 E2E）；容器脚本 `scripts/reset-test-db.mjs`、`app-e2e/scripts/check-test-schema.mjs`、`app-e2e/scripts/check-rls.mjs` 均覆盖养花表与 RPC |
+
 ---
 
 ## 6. 数据模型
@@ -749,6 +778,11 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | `events` | 行为埋点事件流（F-22 阶段 0；只增不删，无 Realtime） | ❌ |
 | `app_versions` | 热更新版本清单 | ❌ |
 | `app_native_versions` | 原生 APK 版本清单 | ❌ |
+| `bloom_species` | 花种目录（5 行种子：玫瑰/郁金香/百合/向日葵/桔梗，F-23） | ❌ |
+| `bloom_wallet` | 养花共享钱包（单行 id=1：水滴/化肥/花谱已看时间，F-23） | ✅ |
+| `bloom_state` | 当前植株与阶段（单行 id=1：phase/species/nutrients/overflow/fed，F-23） | ✅ |
+| `bloom_book` | 花谱（每品种首次/最近入谱时间与盛开次数，F-23） | ✅ |
+| `bloom_ledger` | 每日入账账本（幂等 + 每账号每日每类上限，F-23） | ❌ |
 
 > `todo_comments`（F-04）：`todo_id`（`ON DELETE CASCADE`）/ `author_id` / `parent_id`
 > （自引用回复，`ON DELETE SET NULL`——父留言被物理删也不能带走对方的回复）/ `content`（≤ 100 字 CHECK）/
@@ -768,6 +802,18 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 > `platform`（android/web）/ `env`（test/prod）/ `client_ts`（客户端时间）/ `server_ts`（服务端时间，看板排序以它为准）。
 > 索引 `(name, server_ts)` / `(user_id, server_ts)` / `(app_version, server_ts)`。表定义见
 > `supabase/migration-analytics-events.sql`；17 个事件的口径与手动触发步骤见 `docs/analytics-events.md`。
+
+> **你们的花（F-23，`supabase/migration-bloom-gameplay.sql`）**：
+> `bloom_species`（`species_key` 主键 / `display_name` / `sort_order`）为 5 种花种子数据；
+> `bloom_wallet`（单行 `id=1`）：`water`、`fertilizer`、`book_seen_at`；
+> `bloom_state`（单行 `id=1`）：`phase`（`planted` / `seedbag` / `choosing`）、`species`（当前/待种品种）、
+> `nutrients`（0–30）、`overflow`（0–2，余粮）、`fed`（是否已开始养，用于区分待盛开/正在养）；
+> `bloom_book`（`species` 主键）：`unlocked_at`、`first_bloom_at`、`last_bloom_at`、`bloom_count`（初始仅玫瑰已解锁，`unlocked_at = book_seen_at`）；
+> `bloom_ledger`（`user_id` / `day_key` / `reason`=login/create/complete / `ref_id`）：唯一索引 `login(user,day)` 与 `todo(reason,ref_id)` 保证幂等，
+> 每账号每日每类前 3 条计入。
+> 8 个 `SECURITY DEFINER` 原子 RPC（`search_path=public`，日界 `Asia/Shanghai`）：`bloom_get_state`、`bloom_daily_login`、
+> `bloom_todo_reward`、`bloom_feed`、`bloom_archive`、`bloom_open_seedbag`、`bloom_choose_species`、`bloom_mark_book_seen`；
+> 均返回最新快照（`wallet` / `state` / `book` / `newUnlock` / `lockedCount`）+ 操作结果。
 
 ### 6.2 `todos` 表字段
 
@@ -825,6 +871,7 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | 已登录（authenticated） | 可读写**全部** | 可读全部，只能改自己 |
 | 角色（留言板） | `todo_comments` / `comment_likes`：SELECT 对两人开放，**INSERT/UPDATE/DELETE 都收紧到 `author_id` / `user_id` = `auth.uid()`**（只能动自己的，由数据库硬保证，不靠 UI 自觉） | — |
 | 角色（埋点） | `events`：**SELECT 只给 `service_role`** + **`app_metadata.role = 'admin'` 的看板账号**（不给 anon、也不给普通 authenticated —— 两人互相看不到对方的行为数据）；**INSERT 只给 `authenticated` 且必须 `user_id = auth.uid()`**；**不建 UPDATE / DELETE 策略**（事件一旦写入就是历史，客户端改不了也删不了） | — |
+| 角色（养花，F-23） | `bloom_species` / `bloom_wallet` / `bloom_state` / `bloom_book` / `bloom_ledger`：RLS 启用，`authenticated` **仅 SELECT**，**不建任何 INSERT/UPDATE/DELETE 策略**；所有写操作只能走 8 个 `SECURITY DEFINER` RPC（已 `REVOKE PUBLIC/anon`，仅 `GRANT authenticated/service_role`；内置归属校验、幂等与每日上限） | — |
 
 > ⚠️ **`events` 是全库唯一的例外**：业务表"两人互相可见"是产品前提（共享清单），而**行为数据不是**——
 > 对方几点开 App、点了哪些功能，属于个人行为痕迹，不该被对方翻看。
@@ -909,6 +956,7 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | `messages.js` | 心里话（阅后即焚） |
 | `sticker-book.js` / `blindbox.js` | 贴纸图鉴 / 隐藏款盲盒 |
 | `achievements.js` | 成就（F-21）：成就视图渲染；判定引擎独立成模块；视图切换状态与"关闭是否标记已看"的口径在 `sticker-book.js` |
+| `bloom.js` | 「你们的花」真实养花玩法（F-23）：5 种花 SVG 美术、顶栏四形态迷你图标、手动浇灌与余粮、盛放入谱小仪式、种子袋、自选与花谱（留白卡轮换）；写操作全部走服务端原子 RPC；降级通道下静态瞬时 |
 | `anniversary.js` | 纪念日 |
 | `reactions.js` | 爱心反应 |
 | `lightbox.js` / `image-utils.js` | 图片全屏预览 / 压缩上传 |
@@ -1017,6 +1065,7 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | **体验打磨与工程化** | 2026-08 末 – 09 | 玫瑰暖色系视觉升级、暗色贺卡、写信页重设计、图鉴视觉升级、多图支持、模块拆分重构、样式 Token 化、APK 强更机制 | 把快速迭代欠下的工程质量补回来 |
 | **安全网补全** | 2026-09 上 | 回收站 + 删除撤销、图片清理、退后台节电、通知修复、离线添加待办 MVP、图鉴入口冷启动修复 | 补齐防误删、离线、性能三类安全网 |
 | **互动闭环** | 2026-10 上 | **待办留言板（F-04 升级）**：完成备注的单条覆盖 → 双人平铺留言 + 回复 + 未读 + 爱心；同批上线隐藏款图鉴第二册与升星 | 从"一个人留话"变成"两个人说话"——协作闭环的最后一段补上"能被回应" |
+| **真实养花** | 2026-12 | **你们的花（F-23）**：真实登录/新建/完成入账、共享钱包与植株、5 种花与花谱、种子袋与自选品种、手动浇灌与余粮、盛放入谱仪式；移除「第几天」与 13 秒演示时间轴 | 从记录工具延伸出一条可积累的共同养成线——待办完成有了"看得见的生长" |
 
 **观察到的规律**：
 1. **功能是长出来的，不是规划出来的**——心里话、盲盒、图鉴都不在最初的 PRD 里，是在使用过程中发现"需要一点惊喜"才加的。
@@ -1118,6 +1167,7 @@ npm run bundle:supabase
 | `scripts/test_rls_migration.mjs` | RLS 加固迁移（`supabase/migration-rls-hardening.sql`）：与仓库 SQL 逐字一致 + 在 PGlite（真 Postgres/WASM）里复现洞 → 修复 → 幂等；**不需要凭据** |
 | `app-e2e/scripts/check-rls.mjs` | 真实测试库的**安全自检**：表 RLS + RPC 执行权限 + PostgREST 暴露面白名单（anon 探针，不写数据）；由 `admin/scripts/init-test-env.mjs` 第 ④ 步调用 ⇒ CI required job 里拦住 |
 | `scripts/test_rpc_migration.mjs` | 函数权限加固迁移（`supabase/migration-rpc-execute-hardening.sql`）：PGlite 真 Postgres 里断言 anon 收干净 / authenticated 仍可用 / 注册触发器链路完好 / 幂等；**不需要凭据** |
+| `scripts/test_bloom_stage.py` | 「你们的花」全链路 E2E（F-23）：登录/新建/完成入账（幂等、归属、每日上限 3）、手动浇灌与四形态阈值、盛放入谱小仪式、种子袋与自选品种、花谱留白轮换、5 种 × 4 阶段视觉、特效开/降级/reduced-motion、源码守卫 |
 
 ### 12.3 术语表
 
@@ -1126,6 +1176,8 @@ npm run bundle:supabase
 | 隐藏款 | 添加待办时 15% 概率触发的稀有待办，分 rare / epic / legendary 三档 |
 | 图鉴 | 收集隐藏款解锁的贴纸集合，两人共享一本，共 12 张 |
 | 心里话 | 阅后即焚的悄悄话，看完即销毁 |
+| 你们的花 | 真实待办驱动的共享养花玩法（F-23）：登录/新建/完成攒资源，手动浇灌、盛放入谱、种子袋抽下一株 |
+| 花谱 | 记录已解锁花种、入谱时间与盛开次数的图鉴式列表；未解锁以留白卡占位、不露名 |
 | 软删除 | 只标记 `deleted_at` 不物理删除的删除方式 |
 | 热更新 | 只更新前端资源的发布方式，用户无需重装 App |
 | 壳更新 | 需要重装 APK 的原生层更新 |
