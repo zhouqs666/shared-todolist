@@ -824,8 +824,8 @@ export function renderAchievementsView(root) {
     return;
   }
   root.textContent = '';
-  // 顶部（约 80px）：养花（§4.2）。等级行已删（2026-12-14 减法：等级是「已解锁数 ÷ 2 + 1」的另一种写法）
-  root.appendChild(buildBloom(snapshot.flower));
+  // 顶部只剩统计行。养花已移到顶栏（图鉴图标左侧，2026-12-14）：
+  // 它本来就不该占列表 80px —— 花是"一直在那儿"的东西，放进列表只会每次打开都挡第一条。
   root.appendChild(buildStat(snapshot));
 
   if (snapshot.merges.length) {
@@ -890,38 +890,104 @@ function buildStat(data) {
     + '<span class="achievement-stat__div" aria-hidden="true"></span>'
     + `合体 <b>${data.mergeCount}</b>`;
   stat.appendChild(body);
+  // 装饰入口：解锁过至少一个按钮样式才出现（没东西可换时不给空按钮）
+  if (ownedSkins().length) {
+    const entry = document.createElement('button');
+    entry.type = 'button';
+    entry.className = 'achievement-stat__deco';
+    entry.dataset.testid = 'achievement-deco-entry';
+    entry.textContent = '装饰';
+    entry.addEventListener('click', (e) => { e.stopPropagation(); openDecoSheet(); });
+    stat.appendChild(entry);
+  }
   return stat;
 }
 
-/**
- * 养花（§4.2）：静态 SVG 插画 + 一行小字。**不做施肥/浇水**，花肥只累积。
- * 花肥 = 8 条非里程碑成就各 1 份（第一件事 / 一件一件 / 常来看看不产）。
- */
-function buildBloom(flower) {
-  const f = flower || flowerOf(0);
-  const box = document.createElement('div');
-  box.className = 'achievement-bloom';
-  box.dataset.stage = String(f.stage);
-  box.dataset.count = String(f.count);
+// ===== 顶栏的花（§4.2，2026-12-14 从成就页顶部搬来）=====
+// 位置：图鉴图标左侧。只画**当前阶段的真实形态**（种子就是种子，开花就是开花），
+// 带极轻的自走微动效；点开看大图 + 阶段名 + 一句提示。
+// 论点：花原本占着列表顶部 80px，每次打开都挡第一条；它是"一直在那儿"的东西，属于顶栏。
 
-  const art = document.createElement('span');
-  art.className = 'achievement-bloom__art';
-  art.innerHTML = flowerSvg(f.stage);
-  art.setAttribute('aria-hidden', 'true');
-  box.appendChild(art);
+let bloomPop = null;
 
-  const text = document.createElement('span');
-  text.className = 'achievement-bloom__text';
-  const name = document.createElement('span');
-  name.className = 'achievement-bloom__name';
-  name.textContent = f.stageName;
-  const hint = document.createElement('span');
-  hint.className = 'achievement-bloom__hint';
-  hint.textContent = f.hint;
-  text.appendChild(name);
-  text.appendChild(hint);
-  box.appendChild(text);
-  return box;
+/** 把当前阶段画到顶栏（每次对账后刷一次；没有对账结果不显示，避免闪一个空盆） */
+function renderBloomEntry() {
+  const btn = document.getElementById('bloomEntry');
+  const art = document.getElementById('bloomEntryArt');
+  if (!btn || !art || !snapshot) return;
+  const f = snapshot.flower || flowerOf(0);
+  if (btn.dataset.stage !== String(f.stage)) {
+    art.innerHTML = flowerSvg(f.stage);
+    // 阶段变了才换图：换图会重启 CSS 动效，每轮对账都换会一直抖
+    btn.dataset.stage = String(f.stage);
+  }
+  btn.setAttribute('aria-label', `你们的花 · ${f.stageName}`);
+  btn.hidden = false;
+  if (bloomPop && bloomPop.isConnected) fillBloomPop(bloomPop, f);
+}
+
+function fillBloomPop(pop, f) {
+  const art = pop.querySelector('.bloom-pop__art');
+  if (art) art.innerHTML = flowerSvg(f.stage);
+  const name = pop.querySelector('.bloom-pop__name');
+  if (name) name.textContent = f.stageName;
+  const hint = pop.querySelector('.bloom-pop__hint');
+  if (hint) hint.textContent = f.hint;
+}
+
+function onBloomPopOutside(e) {
+  if (!bloomPop) return;
+  if (bloomPop.contains(e.target)) return;
+  if (e.target.closest && e.target.closest('#bloomEntry')) return;
+  closeBloomPop();
+}
+
+function onBloomPopKey(e) {
+  if (e.key === 'Escape') closeBloomPop();
+}
+
+function closeBloomPop() {
+  if (!bloomPop) return;
+  const el = bloomPop;
+  bloomPop = null;
+  el.classList.remove('bloom-pop--show');
+  document.removeEventListener('click', onBloomPopOutside, true);
+  document.removeEventListener('keydown', onBloomPopKey, true);
+  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 180);
+}
+
+function toggleBloomPop() {
+  if (bloomPop) { closeBloomPop(); return; }
+  const btn = document.getElementById('bloomEntry');
+  if (!btn || !snapshot) return;
+  const f = snapshot.flower || flowerOf(0);
+  const pop = document.createElement('div');
+  pop.className = 'bloom-pop';
+  pop.dataset.testid = 'bloom-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', `你们的花 · ${f.stageName}`);
+  const art = document.createElement('div');
+  art.className = 'bloom-pop__art';
+  const name = document.createElement('div');
+  name.className = 'bloom-pop__name';
+  const hint = document.createElement('div');
+  hint.className = 'bloom-pop__hint';
+  pop.appendChild(art);
+  pop.appendChild(name);
+  pop.appendChild(hint);
+  fillBloomPop(pop, f);
+  document.body.appendChild(pop);
+  // 贴着按钮下沿、右对齐（按钮在顶栏右侧，不写死坐标）
+  const rect = btn.getBoundingClientRect();
+  pop.style.top = `${Math.round(rect.bottom + 8)}px`;
+  pop.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
+  bloomPop = pop;
+  requestAnimationFrame(() => pop.classList.add('bloom-pop--show'));
+  // 延到下一拍再挂"点外面关闭"：按钮自身的 click 不能立刻把刚开的面板判成外面
+  setTimeout(() => {
+    document.addEventListener('click', onBloomPopOutside, true);
+    document.addEventListener('keydown', onBloomPopKey, true);
+  }, 0);
 }
 
 /** 5 个阶段的花（静态 SVG，无动画；颜色取 rose / gold primitive）
@@ -1011,13 +1077,16 @@ function renderState(root, { kind, text }) {
 function buildCard(item, opts = {}) {
   const { locked = false } = opts;
   const card = document.createElement('article');
-  card.className = 'achievement-card'
-    + (locked ? ' achievement-card--locked' : '')
+  card.className = 'achievement-card '
+    + (locked ? 'achievement-card--locked achievement-card--flat' : 'achievement-card--flip')
     + (!locked && item.fullStar ? ' achievement-card--full' : '');
   card.dataset.key = item.key;
   card.dataset.stage = String(item.stage);
 
-  card.appendChild(iconBox(item.key, !locked && item.fullStar, locked));
+  const front = document.createElement('div');
+  front.className = 'ach-face ach-face--front';
+
+  front.appendChild(iconBox(item.key, !locked && item.fullStar, locked));
 
   const body = document.createElement('div');
   body.className = 'achievement-card__body';
@@ -1069,12 +1138,173 @@ function buildCard(item, opts = {}) {
     body.appendChild(buildProgress(item));
   }
 
-  card.appendChild(body);
+  front.appendChild(body);
 
-  // 点击交互【2026-12-14】：称号已删，原「点条目 → 称号 sheet」整段移除。
-  // 详情（点开看这一刻）方案未定稿前**不做假按钮**：不加 tappable、不设 role=button。
-  // 灰态本来就不该可点（连条件都不给）。
+  if (locked) {
+    // 灰态不可点、不翻面（连条件都不给，更没有背面）
+    card.appendChild(front);
+    return card;
+  }
+
+  const flip = document.createElement('div');
+  flip.className = 'ach-flip';
+  flip.appendChild(front);
+  flip.appendChild(buildBackFace(item));
+  card.appendChild(flip);
+  wireFlip(card, flip);
   return card;
+}
+
+/**
+ * 卡片背面（2026-12-14）：正面是"列表里一行"，背面是"这张卡本身"。
+ * 只放**正面没有的信息**：大字日期（正面挤在 12.5px 角落）、flavor（解锁后列表改显示真实时刻，
+ * flavor 就再也不出现）、触发者落款、多档的最近升阶。
+ * 高度固定 `--ach-flip-h`（翻到侧棱那一刻换高度，见 wireFlip），文案一律 2 行内截断。
+ */
+function buildBackFace(item) {
+  const back = document.createElement('div');
+  back.className = 'ach-face ach-face--back';
+
+  const head = document.createElement('div');
+  head.className = 'ach-back__head';
+  const name = document.createElement('div');
+  name.className = 'ach-back__name';
+  name.textContent = item.name;
+  head.appendChild(name);
+  if (item.stageCount > 1) {
+    const stars = document.createElement('span');
+    stars.className = 'achievement-stars achievement-stars--back';
+    stars.innerHTML = starsHtml(item.stage, item.stageCount);
+    stars.setAttribute('aria-label', `${item.stage} / ${item.stageCount} 星`);
+    head.appendChild(stars);
+  }
+  back.appendChild(head);
+
+  const p = shanghaiParts(item.at);
+  const when = document.createElement('div');
+  when.className = 'ach-back__when';
+  const day = document.createElement('span');
+  day.className = 'ach-back__day';
+  day.textContent = p ? `${p.month} 月 ${p.day} 日` : '—';
+  when.appendChild(day);
+  if (p) {
+    const time = document.createElement('span');
+    time.className = 'ach-back__time';
+    time.textContent = `${pad2(p.hour)}:${pad2(p.minute)}`;
+    when.appendChild(time);
+  }
+  back.appendChild(when);
+
+  const quote = document.createElement('p');
+  quote.className = 'ach-back__quote';
+  quote.textContent = `「${item.flavor}」`;
+  back.appendChild(quote);
+
+  const foot = document.createElement('div');
+  foot.className = 'ach-back__foot';
+  if (item.triggeredBy) {
+    const face = document.createElement('img');
+    face.className = 'ach-back__face';
+    face.src = avatarUrl(item.triggeredBy);
+    face.alt = '';
+    face.addEventListener('error', () => { face.src = FALLBACK_AVATAR; }, { once: true });
+    foot.appendChild(face);
+  }
+  const who = document.createElement('span');
+  who.className = 'ach-back__who';
+  who.textContent = item.triggeredBy === (viewer && viewer.id) ? '我 触发' : 'ta 触发';
+  foot.appendChild(who);
+  if (item.stageCount > 1 && item.lastAt && item.lastAt !== item.at) {
+    const up = document.createElement('span');
+    up.className = 'ach-back__up';
+    up.textContent = `最近升阶 ${monthDayText(item.lastAt)}`;
+    foot.appendChild(up);
+  }
+  back.appendChild(foot);
+  return back;
+}
+
+/**
+ * 翻面（§4.6）：点一下翻到背面，再点翻回来。
+ *
+ * 两个必须踩准的点：
+ * ① 卡片是 6:1 的横条（≈350×64），直接翻只会像纸带卷一下，且背面放不下字。
+ *    所以**在转到侧棱（宽度≈0）那一刻瞬间换高度**（64 → --ach-flip-h），跳变被竖线吞掉；
+ *    高度绝不能在旋转过程中做过渡（合成层 + 布局层叠加，Android WebView 上会明显掉帧）。
+ * ② `overflow: hidden` 必须放在"面"上，不能放在旋转壳上 —— 旋转壳一旦 overflow 非 visible，
+ *    会把 `preserve-3d` 压平成 2D，翻面退化成横向缩放。
+ */
+const FLIP_MS = 260;
+
+/** 当前翻到背面的那张卡（同一时刻只允许一张，避免列表变成一堆半开的卡） */
+let activeFlip = null;
+
+function wireFlip(card, flip) {
+  let busy = false;
+  let opened = false;
+  const open = () => {
+    if (activeFlip && activeFlip.card !== card) activeFlip.close();
+    activeFlip = { card, close };
+    card.setAttribute('aria-expanded', 'true');
+    card.classList.add('achievement-card--opened');
+    flip.style.transform = 'perspective(900px) rotateY(180deg)';
+    busy = true;
+    opened = true;
+    setTimeout(() => {
+      // 侧棱瞬间：换成背面的高度（此时正面已不可见，跳变看不出来）
+      flip.style.height = 'var(--ach-flip-h)';
+      card.classList.add('achievement-card--open');
+      busy = false;
+      keepInView(card);
+    }, FLIP_MS / 2);
+  };
+  const close = () => {
+    if (activeFlip && activeFlip.card === card) activeFlip = null;
+    card.setAttribute('aria-expanded', 'false');
+    card.classList.remove('achievement-card--open');
+    flip.style.transform = 'perspective(900px) rotateY(0deg)';
+    busy = true;
+    opened = false;
+    setTimeout(() => {
+      flip.style.height = '';
+      card.classList.remove('achievement-card--opened');
+      busy = false;
+    }, FLIP_MS / 2);
+  };
+  card.setAttribute('role', 'button');
+  card.tabIndex = 0;
+  card.setAttribute('aria-expanded', 'false');
+  card.classList.add('achievement-card--tappable');
+  const toggle = () => {
+    if (busy) return;
+    if (opened) close(); else open();
+  };
+  card.addEventListener('click', (e) => {
+    // 背面里若将来放可点元素，别让它们触发翻回
+    if (e.target.closest('a, button')) return;
+    toggle();
+  });
+  card.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    toggle();
+  });
+}
+
+/** 展开后如果被推出视口就贴回来（否则用户点了一下，看不到结果） */
+function keepInView(card) {
+  const rect = card.getBoundingClientRect();
+  const vh = window.innerHeight;
+  if (rect.bottom <= vh - 8) return;
+  let sc = card.parentElement;
+  while (sc && sc !== document.body) {
+    const style = getComputedStyle(sc);
+    if (/(auto|scroll)/.test(style.overflowY) && sc.scrollHeight > sc.clientHeight + 1) {
+      sc.scrollBy({ top: Math.min(rect.bottom - vh + 16, rect.height) });
+      return;
+    }
+    sc = sc.parentElement;
+  }
 }
 
 function iconBox(key, gold, locked = false) {
@@ -1115,11 +1345,14 @@ function buildProgress(item) {
 
 function buildMergeCard(merge) {
   const card = document.createElement('article');
-  card.className = 'achievement-card achievement-card--merge';
+  card.className = 'achievement-card achievement-card--flip achievement-card--merge';
   card.dataset.key = merge.key;
   card.dataset.merge = '1';
+  card.dataset.stage = '1';
 
-  card.appendChild(iconBox(merge.icon, true));
+  const front = document.createElement('div');
+  front.className = 'ach-face ach-face--front';
+  front.appendChild(iconBox(merge.icon, true));
 
   const body = document.createElement('div');
   body.className = 'achievement-card__body';
@@ -1140,7 +1373,8 @@ function buildMergeCard(merge) {
   desc.className = 'achievement-card__desc';
   desc.textContent = merge.desc;
   body.appendChild(desc);
-  card.appendChild(body);
+
+  front.appendChild(body);
 
   // 合体态双头像：两个都实心（G-01.5），粉 / 紫，重叠 -7
   const faces = document.createElement('div');
@@ -1154,8 +1388,236 @@ function buildMergeCard(merge) {
     face.addEventListener('error', () => { face.src = FALLBACK_AVATAR; }, { once: true });
     faces.appendChild(face);
   });
-  if (faces.children.length) card.appendChild(faces);
+  if (faces.children.length) front.appendChild(faces);
+
+  const flip = document.createElement('div');
+  flip.className = 'ach-flip';
+  flip.appendChild(front);
+  flip.appendChild(buildMergeBackFace(merge, faces.cloneNode(true)));
+  card.appendChild(flip);
+  wireFlip(card, flip);
   return card;
+}
+
+/** 合体卡背面：合体时刻 + 两个人各自的时刻（正面挤在 11.5px 里）+ 双头像 */
+function buildMergeBackFace(merge, faces) {
+  const back = document.createElement('div');
+  back.className = 'ach-face ach-face--back ach-face--back-merge';
+
+  const head = document.createElement('div');
+  head.className = 'ach-back__head';
+  const name = document.createElement('div');
+  name.className = 'ach-back__name';
+  name.textContent = merge.name;
+  const tag = document.createElement('span');
+  tag.className = 'achievement-card__tag';
+  tag.textContent = '合体';
+  head.appendChild(name);
+  head.appendChild(tag);
+  back.appendChild(head);
+
+  const p = shanghaiParts(merge.at);
+  const when = document.createElement('div');
+  when.className = 'ach-back__when';
+  const day = document.createElement('span');
+  day.className = 'ach-back__day';
+  day.textContent = p ? `${p.month} 月 ${p.day} 日` : '—';
+  when.appendChild(day);
+  if (p) {
+    const time = document.createElement('span');
+    time.className = 'ach-back__time';
+    time.textContent = `${pad2(p.hour)}:${pad2(p.minute)}`;
+    when.appendChild(time);
+  }
+  back.appendChild(when);
+
+  const quote = document.createElement('p');
+  quote.className = 'ach-back__quote ach-back__quote--merge';
+  quote.textContent = merge.desc;
+  back.appendChild(quote);
+
+  if (faces) {
+    const foot = document.createElement('div');
+    foot.className = 'ach-back__foot ach-back__foot--merge';
+    foot.appendChild(faces);
+    const who = document.createElement('span');
+    who.className = 'ach-back__who';
+    who.textContent = '两个人都做到，才合成了它';
+    foot.appendChild(who);
+    back.appendChild(foot);
+  }
+  return back;
+}
+
+// ===== 装饰：添加待办按钮的样式（§4.6，2026-12-14）=====
+// 论点：装饰只做**一个槽位**（FAB）。头像框看着更"贵"，但对方能看到你的头像最大只有 18–22px，
+// 一圈 1.5px 的描边在这个尺寸上分不出金和樱 —— 表达带宽撑不住它的成本。
+// FAB 是 56px、每天点，是所有候选槽位里唯一"看得清"的。
+//
+// 门槛不用等级（等级是"已解锁数 ÷ 2 + 1"的第二种写法），直接绑一条具体成就：
+// 月光 ← 夜猫子（易）；双环 ← 神同步（中，语义最贴）；年轮 ← 一件一件满星（难）。
+// 这样"凭什么有这个装饰"有答案，且稀有度天然分层。
+//
+// 归属：**选择只存在本机**（localStorage）。这是纯自我装饰，对方看不到，
+// 不需要为它加列、加迁移、加 Realtime。
+
+const FAB_SKIN_KEY = 'youlove.fab_skin';
+
+const FAB_SKINS = [
+  { id: 'moon', name: '月光', from: 'night_owl', needFull: false, note: '夜猫子' },
+  { id: 'twin', name: '双环', from: 'telepathy', needFull: false, note: '神同步' },
+  { id: 'ring', name: '年轮', from: 'one_by_one', needFull: true, note: '一件一件满星' },
+];
+
+/** 已解锁的按钮样式（按这条成就最近的解锁/升阶时刻排序，新的在后） */
+function ownedSkins() {
+  if (!snapshot) return [];
+  return FAB_SKINS.filter((skin) => {
+    const item = snapshot.items.find((i) => i.key === skin.from);
+    if (!item || !item.achieved) return false;
+    return skin.needFull ? item.fullStar : true;
+  }).sort((a, b) => {
+    const at = (k) => {
+      const it = snapshot.items.find((i) => i.key === k);
+      return Date.parse(it && (it.lastAt || it.at)) || 0;
+    };
+    return at(a.from) - at(b.from);
+  });
+}
+
+/** 本机选过的样式：undefined = 从没选过（走"自动用最新解锁的"），'' = 明确选了默认 */
+function readSkinChoice() {
+  try {
+    const v = localStorage.getItem(FAB_SKIN_KEY);
+    return v === null ? undefined : v;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeSkinChoice(id) {
+  try {
+    if (id) localStorage.setItem(FAB_SKIN_KEY, id);
+    else localStorage.setItem(FAB_SKIN_KEY, '');
+  } catch { /* 存不了就这次生效，下次回落自动 */ }
+}
+
+/** 实际生效的样式 id（'' = 默认） */
+function resolvedSkin() {
+  const owned = ownedSkins();
+  if (!owned.length) return '';
+  const stored = readSkinChoice();
+  if (stored === '') return '';
+  if (stored && owned.some((s) => s.id === stored)) return stored;
+  return owned[owned.length - 1].id;
+}
+
+/** 把样式落到 FAB 上（幂等；没有解锁任何样式时清掉属性，回到默认） */
+function applyFabSkin() {
+  const fab = document.getElementById('fabBtn');
+  if (!fab) return;
+  const id = resolvedSkin();
+  if (id) fab.dataset.skin = id;
+  else delete fab.dataset.skin;
+}
+
+function decoPreview(skinId) {
+  const dot = document.createElement('span');
+  dot.className = 'ach-deco__dot';
+  if (skinId) dot.dataset.skin = skinId;
+  return dot;
+}
+
+/** 装饰 sheet：单选（默认 / 已解锁的），结构与样式复用 .action-sheet，不另写弹层 */
+function openDecoSheet() {
+  if (!snapshot) return;
+  const owned = ownedSkins();
+  const current = resolvedSkin();
+  const overlay = document.createElement('div');
+  overlay.className = 'action-sheet__overlay';
+  overlay.dataset.testid = 'achievement-deco-sheet';
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeDecoSheet(overlay); });
+
+  const sheet = document.createElement('div');
+  sheet.className = 'action-sheet';
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-label', '添加按钮装饰');
+
+  const card = document.createElement('div');
+  card.className = 'ach-deco__card';
+  const head = document.createElement('div');
+  head.className = 'ach-deco__head';
+  head.textContent = '添加待办按钮';
+  card.appendChild(head);
+
+  const rows = [{ id: '', name: '默认', note: '一直都能用', owned: true }]
+    .concat(FAB_SKINS.map((s) => ({
+      id: s.id,
+      name: s.name,
+      note: s.note,
+      owned: owned.some((o) => o.id === s.id),
+    })));
+
+  const list = document.createElement('div');
+  list.className = 'ach-deco__list';
+  for (const row of rows) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ach-deco__row'
+      + (row.id === current ? ' ach-deco__row--current' : '')
+      + (row.owned ? '' : ' ach-deco__row--locked');
+    btn.dataset.skin = row.id || 'default';
+    btn.disabled = !row.owned;
+    btn.appendChild(decoPreview(row.id));
+    const text = document.createElement('span');
+    text.className = 'ach-deco__text';
+    const nm = document.createElement('span');
+    nm.className = 'ach-deco__name';
+    nm.textContent = row.name;
+    const nt = document.createElement('span');
+    nt.className = 'ach-deco__note';
+    nt.textContent = row.owned ? row.note : '还没解锁';
+    text.appendChild(nm);
+    text.appendChild(nt);
+    btn.appendChild(text);
+    if (row.id === current) {
+      const on = document.createElement('span');
+      on.className = 'ach-deco__on';
+      on.textContent = '使用中';
+      btn.appendChild(on);
+    }
+    btn.addEventListener('click', () => {
+      writeSkinChoice(row.id);
+      applyFabSkin();
+      closeDecoSheet(overlay);
+      showFeedbackToast(row.id ? `添加按钮换成了「${row.name}」` : '添加按钮回到默认');
+    });
+    list.appendChild(btn);
+  }
+  card.appendChild(list);
+  sheet.appendChild(card);
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'action-sheet__close';
+  close.textContent = '取消';
+  close.addEventListener('click', () => closeDecoSheet(overlay));
+  sheet.appendChild(close);
+
+  overlay.appendChild(sheet);
+  document.body.appendChild(overlay);
+  requestAnimationFrame(() => overlay.classList.add('action-sheet__overlay--show'));
+}
+
+function closeDecoSheet(overlay) {
+  if (!overlay) return;
+  overlay.classList.remove('action-sheet__overlay--show');
+  setTimeout(() => { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 250);
+}
+
+/** 装饰换了之后的轻提示（复用项目已有 toast） */
+function showFeedbackToast(text) {
+  try { showToast(text); } catch { /* toast 不可用不影响换肤 */ }
 }
 
 // ===== 初始化 / Realtime / 触发槽 =====

@@ -247,6 +247,11 @@
           <path d="M5 20h14"/>
         </svg>
       </button>
+      <!-- 你们的花（F-21 养花）：摆在图鉴左侧，只显示当前阶段的真实形态；
+           点开看大图与阶段名。0 花肥时是种子，从第一天就在。 -->
+      <button id="bloomEntry" class="bloom-entry" type="button" aria-label="你们的花" hidden>
+        <span id="bloomEntryArt" class="bloom-entry__art" aria-hidden="true"></span>
+      </button>
       <!-- 图鉴入口：收集隐藏款解锁的贴纸，有新解锁时红点提示 -->
       <button id="stickerEntry" class="sticker-entry" type="button" aria-label="图鉴" data-track="sticker.entry">
         <svg class="sticker-entry__svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -324,10 +329,11 @@
       <div class="sticker-modal__header">
         <div class="sticker-modal__heading">
           <!-- 视图切换（2026-12-04 成就骨架）：「收集图鉴」/「成就」并排，激活项高亮。
-               切换逻辑与"关闭时是否标记已看"的口径都在 sticker-book.js；成就内容在 achievements.js -->
-          <div class="sticker-modal__tabs" role="tablist" aria-label="收集图鉴与成就">
+               切换逻辑与"关闭时是否标记已看"的口径都在 sticker-book.js；成就内容在 achievements.js
+               【成就 F-21 · 2026-12-15 暂停接入】「成就」页签注释保留，测试环境只留「收集图鉴」。 -->
+          <div class="sticker-modal__tabs" role="tablist" aria-label="收集图鉴">
             <button id="stickerTabBook" class="sticker-modal__tab sticker-modal__tab--active" type="button" role="tab" aria-selected="true" aria-controls="stickerBookView">收集图鉴</button>
-            <button id="stickerTabAchievements" class="sticker-modal__tab" type="button" role="tab" aria-selected="false" aria-controls="achievementView">成就</button>
+            <!-- <button id="stickerTabAchievements" class="sticker-modal__tab" type="button" role="tab" aria-selected="false" aria-controls="achievementView">成就</button> -->
           </div>
           <span id="stickerCompleteChip" class="sticker-modal__complete-chip hidden">✨ 已集齐</span>
         </div>
@@ -353,8 +359,9 @@
         <p id="stickerTapHint" class="sticker-modal__tap-hint hidden">戳戳贴纸，重温开出那天 ✨</p>
       </div>
       <!-- 成就视图（F-21）：内容由 achievements.js 渲染（统计行 + 分组列表 + 四种卡片形态）；
-           显隐与切换状态在 sticker-book.js -->
-      <div id="achievementView" class="achievement-view" role="tabpanel" aria-labelledby="stickerTabAchievements" hidden></div>
+           显隐与切换状态在 sticker-book.js
+           【成就 F-21 · 2026-12-15 暂停接入】容器注释保留，测试环境不出现成就视图。 -->
+      <!-- <div id="achievementView" class="achievement-view" role="tabpanel" aria-labelledby="stickerTabAchievements" hidden></div> -->
     </div>
   </div>
 

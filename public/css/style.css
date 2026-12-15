@@ -6087,3 +6087,235 @@ html.e2e-stable input,
 html.e2e-stable textarea {
   caret-color: transparent !important;
 }
+
+/* ============================================================================
+ * 你们的花（bloom.js，2026-12-15 测试通道验证版）
+ *
+ * 配色刻意**不引用** semantic token：界面是樱粉，花也是樱粉会糊在一起。
+ * 这里用中性米白底 + 香槟金强调，让粉花成为画面里唯一的暖色。
+ * 全部类名带 bloom- 前缀，不与 .achievement-* 命名空间重叠。
+ * ========================================================================== */
+
+/* --- 顶栏入口：迷你花常驻，用 CSS 轻微摆动（不跑 rAF，常驻不耗电）--- */
+.bloom-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 50%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.2s var(--ease);
+}
+.bloom-entry:active { transform: scale(0.9); }
+.bloom-entry__art {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+.bloom-entry__art svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.bloom-entry__sway {
+  transform-origin: 23px 44px;
+  animation: bloom-sway 5s ease-in-out infinite;
+}
+@keyframes bloom-sway {
+  0%, 100% { transform: rotate(-1.2deg); }
+  38% { transform: rotate(3.4deg); }
+  52% { transform: rotate(1.6deg); }
+  70% { transform: rotate(-0.4deg); }
+}
+
+/* --- 全屏花房 --- */
+.bloom-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 12000; /* 高于一切弹层（action sheet 10000 / toast 11000） */
+  display: flex;
+  flex-direction: column;
+  color: #4b4347;
+  background: linear-gradient(180deg, #f8f6f1 0%, #f2f0ea 52%, #e9e6df 100%);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  overscroll-behavior: contain;
+}
+.bloom-stage--show { opacity: 1; }
+
+.bloom-stage__top {
+  position: relative;
+  flex: 0 0 auto;
+  padding: calc(14px + var(--safe-top)) 14px 0;
+  height: calc(52px + var(--safe-top));
+}
+.bloom-stage__eyebrow {
+  display: block;
+  padding-top: 12px;
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 10.5px;
+  letter-spacing: 0.36em;
+  text-indent: 0.36em;
+  color: #a79fa2;
+}
+.bloom-stage__close {
+  position: absolute;
+  top: calc(10px + var(--safe-top));
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #b3abae;
+  border-radius: 50%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-stage__close:active { background: rgba(0, 0, 0, 0.05); }
+
+/* 植株舞台：占满剩余高度，底部对齐，底座下方渐隐 */
+.bloom-stage__garden {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.bloom-stage__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-mask-image: linear-gradient(180deg, #000 92%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(180deg, #000 92%, rgba(0, 0, 0, 0) 100%);
+}
+
+/* --- 下方信息区 --- */
+.bloom-stage__info {
+  flex: 0 0 auto;
+  padding: 0 28px calc(18px + var(--safe-bottom));
+  text-align: center;
+}
+.bloom-stage__day {
+  font-family: var(--font-cn);
+  font-size: 10.5px;
+  letter-spacing: 0.22em;
+  color: #b3abae;
+}
+.bloom-stage__name {
+  margin-top: 10px;
+  font-family: var(--font-cn);
+  font-size: 31px;
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+  color: #4b4347;
+}
+.bloom-stage__hair {
+  width: 46px;
+  height: 1px;
+  margin: 12px auto 0;
+  background: linear-gradient(90deg, rgba(201, 149, 63, 0), rgba(201, 149, 63, 0.5), rgba(201, 149, 63, 0));
+}
+.bloom-stage__copy {
+  position: relative;
+  height: 52px;
+  margin-top: 10px;
+  font-family: var(--font-cn);
+  font-size: 13.5px;
+  line-height: 1.95;
+  letter-spacing: 0.04em;
+  color: #8f878b;
+}
+.bloom-stage__copy span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  transition: opacity 0.4s ease;
+}
+.bloom-stage__copy span.off { opacity: 0; }
+
+/* 五个阶段：当前阶段高亮，点一下平滑跳过去 */
+.bloom-stage__path {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  margin-top: 6px;
+}
+.bloom-node {
+  width: 48px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-node__dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  margin: 0 auto 9px;
+  border-radius: 50%;
+  background: rgba(75, 67, 71, 0.14);
+  transition: all 0.3s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.bloom-node__name {
+  display: block;
+  font-family: var(--font-cn);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: #b3abae;
+  transition: color 0.3s;
+}
+.bloom-node--on .bloom-node__dot { background: rgba(201, 149, 63, 0.45); }
+.bloom-node--on .bloom-node__name { color: #8f878b; }
+.bloom-node--now .bloom-node__dot {
+  background: #c9953f;
+  transform: scale(1.55);
+  box-shadow: 0 0 0 5px rgba(201, 149, 63, 0.14);
+}
+.bloom-node--now .bloom-node__name { color: #9a6f26; }
+
+/* 演示控件（正式版接真实数据后整块删掉） */
+.bloom-stage__demo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.bloom-stage__play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(201, 149, 63, 0.4);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  color: #b3822f;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-stage__play svg { margin-left: 2px; }
+.bloom-stage__demo-tag {
+  font-family: var(--font-cn);
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+  color: #b3abae;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bloom-entry__sway { animation: none; }
+  .bloom-stage,
+  .bloom-stage__copy span,
+  .bloom-node__dot,
+  .bloom-node__name { transition: none; }
+}

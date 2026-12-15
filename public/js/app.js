@@ -63,8 +63,12 @@ import { track } from './track.js';
 import { showToast } from './toast.js';
 import { rollRarity, isHidden, applyRarity, celebrateRarity, onRollRarity, getStickerName, starLabel, isSelfStarEcho } from './blindbox.js';
 import { initStickerBook, handleStickerUnlocked, setPendingReveals, addPendingReveal } from './sticker-book.js';
-// 成就（F-21）：视图 + 反馈，视图切换状态仍在 sticker-book.js（见 achievements.js 文件头）
-import { initAchievements, scheduleAchievementSync, disposeAchievements } from './achievements.js';
+// 【成就 F-21 · 2026-12-15 暂停接入】整条 import 注释保留，测试环境不加载成就模块。
+// 恢复时把下面这行解开，并同步解开本文件里另外三处（initAchievements / disposeAchievements /
+// scheduleAchievementSync）以及 sticker-book.js、index.html、db.js 里的同名标记。
+// import { initAchievements, scheduleAchievementSync, disposeAchievements } from './achievements.js';
+// 你们的花（bloom.js）：顶栏迷你花 + 全屏花房。独立模块，不依赖成就。
+import { initBloom } from './bloom.js';
 // 图片全屏预览（lightbox）已从本文件拆出到 ./lightbox.js（技术清单第8条：app.js 过长）
 // 通过 handlers 注入 attachImageToTodo / removeImageFromTodo，避免与 db/state 形成紧耦合
 import { openImageLightbox } from './lightbox.js';
@@ -478,15 +482,17 @@ async function reconcileRemoteState() {
     displayNameOf: (userId) => displayOf(userId).name,
   });
 
-  // 成就初始化（F-21）：冷启动对账一次（只入账不补弹）+ 打开计数 +1 + Realtime 订阅。
-  // 放在 initStickerBook 之后：成就视图的切换状态归 sticker-book.js，这里只接管"画什么"。
-  // 全部失败静默（成就永不阻断待办主流程）。
-  initAchievements({
-    currentUser,
-    partnerId: Object.keys(userMap).find((id) => id !== currentUser.id) || null,
-    nameOf: (userId) => displayOf(userId).name,
-    avatarOf: (userId) => displayOf(userId).avatar,
-  });
+  // 【成就 F-21 · 2026-12-15 暂停接入】冷启动对账 + 打开计数 + Realtime 订阅整块注释保留。
+  // 恢复时解开下面这段，并同时解开本文件顶部的 import。
+  // initAchievements({
+  //   currentUser,
+  //   partnerId: Object.keys(userMap).find((id) => id !== currentUser.id) || null,
+  //   nameOf: (userId) => displayOf(userId).name,
+  //   avatarOf: (userId) => displayOf(userId).avatar,
+  // });
+
+  // 你们的花：只绑顶栏入口（DOM 事件，不依赖任何数据）；点开才建全屏花房。
+  initBloom();
 
   // 初始化本地通知（APP 内弹系统通知；网页降级为 no-op）
   // 必须 await：initNotify 内部加载 Capacitor 脚本并确定 isNative，
@@ -634,7 +640,8 @@ async function reconcileRemoteState() {
     try {
       if (presence && typeof presence.unsubscribe === 'function') presence.unsubscribe();
     } catch (e) { /* 同上 */ }
-    try { disposeAchievements(); } catch (e) { /* 同上 */ }
+    // 【成就 F-21 · 2026-12-15 暂停接入】卸载时的成就清理，注释保留。
+    // try { disposeAchievements(); } catch (e) { /* 同上 */ }
     if (heartTintTimer) clearInterval(heartTintTimer);
     if (lastSeenTimer) clearInterval(lastSeenTimer);
   });
@@ -2035,9 +2042,9 @@ function render() {
 
   todoListEl.appendChild(frag);
 
-  // 成就对账触发槽（F-21）：添加/完成/删除/远端变更都会走到 render。
+  // 【成就 F-21 · 2026-12-15 暂停接入】对账触发槽，注释保留。
   // 内部 1.6s 合并 + 15s 最小间隔，不会每次渲染都打网络；失败静默，不阻断列表。
-  scheduleAchievementSync({ reason: 'render' });
+  // scheduleAchievementSync({ reason: 'render' });
 }
 
 /** 构建 meta 文本（创建者 · 时间 · 完成者完成于时间）

@@ -1,0 +1,747 @@
+/**
+ * 你们的花 —— 生长视觉（2026-12-15，测试通道验证版）
+ *
+ * 现状与边界（改之前先读）：
+ *   · 本文件只负责「画」：一株由单一生长参数 g（0→1）驱动的玫瑰，
+ *     从种子到盛放全程连续形变，不是五张图切换。
+ *   · **玩法未定**：种子 / 浇水 / 花肥 / 花期 / 剪下送 ta 都还没做，
+ *     所以这里没有数据源，g 由演示时间轴提供（打开后 13 秒从种子播到盛放）。
+ *     玩法定稿后，g 应改为由真实数据算出（生长天数 / 花肥），届时把 DEMO 段换掉即可，
+ *     画法与渲染一行都不用动。
+ *   · 成就（F-21）已整体从测试环境摘除（接入点注释保留在各文件里），
+ *     本模块**不依赖** achievements.js / achievement-rules.js，可独立存在。
+ *
+ * 画法（沿用 2026-12-14 定的「三渲二 + 风动」，参考原神植被的做法）：
+ *   · 色阶着色：明暗交界是一条硬边，整朵花按一个球面受光（不是物理光照）
+ *   · 反面外扩描边：每个形状先垫一层加粗深色副本，non-scaling-stroke 保证缩放时等宽
+ *   · 逆光透射：花心厚而深、瓣缘薄而亮（径向硬边渐变）
+ *   · 风动：茎按高度加权弯曲（根部不动、梢部最大），叶与花瓣各自带相位抖动，
+ *     阵风强度本身也在变；所有频率都是 1/5 Hz 的整数倍 ⇒ 循环首尾无跳变
+ *   · 弹性：花开用带回弹的缓动；点植株是阻尼弹簧的挤压拉伸
+ *
+ * 降级（与 reveal-card / achievements 同一原则）：
+ *   isFxEnabled() 为假（E2E 默认 __e2e_fx_off=1、用户关动效、reduce-motion）时
+ *   不跑 rAF、不自动播放，静态停在当前 g —— 画法不变，只是不动。
+ *
+ * 配色刻意**不引用** App 的 semantic token：界面是樱粉，花也是樱粉会糊在一起。
+ * 这里用中性米白底 + 香槟金强调，让粉花成为画面里唯一的暖色。
+ */
+
+import { isFxEnabled } from './theme.js';
+
+/* ───────────────────────── 常量 ───────────────────────── */
+
+const NS = 'http://www.w3.org/2000/svg';
+const TAU = Math.PI * 2;
+/** 风循环周期（秒）。所有风频率都是 1/LOOP 的整数倍，保证首尾相接 */
+const LOOP = 5;
+/** 茎基（=土面）与长成后的株顶，SVG 用户坐标 */
+const SOIL = 212;
+const TOP = 64;
+const H = SOIL - TOP;
+/** 植株在 viewBox 里的水平中心 */
+const BX = 195;
+/** 演示播放时长（毫秒）。正式版由真实时间驱动，不用这个值 */
+const PLAY_MS = 13000;
+
+const STAGES = [
+  { at: 0.0, name: '种子', copy: '埋在土里，还没醒' },
+  { at: 0.22, name: '发芽', copy: '顶出土了，先伸出两片子叶探探' },
+  { at: 0.48, name: '抽叶', copy: '真叶一片片舒开，子叶慢慢退场' },
+  { at: 0.72, name: '花苞', copy: '收得紧紧的，还看不出开成什么颜色' },
+  { at: 0.96, name: '盛放', copy: '开得正好，就今天' },
+];
+
+/* ───────────────────────── 工具 ───────────────────────── */
+
+const mk = (n, at = {}) => {
+  const e = document.createElementNS(NS, n);
+  for (const k in at) e.setAttribute(k, at[k]);
+  return e;
+};
+const clamp01 = (u) => (u < 0 ? 0 : u > 1 ? 1 : u);
+const seg = (t, a, b) => clamp01((t - a) / (b - a));
+const ease = (u) => 1 - Math.pow(1 - clamp01(u), 2.4);
+const backOut = (u, c = 1.15) => {
+  u = clamp01(u);
+  const v = u - 1;
+  return 1 + (c + 1) * v * v * v + c * v * v;
+};
+const ioCubic = (u) => {
+  u = clamp01(u);
+  return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+};
+const mix = (a, b, u) => {
+  const p = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+  const A = p(a);
+  const B = p(b);
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * u).toString(16).padStart(2, '0')).join('');
+};
+
+/* ───────────────────────── 风 ───────────────────────── */
+
+/** 低频大起伏 + 中频 + 高频叶尖抖动，ph 错开相位 */
+const W = (t, ph = 0) => 0.62 * Math.sin(TAU * 0.2 * t + ph)
+  + 0.26 * Math.sin(TAU * 0.6 * t + ph * 1.7 + 1.1)
+  + 0.12 * Math.sin(TAU * 1.4 * t + ph * 2.3 + 2.4);
+const FLUT = (t, ph) => Math.sin(TAU * 2.6 * t + ph * 3.1) * 0.9 + Math.sin(TAU * 1.4 * t + ph * 1.9) * 0.6;
+/** 阵风包络：静止 → 一阵风 → 静止（节奏比幅度更重要，匀速小幅摆动像故障） */
+const GUST = (t) => 0.10 + 0.90 * ioCubic(seg(t, 1.55, 2.05)) * (1 - ioCubic(seg(t, 3.0, 3.95)));
+
+/** hAbs：相对「长成后的株高」的高度（0~1）；矮的时候弯得少 */
+function stemPoint(hAbs, t) {
+  const E = GUST(t);
+  const bend = Math.pow(hAbs, 1.85) * (E * (9 + 5 * W(t, 0.3)) + 1.6 * W(t, 0.3));
+  return [150 + Math.sin(hAbs * 2.5) * 2.0 * (1 - 0.35 * hAbs) + bend, SOIL - H * hAbs];
+}
+function stemAngle(hAbs, t) {
+  const e = 0.02;
+  const a = stemPoint(Math.max(0, hAbs - e), t);
+  const b = stemPoint(Math.min(1, hAbs + e), t);
+  return Math.atan2(b[0] - a[0], a[1] - b[1]) * 180 / Math.PI;
+}
+
+/* ───────────────────────── 底座（土堆） ───────────────────────── */
+
+const EARTH_LINE = '#553628';
+const EARTH = '#8f6551';
+const EARTH_HI = '#ad826b';
+const EARTH_LO = '#70493a';
+const CRUMB = '#5e3f30';
+const STONE_LINE = '#6c645b';
+const STONE = '#d8d1c4';
+const STONE_HI = '#eee8de';
+const STONE_LO = '#b5ac9e';
+
+function toon(parent, d, fill, line, sw) {
+  parent.appendChild(mk('path', {
+    d, fill: line, stroke: line, 'stroke-width': sw || 2.4,
+    'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
+  }));
+  parent.appendChild(mk('path', { d, fill }));
+}
+const dots = (parent, list, fill) => list.forEach(([x, y, r]) => parent.appendChild(mk('circle', { cx: x, cy: y, r, fill })));
+const stroke = (parent, d, color, w) => parent.appendChild(mk('path', {
+  d, fill: 'none', stroke: color, 'stroke-width': w, 'stroke-linecap': 'round',
+  'vector-effect': 'non-scaling-stroke',
+}));
+
+function stone(parent, cx, cy, rx, ry) {
+  toon(parent, `M${cx - rx},${cy} C${cx - rx},${cy - ry * 1.3} ${cx + rx},${cy - ry * 1.3} ${cx + rx},${cy} C${cx + rx},${cy + ry * 0.9} ${cx - rx},${cy + ry * 0.9} ${cx - rx},${cy} Z`, STONE, STONE_LINE, 2.2);
+  stroke(parent, `M${cx - rx * 0.62},${cy + ry * 0.22} C${cx - rx * 0.2},${cy + ry * 0.62} ${cx + rx * 0.4},${cy + ry * 0.62} ${cx + rx * 0.78},${cy + ry * 0.18}`, STONE_LO, 2.2);
+  stroke(parent, `M${cx - rx * 0.5},${cy - ry * 0.42} C${cx - rx * 0.15},${cy - ry * 0.76} ${cx + rx * 0.25},${cy - ry * 0.72} ${cx + rx * 0.45},${cy - ry * 0.42}`, STONE_HI, 1.6);
+}
+
+/** 一小堆松土（三块明暗 + 碎土粒），前面压一颗小石子 */
+function buildBase(front) {
+  toon(front, 'M101,231 C100,224 107,217 118,212.5 C127,209 137,206.5 150,206.5 C163,206.5 173,209.5 181,213.5 C192,219 200,224.5 199,231 C198.5,234 196,235 192,235 L108,235 C104,235 101.5,234 101,231 Z', EARTH, EARTH_LINE, 2.6);
+  front.appendChild(mk('path', { d: 'M108,227 C110,220 119,214.5 130,211.5 C138,209.5 145,208.5 151,208.5 C143,213 137,220 135,229 C126,231 115,231 108,227 Z', fill: EARTH_HI }));
+  front.appendChild(mk('path', { d: 'M153,208.5 C163,208.8 173,210.5 181,214 C191,219.5 198,225 197.5,231 C197,233.5 195,234.5 192,234.5 L166,234.5 C170,227 165,215 153,208.5 Z', fill: EARTH_LO }));
+  dots(front, [[122, 222, 1.5], [134, 216, 1.2], [146, 214, 1.4], [161, 217, 1.3], [174, 223, 1.5], [186, 229, 1.2], [141, 226, 1.1], [158, 228, 1.2]], CRUMB);
+  dots(front, [[128, 219, 1.0], [150, 220, 1.0], [169, 220, 1.0]], EARTH_HI);
+  // 发芽时土面裂开的缝
+  const cracks = mk('g', { fill: 'none', stroke: '#3a241d', 'stroke-linecap': 'round' });
+  cracks.appendChild(mk('path', {
+    d: 'M150,207 L142.5,203.5M150,207 L158,204M150,208 L145,212M150,208 L156,212.5',
+    'stroke-width': 1.6, 'vector-effect': 'non-scaling-stroke',
+  }));
+  front.appendChild(cracks);
+  stone(front, 112, 236.5, 7.5, 5);
+  dots(front, [[92, 238, 1.1], [99, 240.5, 0.8], [204, 238.5, 1.2], [211, 241, 0.8], [126, 240, 0.9], [178, 240.5, 1.0]], CRUMB);
+  return cracks;
+}
+
+/* ───────────────────────── SVG 骨架 ───────────────────────── */
+
+/** 全部 id 加 bl- 前缀：与页面其它 SVG 的 defs 不撞 */
+const SVG_MARKUP = `
+<svg class="bloom-stage__svg" viewBox="0 0 390 560" preserveAspectRatio="xMidYMax meet" xmlns="${NS}" role="img" aria-label="一株正在生长的玫瑰">
+  <defs>
+    <filter id="bl-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="bl-soft2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="22"/></filter>
+    <radialGradient id="bl-gndG" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#7d7468" stop-opacity=".26"/><stop offset=".55" stop-color="#7d7468" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#7d7468" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bl-sunG" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bl-toonShade" gradientUnits="userSpaceOnUse" x1="-34" y1="-40" x2="30" y2="30">
+      <stop offset="0" stop-color="#8e2f52" stop-opacity="0"/>
+      <stop offset=".50" stop-color="#8e2f52" stop-opacity="0"/>
+      <stop offset=".515" stop-color="#8e2f52" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#7a2545" stop-opacity=".46"/>
+    </linearGradient>
+    <linearGradient id="bl-toonLight" gradientUnits="userSpaceOnUse" x1="-36" y1="-42" x2="26" y2="26">
+      <stop offset="0" stop-color="#fff3f7" stop-opacity=".66"/>
+      <stop offset=".30" stop-color="#fff3f7" stop-opacity=".66"/>
+      <stop offset=".315" stop-color="#fff3f7" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff3f7" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="bl-toonRim" gradientUnits="userSpaceOnUse" cx="5" cy="6" r="45">
+      <stop offset="0" stop-color="#ffe1ea" stop-opacity="0"/>
+      <stop offset=".60" stop-color="#ffe1ea" stop-opacity="0"/>
+      <stop offset=".63" stop-color="#ffe4ec" stop-opacity=".30"/>
+      <stop offset="1" stop-color="#fff0f4" stop-opacity=".58"/>
+    </radialGradient>
+    <clipPath id="bl-fc"></clipPath>
+  </defs>
+
+  <ellipse id="bl-sun" cx="60" cy="150" rx="230" ry="210" fill="url(#bl-sunG)" opacity=".5"/>
+  <g id="bl-win" filter="url(#bl-soft)" opacity=".40">
+    <g transform="translate(96,96) skewX(-15)">
+      <rect x="0"   y="0"   width="142" height="176" fill="#fff"/>
+      <rect x="158" y="0"   width="142" height="176" fill="#fff"/>
+      <rect x="0"   y="192" width="142" height="176" fill="#fff"/>
+      <rect x="158" y="192" width="142" height="176" fill="#fff"/>
+    </g>
+  </g>
+  <g id="bl-shaft" filter="url(#bl-soft2)" opacity=".30">
+    <path d="M40,0 L150,0 L330,560 L180,560 Z" fill="#fff"/>
+  </g>
+  <g id="bl-motes"></g>
+
+  <g id="bl-plantWrap">
+    <ellipse cx="150" cy="238" rx="108" ry="13" fill="url(#bl-gndG)"/>
+    <ellipse id="bl-ground" cx="150" cy="236" rx="50" ry="5" fill="#6f655c" opacity=".20"/>
+
+    <g id="bl-seedG" transform="translate(0,-14)">
+      <g id="bl-seed">
+        <path d="M150,210.5 C158.5,212.5 161,221 150,227.5 C139,221 141.5,212.5 150,210.5 Z" fill="#6e4f38" stroke="#6e4f38" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        <path d="M150,210.5 C158.5,212.5 161,221 150,227.5 C139,221 141.5,212.5 150,210.5 Z" fill="#cfa67c"/>
+        <path d="M150,210.5 C158.5,212.5 161,221 150,227.5 Z" fill="#a9825c"/>
+        <path d="M145.5,216.5 C146.5,214.6 148,213.6 149.6,213.2" fill="none" stroke="#f3dec4" stroke-width="1.8" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      </g>
+    </g>
+
+    <g id="bl-plant">
+      <path id="bl-stemHull" fill="#3d5c40" stroke="#3d5c40" stroke-linejoin="round" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+      <path id="bl-stemFill" fill="#6f9e66"/>
+      <path id="bl-stemHi" fill="none" stroke="#a6cf95" stroke-linecap="round" stroke-opacity=".85"/>
+      <g id="bl-leaves"></g>
+      <g id="bl-flower">
+        <g id="bl-sepals"></g>
+        <ellipse id="bl-under" cx="0" cy="2" rx="33" ry="23" fill="#b9526f" stroke="#7a2f47" stroke-width="2.2" vector-effect="non-scaling-stroke"/>
+        <ellipse id="bl-back" cx="0" cy="-3" rx="25" ry="20" fill="#d97393"/>
+        <g id="bl-petals"></g>
+        <ellipse id="bl-core" cx="0" cy="-5" rx="10" ry="9" fill="#a03f5e"/>
+        <g clip-path="url(#bl-fc)">
+          <rect x="-70" y="-80" width="140" height="140" fill="url(#bl-toonShade)"/>
+          <rect id="bl-rimRect" x="-70" y="-80" width="140" height="140" fill="url(#bl-toonRim)"/>
+          <rect id="bl-lightRect" x="-70" y="-80" width="140" height="140" fill="url(#bl-toonLight)"/>
+        </g>
+        <path id="bl-shell" d="M0,-33 C9,-27 12,-9 6,5 C3,10 -3,10 -6,5 C-12,-9 -9,-27 0,-33 Z" fill="#c9607f" stroke="#7a2f47" stroke-width="2.2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        <path id="bl-shellHi" d="M-4,-24 C-6,-16 -6,-8 -4,0" fill="none" stroke="#f7b9cd" stroke-width="2.4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+      </g>
+    </g>
+
+    <g id="bl-baseFront"></g>
+  </g>
+</svg>`;
+
+/* ───────────────────────── 植株装配 ───────────────────────── */
+
+const LEAF_LINE = '#34533a';
+const LEAFLET = 'M0,0 C3,-8 12,-12 22,-10 C29,-8 35,-4 39,0 C35,3 29,7 22,9 C12,11 3,7 0,0 Z';
+const LEAFLET_LO = 'M0,0 C12,-1 26,-2 39,0 C35,3 29,7 22,9 C12,11 3,7 0,0 Z';
+const NODES = [
+  { frac: 0.26, side: 1, size: 0.80, ph: 0.4, start: 0.26 },
+  { frac: 0.40, side: -1, size: 0.94, ph: 2.1, start: 0.36 },
+  { frac: 0.53, side: 1, size: 1.00, ph: 1.0, start: 0.46 },
+  { frac: 0.66, side: -1, size: 0.94, ph: 3.4, start: 0.56 },
+  { frac: 0.78, side: 1, size: 0.82, ph: 4.8, start: 0.66 },
+];
+const SEPAL = 'M0,0 C-3.4,-4 -3,-10 0,-13.5 C3,-10 3.4,-4 0,0 Z';
+const PETAL = 'M0,0 C-9,-2 -16,-10 -17,-19 C-17,-24 -13,-27 -9,-26 C-6,-25 -4,-27 -1,-28 C2,-27 4,-25 7,-26 C12,-27 16,-24 16,-19 C15,-10 8,-2 0,0 Z';
+const PLINE = '#7a2f47';
+const LAYERS = [
+  { n: 5, off: 0, delay: 0.00, r: 20, sx: 1.22, sy: 1.00, tilt: 14, fill: '#f3a3bd' },
+  { n: 5, off: 36, delay: 0.17, r: 11, sx: 1.00, sy: 0.98, tilt: 5, fill: '#e883a4' },
+  { n: 4, off: 22, delay: 0.42, r: 4, sx: 0.66, sy: 0.96, tilt: -8, fill: '#d8698d' },
+];
+
+/** 把 SVG 骨架挂到 root，并装配茎/叶/花。返回渲染所需的全部节点句柄。 */
+function assemble(root) {
+  root.innerHTML = SVG_MARKUP;
+  const $ = (id) => root.querySelector('#' + id);
+
+  const cracks = buildBase($('bl-baseFront'));
+
+  // 浮尘（只在光里可见，阵风时被吹动）
+  const motesG = $('bl-motes');
+  const motes = Array.from({ length: 18 }, (_, i) => {
+    const m = {
+      x: 40 + ((i * 61) % 310), y0: 110 + ((i * 43) % 330),
+      r: 0.9 + ((i * 7) % 5) * 0.36, ph: (i * 0.37) % 1, drift: 12 + ((i * 11) % 18),
+    };
+    m.el = mk('circle', { r: m.r, fill: '#fff' });
+    motesG.appendChild(m.el);
+    return m;
+  });
+
+  // 复叶：叶柄 + 3 小叶
+  const leavesG = $('bl-leaves');
+  const nodes = NODES.map((n) => {
+    const g = mk('g', {});
+    const petLen = 11;
+    g.appendChild(mk('path', { d: `M0,0 L${petLen},0`, stroke: LEAF_LINE, 'stroke-width': 4.2, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    g.appendChild(mk('path', { d: `M0,0 L${petLen},0`, stroke: '#5f8f5c', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    const base = mix('#5a8a58', '#86b877', n.frac);
+    const lo = mix('#446f47', '#5f9160', n.frac);
+    const hi = mix('#86b97c', '#bfe3a6', n.frac);
+    const mkLeaflet = () => {
+      const lg = mk('g', {});
+      lg.appendChild(mk('path', { d: LEAFLET, fill: LEAF_LINE, stroke: LEAF_LINE, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+      lg.appendChild(mk('path', { d: LEAFLET, fill: base }));
+      lg.appendChild(mk('path', { d: LEAFLET_LO, fill: lo }));
+      lg.appendChild(mk('path', { d: 'M2,0 L36,0', stroke: LEAF_LINE, 'stroke-width': '.9', 'stroke-opacity': '.42', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+      lg.appendChild(mk('path', { d: 'M9,-1 C11,-4 13,-7 15,-9M18,-1 C20,-4 22,-6.5 24,-8.5M12,0 C13,3 15,6 17,8', fill: 'none', stroke: LEAF_LINE, 'stroke-width': '.7', 'stroke-opacity': '.28', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+      lg.appendChild(mk('path', { d: 'M7,-6.5 C15,-9.5 24,-8.5 31,-4.5', fill: 'none', stroke: hi, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-opacity': '.85', 'vector-effect': 'non-scaling-stroke' }));
+      const wrap = mk('g', {});
+      wrap.appendChild(lg);
+      return { wrap, lg };
+    };
+    const term = mkLeaflet();
+    const l1 = mkLeaflet();
+    const l2 = mkLeaflet();
+    term.wrap.setAttribute('transform', `translate(${petLen},0)`);
+    l1.wrap.setAttribute('transform', `translate(${petLen * 0.45},0) rotate(-42)`);
+    l2.wrap.setAttribute('transform', `translate(${petLen * 0.45},0) rotate(42)`);
+    g.appendChild(l2.wrap);
+    g.appendChild(l1.wrap);
+    g.appendChild(term.wrap);
+    leavesG.appendChild(g);
+    return { g, n, term, l1, l2 };
+  });
+
+  // 花托
+  const receptacle = mk('g', {});
+  receptacle.appendChild(mk('path', { d: 'M0,-6 C4,-4 5,2 0,6 C-5,2 -4,-4 0,-6 Z', fill: '#6f9e66', stroke: LEAF_LINE, 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+  leavesG.appendChild(receptacle);
+
+  // 子叶：两片圆叶，先探出土，真叶舒开后退场
+  const cotyl = mk('g', {});
+  const cotyls = [-58, 58].map((a) => {
+    const g = mk('g', {});
+    g.appendChild(mk('ellipse', { cx: 0, cy: -9, rx: 5.4, ry: 9, fill: LEAF_LINE, stroke: LEAF_LINE, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }));
+    g.appendChild(mk('ellipse', { cx: 0, cy: -9, rx: 5.4, ry: 9, fill: '#8fb37c' }));
+    g.appendChild(mk('path', { d: 'M0,-2 L0,-15', stroke: '#6f9e66', 'stroke-width': '.9', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    g.appendChild(mk('path', { d: 'M-2.2,-12 C-2.6,-9 -2.2,-6 -1.2,-3.5', fill: 'none', stroke: '#c3e0ae', 'stroke-width': 1.2, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    cotyl.appendChild(g);
+    return { g, a };
+  });
+  leavesG.appendChild(cotyl);
+
+  // 萼片
+  const sepalsG = $('bl-sepals');
+  const sepals = [];
+  for (let i = 0; i < 5; i++) {
+    const g = mk('g', {});
+    g.appendChild(mk('path', { d: SEPAL, fill: LEAF_LINE, stroke: LEAF_LINE, 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    g.appendChild(mk('path', { d: SEPAL, fill: '#6f9e66' }));
+    g.appendChild(mk('path', { d: 'M0,-1.5 L0,-10.5', stroke: '#a6cf95', 'stroke-width': '.9', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    sepalsG.appendChild(g);
+    sepals.push({ g, a: i * 72 });
+  }
+
+  // 花瓣：外 5 大瓣 / 中 5 / 内 4 收心，从外到内逐层翻开
+  const petalsG = $('bl-petals');
+  const fc = $('bl-fc');
+  const petals = [];
+  LAYERS.forEach((L, li) => {
+    for (let i = 0; i < L.n; i++) {
+      const g = mk('g', {});
+      g.appendChild(mk('path', { d: PETAL, fill: PLINE, stroke: PLINE, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+      g.appendChild(mk('path', { d: PETAL, fill: L.fill }));
+      g.appendChild(mk('path', {
+        d: 'M0,-3 C-6,-11 -8,-19 -6,-25M0,-3 C-1,-12 -1,-20 0,-26M0,-3 C5,-11 8,-19 6,-25',
+        fill: 'none', stroke: '#b8486f', 'stroke-width': '.9', 'stroke-opacity': '.30',
+        'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke',
+      }));
+      petalsG.appendChild(g);
+      const clip = mk('path', { d: PETAL });
+      fc.appendChild(clip);
+      petals.push({
+        g, clip, a: L.off + i * 360 / L.n, L, li,
+        jit: 0.92 + (((i * 37 + li * 13) % 13) / 13) * 0.16,
+        ph: i * 1.3 + li * 2.1,
+      });
+    }
+  });
+
+  return {
+    svg: root.querySelector('svg'),
+    cracks, motes, nodes, receptacle, cotyl, cotyls, sepals, petals,
+    stemHull: $('bl-stemHull'), stemFill: $('bl-stemFill'), stemHi: $('bl-stemHi'),
+    flower: $('bl-flower'), under: $('bl-under'), back: $('bl-back'), core: $('bl-core'),
+    shell: $('bl-shell'), shellHi: $('bl-shellHi'),
+    plantWrap: $('bl-plantWrap'), ground: $('bl-ground'),
+    baseFront: $('bl-baseFront'), seed: $('bl-seed'),
+    win: $('bl-win'), shaft: $('bl-shaft'), sun: $('bl-sun'),
+    toonLight: $('bl-toonLight'), lightRect: $('bl-lightRect'), rimRect: $('bl-rimRect'),
+  };
+}
+
+/** 茎的轮廓：按当前高度采样成左右两条边，返回填充路径与高光路径 */
+function stemGeom(t, hFrac) {
+  const L = [];
+  const R = [];
+  const HI = [];
+  const N = 24;
+  for (let i = 0; i <= N; i++) {
+    const h = i / N * hFrac;
+    const [x, y] = stemPoint(h, t);
+    const a = stemAngle(h, t) * Math.PI / 180;
+    const nx = Math.cos(a);
+    const ny = Math.sin(a);
+    const w = (3.0 - 1.5 * h) * (0.42 + 0.58 * hFrac);
+    L.push([x - nx * w, y - ny * w]);
+    R.push([x + nx * w, y + ny * w]);
+    HI.push([x - nx * (w - 1.3), y - ny * (w - 1.3)]);
+  }
+  const f = (p) => p[0].toFixed(2) + ',' + p[1].toFixed(2);
+  return {
+    d: 'M' + L.map(f).join('L') + 'L' + R.reverse().map(f).join('L') + 'Z',
+    hi: 'M' + HI.slice(1, N).map(f).join('L'),
+  };
+}
+
+/* ───────────────────────── 渲染 ───────────────────────── */
+
+/**
+ * 把生长参数 g（0→1）与风时间 t（秒）画到植株上。
+ * 纯函数式：同一个 (g, t) 永远画出同一帧 —— 演示播放、拖动、跳阶段都走这里。
+ * @param {ReturnType<typeof assemble>} P
+ * @param {number} g 生长参数 0~1
+ * @param {number} t 风时间（秒），内部按 LOOP 取模
+ * @param {number} sp 弹性位移（点击回弹），-1.4~1.4
+ */
+function renderPlant(P, g, t, sp) {
+  const E = GUST(t);
+  const hFrac = ease(seg(g, 0.13, 0.95));
+  const len = H * hFrac;
+
+  /* 窗光：缓慢左右移动 + 呼吸 */
+  const lx = 14 * Math.sin(TAU * 0.2 * t);
+  const lum = 0.5 + 0.5 * Math.sin(TAU * 0.4 * t + 0.6);
+  P.win.setAttribute('transform', `translate(${lx.toFixed(2)},0)`);
+  P.win.setAttribute('opacity', (0.46 + 0.16 * lum).toFixed(3));
+  P.shaft.setAttribute('transform', `translate(${(lx * 1.4).toFixed(2)},0)`);
+  P.shaft.setAttribute('opacity', (0.12 + 0.08 * lum).toFixed(3));
+  P.sun.setAttribute('opacity', (0.26 + 0.10 * lum).toFixed(3));
+
+  /* 镜头：随生长拉远（种子阶段是微距，长成后回到近景） */
+  const cam = ease(seg(g, 0.04, 0.86));
+  const G = 3.30 - 1.75 * cam;
+  const BY = 408 + 60 * cam;
+
+  /* 种子、土堆顶起、裂缝 */
+  const crack = seg(g, 0.06, 0.13) * (1 - seg(g, 0.20, 0.34));
+  P.seed.setAttribute('opacity', (1 - seg(g, 0.11, 0.26)).toFixed(3));
+  P.seed.setAttribute('transform', `translate(0,${(1.5 * seg(g, 0.10, 0.22)).toFixed(2)})`);
+  const bulge = seg(g, 0.04, 0.14) * (1 - 0.6 * seg(g, 0.24, 0.44));
+  P.baseFront.setAttribute('transform', `translate(0,${(-1.8 * bulge).toFixed(2)})`);
+  P.cracks.setAttribute('opacity', crack.toFixed(3));
+
+  /* 茎：连续抽高，中间每一帧都成立 */
+  const sg = stemGeom(t, hFrac);
+  P.stemHull.setAttribute('d', sg.d);
+  P.stemFill.setAttribute('d', sg.d);
+  P.stemHi.setAttribute('d', sg.hi);
+  const stemOp = len > 1.5 ? 1 : 0;
+  P.stemHull.setAttribute('opacity', stemOp);
+  P.stemFill.setAttribute('opacity', stemOp);
+  P.stemHi.setAttribute('opacity', stemOp);
+
+  /* 子叶：长在茎尖 */
+  const co = seg(g, 0.15, 0.29) * (1 - seg(g, 0.44, 0.56));
+  const [ax, ay] = stemPoint(hFrac, t);
+  P.cotyl.setAttribute('transform', `translate(${ax.toFixed(2)},${(ay + 2).toFixed(2)})`);
+  P.cotyl.setAttribute('opacity', co.toFixed(3));
+  P.cotyls.forEach(({ g: cg, a }) => {
+    cg.setAttribute('transform', `rotate(${(a * (0.40 + 0.60 * co)).toFixed(2)}) scale(${(0.45 + 0.55 * co).toFixed(3)})`);
+  });
+
+  /* 真叶：一片片舒开，各自相位抖动 */
+  const amp = 0.22 + 0.78 * E;
+  P.nodes.forEach(({ g: lg, n, term, l1, l2 }) => {
+    const o = ease(seg(g, n.start, n.start + 0.16));
+    const hAbs = n.frac * hFrac;
+    const [x, y] = stemPoint(hAbs, t);
+    const ang = stemAngle(hAbs, t);
+    const fl = (W(t, n.ph) * 3.0 + FLUT(t, n.ph) * 2.6) * amp * (0.35 + 0.65 * n.frac);
+    const elev = 30 - 8 * n.frac;
+    const sz = n.size * o * (0.55 + 0.45 * hFrac);
+    lg.setAttribute('transform',
+      `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${(n.side > 0 ? (-elev + ang + fl) : (elev + ang + fl)).toFixed(2)}) scale(${(n.side * sz).toFixed(3)},${sz.toFixed(3)})`);
+    lg.setAttribute('opacity', o.toFixed(3));
+    const f2 = (k) => (W(t, n.ph + k) * 2.8 + FLUT(t, n.ph + k * 2.3) * 3.4) * amp * (0.35 + 0.65 * n.frac) * 0.9;
+    term.lg.setAttribute('transform', `rotate(${f2(0.6).toFixed(2)})`);
+    l1.lg.setAttribute('transform', `rotate(${f2(1.9).toFixed(2)})`);
+    l2.lg.setAttribute('transform', `rotate(${f2(3.1).toFixed(2)})`);
+  });
+
+  /* 花：花托 → 花苞 → 逐层开瓣 */
+  const budScale = 0.30 + 0.70 * ease(seg(g, 0.50, 0.80));
+  const open = backOut(seg(g, 0.76, 0.99), 0.9);
+  P.receptacle.setAttribute('transform', `translate(${ax.toFixed(2)},${(ay + 7).toFixed(2)}) scale(${(0.4 + 0.6 * budScale).toFixed(3)})`);
+  P.receptacle.setAttribute('opacity', seg(g, 0.50, 0.62).toFixed(3));
+
+  P.flower.setAttribute('transform',
+    `translate(${ax.toFixed(2)},${ay.toFixed(2)}) rotate(${(stemAngle(hFrac, t) * 1.05 + W(t, 1.4) * 2.4 * amp + sp * 5).toFixed(2)}) scale(${(1.04 * budScale).toFixed(3)},${(1.04 * budScale * 0.88).toFixed(3)})`);
+  P.flower.setAttribute('opacity', seg(g, 0.50, 0.57).toFixed(3));
+
+  P.petals.forEach((p) => {
+    const lo = ease(seg(open, p.L.delay, 1)) + Math.max(0, open - 1) * 1.5;
+    const k = (0.5 + 0.5 * lo) * p.jit * (1 + 0.12 * (-Math.cos(p.a * Math.PI / 180)));
+    const fl = FLUT(t, p.ph) * 2.4 * amp * lo;
+    const tr = `rotate(${(p.a * lo).toFixed(2)}) translate(0,${(-p.L.r * lo).toFixed(2)}) rotate(${(p.L.tilt * lo + fl).toFixed(2)}) scale(${(k * p.L.sx).toFixed(3)},${(k * p.L.sy).toFixed(3)})`;
+    p.g.setAttribute('transform', tr);
+    p.clip.setAttribute('transform', tr);
+  });
+
+  const oc = clamp01(open);
+  P.under.setAttribute('transform', `scale(${(0.55 + 0.45 * oc).toFixed(3)})`);
+  P.back.setAttribute('transform', `scale(${(0.55 + 0.45 * oc).toFixed(3)})`);
+  P.core.setAttribute('transform', `scale(${(0.4 + 0.6 * oc).toFixed(3)})`);
+  P.shell.setAttribute('opacity', (1 - seg(open, 0.04, 0.46)).toFixed(3));
+  P.shell.setAttribute('transform', `scale(${(0.86 + 0.14 * oc).toFixed(3)},${(1 - 0.12 * oc).toFixed(3)})`);
+  P.shellHi.setAttribute('opacity', (1 - seg(open, 0.04, 0.40)).toFixed(3));
+  P.sepals.forEach(({ g: sg2, a }) => {
+    sg2.setAttribute('transform', `rotate(${a}) translate(0,-2) scale(${(1 - 0.25 * oc).toFixed(3)})`);
+    sg2.setAttribute('opacity', (1 - 0.80 * oc).toFixed(2));
+  });
+
+  /* 花受光跟着窗光走 */
+  P.toonLight.setAttribute('gradientTransform', `translate(${((lx - 4) * 0.9 / G).toFixed(2)},0)`);
+  P.lightRect.setAttribute('opacity', (0.72 + 0.28 * lum).toFixed(3));
+  P.rimRect.setAttribute('opacity', (0.80 + 0.20 * lum).toFixed(3));
+
+  /* 浮尘 */
+  P.motes.forEach((m) => {
+    const u = (t / LOOP + m.ph) % 1;
+    const gx = E * 26 * Math.sin(TAU * 0.4 * t + m.ph * 5);
+    m.el.setAttribute('cx', (m.x + Math.sin(TAU * u + m.ph * 9) * m.drift * 0.5 + gx).toFixed(2));
+    m.el.setAttribute('cy', (m.y0 - u * 52).toFixed(2));
+    m.el.setAttribute('opacity', (Math.sin(Math.PI * u) * (0.45 + 0.45 * lum)).toFixed(3));
+  });
+
+  /* 整体：镜头 + 弹性（挤压拉伸） */
+  const s = Math.max(-1.4, Math.min(1.4, sp));
+  P.plantWrap.setAttribute('transform',
+    `translate(${BX},${BY.toFixed(2)}) scale(${(G * (1 + 0.045 * s)).toFixed(4)},${(G * (1 - 0.045 * s)).toFixed(4)}) translate(-150,${-SOIL})`);
+  P.ground.setAttribute('cx', (150 + (ax - 150) * 0.12).toFixed(2));
+}
+
+/* ───────────────────────── 全屏花房 ───────────────────────── */
+
+let stage = null; // { el, P, raf, g, ... }
+
+/** 生长参数 g → 阶段序号 */
+function stageIndexOf(g) {
+  let idx = 0;
+  for (let i = 0; i < STAGES.length; i++) if (g >= STAGES[i].at - 1e-4) idx = i;
+  return idx;
+}
+
+function buildStage() {
+  const el = document.createElement('div');
+  el.className = 'bloom-stage';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', '你们的花');
+  el.innerHTML = `
+    <div class="bloom-stage__top">
+      <span class="bloom-stage__eyebrow">玫 瑰 · 第 1 株</span>
+      <button class="bloom-stage__close" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="bloom-stage__garden"></div>
+    <div class="bloom-stage__info">
+      <div class="bloom-stage__day" data-role="day">第 1 天</div>
+      <div class="bloom-stage__name">玫瑰</div>
+      <div class="bloom-stage__hair"></div>
+      <div class="bloom-stage__copy"><span data-role="copyA">埋在土里，还没醒</span><span data-role="copyB" class="off"></span></div>
+      <div class="bloom-stage__path" data-role="path">
+        ${STAGES.map((s) => `<button class="bloom-node" type="button"><i class="bloom-node__dot"></i><span class="bloom-node__name">${s.name}</span></button>`).join('')}
+      </div>
+      <div class="bloom-stage__demo">
+        <button class="bloom-stage__play" type="button" aria-label="重播生长">
+          <svg viewBox="0 0 10 10" width="10" height="10"><path d="M0 0 L10 5 L0 10 Z" fill="currentColor"/></svg>
+        </button>
+        <span class="bloom-stage__demo-tag">生 长 演 示 · 正 式 版 隐 藏</span>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+
+  const garden = el.querySelector('.bloom-stage__garden');
+  const P = assemble(garden);
+  const nodes = [...el.querySelectorAll('.bloom-node')];
+
+  return {
+    el, P, nodes,
+    dayEl: el.querySelector('[data-role="day"]'),
+    copyA: el.querySelector('[data-role="copyA"]'),
+    copyB: el.querySelector('[data-role="copyB"]'),
+    // 演示态：g 由时间轴提供；玩法定稿后换成真实数据
+    g: 0, playing: false, playFrom: 0, playStart: 0, tweenTo: null,
+    sp: 0, sv: 0, lastNow: 0, lastStage: -1, copyFlip: false, raf: 0,
+  };
+}
+
+function paintStage() {
+  if (!stage) return;
+  const s = stage;
+  const t = ((performance.now() / 1000) % LOOP + LOOP) % LOOP;
+  renderPlant(s.P, s.g, t, s.sp);
+
+  // 文案与阶段高亮（阶段变了才动 DOM）
+  const idx = stageIndexOf(s.g);
+  if (idx !== s.lastStage) {
+    const st = STAGES[idx];
+    s.copyFlip = !s.copyFlip;
+    // 文字写进即将显示的那一层
+    (s.copyFlip ? s.copyB : s.copyA).textContent = st.copy;
+    s.copyA.classList.toggle('off', s.copyFlip);
+    s.copyB.classList.toggle('off', !s.copyFlip);
+    s.nodes.forEach((n, i) => {
+      n.className = 'bloom-node' + (i < idx ? ' bloom-node--on' : '') + (i === idx ? ' bloom-node--now' : '');
+    });
+    s.lastStage = idx;
+  }
+  const day = 1 + Math.round(s.g * 11);
+  const dayText = `第 ${day} 天`;
+  if (s.dayEl.textContent !== dayText) s.dayEl.textContent = dayText;
+}
+
+function frame(now) {
+  if (!stage) return;
+  const s = stage;
+  const dt = Math.min(0.05, (now - s.lastNow) / 1000 || 0);
+  s.lastNow = now;
+  // 阻尼弹簧（点击回弹）
+  s.sv += (-190 * s.sp - 13 * s.sv) * dt;
+  s.sp += s.sv * dt;
+  if (s.playing) {
+    const k = Math.min(1, (now - s.playStart) / PLAY_MS);
+    const e = k * k * (3 - 2 * k);
+    s.g = s.playFrom + (1 - s.playFrom) * e;
+    if (k >= 1) { s.g = 1; s.playing = false; }
+  }
+  if (s.tweenTo) {
+    const k = Math.min(1, (now - s.tweenTo.t0) / 620);
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    s.g = s.tweenTo.from + (s.tweenTo.to - s.tweenTo.from) * e;
+    if (k >= 1) { s.g = s.tweenTo.to; s.tweenTo = null; }
+  }
+  paintStage();
+  s.raf = requestAnimationFrame(frame);
+}
+
+function playFrom0() {
+  if (!stage) return;
+  const s = stage;
+  s.tweenTo = null;
+  if (s.g > 0.985) s.g = 0;
+  s.playFrom = s.g;
+  s.playStart = performance.now();
+  s.playing = true;
+}
+
+function jumpToStage(i) {
+  if (!stage) return;
+  stage.playing = false;
+  stage.tweenTo = { from: stage.g, to: STAGES[i].at, t0: performance.now() };
+}
+
+function onStageKey(e) {
+  if (e.key === 'Escape') closeBloomStage();
+}
+
+export function openBloomStage() {
+  if (stage) return;
+  stage = buildStage();
+  document.body.style.overflow = 'hidden';
+  stage.el.querySelector('.bloom-stage__close').addEventListener('click', closeBloomStage);
+  stage.el.querySelector('.bloom-stage__play').addEventListener('click', playFrom0);
+  stage.P.svg.addEventListener('pointerdown', (e) => { e.preventDefault(); stage.sv -= 7.5; });
+  stage.nodes.forEach((n, i) => n.addEventListener('click', () => jumpToStage(i)));
+  document.addEventListener('keydown', onStageKey);
+  requestAnimationFrame(() => stage.el.classList.add('bloom-stage--show'));
+
+  if (isFxEnabled()) {
+    // 动效开：自动播一遍，然后停在盛放继续随风
+    stage.lastNow = performance.now();
+    setTimeout(() => { if (stage) playFrom0(); }, 420);
+    stage.raf = requestAnimationFrame(frame);
+  } else {
+    // 降级：静态停在盛放（画法不变，只是不动）
+    stage.g = 1;
+    paintStage();
+  }
+}
+
+export function closeBloomStage() {
+  if (!stage) return;
+  const el = stage.el;
+  if (stage.raf) cancelAnimationFrame(stage.raf);
+  document.removeEventListener('keydown', onStageKey);
+  document.body.style.overflow = '';
+  stage = null;
+  el.classList.remove('bloom-stage--show');
+  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
+}
+
+/** 花房是否开着（app.js 的卸载/退后台可据此决定要不要收） */
+export function isBloomStageOpen() {
+  return !!stage;
+}
+
+/* ───────────────────────── 顶栏入口 ───────────────────────── */
+
+/** 顶栏的迷你花：静态盛放态 + CSS 轻微摆动（不跑 rAF，常驻不耗电） */
+const MINI_MARKUP = `
+<svg viewBox="0 0 46 46" xmlns="${NS}" aria-hidden="true">
+  <g class="bloom-entry__sway">
+    <path d="M23,43 C22.4,36 23.3,29 23,21" fill="none" stroke="#3d5c40" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M23,43 C22.4,36 23.3,29 23,21" fill="none" stroke="#6f9e66" stroke-width="1.9" stroke-linecap="round"/>
+    <g transform="translate(23,40) rotate(-26) scale(0.86)"><path d="M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z" fill="#3d5c40" stroke="#3d5c40" stroke-width="1.5" stroke-linejoin="round"/><path d="M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z" fill="#6f9e66"/></g>
+    <g transform="translate(23,36) rotate(-154) scale(0.92)"><path d="M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z" fill="#3d5c40" stroke="#3d5c40" stroke-width="1.5" stroke-linejoin="round"/><path d="M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z" fill="#6f9e66"/></g>
+    <g transform="translate(23,20) scale(0.62)" data-role="miniFlower"></g>
+  </g>
+  <path d="M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z" fill="#8f6551" stroke="#553628" stroke-width="1.3" stroke-linejoin="round"/>
+</svg>`;
+
+const MPETAL = 'M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z';
+
+function fillMiniFlower(g) {
+  const MINIS = [{ n: 5, off: 0, r: 5.2, fill: '#f3a3bd' }, { n: 3, off: 30, r: 2.6, fill: '#e883a4' }];
+  MINIS.forEach((L) => {
+    for (let i = 0; i < L.n; i++) {
+      const pg = mk('g', { transform: `rotate(${L.off + i * 360 / L.n}) translate(0,${-L.r})` });
+      pg.appendChild(mk('path', { d: MPETAL, fill: PLINE, stroke: PLINE, 'stroke-width': 2.3, 'stroke-linejoin': 'round' }));
+      pg.appendChild(mk('path', { d: MPETAL, fill: L.fill }));
+      g.appendChild(pg);
+    }
+  });
+  g.appendChild(mk('circle', { cx: 0, cy: -1.5, r: 2.1, fill: '#a03f5e' }));
+}
+
+/**
+ * 初始化顶栏入口：显示迷你花，点击打开全屏花房。
+ * 幂等：重复调用只绑定一次。
+ */
+export function initBloom() {
+  const btn = document.getElementById('bloomEntry');
+  const art = document.getElementById('bloomEntryArt');
+  if (!btn || !art) return;
+  if (btn.dataset.bloomReady === '1') return;
+  btn.dataset.bloomReady = '1';
+  art.innerHTML = MINI_MARKUP;
+  const flower = art.querySelector('[data-role="miniFlower"]');
+  if (flower) fillMiniFlower(flower);
+  btn.hidden = false;
+  btn.setAttribute('aria-label', '你们的花');
+  btn.addEventListener('click', openBloomStage);
+}
