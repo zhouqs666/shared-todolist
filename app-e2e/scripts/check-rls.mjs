@@ -182,6 +182,7 @@ export const RPC_PROBES = [
   },
   // 你们的花（2026-12-15）：8 个 SECURITY DEFINER RPC 全部 REVOKE PUBLIC/anon，
   // 只授予 authenticated / service_role。anon 调用必须得到 42501（未登录不可读/不可改共享花房）。
+  // 2026-12-15 追加：测试库另有 bloom_test_reset（仅测试库 SQL），同样只授 authenticated/service_role。
   { name: 'bloom_get_state', args: () => ({}), why: 'SECURITY DEFINER，读取共享养花状态（未登录不应可读）' },
   { name: 'bloom_daily_login', args: () => ({}), why: 'SECURITY DEFINER，会给调用者入账每日水滴（未登录可刷）' },
   {
@@ -198,6 +199,9 @@ export const RPC_PROBES = [
     why: 'SECURITY DEFINER，会选种落土（未登录可改共享植株）',
   },
   { name: 'bloom_mark_book_seen', args: () => ({}), why: 'SECURITY DEFINER，会改共享钱包的已看时间' },
+  // 仅测试库（supabase/test-only/bloom-test-reset.sql）：重置养花进度并补满测试水肥。
+  // 生产库不应出现该函数；anon 调用必须同样得到 42501。
+  { name: 'bloom_test_reset', args: () => ({}), why: '测试专用：SECURITY DEFINER，会重置养花进度并改共享钱包（未登录不可调用）' },
 ];
 
 /**
@@ -223,6 +227,7 @@ export const RPC_ALLOWLIST = new Map([
   ['bloom_open_seedbag', '你们的花：开种子袋随机抽未解锁品种并直接落土'],
   ['bloom_choose_species', '你们的花：全部解锁后从花谱自选下一株并直接落土'],
   ['bloom_mark_book_seen', '你们的花：标记花谱已看（清掉书本按钮金点）'],
+  ['bloom_test_reset', '你们的花：仅测试库的重置入口（supabase/test-only/bloom-test-reset.sql；花房顶部「测试重置」按钮调用，生产不建此函数）'],
   // 成就 F-21（2026-12-15 暂停接入）：前端入口与调用已注释，但 6 个后端函数仍在 PostgREST 暴露面。
   // 它们来自仓库合法迁移 supabase/migration-achievements.sql（不是手工粘进 SQL Editor 的调试函数）。
   ['increment_total_open_count', '成就：冷启动打开计数 +1（supabase/migration-achievements.sql，F-21 暂停接入）'],
