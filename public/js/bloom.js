@@ -93,11 +93,11 @@ export function entryStageOfG(g) {
 }
 
 const STAGES = [
-  { at: 0.0, name: '种子', copy: '埋在土里，还没醒' },
-  { at: 0.22, name: '发芽', copy: '顶出土了，先伸出两片子叶探探' },
-  { at: 0.48, name: '抽叶', copy: '真叶一片片舒开，子叶慢慢退场' },
-  { at: 0.72, name: '花苞', copy: '收得紧紧的，还看不出开成什么颜色' },
-  { at: 0.96, name: '盛放', copy: '开得正好，就今天' },
+  { at: 0.0, copy: '埋在土里，还没醒' },
+  { at: 0.22, copy: '顶出土了，先伸出两片子叶探探' },
+  { at: 0.48, copy: '真叶一片片舒开，子叶慢慢退场' },
+  { at: 0.72, copy: '收得紧紧的，还看不出开成什么颜色' },
+  { at: 0.96, copy: '开得正好，就今天' },
 ];
 
 /* ───────────────────────── 工具 ───────────────────────── */
@@ -519,7 +519,7 @@ function stemGeom(t, hFrac) {
 
 /**
  * 把生长参数 g（0→1）与风时间 t（秒）画到植株上。
- * 纯函数式：同一个 (g, t) 永远画出同一帧 —— 演示播放、拖动、跳阶段都走这里。
+ * 纯函数式：同一个 (g, t) 永远画出同一帧 —— 演示播放与点击回弹都走这里。
  * @param {ReturnType<typeof assemble>} P
  * @param {number} g 生长参数 0~1
  * @param {number} t 风时间（秒），内部按 LOOP 取模
@@ -699,7 +699,6 @@ function stageIndexOf(g) {
 
 function buildStage(speciesId = 'rose') {
   const sp = SPECIES[speciesId] || SPECIES.rose;
-  const eyebrow = sp.name.split('').join(' ');
   const el = document.createElement('div');
   el.className = 'bloom-stage';
   el.setAttribute('role', 'dialog');
@@ -707,7 +706,6 @@ function buildStage(speciesId = 'rose') {
   el.setAttribute('aria-label', sp.entryLabel);
   el.innerHTML = `
     <div class="bloom-stage__top">
-      <span class="bloom-stage__eyebrow">${eyebrow} · 第 1 株</span>
       <button class="bloom-stage__close" type="button" aria-label="关闭">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -718,31 +716,21 @@ function buildStage(speciesId = 'rose') {
       <div class="bloom-stage__name">${sp.name}</div>
       <div class="bloom-stage__hair"></div>
       <div class="bloom-stage__copy"><span data-role="copyA">埋在土里，还没醒</span><span data-role="copyB" class="off"></span></div>
-      <div class="bloom-stage__path" data-role="path">
-        ${STAGES.map((s) => `<button class="bloom-node" type="button"><i class="bloom-node__dot"></i><span class="bloom-node__name">${s.name}</span></button>`).join('')}
-      </div>
-      <div class="bloom-stage__demo">
-        <button class="bloom-stage__play" type="button" aria-label="重播生长">
-          <svg viewBox="0 0 10 10" width="10" height="10"><path d="M0 0 L10 5 L0 10 Z" fill="currentColor"/></svg>
-        </button>
-        <span class="bloom-stage__demo-tag">生 长 演 示 · 正 式 版 隐 藏</span>
-      </div>
     </div>`;
   document.body.appendChild(el);
 
   const garden = el.querySelector('.bloom-stage__garden');
   const P = assemble(garden, sp);
-  const nodes = [...el.querySelectorAll('.bloom-node')];
 
   return {
-    el, P, nodes,
+    el, P,
     garden,
     species: sp.id,
     dayEl: el.querySelector('[data-role="day"]'),
     copyA: el.querySelector('[data-role="copyA"]'),
     copyB: el.querySelector('[data-role="copyB"]'),
     // 演示态：g 由时间轴提供；玩法定稿后换成真实数据
-    g: 0, playing: false, playFrom: 0, playStart: 0, tweenTo: null,
+    g: 0, playing: false, playFrom: 0, playStart: 0,
     sp: 0, sv: 0, lastNow: 0, lastStage: -1, lastEntryStage: null, copyFlip: false, raf: 0,
   };
 }
@@ -762,9 +750,6 @@ function paintStage() {
     (s.copyFlip ? s.copyB : s.copyA).textContent = st.copy;
     s.copyA.classList.toggle('off', s.copyFlip);
     s.copyB.classList.toggle('off', !s.copyFlip);
-    s.nodes.forEach((n, i) => {
-      n.className = 'bloom-node' + (i < idx ? ' bloom-node--on' : '') + (i === idx ? ' bloom-node--now' : '');
-    });
     s.lastStage = idx;
   }
   const day = 1 + Math.round(s.g * 11);
@@ -793,12 +778,6 @@ function frame(now) {
     s.g = s.playFrom + (1 - s.playFrom) * e;
     if (k >= 1) { s.g = 1; s.playing = false; }
   }
-  if (s.tweenTo) {
-    const k = Math.min(1, (now - s.tweenTo.t0) / 620);
-    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-    s.g = s.tweenTo.from + (s.tweenTo.to - s.tweenTo.from) * e;
-    if (k >= 1) { s.g = s.tweenTo.to; s.tweenTo = null; }
-  }
   paintStage();
   s.raf = requestAnimationFrame(frame);
 }
@@ -806,17 +785,10 @@ function frame(now) {
 function playFrom0() {
   if (!stage) return;
   const s = stage;
-  s.tweenTo = null;
   if (s.g > 0.985) s.g = 0;
   s.playFrom = s.g;
   s.playStart = performance.now();
   s.playing = true;
-}
-
-function jumpToStage(i) {
-  if (!stage) return;
-  stage.playing = false;
-  stage.tweenTo = { from: stage.g, to: STAGES[i].at, t0: performance.now() };
 }
 
 function onStageKey(e) {
@@ -834,9 +806,7 @@ export function openBloomStage(speciesId = 'rose') {
   stage = buildStage(speciesId);
   document.body.style.overflow = 'hidden';
   stage.el.querySelector('.bloom-stage__close').addEventListener('click', closeBloomStage);
-  stage.el.querySelector('.bloom-stage__play').addEventListener('click', playFrom0);
   stage.P.svg.addEventListener('pointerdown', (e) => { e.preventDefault(); stage.sv -= 7.5; });
-  stage.nodes.forEach((n, i) => n.addEventListener('click', () => jumpToStage(i)));
   document.addEventListener('keydown', onStageKey);
   window.addEventListener('resize', onStageResize);
   requestAnimationFrame(() => stage.el.classList.add('bloom-stage--show'));

@@ -6194,16 +6194,6 @@ html.e2e-stable .bloom-entry * {
   padding: calc(14px + var(--safe-top)) 14px 0;
   height: calc(52px + var(--safe-top));
 }
-.bloom-stage__eyebrow {
-  display: block;
-  padding-top: 12px;
-  text-align: center;
-  font-family: var(--font-cn);
-  font-size: 10.5px;
-  letter-spacing: 0.36em;
-  text-indent: 0.36em;
-  color: #a79fa2;
-}
 .bloom-stage__close {
   position: absolute;
   top: calc(10px + var(--safe-top));
@@ -6294,83 +6284,10 @@ html.e2e-stable .bloom-entry * {
 }
 .bloom-stage__copy span.off { opacity: 0; }
 
-/* 五个阶段：当前阶段高亮，点一下平滑跳过去 */
-.bloom-stage__path {
-  display: flex;
-  justify-content: center;
-  gap: 22px;
-  margin-top: 6px;
-}
-.bloom-node {
-  width: 48px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.bloom-node__dot {
-  display: block;
-  width: 7px;
-  height: 7px;
-  margin: 0 auto 9px;
-  border-radius: 50%;
-  background: rgba(75, 67, 71, 0.14);
-  transition: all 0.3s cubic-bezier(0.3, 0.9, 0.3, 1);
-}
-.bloom-node__name {
-  display: block;
-  font-family: var(--font-cn);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  color: #b3abae;
-  transition: color 0.3s;
-}
-.bloom-node--on .bloom-node__dot { background: rgba(201, 149, 63, 0.45); }
-.bloom-node--on .bloom-node__name { color: #8f878b; }
-.bloom-node--now .bloom-node__dot {
-  background: #c9953f;
-  transform: scale(1.55);
-  box-shadow: 0 0 0 5px rgba(201, 149, 63, 0.14);
-}
-.bloom-node--now .bloom-node__name { color: #9a6f26; }
-
-/* 演示控件（正式版接真实数据后整块删掉） */
-.bloom-stage__demo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 12px;
-}
-.bloom-stage__play {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid rgba(201, 149, 63, 0.4);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.55);
-  color: #b3822f;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.bloom-stage__play svg { margin-left: 2px; }
-.bloom-stage__demo-tag {
-  font-family: var(--font-cn);
-  font-size: 9.5px;
-  letter-spacing: 0.18em;
-  color: #b3abae;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .bloom-entry,
   .bloom-entry * { animation: none !important; transition: none !important; }
   .bloom-entry__sway { animation: none; }
   .bloom-stage,
-  .bloom-stage__copy span,
-  .bloom-node__dot,
-  .bloom-node__name { transition: none; }
+  .bloom-stage__copy span { transition: none; }
 }

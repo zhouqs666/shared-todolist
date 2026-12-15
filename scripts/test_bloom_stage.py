@@ -19,6 +19,8 @@
     4. 盛放态花头可见且有风动（两次采样的花头 transform 不同）
     5. 顶栏迷你图标跟随 g 依次 种子→苗→苞→花，每形态只变一次；aria / data-form 同步；
        仅苞/花挂 sway（测试环境静止）；花房关闭后保留最后形态
+    5b. 花房仅保留植物、第 N 天、花名、金线、阶段文案与右上角关闭按钮；
+        eyebrow / 阶段节点 / 演示控件均已移除；点击 X 可关闭
     6. 390 与 360 宽下 #noteBell/#bloomEntry/#stickerEntry/#me 不相交、无横向溢出、
        elementFromPoint 能命中信封
     7. 降级通道（__e2e_fx_off=1）静态 g=1 → 顶栏直接呈盛放形态
@@ -282,15 +284,34 @@ with sync_playwright() as p:
     )
     page.locator("#bloomEntry").click()
     page.wait_for_selector(".bloom-stage", timeout=8000)
-    header = page.evaluate("""() => ({
-      eyebrow: (document.querySelector('.bloom-stage__eyebrow') || {}).textContent,
-      name: (document.querySelector('.bloom-stage__name') || {}).textContent,
-      svgAria: (document.querySelector('.bloom-stage__svg') || {}).getAttribute
-        ? document.querySelector('.bloom-stage__svg').getAttribute('aria-label') : '',
-    })""")
+    header = page.evaluate("""() => {
+      const stage = document.querySelector('.bloom-stage');
+      const close = document.querySelector('.bloom-stage__close');
+      const cr = close ? close.getBoundingClientRect() : null;
+      const svg = document.querySelector('.bloom-stage__svg');
+      return {
+        eyebrowCount: document.querySelectorAll('.bloom-stage__eyebrow').length,
+        name: (document.querySelector('.bloom-stage__name') || {}).textContent,
+        day: (document.querySelector('.bloom-stage__day') || {}).textContent || '',
+        hairCount: document.querySelectorAll('.bloom-stage__hair').length,
+        copy: (document.querySelector('.bloom-stage__copy') || {}).textContent || '',
+        closeVisible: !!(cr && cr.width > 0 && cr.height > 0),
+        closeAria: close ? close.getAttribute('aria-label') : '',
+        pathCount: document.querySelectorAll('.bloom-stage__path, .bloom-node').length,
+        demoCount: document.querySelectorAll('.bloom-stage__demo, .bloom-stage__play, .bloom-stage__demo-tag').length,
+        text: stage ? stage.innerText : '',
+        svgAria: svg ? svg.getAttribute('aria-label') : '',
+      };
+    }""")
     check(
-        "花房头部名称与 aria 来自花种注册表（玫 瑰 · 第 1 株 / 玫瑰）",
-        header["eyebrow"] == "玫 瑰 · 第 1 株" and header["name"] == "玫瑰"
+        "花房只保留图中元素 + 右上角关闭按钮（无 eyebrow/阶段节点/演示控件）",
+        header["eyebrowCount"] == 0 and header["name"] == "玫瑰"
+        and header["day"].startswith("第 ") and header["day"].endswith(" 天")
+        and header["hairCount"] == 1 and header["copy"].strip() != ""
+        and header["closeVisible"] and header["closeAria"] == "关闭"
+        and header["pathCount"] == 0 and header["demoCount"] == 0
+        and "生 长 演 示" not in header["text"] and "正 式 版 隐 藏" not in header["text"]
+        and "玫 瑰" not in header["text"] and "第 1 株" not in header["text"]
         and header["svgAria"] == "一株正在生长的玫瑰",
         str(header),
     )
@@ -351,6 +372,28 @@ with sync_playwright() as p:
     check("茎可见（茎路径 bbox 高 >80px）", stem_h > 80, f"stem h={stem_h:.1f}")
     fw, fh = end["flowerRect"][2], end["flowerRect"][3]
     check("花头可见（盛放态 opacity≈1 且有尺寸）", end["flowerOpacity"] > 0.9 and fw > 80 and fh > 80, f"rect={fw:.0f}x{fh:.0f} op={end['flowerOpacity']}")
+    final_ui = page.evaluate("""() => {
+      const shown = [...document.querySelectorAll('.bloom-stage__copy span')].find((el) => !el.classList.contains('off'));
+      const close = document.querySelector('.bloom-stage__close');
+      const cr = close ? close.getBoundingClientRect() : null;
+      return {
+        day: (document.querySelector('.bloom-stage__day') || {}).textContent,
+        name: (document.querySelector('.bloom-stage__name') || {}).textContent,
+        hair: document.querySelectorAll('.bloom-stage__hair').length,
+        copy: shown ? shown.textContent : '',
+        eyebrowCount: document.querySelectorAll('.bloom-stage__eyebrow').length,
+        pathCount: document.querySelectorAll('.bloom-stage__path, .bloom-node').length,
+        demoCount: document.querySelectorAll('.bloom-stage__demo, .bloom-stage__play, .bloom-stage__demo-tag').length,
+        closeVisible: !!(cr && cr.width > 0 && cr.height > 0),
+      };
+    }""")
+    check(
+        "花房盛放态仅展示：第 12 天 / 玫瑰 / 金线 / 开得正好，就今天（+关闭按钮）",
+        final_ui["day"] == "第 12 天" and final_ui["name"] == "玫瑰" and final_ui["hair"] == 1
+        and final_ui["copy"] == "开得正好，就今天" and final_ui["eyebrowCount"] == 0
+        and final_ui["pathCount"] == 0 and final_ui["demoCount"] == 0 and final_ui["closeVisible"],
+        str(final_ui),
+    )
 
     print("== 7. 风动仍在（两次采样花头 transform 不同） ==", flush=True)
     a = page.evaluate(SAMPLE_JS)["flowerTransform"]
@@ -441,11 +484,11 @@ with sync_playwright() as p:
     time.sleep(0.6)
     f2 = deg_page.evaluate(SAMPLE_JS)["flowerTransform"]
     check("降级通道无 rAF 风动（花头 transform 不变）", f1 == f2, f"f1={str(f1)[:36]} f2={str(f2)[:36]}")
-    deg_page.keyboard.press("Escape")
-    time.sleep(0.4)
+    deg_page.locator(".bloom-stage__close").click()
+    time.sleep(0.45)
     deg_closed = deg_page.evaluate(ENTRY_JS)
     check(
-        "降级通道关闭花房后仍保留盛放形态",
+        "点击右上角 X 可关闭花房，关闭后仍保留盛放形态",
         deg_page.locator(".bloom-stage").count() == 0 and deg_closed
         and deg_closed["stage"] == "bloom" and deg_closed["aria"] == EXPECTED_ARIA["bloom"],
         str(deg_closed),
