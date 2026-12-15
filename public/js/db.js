@@ -640,6 +640,68 @@ export const db = {
     if (error) console.warn('[db] markRaritySeen 失败（已忽略）:', error.message);
   },
 
+  // ===== 你们的花（共享养花 + 花谱，2026-12-15 真实玩法）=====
+  // 写操作全部走服务端原子 RPC（supabase/migration-bloom-gameplay.sql）：
+  // 入账幂等 + 每日上限 + 扣减/入谱/抽奖全在数据库事务里保证，不靠前端自觉。
+  // 每个方法返回最新状态快照（jsonb：wallet / state / book / newUnlock / lockedCount）。
+  // 失败抛 wrapError，由 bloom.js 的调用方静默降级（绝不打断待办主流程）。
+
+  /** 读取养花完整状态快照 */
+  async bloomGetState() {
+    const { data, error } = await supabase.rpc('bloom_get_state');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 每日登录入账（+1 水滴，每账号每天一次幂等）→ 快照 + granted */
+  async bloomDailyLogin() {
+    const { data, error } = await supabase.rpc('bloom_daily_login');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 待办入账：kind='create'（+1 化肥）| 'complete'（+2 化肥）→ 快照 + ok/reason/reward */
+  async bloomTodoReward(todoId, kind) {
+    const { data, error } = await supabase.rpc('bloom_todo_reward', { p_todo_id: todoId, p_kind: kind });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 手动浇灌：kind='water'（-1 水滴 / +1 养分）| 'fertilizer'（-1 化肥 / +3 养分） */
+  async bloomFeed(kind) {
+    const { data, error } = await supabase.rpc('bloom_feed', { p_kind: kind });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 入谱：养分满 30 的植株收进花谱（首次写日期、次数 +1、决定种子袋/自选） */
+  async bloomArchive() {
+    const { data, error } = await supabase.rpc('bloom_archive');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 开种子袋：从尚未解锁品种随机抽 1 种并直接落土 */
+  async bloomOpenSeedbag() {
+    const { data, error } = await supabase.rpc('bloom_open_seedbag');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 全部解锁后自选下一株（只能选已解锁品种）并直接落土 */
+  async bloomChooseSpecies(species) {
+    const { data, error } = await supabase.rpc('bloom_choose_species', { p_species: species });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 标记花谱已看（清掉左上角书本按钮的金点） */
+  async bloomMarkBookSeen() {
+    const { data, error } = await supabase.rpc('bloom_mark_book_seen');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
   // 【成就 F-21 · 2026-12-15 暂停接入】以下成就读写方法整体注释保留（测试环境不加载）。
   // 恢复时解开本段与文件顶部的 ACHIEVEMENTS_START_AT import，并同步解开 app.js / sticker-book.js /
   // index.html 里的同名标记。

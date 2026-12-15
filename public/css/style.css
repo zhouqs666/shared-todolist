@@ -6245,12 +6245,6 @@ html.e2e-stable .bloom-entry * {
   padding: 0 28px calc(18px + var(--safe-bottom));
   text-align: center;
 }
-.bloom-stage__day {
-  font-family: var(--font-cn);
-  font-size: 10.5px;
-  letter-spacing: 0.22em;
-  color: #b3abae;
-}
 .bloom-stage__name {
   margin-top: 10px;
   font-family: var(--font-cn);
@@ -6290,4 +6284,560 @@ html.e2e-stable .bloom-entry * {
   .bloom-entry__sway { animation: none; }
   .bloom-stage,
   .bloom-stage__copy span { transition: none; }
+}
+
+/* ============================================================================
+ * 你们的花 · 真实养花玩法 + 花谱（2026-12-15 测试通道 3.10.13）
+ *
+ * 新增元素：资源按钮 / 下一株余粮 / 种子袋 / 选种引导 / 盛放提示 / 入谱卡片 /
+ * 花谱（已解锁卡片 + 留白卡）/ 小花房特效 / 独立轻提示。
+ * 降级：html.e2e-stable 与 prefers-reduced-motion 下全部自动静止（无动画/过渡）；
+ * 花房内特效元素在降级时根本不会被 JS 创建（见 bloom.js motionAllowed）。
+ * ========================================================================== */
+
+/* --- 轻提示：独立于全局 #toast，不抢撤销/开奖通道（入账回执、零余额提示）--- */
+.bloom-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(86px + var(--safe-bottom));
+  z-index: 13000;
+  max-width: calc(100vw - 48px);
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: rgba(61, 52, 56, 0.92);
+  color: #fff;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.bloom-hint--show { opacity: 1; transform: translate(-50%, 0); }
+.bloom-hint--out { opacity: 0; transform: translate(-50%, 4px); }
+
+/* 花房内：hidden 属性优先（这些容器自身设了 display:flex/block，不能被覆盖） */
+.bloom-stage [hidden] { display: none !important; }
+
+/* 植株宿主：铺满花房舞台（环境光层与 SVG 都相对它定位/量尺寸） */
+.bloom-stage__plant {
+  position: absolute;
+  inset: 0;
+}
+
+/* --- 左上角花谱按钮（有新解锁时亮金点）--- */
+.bloom-stage__book {
+  position: absolute;
+  top: calc(10px + var(--safe-top));
+  left: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #b3abae;
+  border-radius: 50%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-stage__book:active { background: rgba(0, 0, 0, 0.05); }
+.bloom-stage__book-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c9953f;
+  box-shadow: 0 0 0 2px rgba(201, 149, 63, 0.18);
+}
+
+/* --- 资源栏：水滴 ×N / 化肥 ×N（数量常驻；0 或盛放时置灰但仍可点出提示）--- */
+.bloom-stage__res {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.bloom-stage__resbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border: 1px solid rgba(201, 149, 63, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  color: #6b6266;
+  font-family: var(--font-cn);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+.bloom-stage__resbtn:active { transform: scale(0.96); }
+.bloom-stage__resbtn.is-disabled {
+  opacity: 0.45;
+  color: #a9a1a4;
+  border-color: rgba(180, 172, 168, 0.28);
+  background: rgba(255, 255, 255, 0.38);
+}
+.bloom-stage__reslabel { display: inline-block; }
+.bloom-stage__overflow {
+  margin-bottom: 2px;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #b08a3a;
+}
+
+/* --- 种子袋（入谱后仍有未解锁品种时出现）--- */
+.bloom-stage__seedbag {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bloom-stage__seedbag-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #7c6a55;
+  font-family: var(--font-cn);
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-stage__seedbag-btn svg {
+  display: block;
+  animation: bloom-seedbag-float 3.2s ease-in-out infinite;
+}
+.bloom-stage__seedbag-btn:active svg { animation-play-state: paused; transform: scale(0.96); }
+.bloom-stage__seedbag-txt { text-indent: 0.14em; }
+
+/* --- 全部解锁后的自选引导（去花谱挑一株）--- */
+.bloom-stage__chooser {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 34px;
+  text-align: center;
+}
+.bloom-stage__chooser-txt {
+  margin: 0;
+  font-family: var(--font-cn);
+  font-size: 14px;
+  line-height: 1.9;
+  letter-spacing: 0.04em;
+  color: #6b6266;
+}
+.bloom-stage__chooser-btn {
+  padding: 11px 22px;
+  border: 1px solid rgba(201, 149, 63, 0.55);
+  border-radius: 999px;
+  background: #fffdf9;
+  color: #8a6a2f;
+  font-family: var(--font-cn);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 3px 10px rgba(160, 130, 70, 0.12);
+}
+.bloom-stage__chooser-btn:active { transform: scale(0.97); }
+
+/* --- 盛放提示（养分满 30 出现；不点就一直盛放）--- */
+.bloom-stage__bloomhint {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 8px 16px;
+  border: 1px solid rgba(201, 149, 63, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.84);
+  color: #7d6d5a;
+  font-family: var(--font-cn);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(120, 100, 70, 0.12);
+  animation: bloom-bloomhint-pulse 2.6s ease-in-out infinite;
+}
+
+/* --- 入谱小卡片（点花弹出；点「收进花谱」飞向书本按钮）--- */
+.bloom-stage__archive {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(43, 36, 34, 0.24);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+.bloom-stage__archive--show { opacity: 1; }
+.bloom-stage__archive--fly { pointer-events: none; }
+.bloom-archive__card {
+  position: relative;
+  width: min(300px, calc(100vw - 56px));
+  padding: 26px 22px 22px;
+  border: 1px solid rgba(201, 149, 63, 0.22);
+  border-radius: 18px;
+  background: #fbf8f2;
+  text-align: center;
+  box-shadow: 0 18px 44px rgba(90, 70, 50, 0.22);
+  transform: translateY(10px) scale(0.96);
+  transition: transform 0.26s cubic-bezier(0.22, 0.9, 0.35, 1.06), opacity 0.22s ease;
+}
+.bloom-stage__archive--show .bloom-archive__card { transform: translateY(0) scale(1); }
+.bloom-stage__archive--fly .bloom-archive__card {
+  transition: transform 0.4s cubic-bezier(0.5, 0.05, 0.4, 1), opacity 0.4s ease;
+}
+.bloom-archive__title {
+  font-family: var(--font-cn);
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  color: #4b4347;
+}
+.bloom-archive__lang {
+  margin-top: 10px;
+  font-family: var(--font-cn);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #a08b6e;
+}
+.bloom-archive__date {
+  margin-top: 6px;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: #b3abae;
+}
+.bloom-archive__stamp {
+  display: inline-block;
+  margin: 14px auto 0;
+  padding: 3px 8px;
+  border: 1px solid rgba(190, 90, 110, 0.65);
+  border-radius: 6px;
+  color: rgba(190, 90, 110, 0.88);
+  font-family: var(--font-cn);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-indent: 0.18em;
+  transform: rotate(-6deg);
+}
+.bloom-archive__btn {
+  display: block;
+  margin: 18px auto 0;
+  padding: 11px 26px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f3d9a4, #e2bd78);
+  color: #5f4a24;
+  font-family: var(--font-cn);
+  font-size: 13.5px;
+  letter-spacing: 0.12em;
+  text-indent: 0.12em;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(190, 150, 80, 0.28);
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-archive__btn:active { transform: scale(0.97); }
+
+/* --- 花谱（覆盖整个花房）--- */
+.bloom-book {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #faf8f3 0%, #f3f0ea 100%);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.bloom-book--show { opacity: 1; }
+.bloom-book__head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: calc(52px + var(--safe-top));
+  padding: calc(10px + var(--safe-top)) 10px 0;
+}
+.bloom-book__back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #b3abae;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-book__back:active { background: rgba(0, 0, 0, 0.05); }
+.bloom-book__title {
+  flex: 1 1 auto;
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 15px;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  color: #6b6266;
+}
+.bloom-book__headspacer { flex: 0 0 36px; width: 36px; height: 36px; }
+.bloom-book__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 18px calc(28px + var(--safe-bottom));
+}
+.bloom-book__card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(201, 149, 63, 0.18);
+  border-radius: 16px;
+  background: #fffdf9;
+  box-shadow: 0 3px 12px rgba(120, 100, 70, 0.06);
+}
+.bloom-book__art {
+  flex: 0 0 54px;
+  width: 54px;
+  height: 54px;
+}
+.bloom-book__art svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.bloom-book__meta { flex: 1 1 auto; min-width: 0; text-align: left; }
+.bloom-book__name {
+  font-family: var(--font-cn);
+  font-size: 16px;
+  letter-spacing: 0.1em;
+  color: #4b4347;
+}
+.bloom-book__lang {
+  margin-top: 3px;
+  font-family: var(--font-cn);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: #b08a3a;
+}
+.bloom-book__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 7px;
+  font-family: var(--font-cn);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: #a79ea2;
+}
+.bloom-book__status {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  background: #f1ece2;
+  color: #8a7d6a;
+}
+.bloom-book__card[data-status="growing"] .bloom-book__status {
+  background: #eaf3e6;
+  color: #5f8a58;
+}
+.bloom-book__card[data-status="bloomed"] .bloom-book__status {
+  background: #fbe9ee;
+  color: #c05a7a;
+}
+.bloom-book__pick {
+  flex: 0 0 auto;
+  padding: 7px 12px;
+  border: 1px solid rgba(201, 149, 63, 0.55);
+  border-radius: 999px;
+  background: #fff;
+  color: #8a6a2f;
+  font-family: var(--font-cn);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-book__pick:active { transform: scale(0.96); }
+.bloom-book__card--blank {
+  justify-content: center;
+  min-height: 78px;
+  padding: 20px 16px;
+  border: 1px dashed rgba(201, 149, 63, 0.4);
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+.bloom-book__blank-text {
+  margin: 0;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  line-height: 1.8;
+  letter-spacing: 0.08em;
+  color: #b3a79c;
+}
+
+/* --- 小花房特效（仅 motionAllowed 时由 JS 创建；降级时不出现）--- */
+.bloom-fx {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+}
+.bloom-fx--drop {
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 18px;
+  margin-left: -7px;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  background: radial-gradient(circle at 35% 30%, #eaf6ff, #9ccbe8 55%, #6ea6c8);
+  animation: bloom-fx-drop 0.62s ease-in forwards;
+}
+.bloom-fx--ripple {
+  left: 50%;
+  top: 72%;
+  width: 46px;
+  height: 14px;
+  margin-left: -23px;
+  border: 1.5px solid rgba(156, 203, 232, 0.85);
+  border-radius: 50%;
+  animation: bloom-fx-ripple 0.76s ease-out forwards;
+}
+.bloom-fx--grain {
+  left: 50%;
+  top: 72%;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: #e8bd58;
+  animation: bloom-fx-grain 0.76s ease-out var(--fx-delay, 0s) forwards;
+}
+.bloom-fx--spark {
+  left: 50%;
+  top: 62%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff7d6, #f0c869);
+  box-shadow: 0 0 6px rgba(240, 200, 105, 0.8);
+  animation: bloom-fx-spark 0.72s ease-out var(--fx-delay, 0s) forwards;
+}
+.bloom-fx--glow {
+  left: 50%;
+  top: 46%;
+  width: 180px;
+  height: 180px;
+  margin: -90px 0 0 -90px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(246, 196, 150, 0.55) 0%, rgba(246, 196, 150, 0) 70%);
+  animation: bloom-fx-glow 0.8s ease-out forwards;
+}
+.bloom-fx--seedfall {
+  left: 50%;
+  top: 42%;
+  width: 10px;
+  height: 14px;
+  margin-left: -5px;
+  border-radius: 50% 50% 45% 45%;
+  background: linear-gradient(180deg, #d9b98c, #b48c5c);
+  box-shadow: inset 0 0 0 1px rgba(141, 106, 68, 0.4);
+  animation: bloom-fx-seedfall 0.62s cubic-bezier(0.4, 0, 0.6, 1) forwards;
+}
+
+@keyframes bloom-seedbag-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes bloom-bloomhint-pulse {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1; }
+}
+@keyframes bloom-fx-drop {
+  0% { transform: translate(0, -130px) scale(0.7); opacity: 0; }
+  25% { opacity: 1; }
+  78% { transform: translate(0, 6px) scale(1); opacity: 1; }
+  100% { transform: translate(0, 12px) scale(0.5); opacity: 0; }
+}
+@keyframes bloom-fx-ripple {
+  0% { transform: scale(0.4); opacity: 0.9; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+@keyframes bloom-fx-grain {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translate(var(--fx-dx, 0px), var(--fx-dy, -20px)) scale(0.2); opacity: 0; }
+}
+@keyframes bloom-fx-spark {
+  0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(var(--fx-dx, 0px), var(--fx-dy, -30px)) scale(0.3); opacity: 0; }
+}
+@keyframes bloom-fx-glow {
+  0% { transform: scale(0.5); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: scale(1.2); opacity: 0; }
+}
+@keyframes bloom-fx-seedfall {
+  0% { transform: translate(0, -120px) rotate(0deg); opacity: 0; }
+  20% { opacity: 1; }
+  72% { transform: translate(0, 38%) rotate(14deg); opacity: 1; }
+  100% { transform: translate(0, 46%) rotate(16deg); opacity: 0; }
+}
+
+/* 测试环境（html.e2e-stable）：新增花房元素全部静止（无动画/过渡） */
+html.e2e-stable .bloom-stage *,
+html.e2e-stable .bloom-hint {
+  animation: none !important;
+}
+html.e2e-stable .bloom-hint {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bloom-hint,
+  .bloom-stage * {
+    animation: none !important;
+    transition: none !important;
+  }
 }
