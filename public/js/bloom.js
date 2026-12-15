@@ -15,16 +15,22 @@
  *   · 色阶着色：明暗交界是一条硬边，整朵花按一个球面受光（不是物理光照）
  *   · 反面外扩描边：每个形状先垫一层加粗深色副本，non-scaling-stroke 保证缩放时等宽
  *   · 逆光透射：花心厚而深、瓣缘薄而亮（径向硬边渐变）
- *   · 风动：茎按高度加权弯曲（根部不动、梢部最大），叶与花瓣各自带相位抖动，
- *     阵风强度本身也在变；所有频率都是 1/5 Hz 的整数倍 ⇒ 循环首尾无跳变
+ *   · 风动（2026-12-15 重做，去「僵直位移」）：
+ *     - 茎的弯力按高度延迟传播（WAVE）：根部先动、梢部晚 0.45s 跟上，是鞭梢不是硬杆
+ *     - 叶节固定在株高 n.frac 处：茎尖长过哪节哪节才冒叶，冒出来就不再往上滑
+ *     - 叶柄从茎边缘抽出并带弯曲（petioleArc），叶梢滞后于叶基，三片小叶再各自迟一拍、
+ *       带一点 skew 弯折；所有叶柄垫在叶片下面，不会压到旁边叶子上
+ *     - 花头角度比茎切线晚 0.12s（微微跟一下再回正）；花瓣逐瓣延迟 + 径向呼吸 + 瓣尖 shear
+ *     - 生长：叶柄先伸长、小叶再从贴轴（±8°）张开到 ±42°，不是整片缩放平移
+ *     - 阵风节奏保留；所有频率仍是 1/5 Hz 的整数倍，延迟取常数 ⇒ 循环首尾无跳变
  *   · 弹性：花开用带回弹的缓动；点植株是阻尼弹簧的挤压拉伸
  *
  * 降级（与 reveal-card / achievements 同一原则）：
  *   isFxEnabled() 为假（E2E 默认 __e2e_fx_off=1、用户关动效、reduce-motion）时
  *   不跑 rAF、不自动播放，静态停在当前 g —— 画法不变，只是不动。
  *
- * 性能（2026-12-15，真机卡顿后重构）：
- *   窗光 / 光柱的高斯模糊曾是主要瓶颈——它们原本在植株 SVG 内逐帧平移，
+ * 性能（2026-12-15，排查真机反馈时发现并顺手修掉）：
+ *   窗光 / 光柱的高斯模糊原本在植株 SVG 内逐帧平移，
  *   手机 WebView 每帧都要重跑整屏模糊（桌面 4x 降频下栅格 21ms/帧）。
  *   现拆为三张独立合成层（.bloom-stage__ambient），内容静态只栅格化一次，
  *   逐帧只改层的 transform / opacity（GPU 合成，不重绘）⇒ 栅格降至约 2ms/帧。
@@ -91,14 +97,19 @@ const mix = (a, b, u) => {
 const W = (t, ph = 0) => 0.62 * Math.sin(TAU * 0.2 * t + ph)
   + 0.26 * Math.sin(TAU * 0.6 * t + ph * 1.7 + 1.1)
   + 0.12 * Math.sin(TAU * 1.4 * t + ph * 2.3 + 2.4);
-const FLUT = (t, ph) => Math.sin(TAU * 2.6 * t + ph * 3.1) * 0.9 + Math.sin(TAU * 1.4 * t + ph * 1.9) * 0.6;
+/** 叶面/花瓣细抖：比早先的 2.6/1.4Hz 慢一档，去掉「哆嗦」感（仍为 1/5Hz 整数倍） */
+const FLUT = (t, ph) => Math.sin(TAU * 1.0 * t + ph * 3.1 + 0.4) * 0.62 + Math.sin(TAU * 1.6 * t + ph * 1.9) * 0.38;
 /** 阵风包络：静止 → 一阵风 → 静止（节奏比幅度更重要，匀速小幅摆动像故障） */
 const GUST = (t) => 0.10 + 0.90 * ioCubic(seg(t, 1.55, 2.05)) * (1 - ioCubic(seg(t, 3.0, 3.95)));
+
+/** 弯力从根部向梢部传播的延迟（秒）：梢端比根部晚 0.45s，摆动才像活的鞭梢而不是整根硬杆 */
+const WAVE = 0.45;
 
 /** hAbs：相对「长成后的株高」的高度（0~1）；矮的时候弯得少 */
 function stemPoint(hAbs, t) {
   const E = GUST(t);
-  const bend = Math.pow(hAbs, 1.85) * (E * (9 + 5 * W(t, 0.3)) + 1.6 * W(t, 0.3));
+  const tt = t - hAbs * WAVE; // 越高的位置取越早时刻的风 ⇒ 根部先响应、梢部滞后跟上
+  const bend = Math.pow(hAbs, 1.85) * (E * (9 + 5 * W(tt, 0.3)) + 1.6 * W(tt, 0.3));
   return [150 + Math.sin(hAbs * 2.5) * 2.0 * (1 - 0.35 * hAbs) + bend, SOIL - H * hAbs];
 }
 function stemAngle(hAbs, t) {
@@ -107,6 +118,18 @@ function stemAngle(hAbs, t) {
   const b = stemPoint(Math.min(1, hAbs + e), t);
   return Math.atan2(b[0] - a[0], a[1] - b[1]) * 180 / Math.PI;
 }
+
+/**
+ * 叶柄的弯曲：弧长 L、梢端相对根部转角 d（弧度）的二次贝塞尔近似。
+ * 返回梢端位置 (p2x,p2y) 与控制点 (qx,0)——控制点在根部切线上，所以叶柄从基部起是顺的。
+ */
+function petioleArc(L, d) {
+  if (Math.abs(d) < 1e-4) return { p2x: L, p2y: 0, qx: L * 0.5 };
+  const p2x = L * Math.sin(d) / d;
+  const p2y = L * (1 - Math.cos(d)) / d;
+  return { p2x, p2y, qx: p2x - p2y * Math.cos(d) / Math.sin(d) };
+}
+const clampN = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 /* ───────────────────────── 底座（土堆） ───────────────────────── */
 
@@ -208,6 +231,7 @@ const SVG_MARKUP = `
       <path id="bl-stemHull" fill="#3d5c40" stroke="#3d5c40" stroke-linejoin="round" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
       <path id="bl-stemFill" fill="#6f9e66"/>
       <path id="bl-stemHi" fill="none" stroke="#a6cf95" stroke-linecap="round" stroke-opacity=".85"/>
+      <g id="bl-petioles"></g>
       <g id="bl-leaves"></g>
       <g id="bl-flower">
         <g id="bl-sepals"></g>
@@ -292,11 +316,11 @@ const LEAF_LINE = '#34533a';
 const LEAFLET = 'M0,0 C3,-8 12,-12 22,-10 C29,-8 35,-4 39,0 C35,3 29,7 22,9 C12,11 3,7 0,0 Z';
 const LEAFLET_LO = 'M0,0 C12,-1 26,-2 39,0 C35,3 29,7 22,9 C12,11 3,7 0,0 Z';
 const NODES = [
-  { frac: 0.26, side: 1, size: 0.80, ph: 0.4, start: 0.26 },
-  { frac: 0.40, side: -1, size: 0.94, ph: 2.1, start: 0.36 },
-  { frac: 0.53, side: 1, size: 1.00, ph: 1.0, start: 0.46 },
-  { frac: 0.66, side: -1, size: 0.94, ph: 3.4, start: 0.56 },
-  { frac: 0.78, side: 1, size: 0.82, ph: 4.8, start: 0.66 },
+  { frac: 0.26, side: 1, size: 0.80, ph: 0.4 },
+  { frac: 0.40, side: -1, size: 0.94, ph: 2.1 },
+  { frac: 0.53, side: 1, size: 1.00, ph: 1.0 },
+  { frac: 0.66, side: -1, size: 0.94, ph: 3.4 },
+  { frac: 0.78, side: 1, size: 0.82, ph: 4.8 },
 ];
 const SEPAL = 'M0,0 C-3.4,-4 -3,-10 0,-13.5 C3,-10 3.4,-4 0,0 Z';
 const PETAL = 'M0,0 C-9,-2 -16,-10 -17,-19 C-17,-24 -13,-27 -9,-26 C-6,-25 -4,-27 -1,-28 C2,-27 4,-25 7,-26 C12,-27 16,-24 16,-19 C15,-10 8,-2 0,0 Z';
@@ -326,39 +350,40 @@ function assemble(root) {
     return m;
   });
 
-  // 复叶：叶柄 + 3 小叶
+  // 复叶：叶柄单独一层（所有叶柄都在所有叶片之下，避免一根叶柄压到旁边叶子上），
+  // 叶片一层（每片 3 小叶，各自带折叠舒展与小叶级抖动）
+  const petG = $('bl-petioles');
   const leavesG = $('bl-leaves');
   const nodes = NODES.map((n) => {
-    const g = mk('g', {});
-    const petLen = 11;
-    g.appendChild(mk('path', { d: `M0,0 L${petLen},0`, stroke: LEAF_LINE, 'stroke-width': 4.2, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
-    g.appendChild(mk('path', { d: `M0,0 L${petLen},0`, stroke: '#5f8f5c', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+    const pg = mk('g', {});
+    const petOut = mk('path', { fill: 'none', stroke: LEAF_LINE, 'stroke-width': 4.2, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' });
+    const petIn = mk('path', { fill: 'none', stroke: '#5f8f5c', 'stroke-width': 1.9, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' });
+    pg.appendChild(petOut);
+    pg.appendChild(petIn);
+    petG.appendChild(pg);
+
     const base = mix('#5a8a58', '#86b877', n.frac);
     const lo = mix('#446f47', '#5f9160', n.frac);
     const hi = mix('#86b97c', '#bfe3a6', n.frac);
     const mkLeaflet = () => {
-      const lg = mk('g', {});
-      lg.appendChild(mk('path', { d: LEAFLET, fill: LEAF_LINE, stroke: LEAF_LINE, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
-      lg.appendChild(mk('path', { d: LEAFLET, fill: base }));
-      lg.appendChild(mk('path', { d: LEAFLET_LO, fill: lo }));
-      lg.appendChild(mk('path', { d: 'M2,0 L36,0', stroke: LEAF_LINE, 'stroke-width': '.9', 'stroke-opacity': '.42', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
-      lg.appendChild(mk('path', { d: 'M9,-1 C11,-4 13,-7 15,-9M18,-1 C20,-4 22,-6.5 24,-8.5M12,0 C13,3 15,6 17,8', fill: 'none', stroke: LEAF_LINE, 'stroke-width': '.7', 'stroke-opacity': '.28', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
-      lg.appendChild(mk('path', { d: 'M7,-6.5 C15,-9.5 24,-8.5 31,-4.5', fill: 'none', stroke: hi, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-opacity': '.85', 'vector-effect': 'non-scaling-stroke' }));
       const wrap = mk('g', {});
-      wrap.appendChild(lg);
-      return { wrap, lg };
+      wrap.appendChild(mk('path', { d: LEAFLET, fill: LEAF_LINE, stroke: LEAF_LINE, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+      wrap.appendChild(mk('path', { d: LEAFLET, fill: base }));
+      wrap.appendChild(mk('path', { d: LEAFLET_LO, fill: lo }));
+      wrap.appendChild(mk('path', { d: 'M2,0 L36,0', stroke: LEAF_LINE, 'stroke-width': '.9', 'stroke-opacity': '.42', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+      wrap.appendChild(mk('path', { d: 'M9,-1 C11,-4 13,-7 15,-9M18,-1 C20,-4 22,-6.5 24,-8.5M12,0 C13,3 15,6 17,8', fill: 'none', stroke: LEAF_LINE, 'stroke-width': '.7', 'stroke-opacity': '.28', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+      wrap.appendChild(mk('path', { d: 'M7,-6.5 C15,-9.5 24,-8.5 31,-4.5', fill: 'none', stroke: hi, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-opacity': '.85', 'vector-effect': 'non-scaling-stroke' }));
+      return wrap;
     };
     const term = mkLeaflet();
     const l1 = mkLeaflet();
     const l2 = mkLeaflet();
-    term.wrap.setAttribute('transform', `translate(${petLen},0)`);
-    l1.wrap.setAttribute('transform', `translate(${petLen * 0.45},0) rotate(-42)`);
-    l2.wrap.setAttribute('transform', `translate(${petLen * 0.45},0) rotate(42)`);
-    g.appendChild(l2.wrap);
-    g.appendChild(l1.wrap);
-    g.appendChild(term.wrap);
-    leavesG.appendChild(g);
-    return { g, n, term, l1, l2 };
+    const fg = mk('g', {});
+    fg.appendChild(l2);
+    fg.appendChild(l1);
+    fg.appendChild(term);
+    leavesG.appendChild(fg);
+    return { pg, fg, petOut, petIn, n, term, l1, l2 };
   });
 
   // 花托
@@ -510,23 +535,56 @@ function renderPlant(P, g, t, sp) {
     cg.setAttribute('transform', `rotate(${(a * (0.40 + 0.60 * co)).toFixed(2)}) scale(${(0.45 + 0.55 * co).toFixed(3)})`);
   });
 
-  /* 真叶：一片片舒开，各自相位抖动 */
+  /* 真叶：茎尖长到哪一节、那一节才冒叶；叶节此后固定在株高 n.frac 处，
+   * 不再随茎长高往上滑（原先 hAbs = frac*hFrac ⇒ 整片叶连同叶柄一路平移，很假）。
+   * 叶柄先从茎上抽出，小叶再展开；叶基随茎切线，梢端与小叶各自滞后摆动。 */
   const amp = 0.22 + 0.78 * E;
-  P.nodes.forEach(({ g: lg, n, term, l1, l2 }) => {
-    const o = ease(seg(g, n.start, n.start + 0.16));
-    const hAbs = n.frac * hFrac;
+  P.nodes.forEach(({ pg, fg, petOut, petIn, n, term, l1, l2 }) => {
+    const hAbs = n.frac;                      // 固定节位（相对最终株高）
     const [x, y] = stemPoint(hAbs, t);
-    const ang = stemAngle(hAbs, t);
-    const fl = (W(t, n.ph) * 3.0 + FLUT(t, n.ph) * 2.6) * amp * (0.35 + 0.65 * n.frac);
+    const ang = stemAngle(hAbs, t);           // 茎切线
+    const tt = t - hAbs * WAVE;               // 该高度的风时刻：下部先动、上部晚到
+    const oPet = ease(seg(hFrac, n.frac, n.frac + 0.08));
+    const oLeaf = ease(seg(hFrac, n.frac + 0.02, n.frac + 0.14));
+    const op = ease(seg(hFrac, n.frac, n.frac + 0.035));
+
     const elev = 30 - 8 * n.frac;
-    const sz = n.size * o * (0.55 + 0.45 * hFrac);
-    lg.setAttribute('transform',
-      `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${(n.side > 0 ? (-elev + ang + fl) : (elev + ang + fl)).toFixed(2)}) scale(${(n.side * sz).toFixed(3)},${sz.toFixed(3)})`);
-    lg.setAttribute('opacity', o.toFixed(3));
-    const f2 = (k) => (W(t, n.ph + k) * 2.8 + FLUT(t, n.ph + k * 2.3) * 3.4) * amp * (0.35 + 0.65 * n.frac) * 0.9;
-    term.lg.setAttribute('transform', `rotate(${f2(0.6).toFixed(2)})`);
-    l1.lg.setAttribute('transform', `rotate(${f2(1.9).toFixed(2)})`);
-    l2.lg.setAttribute('transform', `rotate(${f2(3.1).toFixed(2)})`);
+    const sway = (W(tt, n.ph) * 2.6 + FLUT(tt, n.ph) * 1.4) * amp * (0.35 + 0.65 * n.frac);
+    const baseDeg = n.side > 0 ? (-elev + ang + sway) : (elev + ang + sway);
+
+    // 叶柄/叶轴弯曲（正值=向下垂）：静止时略微下垂，阵风里梢端再滞后摆动
+    const bendRad = (2 + 8 * amp + (W(tt - 0.18, n.ph + 0.8) * 3.0 + FLUT(tt - 0.18, n.ph + 1.6) * 1.6) * amp * (0.4 + 0.6 * n.frac)) * Math.PI / 180;
+    const sz = n.size * (0.55 + 0.45 * hFrac);
+    // 叶柄从茎边缘抽出（不是从茎中心线），留有清楚的叶腋，不会像从茎里穿到对侧
+    const ox = (3.0 - 1.5 * hAbs) * (0.42 + 0.58 * hFrac) * 0.9 / sz;
+    const L = 11 * (0.42 + 0.58 * oPet) - ox;
+    const arc = petioleArc(Math.max(2, L), bendRad);
+    const dStr = `M${ox.toFixed(2)},0 Q${(ox + arc.qx).toFixed(2)},0 ${(ox + arc.p2x).toFixed(2)},${arc.p2y.toFixed(2)}`;
+    petOut.setAttribute('d', dStr);
+    petIn.setAttribute('d', dStr);
+
+    const outT = `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${baseDeg.toFixed(2)}) scale(${(n.side * sz).toFixed(3)},${sz.toFixed(3)})`;
+    pg.setAttribute('transform', outT);
+    fg.setAttribute('transform', outT);
+    pg.setAttribute('opacity', op.toFixed(3));
+    fg.setAttribute('opacity', op.toFixed(3));
+
+    // 三片小叶：叶柄中点各一片（±张开），梢端一片（顺着梢端弯角）
+    const bendDeg = bendRad * 180 / Math.PI;
+    const midDeg = Math.atan2(arc.p2y, arc.p2x) * 180 / Math.PI;
+    const mx = ox + 0.5 * arc.qx + 0.25 * arc.p2x;
+    const my = 0.25 * arc.p2y;
+    const openDeg = 8 + 34 * oLeaf;                // 未展开时贴轴，长开后 ±42°
+    const kB = 0.32 + 0.68 * oLeaf;
+    const f = (k, dly) => (W(tt - dly, n.ph + k) * 2.4 + FLUT(tt - dly, n.ph + k * 2.3) * 1.8) * amp * (0.35 + 0.65 * n.frac);
+    const setLeaf = (el, px, py, rotDeg, k, dly) => {
+      const fl = f(k, dly);
+      el.setAttribute('transform',
+        `translate(${px.toFixed(2)},${py.toFixed(2)}) rotate(${(rotDeg + fl).toFixed(2)}) skewY(${clampN(fl * 0.55, -3.5, 3.5).toFixed(2)}) scale(${kB.toFixed(3)})`);
+    };
+    setLeaf(l1, mx, my, -openDeg + midDeg, 1.9, 0.10);
+    setLeaf(l2, mx, my, openDeg + midDeg, 3.1, 0.15);
+    setLeaf(term, ox + arc.p2x, arc.p2y, bendDeg, 0.6, 0.04);
   });
 
   /* 花：花托 → 花苞 → 逐层开瓣 */
@@ -535,15 +593,24 @@ function renderPlant(P, g, t, sp) {
   P.receptacle.setAttribute('transform', `translate(${ax.toFixed(2)},${(ay + 7).toFixed(2)}) scale(${(0.4 + 0.6 * budScale).toFixed(3)})`);
   P.receptacle.setAttribute('opacity', seg(g, 0.50, 0.62).toFixed(3));
 
+  // 花头：随茎尖走，但角度比茎切线晚 0.12s —— 花头微微「跟一下」再回正，不是钉在茎上
+  const headLag = 0.12;
+  const headAng = stemAngle(hFrac, t - headLag) * 0.98
+    + (W(t - headLag, 1.4) * 1.9 + FLUT(t - headLag, 1.4) * 0.8) * amp + sp * 5;
   P.flower.setAttribute('transform',
-    `translate(${ax.toFixed(2)},${ay.toFixed(2)}) rotate(${(stemAngle(hFrac, t) * 1.05 + W(t, 1.4) * 2.4 * amp + sp * 5).toFixed(2)}) scale(${(1.04 * budScale).toFixed(3)},${(1.04 * budScale * 0.88).toFixed(3)})`);
+    `translate(${ax.toFixed(2)},${ay.toFixed(2)}) rotate(${headAng.toFixed(2)}) scale(${(1.04 * budScale).toFixed(3)},${(1.04 * budScale * 0.88).toFixed(3)})`);
   P.flower.setAttribute('opacity', seg(g, 0.50, 0.57).toFixed(3));
 
   P.petals.forEach((p) => {
     const lo = ease(seg(open, p.L.delay, 1)) + Math.max(0, open - 1) * 1.5;
-    const k = (0.5 + 0.5 * lo) * p.jit * (1 + 0.12 * (-Math.cos(p.a * Math.PI / 180)));
-    const fl = FLUT(t, p.ph) * 2.4 * amp * lo;
-    const tr = `rotate(${(p.a * lo).toFixed(2)}) translate(0,${(-p.L.r * lo).toFixed(2)}) rotate(${(p.L.tilt * lo + fl).toFixed(2)}) scale(${(k * p.L.sx).toFixed(3)},${(k * p.L.sy).toFixed(3)})`;
+    // 逐瓣延迟：外层先动、内层跟上，绕一圈的相位差让花冠起伏而不是整朵一起转
+    const lag = 0.06 + 0.07 * p.li + (p.a / 360) * 0.05;
+    const tp = t - lag;
+    const fl = (W(tp, p.ph) * 1.8 + FLUT(tp, p.ph) * 0.9) * amp * lo;
+    const breath = 1 + 0.02 * Math.sin(TAU * 0.6 * tp + p.ph * 1.7) * lo;
+    const k = (0.5 + 0.5 * lo) * p.jit * (1 + 0.12 * (-Math.cos(p.a * Math.PI / 180))) * breath;
+    const sk = clampN(fl * 0.9, -4, 4); // 瓣尖轻微滞后于瓣根（shear 近似弯曲）
+    const tr = `rotate(${(p.a * lo).toFixed(2)}) translate(0,${(-p.L.r * lo).toFixed(2)}) rotate(${(p.L.tilt * lo + fl).toFixed(2)}) skewX(${sk.toFixed(2)}) scale(${(k * p.L.sx).toFixed(3)},${(k * p.L.sy).toFixed(3)})`;
     p.g.setAttribute('transform', tr);
     p.clip.setAttribute('transform', tr);
   });
