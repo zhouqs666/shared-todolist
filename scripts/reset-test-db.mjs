@@ -146,6 +146,37 @@ const needsProfileReset = achievementProfiles.some(
   (p) => (p.total_open_count || 0) > 0 || Boolean(p.equipped_title)
 );
 
+// 你们的花（2026-12-15，测试通道 3.10.13）：共享钱包 / 植株状态 / 花谱 / 入账账本归零。
+// 理由与贴纸同理：入账账本按「每账号每天登录一次 / 每个待办入账一次」幂等，
+// 残留会让「首次登录入账 / 取消再完成不重复 / 每日上限 3 个」测不出来；
+// 花谱与植株残留会让「首次盛放 / 入谱 / 种子袋抽奖 / 留白卡轮换」不可测。
+// 保留 bloom_species 目录（静态 5 行种子：玫瑰/郁金香/百合/向日葵/桔梗）。
+const bloomLedger = await readTable('bloom_ledger', 'id, reason, day_key');
+const bloomBook = await readTable('bloom_book', 'species, unlocked_at, first_bloom_at, last_bloom_at, bloom_count');
+const bloomState = await readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed');
+const bloomWallet = await readTable('bloom_wallet', 'id, water, fertilizer, book_seen_at');
+const bloomTablesPresent = bloomLedger !== null && bloomBook !== null && bloomState !== null && bloomWallet !== null;
+const bloomLedgerRows = bloomLedger || [];
+const bloomBookRows = bloomBook || [];
+// 「初始玫瑰」懒建行：没有任何盛开历史，且解锁时间不晚于钱包已看时间（不亮金点）。
+// 每个 RPC 都会懒补建这一行（含页面仍开着时 Realtime 回声触发的刷新）——不能把它当残留，
+// 否则归零「验证」会和仍连接的页面赛跑：删掉 → 页面立刻重插 → 误报仍有残留。
+const bloomWalletSeenMs = bloomWallet && bloomWallet[0] && bloomWallet[0].book_seen_at
+  ? new Date(bloomWallet[0].book_seen_at).getTime() : 0;
+const bloomBookIsInitialRose = (b) => b.species === 'rose'
+  && Number(b.bloom_count) === 0 && !b.first_bloom_at && !b.last_bloom_at
+  && !!bloomWalletSeenMs && new Date(b.unlocked_at).getTime() <= bloomWalletSeenMs;
+const bloomBookToDelete = bloomBookRows.filter((b) => !bloomBookIsInitialRose(b));
+const bloomStateDefault = !!bloomState && bloomState.length === 1 && bloomState[0].id === 1
+  && bloomState[0].phase === 'planted' && bloomState[0].species === 'rose'
+  && Number(bloomState[0].nutrients) === 0 && Number(bloomState[0].overflow) === 0
+  && bloomState[0].fed === false;
+const bloomWalletDefault = !!bloomWallet && bloomWallet.length === 1 && bloomWallet[0].id === 1
+  && Number(bloomWallet[0].water) === 0 && Number(bloomWallet[0].fertilizer) === 0;
+const needsBloomReset = bloomTablesPresent && (
+  bloomLedgerRows.length > 0 || bloomBookToDelete.length > 0 || !bloomStateDefault || !bloomWalletDefault
+);
+
 console.log(`待删待办：${targets.length} 条（web 通道，${E2E_PREFIX} 前缀且非 ${APP_PREFIX}）`);
 targets.forEach((t) => console.log(`   ${t.deleted_at ? '[回收站]' : '[活跃  ]'} "${t.text}"  ${t.id}`));
 
@@ -171,6 +202,12 @@ if (needsProfileReset) {
   console.log(`\n打开计数归零：${achievementProfiles.length} 个测试账号（total_open_count / equipped_title）`);
 }
 
+if (needsBloomReset) {
+  console.log(`\n待清零养花数据（你们的花）：入账账本 ${bloomLedgerRows.length} 条 / 花谱 ${bloomBookToDelete.length} 种需清（初始玫瑰保留） / 植株${bloomStateDefault ? '已是初态' : '需归位'} / 钱包${bloomWalletDefault ? '已是初态' : '需归零'}`);
+  bloomLedgerRows.forEach((r) => console.log(`   账本[${r.reason}] ${r.day_key}  ${r.id}`));
+  bloomBookToDelete.forEach((b) => console.log(`   花谱 ${b.species}（盛开 ${b.bloom_count} 次）`));
+}
+
 if (appData.length) {
   console.log(`\nℹ️ APP 通道待办 ${appData.length} 条（${APP_PREFIX}）—— 不属于本通道，刻意不删：`);
   appData.forEach((t) => console.log(`   "${t.text}"  ${t.id}`));
@@ -182,7 +219,7 @@ if (others.length) {
 }
 
 if (!targets.length && !allStickers.length && !allNotes.length && !allComments.length && !allEvents.length
-  && !allAchievements.length && !allAchievementProgress.length && !needsProfileReset) {
+  && !allAchievements.length && !allAchievementProgress.length && !needsProfileReset && !needsBloomReset) {
   console.log('\n✅ 测试库已是干净初态，无需清理。\n');
   process.exit(0);
 }
@@ -251,6 +288,37 @@ if (needsProfileReset) {
   console.log('✓ 打开计数已归零（total_open_count / equipped_title）');
 }
 
+if (needsBloomReset) {
+  if (bloomLedgerRows.length) {
+    const ids = bloomLedgerRows.map((r) => r.id);
+    const { data: deleted, error } = await sb.from('bloom_ledger').delete().in('id', ids).select('id');
+    if (error) abort(`清空养花入账账本失败：${error.message}`);
+    console.log(`✓ 已清空养花入账账本 ${deleted.length} 条`);
+  }
+  if (bloomBookToDelete.length) {
+    const species = bloomBookToDelete.map((b) => b.species);
+    const { data: deleted, error } = await sb.from('bloom_book').delete().in('species', species).select('species');
+    if (error) abort(`清空养花花谱失败：${error.message}`);
+    console.log(`✓ 已清空花谱 ${deleted.length} 种（初始玫瑰行保留；缺失时下次读取按 wallet.book_seen_at 懒重建，不亮金点）`);
+  }
+  if (!bloomStateDefault) {
+    const { error } = await sb.from('bloom_state').upsert(
+      { id: 1, phase: 'planted', species: 'rose', nutrients: 0, overflow: 0, fed: false },
+      { onConflict: 'id' }
+    );
+    if (error) abort(`归位养花植株状态失败：${error.message}`);
+    console.log('✓ 养花植株状态已归位（planted / rose / nutrients=0 / overflow=0 / fed=false）');
+  }
+  if (!bloomWalletDefault || bloomBookToDelete.length) {
+    const { error } = await sb.from('bloom_wallet').upsert(
+      { id: 1, water: 0, fertilizer: 0, book_seen_at: new Date().toISOString() },
+      { onConflict: 'id' }
+    );
+    if (error) abort(`归零养花钱包失败：${error.message}`);
+    console.log('✓ 养花钱包已归零（water=0 / fertilizer=0 / book_seen_at=now）');
+  }
+}
+
 // ===== 3. 验证 =====
 const { data: leftTodos } = await sb.from('todos').select('id, text');
 const { data: leftStickers } = await sb.from('stickers').select('id');
@@ -259,6 +327,27 @@ const leftComments = (await readTable('todo_comments', 'id')) || [];
 const leftEvents = (await readTable('events', 'id')) || [];
 const leftAchievements = (await readTable('achievements', 'id')) || [];
 const leftAchievementProgress = (await readTable('achievement_progress', 'id')) || [];
+const leftBloomLedger = (await readTable('bloom_ledger', 'id')) || [];
+const leftBloomBook = (await readTable('bloom_book', 'species, unlocked_at, first_bloom_at, last_bloom_at, bloom_count')) || [];
+const leftBloomState = await readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed');
+const leftBloomWallet = await readTable('bloom_wallet', 'id, water, fertilizer, book_seen_at');
+const bloomMissingNow = leftBloomState === null || leftBloomWallet === null;
+const leftBloomBookClean = leftBloomBook.length === 0 || (
+  leftBloomBook.length === 1 && leftBloomBook[0].species === 'rose'
+  && Number(leftBloomBook[0].bloom_count) === 0
+  && !leftBloomBook[0].first_bloom_at && !leftBloomBook[0].last_bloom_at
+  && leftBloomWallet && leftBloomWallet.length === 1 && leftBloomWallet[0].book_seen_at
+  && new Date(leftBloomBook[0].unlocked_at).getTime() <= new Date(leftBloomWallet[0].book_seen_at).getTime()
+);
+const leftBloomClean = bloomMissingNow || (
+  leftBloomLedger.length === 0 && leftBloomBookClean
+  && leftBloomState.length === 1 && leftBloomState[0].id === 1
+  && leftBloomState[0].phase === 'planted' && leftBloomState[0].species === 'rose'
+  && Number(leftBloomState[0].nutrients) === 0 && Number(leftBloomState[0].overflow) === 0
+  && leftBloomState[0].fed === false
+  && leftBloomWallet.length === 1 && leftBloomWallet[0].id === 1
+  && Number(leftBloomWallet[0].water) === 0 && Number(leftBloomWallet[0].fertilizer) === 0
+);
 const leftE2E = leftTodos.filter(isWebE2E);
 const leftApp = leftTodos.filter(isAppE2E);
 
@@ -269,11 +358,12 @@ console.log(`  剩余心里话：${leftNotes.length} 条`);
 console.log(`  剩余留言：${leftComments.length} 条`);
 console.log(`  剩余埋点事件：${leftEvents.length} 条`);
 console.log(`  剩余成就：${leftAchievements.length} 条 / 计数 ${leftAchievementProgress.length} 条`);
+console.log(`  剩余养花：入账 ${leftBloomLedger.length} 条 / 花谱 ${leftBloomBook.length} 种 / 植株 ${leftBloomState && leftBloomState[0] ? `${leftBloomState[0].phase}·${leftBloomState[0].species}·养分${leftBloomState[0].nutrients}` : '—'} / 钱包 ${leftBloomWallet && leftBloomWallet[0] ? `水${leftBloomWallet[0].water}·肥${leftBloomWallet[0].fertilizer}` : '—'}`);
 console.log(`  剩余 APP 通道待办：${leftApp.length} 条（不属于本通道，未动）`);
 console.log(`  剩余其它待办：${leftTodos.length - leftE2E.length - leftApp.length} 条（非测试数据，未动）`);
 
 if (leftE2E.length === 0 && leftStickers.length === 0 && leftNotes.length === 0 && leftComments.length === 0 && leftEvents.length === 0
-  && leftAchievements.length === 0 && leftAchievementProgress.length === 0) {
+  && leftAchievements.length === 0 && leftAchievementProgress.length === 0 && leftBloomClean) {
   console.log('\n✅ 测试库已归零\n');
 } else {
   console.log('\n⚠️ 仍有残留，请检查\n');
