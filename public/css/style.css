@@ -6088,6 +6088,19 @@ html.e2e-stable textarea {
   caret-color: transparent !important;
 }
 
+/* 花房例外：植株每帧改 SVG 的 transform / d 属性，上面的 transition-duration: 1ms
+ * （配合默认的 transition-property: all）会让这些属性变化进入 CSS transition，
+ * 实测在测试环境把相机矩阵 / 茎路径 / 花头冻结在首帧 —— 3.10.8 真机反馈的
+ * 「花没有茎」「抽叶超出屏幕」「动效僵硬」都由此而来。花房不靠 CSS transition 演动作，
+ * 这里把它的过渡整个关掉。（只影响测试环境；生产环境没有 html.e2e-stable） */
+html.e2e-stable .bloom-stage,
+html.e2e-stable .bloom-stage *,
+html.e2e-stable .bloom-stage *::before,
+html.e2e-stable .bloom-stage *::after {
+  transition-property: none !important;
+  transition-duration: 0s !important;
+}
+
 /* ============================================================================
  * 你们的花（bloom.js，2026-12-15 测试通道验证版）
  *

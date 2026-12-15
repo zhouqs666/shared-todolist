@@ -43,7 +43,7 @@ const PYTHON = process.env.PYTHON || 'python3';
 /** 全量清单（顺序刻意稳定：先不写库的完成撤销，再回收站，再离线，再置顶章节，再盲盒，再提醒，图片/相机，留言板，编辑待办，最后心里话仪式、环境切换、成就骨架）
  *  【成就 F-21 · 2026-12-15 暂停接入】test_achievements 注释保留：成就入口已从测试包摘除，
  *  这个用例跑起来必然红。恢复成就时把它加回清单末尾。 */
-const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin', 'test_blindbox', 'test_reminder', 'test_camera_image', 'test_todo_comments', 'test_edit_todo', 'test_note_ceremony', 'test_env_switch' /* , 'test_achievements' */];
+const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin', 'test_blindbox', 'test_reminder', 'test_camera_image', 'test_todo_comments', 'test_edit_todo', 'test_bloom_stage', 'test_note_ceremony', 'test_env_switch' /* , 'test_achievements' */];
 
 /**
  * 隔离名单（quarantine）：长期红、且已确认「短期内修不掉」的用例放这里。

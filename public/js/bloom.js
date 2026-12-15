@@ -36,6 +36,12 @@
  *   逐帧只改层的 transform / opacity（GPU 合成，不重绘）⇒ 栅格降至约 2ms/帧。
  *   改回同一 SVG 或往环境层里挂动态内容，卡顿会复发。
  *
+ * 测试环境陷阱（3.10.8 真机事故）：测试包会给 <html> 挂 .e2e-stable，它的全局
+ * `transition-duration: 1ms` 规则叠上默认 transition-property: all，会把这里每帧
+ * 设的 SVG transform / d 属性拖进 CSS transition —— 相机、茎、花头全冻结在首帧
+ * （真机表现：花没有茎、抽叶出屏、动效僵硬）。style.css 已加 .bloom-stage 例外
+ * 关掉过渡；别删那条规则，回归用例 scripts/test_bloom_stage.py。
+ *
  * 配色刻意**不引用** App 的 semantic token：界面是樱粉，花也是樱粉会糊在一起。
  * 这里用中性米白底 + 香槟金强调，让粉花成为画面里唯一的暖色。
  */
@@ -316,11 +322,11 @@ const LEAF_LINE = '#34533a';
 const LEAFLET = 'M0,0 C3,-8 12,-12 22,-10 C29,-8 35,-4 39,0 C35,3 29,7 22,9 C12,11 3,7 0,0 Z';
 const LEAFLET_LO = 'M0,0 C12,-1 26,-2 39,0 C35,3 29,7 22,9 C12,11 3,7 0,0 Z';
 const NODES = [
-  { frac: 0.26, side: 1, size: 0.80, ph: 0.4 },
-  { frac: 0.40, side: -1, size: 0.94, ph: 2.1 },
-  { frac: 0.53, side: 1, size: 1.00, ph: 1.0 },
-  { frac: 0.66, side: -1, size: 0.94, ph: 3.4 },
-  { frac: 0.78, side: 1, size: 0.82, ph: 4.8 },
+  { frac: 0.24, side: 1, size: 0.80, ph: 0.4 },
+  { frac: 0.37, side: -1, size: 0.94, ph: 2.1 },
+  { frac: 0.50, side: 1, size: 1.00, ph: 1.0 },
+  { frac: 0.62, side: -1, size: 0.94, ph: 3.4 },
+  { frac: 0.72, side: 1, size: 0.80, ph: 4.8 },
 ];
 const SEPAL = 'M0,0 C-3.4,-4 -3,-10 0,-13.5 C3,-10 3.4,-4 0,0 Z';
 const PETAL = 'M0,0 C-9,-2 -16,-10 -17,-19 C-17,-24 -13,-27 -9,-26 C-6,-25 -4,-27 -1,-28 C2,-27 4,-25 7,-26 C12,-27 16,-24 16,-19 C15,-10 8,-2 0,0 Z';
