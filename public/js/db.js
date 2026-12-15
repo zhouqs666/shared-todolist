@@ -702,6 +702,16 @@ export const db = {
     return data;
   },
 
+  /**
+   * 测试环境专用：重置养花进度并补满测试资源（初始玫瑰 0 养分、花谱仅玫瑰、水滴/化肥各 60）。
+   * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；生产不会有此函数，按钮也隐藏。
+   */
+  async bloomTestReset() {
+    const { data, error } = await supabase.rpc('bloom_test_reset');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
   // 【成就 F-21 · 2026-12-15 暂停接入】以下成就读写方法整体注释保留（测试环境不加载）。
   // 恢复时解开本段与文件顶部的 ACHIEVEMENTS_START_AT import，并同步解开 app.js / sticker-book.js /
   // index.html 里的同名标记。

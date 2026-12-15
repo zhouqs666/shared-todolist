@@ -6212,6 +6212,25 @@ html.e2e-stable .bloom-entry * {
   -webkit-tap-highlight-color: transparent;
 }
 .bloom-stage__close:active { background: rgba(0, 0, 0, 0.05); }
+/* 测试环境专属重置入口（生产环境按钮 hidden；见 bloom.js isTestEnv） */
+.bloom-stage__testreset {
+  position: absolute;
+  top: calc(16px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border: 1px dashed rgba(190, 90, 110, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #b0607a;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-stage__testreset:active { transform: translateX(-50%) scale(0.96); }
 
 /* 植株舞台：占满剩余高度，底部对齐，底座下方渐隐 */
 .bloom-stage__garden {
@@ -6253,16 +6272,40 @@ html.e2e-stable .bloom-entry * {
   text-indent: 0.22em;
   color: #4b4347;
 }
-.bloom-stage__hair {
-  width: 46px;
-  height: 1px;
-  margin: 12px auto 0;
-  background: linear-gradient(90deg, rgba(201, 149, 63, 0), rgba(201, 149, 63, 0.5), rgba(201, 149, 63, 0));
+/* 浇花进度：养分 n / 30 文本 + 香槟金进度条（按真实养分即时更新） */
+.bloom-stage__progress {
+  width: min(210px, 58vw);
+  margin: 10px auto 0;
+}
+.bloom-stage__progress-track {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(201, 149, 63, 0.16);
+  overflow: hidden;
+}
+.bloom-stage__progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e8c77e, #c9953f);
+  transition: width 0.32s ease;
+}
+.bloom-stage__progress-label {
+  margin-top: 5px;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.1em;
+  color: #a08b6e;
 }
 .bloom-stage__copy {
   position: relative;
   height: 52px;
-  margin-top: 10px;
+  margin-top: 8px;
   font-family: var(--font-cn);
   font-size: 13.5px;
   line-height: 1.95;
@@ -6287,12 +6330,14 @@ html.e2e-stable .bloom-entry * {
 }
 
 /* ============================================================================
- * 你们的花 · 真实养花玩法 + 花谱（2026-12-15 测试通道 3.10.13）
+ * 你们的花 · 真实养花玩法 + 花谱（2026-12-15 测试通道 3.10.13 / 3.10.14）
  *
- * 新增元素：资源按钮 / 下一株余粮 / 种子袋 / 选种引导 / 盛放提示 / 入谱卡片 /
- * 花谱（已解锁卡片 + 留白卡）/ 小花房特效 / 独立轻提示。
- * 降级：html.e2e-stable 与 prefers-reduced-motion 下全部自动静止（无动画/过渡）；
- * 花房内特效元素在降级时根本不会被 JS 创建（见 bloom.js motionAllowed）。
+ * 新增元素：资源按钮 / 下一株余粮 / 浇花进度 / 种子袋 / 选种引导 / 盛放提示 /
+ * 入谱卡片 / 花谱（已解锁卡片 + 留白卡）/ 小花房特效 / 独立轻提示 / 测试重置。
+ * 降级：prefers-reduced-motion 或 __e2e_fx_off=1 时全部自动静止（无动画/过渡），
+ * 特效元素根本不会被 JS 创建（见 bloom.js motionAllowed）。
+ * 测试环境 html.e2e-stable 下默认仍静止；只有挂了 `.bloom-stage--motion` 的花房
+ * （动效开）才按文件末尾白名单恢复 UI 过渡与一次性 FX —— 顶栏常驻动画不受影响。
  * ========================================================================== */
 
 /* --- 轻提示：独立于全局 #toast，不抢撤销/开奖通道（入账回执、零余额提示）--- */
@@ -6716,73 +6761,82 @@ html.e2e-stable .bloom-entry * {
   color: #b3a79c;
 }
 
-/* --- 小花房特效（仅 motionAllowed 时由 JS 创建；降级时不出现）--- */
+/* --- 小花房特效（仅 motionAllowed 时由 JS 创建；降级时不出现）---
+ * 位置由 --fx-x / --fx-y 锚定真实土壤或花头（JS 算相对 garden 的 px）；
+ * 动画名/时长走 CSS 变量，测试环境 html.e2e-stable 下只对 .bloom-stage--motion .bloom-fx 放行。 */
 .bloom-fx {
   position: absolute;
+  left: var(--fx-x, 50%);
+  top: var(--fx-y, 50%);
   z-index: 4;
+  width: var(--fx-w, 8px);
+  height: var(--fx-h, 8px);
+  margin-left: calc(var(--fx-w, 8px) * -0.5);
+  margin-top: calc(var(--fx-h, 8px) * -0.5);
   pointer-events: none;
+  animation-name: var(--fx-name);
+  animation-duration: var(--fx-dur, 700ms);
+  animation-timing-function: var(--fx-ease, ease-out);
+  animation-delay: var(--fx-delay, 0ms);
+  animation-iteration-count: 1;
+  animation-fill-mode: forwards;
 }
 .bloom-fx--drop {
-  left: 50%;
-  top: 50%;
-  width: 14px;
-  height: 18px;
-  margin-left: -7px;
+  --fx-name: bloom-fx-drop;
+  --fx-dur: 620ms;
+  --fx-ease: ease-in;
+  --fx-w: 12px;
+  --fx-h: 16px;
   border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
   background: radial-gradient(circle at 35% 30%, #eaf6ff, #9ccbe8 55%, #6ea6c8);
-  animation: bloom-fx-drop 0.62s ease-in forwards;
 }
 .bloom-fx--ripple {
-  left: 50%;
-  top: 72%;
-  width: 46px;
-  height: 14px;
-  margin-left: -23px;
+  --fx-name: bloom-fx-ripple;
+  --fx-dur: 760ms;
+  --fx-ease: ease-out;
+  --fx-w: 46px;
+  --fx-h: 14px;
   border: 1.5px solid rgba(156, 203, 232, 0.85);
   border-radius: 50%;
-  animation: bloom-fx-ripple 0.76s ease-out forwards;
 }
 .bloom-fx--grain {
-  left: 50%;
-  top: 72%;
-  width: 5px;
-  height: 5px;
-  margin-left: -2.5px;
+  --fx-name: bloom-fx-grain;
+  --fx-dur: 760ms;
+  --fx-ease: ease-out;
+  --fx-w: 6px;
+  --fx-h: 6px;
   border-radius: 50%;
   background: #e8bd58;
-  animation: bloom-fx-grain 0.76s ease-out var(--fx-delay, 0s) forwards;
+  box-shadow: 0 0 0 1px rgba(176, 138, 58, 0.25);
 }
 .bloom-fx--spark {
-  left: 50%;
-  top: 62%;
-  width: 8px;
-  height: 8px;
-  margin-left: -4px;
+  --fx-name: bloom-fx-spark;
+  --fx-dur: 720ms;
+  --fx-ease: ease-out;
+  --fx-w: 8px;
+  --fx-h: 8px;
   border-radius: 50%;
   background: radial-gradient(circle, #fff7d6, #f0c869);
   box-shadow: 0 0 6px rgba(240, 200, 105, 0.8);
-  animation: bloom-fx-spark 0.72s ease-out var(--fx-delay, 0s) forwards;
 }
 .bloom-fx--glow {
-  left: 50%;
-  top: 46%;
-  width: 180px;
-  height: 180px;
-  margin: -90px 0 0 -90px;
+  --fx-name: bloom-fx-glow;
+  --fx-dur: 820ms;
+  --fx-ease: ease-out;
+  --fx-w: var(--fx-size, 180px);
+  --fx-h: var(--fx-size, 180px);
   border-radius: 50%;
   background: radial-gradient(circle, rgba(246, 196, 150, 0.55) 0%, rgba(246, 196, 150, 0) 70%);
-  animation: bloom-fx-glow 0.8s ease-out forwards;
 }
 .bloom-fx--seedfall {
-  left: 50%;
-  top: 42%;
-  width: 10px;
-  height: 14px;
-  margin-left: -5px;
+  --fx-name: bloom-fx-seedfall;
+  --fx-dur: 620ms;
+  --fx-ease: cubic-bezier(0.4, 0, 0.6, 1);
+  --fx-w: 10px;
+  --fx-h: 14px;
   border-radius: 50% 50% 45% 45%;
   background: linear-gradient(180deg, #d9b98c, #b48c5c);
   box-shadow: inset 0 0 0 1px rgba(141, 106, 68, 0.4);
-  animation: bloom-fx-seedfall 0.62s cubic-bezier(0.4, 0, 0.6, 1) forwards;
 }
 
 @keyframes bloom-seedbag-float {
@@ -6794,38 +6848,39 @@ html.e2e-stable .bloom-entry * {
   50% { opacity: 1; }
 }
 @keyframes bloom-fx-drop {
-  0% { transform: translate(0, -130px) scale(0.7); opacity: 0; }
-  25% { opacity: 1; }
-  78% { transform: translate(0, 6px) scale(1); opacity: 1; }
-  100% { transform: translate(0, 12px) scale(0.5); opacity: 0; }
+  0% { transform: translate(0, -118px) scale(0.65); opacity: 0; }
+  22% { opacity: 1; }
+  80% { transform: translate(0, -2px) scale(1); opacity: 1; }
+  100% { transform: translate(0, 3px) scale(0.55); opacity: 0; }
 }
 @keyframes bloom-fx-ripple {
-  0% { transform: scale(0.4); opacity: 0.9; }
-  100% { transform: scale(1.5); opacity: 0; }
+  0% { transform: scale(0.35); opacity: 0.9; }
+  100% { transform: scale(1.65); opacity: 0; }
 }
 @keyframes bloom-fx-grain {
-  0% { transform: translate(0, 0) scale(0.6); opacity: 0; }
-  15% { opacity: 1; }
-  100% { transform: translate(var(--fx-dx, 0px), var(--fx-dy, -20px)) scale(0.2); opacity: 0; }
+  0% { transform: translate(0, -36px) scale(0.7); opacity: 0; }
+  16% { opacity: 1; }
+  72% { transform: translate(var(--fx-dx, 0px), -2px) scale(1); opacity: 1; }
+  100% { transform: translate(var(--fx-dx, 0px), 2px) scale(0.45); opacity: 0; }
 }
 @keyframes bloom-fx-spark {
-  0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
-  20% { opacity: 1; }
+  0% { transform: translate(0, 0) scale(0.45); opacity: 0; }
+  22% { opacity: 1; }
   100% { transform: translate(var(--fx-dx, 0px), var(--fx-dy, -30px)) scale(0.3); opacity: 0; }
 }
 @keyframes bloom-fx-glow {
-  0% { transform: scale(0.5); opacity: 0; }
-  35% { opacity: 1; }
-  100% { transform: scale(1.2); opacity: 0; }
+  0% { transform: scale(0.55); opacity: 0; }
+  32% { opacity: 0.95; }
+  100% { transform: scale(1.28); opacity: 0; }
 }
 @keyframes bloom-fx-seedfall {
-  0% { transform: translate(0, -120px) rotate(0deg); opacity: 0; }
-  20% { opacity: 1; }
-  72% { transform: translate(0, 38%) rotate(14deg); opacity: 1; }
-  100% { transform: translate(0, 46%) rotate(16deg); opacity: 0; }
+  0% { transform: translate(0, -112px) rotate(-12deg); opacity: 0; }
+  18% { opacity: 1; }
+  74% { transform: translate(0, -2px) rotate(8deg); opacity: 1; }
+  100% { transform: translate(0, 2px) rotate(12deg) scale(0.7); opacity: 0; }
 }
 
-/* 测试环境（html.e2e-stable）：新增花房元素全部静止（无动画/过渡） */
+/* 测试环境（html.e2e-stable）：默认新增花房元素全部静止（无动画/过渡） */
 html.e2e-stable .bloom-stage *,
 html.e2e-stable .bloom-hint {
   animation: none !important;
@@ -6834,9 +6889,74 @@ html.e2e-stable .bloom-hint {
   transition: none !important;
 }
 
+/* --- 测试环境人工测试放行（2026-12-15）：仅 .bloom-stage--motion（动效开且非 reduced-motion）---
+ * 只恢复白名单内的 UI 过渡与一次性 FX 动画；自动化 E2E 写 __e2e_fx_off=1 不挂此类，
+ * 与旧版静止行为一致。顶栏常驻动画 / seedbag 浮动 / bloomhint 呼吸仍由上面规则压住
+ * （Appium idle 只关心页面常驻动画；花房内 FX 为一次性且关闭舞台即清理）。 */
+html.e2e-stable .bloom-stage.bloom-stage--motion {
+  transition-property: opacity !important;
+  transition-duration: 0.22s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__copy span {
+  transition-property: opacity !important;
+  transition-duration: 0.4s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__progress-fill {
+  transition-property: width !important;
+  transition-duration: 0.32s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__resbtn {
+  transition-property: transform, opacity !important;
+  transition-duration: 0.16s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__archive {
+  transition-property: opacity !important;
+  transition-duration: 0.22s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-archive__card {
+  transition-property: transform, opacity !important;
+  transition-duration: 0.26s, 0.22s !important;
+  transition-timing-function: cubic-bezier(0.22, 0.9, 0.35, 1.06), ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__archive--fly .bloom-archive__card {
+  transition-property: transform, opacity !important;
+  transition-duration: 0.4s, 0.4s !important;
+  transition-timing-function: cubic-bezier(0.5, 0.05, 0.4, 1), ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-book {
+  transition-property: opacity !important;
+  transition-duration: 0.2s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-fx {
+  animation-name: var(--fx-name) !important;
+  animation-duration: var(--fx-dur, 700ms) !important;
+  animation-timing-function: var(--fx-ease, ease-out) !important;
+  animation-delay: var(--fx-delay, 0ms) !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
+  animation-direction: normal !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bloom-hint,
-  .bloom-stage * {
+  .bloom-stage,
+  .bloom-stage *,
+  .bloom-stage *::before,
+  .bloom-stage *::after {
     animation: none !important;
     transition: none !important;
   }

@@ -36,13 +36,19 @@
  *     桔梗（蓝紫五裂星形，闭合期是气球状花苞）。
  *   · 弹性：点植株/浇灌用阻尼弹簧的挤压拉伸。
  *
- * 三、降级（与 reveal-card / achievements 同一原则）
- *   · isFxEnabled() 为假（E2E 默认 __e2e_fx_off=1）、prefers-reduced-motion 或
- *     测试环境 html.e2e-stable 时：不跑 rAF、不做过渡/特效 —— 静态停在当前真实 g，
- *     浇灌/入谱/抽奖/选种全部瞬时完成（功能完全不变，只是不动）。
+ * 三、降级与测试环境动效（与 reveal-card / achievements 同一原则）
+ *   · isFxEnabled() 为假（E2E 默认 __e2e_fx_off=1）或 prefers-reduced-motion 时：
+ *     不跑 rAF、不做过渡/特效 —— 静态停在当前真实 g，浇灌/入谱/抽奖/选种全部瞬时完成
+ *     （功能完全不变，只是不动）。
+ *   · 测试环境会给 <html> 挂 .e2e-stable（Appium idle 依赖顶栏常驻动画静止），
+ *     但它**不再关闭花房动效**：人工测试包同样需要流畅生长与浇灌反馈。
+ *     花房实例在允许动效时挂 `.bloom-stage--motion`，style.css 只放行花房内明确列出的
+ *     过渡/一次性特效；顶栏常驻动画与形态叠化仍保持静止（自动化 E2E 走 __e2e_fx_off=1 降级）。
  *   · 顶栏入口常驻动画仍只靠 CSS（5s 轻摆，仅苞/花挂 sway）；
- *     形态切换叠化 ~180ms 也只在动效开且非 e2e-stable / 非 reduced-motion 时启用。
+ *     形态切换叠化 ~180ms 只在动效开且非 e2e-stable / 非 reduced-motion 时启用。
  *   · 顶栏不跑 rAF / setInterval 常驻循环；updateBloomEntry 只依据真实品种与真实 g。
+ *   · 生长过渡：临界阻尼弹簧（K=49, C=14），每次浇灌都播放轻量特效（水滴/涟漪 或
+ *     化肥颗粒/星光），跨阶段时再叠一层柔光；进度条/「养分 n / 30」按真实养分即时更新。
  *
  * 四、性能（2026-12-15 排查真机反馈时发现并修掉）
  *   窗光 / 光柱的高斯模糊原本在植株 SVG 内逐帧平移，手机 WebView 每帧重跑整屏模糊。
@@ -53,6 +59,8 @@
  *   测试包会给 <html> 挂 .e2e-stable，其全局 transition-duration: 1ms 规则叠上默认
  *   transition-property: all，会把每帧设的 SVG transform / d 属性拖进 CSS transition；
  *   style.css 已加 .bloom-stage 例外关掉过渡；别删那条规则。
+ *   `.bloom-stage--motion` 的细分例外只恢复白名单里的 UI 过渡与一次性 FX 动画，
+ *   绝不对 `.bloom-stage *` 全体放开 transition。
  *
  * 六、数据层契约
  *   db.js 的 bloomGetState / bloomDailyLogin / bloomTodoReward / bloomFeed / bloomArchive /
@@ -60,6 +68,8 @@
  *     { wallet:{water,fertilizer}, state:{phase,species,nutrients,overflow,fed},
  *       book:[{species,unlockedAt,firstBloomAt,lastBloomAt,bloomCount,status}],
  *       newUnlock, lockedCount }
+ *   测试环境另有 bloomTestReset（supabase/test-only/bloom-test-reset.sql，仅测试库）：
+ *   重置为初始玫瑰 0 养分、花谱仅玫瑰、水滴/化肥各 60，返回同构快照。
  *   Realtime 订阅 bloom_wallet / bloom_state / bloom_book 三表，收到变更即刷新快照；
  *   回前台（visibilitychange）也会补拉一次 —— 双账号共享数据实时/刷新后一致。
  *
@@ -68,6 +78,7 @@
  */
 
 import { isFxEnabled } from './theme.js';
+import { isTestEnv } from './env-switch.js';
 import { db } from './db.js';
 import { supabase } from './supabase.js';
 
@@ -89,11 +100,11 @@ export const NUTRIENT_MAX = 30;
 /** 单个资源：水滴 +1 养分 / 1 滴；化肥 +3 养分 / 1 份 */
 const FEED_GAIN = Object.freeze({ water: 1, fertilizer: 3 });
 
-/** 顶栏迷你图标 4 形态阈值（按生长参数 g 划分；集中定义，方便以后调） */
+/** 顶栏迷你图标 4 形态阈值（按真实养分节点对齐：5 子叶破土 / 16 结出花苞 / 27 完全盛开） */
 export const ENTRY_STAGE_THRESHOLDS = Object.freeze({
-  sprout: 0.16, // 种子 → 苗
-  bud: 0.55,    // 苗 → 苞
-  bloom: 0.80,  // 苞 → 花（沿用现有盛放玫瑰图形）
+  sprout: 5 / NUTRIENT_MAX,
+  bud: 16 / NUTRIENT_MAX,
+  bloom: 27 / NUTRIENT_MAX,
 });
 
 /** 生长参数 g → 顶栏形态 key（'seed' | 'sprout' | 'bud' | 'bloom'） */
@@ -104,12 +115,24 @@ export function entryStageOfG(g) {
   return 'seed';
 }
 
+/**
+ * 花房阶段文案：**按画面真实变化节点划分**（单位 = 养分点，1 点 = g 1/30）
+ *  0–4   埋在土里（画面：土里只有种子）
+ *  5–7   子叶破土（画面：细茎顶出两片圆子叶）
+ *  8–15  真叶舒展、子叶渐退（画面：复叶长成，子叶淡出）
+ *  16–22 结出花苞、紧闭（画面：花苞出现并长大，花瓣尚未展开）
+ *  23–26 花瓣慢慢舒开（画面：花瓣从合拢到接近全开）
+ *  27–30 开得正好（画面：完全盛开）
+ * 文案阈值与 renderPlant 的真实动画窗口（0.13/0.15/0.29/0.50/0.76/0.99）一一对应，
+ * 且不写「看不出颜色」这类与花苞美术（花苞阶段已带本品种花色）矛盾的描述。
+ */
 const STAGES = [
-  { at: 0.0, copy: '埋在土里，还没醒' },
-  { at: 0.22, copy: '顶出土了，先伸出两片子叶探探' },
-  { at: 0.48, copy: '真叶一片片舒开，子叶慢慢退场' },
-  { at: 0.72, copy: '收得紧紧的，还看不出开成什么颜色' },
-  { at: 0.96, copy: '开得正好，就今天' },
+  { min: 0, copy: '埋在土里，还没醒' },
+  { min: 5, copy: '顶出土了，先伸出两片子叶探探' },
+  { min: 8, copy: '真叶一片片舒开，子叶慢慢退场' },
+  { min: 16, copy: '枝头结出小花苞，还紧紧地合着' },
+  { min: 23, copy: '花瓣慢慢舒开，就快开好了' },
+  { min: 27, copy: '开得正好，就今天' },
 ];
 
 /** 花谱末尾留白卡的四句轮换文案 */
@@ -1342,17 +1365,23 @@ function subscribeBloomRealtime() {
 
 let stage = null; // { el, P, raf, g, gTarget, motion, ui, ... }
 
-/** 生长参数 g → 阶段序号 */
+/** 生长参数 g → 阶段序号（按养分点比较：边界落在整数养分点上） */
 function stageIndexOf(g) {
+  const n = clamp01(g) * NUTRIENT_MAX;
   let idx = 0;
-  for (let i = 0; i < STAGES.length; i++) if (g >= STAGES[i].at - 1e-4) idx = i;
+  for (let i = 0; i < STAGES.length; i++) if (n >= STAGES[i].min - 0.05) idx = i;
   return idx;
 }
 
-/** 动效是否允许：特效开关开 + 非 e2e-stable + 非 prefers-reduced-motion */
+/**
+ * 动效是否允许：特效开关开 + 非 prefers-reduced-motion。
+ * 注意：**测试环境也会挂 html.e2e-stable**（自动化 Appium 稳定性用），不能把它等同于关动效——
+ * 测试包的人工测试同样需要流畅生长与浇灌反馈；自动化 E2E 仍通过 login() 写入
+ * `__e2e_fx_off=1` 走降级通道，稳定性不变。e2e-stable 下的 CSS 时钟压制由
+ * `.bloom-stage--motion` 细分规则只放行花房内的动效（顶栏常驻动画仍保持静止）。
+ */
 function motionAllowed() {
   if (!isFxEnabled()) return false;
-  if (document.documentElement.classList.contains('e2e-stable')) return false;
   try {
     if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
   } catch (_e) { /* 不支持 matchMedia 的环境按允许处理 */ }
@@ -1380,6 +1409,7 @@ const STAGE_MARKUP = (sp) => `
     <button class="bloom-stage__close" type="button" aria-label="关闭">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
+    <button class="bloom-stage__testreset" data-role="testReset" type="button" aria-label="测试重置：清空当前养花进度并补满测试资源" hidden>测试重置</button>
   </div>
   <div class="bloom-stage__garden">
     <div class="bloom-stage__plant" data-role="plant"></div>
@@ -1426,7 +1456,10 @@ const STAGE_MARKUP = (sp) => `
     </div>
     <div class="bloom-stage__overflow" data-role="overflow" hidden></div>
     <div class="bloom-stage__name" data-role="name">${sp.name}</div>
-    <div class="bloom-stage__hair"></div>
+    <div class="bloom-stage__progress" data-role="progress" role="progressbar" aria-label="生长养分" aria-valuemin="0" aria-valuemax="${NUTRIENT_MAX}" aria-valuenow="0">
+      <div class="bloom-stage__progress-track"><div class="bloom-stage__progress-fill" data-role="progressFill"></div></div>
+      <div class="bloom-stage__progress-label" data-role="progressLabel">养分 0 / ${NUTRIENT_MAX}</div>
+    </div>
     <div class="bloom-stage__copy"><span data-role="copyA">埋在土里，还没醒</span><span data-role="copyB" class="off"></span></div>
   </div>
   <div class="bloom-book" data-role="book" hidden>
@@ -1455,20 +1488,24 @@ function buildStage(speciesId) {
   const garden = q('.bloom-stage__garden');
   const plantHost = q('[data-role="plant"]');
   const P = assemble(plantHost, sp);
+  const motion = motionAllowed();
 
-  return {
+  const s = {
     el, garden, plantHost, P,
     species: sp.id,
-    g: 0, gTarget: 0, sp: 0, sv: 0, lastNow: 0, lastStage: -1, lastEntryStage: null,
+    g: 0, gTarget: 0, gv: 0, sp: 0, sv: 0, lastNow: 0, lastStage: -1, lastEntryStage: null,
     copyFlip: false, copyText: STAGES[0].copy, raf: 0,
-    motion: motionAllowed(),
+    nutrients: 0,
+    motion,
     busy: false,
     renderedEmpty: false,
     archiveCardOpen: false, archiveFlying: false,
     bookOpen: false, bookOpenCount: 0, bookBlankIdx: 0,
+    progressShown: -1,
     timers: new Set(),
     ui: {
       close: q('.bloom-stage__close'),
+      testReset: q('[data-role="testReset"]'),
       bookBtn: q('.bloom-stage__book'),
       bookDot: q('[data-role="bookDot"]'),
       seedbag: q('[data-role="seedbag"]'),
@@ -1488,6 +1525,9 @@ function buildStage(speciesId) {
       fertCount: q('[data-role="fertilizer"]'),
       overflow: q('[data-role="overflow"]'),
       name: q('[data-role="name"]'),
+      progress: q('[data-role="progress"]'),
+      progressFill: q('[data-role="progressFill"]'),
+      progressLabel: q('[data-role="progressLabel"]'),
       copyA: q('[data-role="copyA"]'),
       copyB: q('[data-role="copyB"]'),
       bookOverlay: q('[data-role="book"]'),
@@ -1495,6 +1535,11 @@ function buildStage(speciesId) {
       bookBack: q('.bloom-book__back'),
     },
   };
+  // 动效开关类：测试环境 html.e2e-stable 下只放行花房内动效（见 CSS 同名区块）
+  el.classList.toggle('bloom-stage--motion', motion);
+  // 测试环境专属重置入口（生产环境 isTestEnv()=false，按钮始终隐藏）
+  if (s.ui.testReset) s.ui.testReset.hidden = !isTestEnv();
+  return s;
 }
 
 function setStageCopy(s, text) {
@@ -1541,16 +1586,31 @@ function rebuildPlant(s, speciesId) {
   s.P = assemble(s.plantHost, sp);
   s.g = 0;
   s.gTarget = 0;
+  s.gv = 0;
   s.sp = 0;
   s.sv = 0;
   s.lastStage = -1;
+  s.lastEntryStage = null;
   bindSvgPointer(s);
+}
+
+/** 进度条 /「养分 n / 30」：按真实养分即时刷新（不从动画中间值取整） */
+function paintProgress(s) {
+  const hidden = s.renderedEmpty;
+  if (s.ui.progress.hidden !== hidden) s.ui.progress.hidden = hidden;
+  if (hidden) return;
+  const n = Math.max(0, Math.min(NUTRIENT_MAX, Number(s.nutrients) || 0));
+  if (s.progressShown === n) return;
+  s.progressShown = n;
+  s.ui.progressLabel.textContent = `养分 ${n} / ${NUTRIENT_MAX}`;
+  s.ui.progressFill.style.width = `${((n / NUTRIENT_MAX) * 100).toFixed(2)}%`;
+  s.ui.progress.setAttribute('aria-valuenow', String(n));
 }
 
 function paintStage() {
   if (!stage) return;
   const s = stage;
-  // 动效关闭（e2e-stable / reduced-motion / 特效关）时固定风时间：
+  // 动效关闭（reduced-motion / 特效关）时固定风时间：
   // 否则 Realtime 回声等后续重画会用新的 performance.now() 让静帧「漂移」，降级通道不再静止。
   const t = s.motion ? (((performance.now() / 1000) % LOOP + LOOP) % LOOP) : 0;
   renderPlant(s.P, s.g, t, s.sp, s.renderedEmpty);
@@ -1581,13 +1641,16 @@ function frame(now) {
   // 阻尼弹簧（点击/浇灌回弹）
   s.sv += (-190 * s.sp - 13 * s.sv) * dt;
   s.sp += s.sv * dt;
-  // 长势平滑到新 g（指数缓动；动效关闭时不会走到这里）
-  if (Math.abs(s.gTarget - s.g) > 0.0008) {
-    const k = 1 - Math.exp(-dt / 0.14);
-    s.g += (s.gTarget - s.g) * k;
-    if (Math.abs(s.gTarget - s.g) <= 0.0008) s.g = s.gTarget;
-  } else if (s.g !== s.gTarget) {
+  // 长势平滑到新 g：临界阻尼弹簧（K=49, C=14 ⇒ ω=7, ζ=1），约 0.8~1s 稳稳落位；
+  // 接近目标时精确吸附到 gTarget（保证降级/等待断言拿到精确的 data-g 字符串）。
+  const dg = s.gTarget - s.g;
+  s.gv += (49 * dg - 14 * s.gv) * dt;
+  s.g += s.gv * dt;
+  if (s.g < 0) { s.g = 0; if (s.gv < 0) s.gv = 0; }
+  if (s.g > 1) { s.g = 1; if (s.gv > 0) s.gv = 0; }
+  if (Math.abs(s.gTarget - s.g) < 0.0005 && Math.abs(s.gv) < 0.004) {
     s.g = s.gTarget;
+    s.gv = 0;
   }
   paintStage();
   s.raf = requestAnimationFrame(frame);
@@ -1605,35 +1668,82 @@ function spawnFx(s, cls, ms, vars) {
   return el;
 }
 
-function playFeedFx(s, kind) {
+/** 特效锚点（相对 .bloom-stage__garden 的 px）：土壤取土堆中心，花头取花心 */
+function feedAnchors(s) {
+  const garden = s.garden.getBoundingClientRect();
+  const rel = (el, fallback) => {
+    if (!el || !el.getBoundingClientRect) return fallback;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return fallback;
+    return { x: r.left + r.width / 2 - garden.left, y: r.top + r.height / 2 - garden.top };
+  };
+  const cx = garden.width / 2;
+  const cy = garden.height * 0.62;
+  const soil = rel(s.P.baseFront, { x: cx, y: cy });
+  const head = rel(s.P.flower, soil);
+  return {
+    soil: { x: soil.x, y: soil.y - 2 },
+    head: {
+      x: clampN(head.x, 24, Math.max(24, garden.width - 24)),
+      y: clampN(head.y - 4, 24, Math.max(24, garden.height - 24)),
+    },
+  };
+}
+
+function fxPos(x, y) {
+  return { '--fx-x': `${x.toFixed(1)}px`, '--fx-y': `${y.toFixed(1)}px` };
+}
+
+/**
+ * 浇灌/施肥特效：每次成功浇灌都有轻量反馈（花有没有跨阶段都会播）。
+ * grew=true（文案/形态跨阶段）时额外在花头叠一层柔光。
+ */
+function playFeedFx(s, kind, grew) {
+  const a = feedAnchors(s);
   if (kind === 'water') {
-    spawnFx(s, 'bloom-fx--drop', 620);
-    spawnFx(s, 'bloom-fx--ripple', 760);
+    spawnFx(s, 'bloom-fx--drop', 660, fxPos(a.soil.x, a.soil.y));
+    spawnFx(s, 'bloom-fx--ripple', 790, fxPos(a.soil.x, a.soil.y + 2));
   } else {
     for (let i = 0; i < 6; i++) {
-      spawnFx(s, 'bloom-fx--grain', 760, {
-        '--fx-dx': `${(i - 2.5) * 13}px`,
-        '--fx-dy': `${-10 - (i % 3) * 8}px`,
-        '--fx-delay': `${i * 0.035}s`,
+      const delay = i * 0.035;
+      spawnFx(s, 'bloom-fx--grain', 800 + Math.round(delay * 1000), {
+        ...fxPos(a.soil.x + (i - 2.5) * 9, a.soil.y),
+        '--fx-dx': `${((i - 2.5) * 4).toFixed(1)}px`,
+        '--fx-delay': `${delay.toFixed(3)}s`,
       });
     }
     for (let i = 0; i < 4; i++) {
-      spawnFx(s, 'bloom-fx--spark', 720, {
-        '--fx-dx': `${(i - 1.5) * 26}px`,
-        '--fx-dy': `${-26 - (i % 2) * 16}px`,
-        '--fx-delay': `${0.06 + i * 0.05}s`,
+      const delay = 0.06 + i * 0.05;
+      spawnFx(s, 'bloom-fx--spark', 820 + Math.round(delay * 1000), {
+        ...fxPos(a.soil.x + (i - 1.5) * 16, a.soil.y - 6),
+        '--fx-dx': `${((i - 1.5) * 10).toFixed(1)}px`,
+        '--fx-dy': `${-22 - (i % 2) * 14}px`,
+        '--fx-delay': `${delay.toFixed(3)}s`,
       });
     }
+  }
+  if (grew) {
+    spawnFx(s, 'bloom-fx--glow', 940, {
+      ...fxPos(a.head.x, a.head.y),
+      '--fx-size': '170px',
+      '--fx-delay': '0.08s',
+    });
   }
 }
 
 function playBloomRitualFx(s) {
-  spawnFx(s, 'bloom-fx--glow', 800);
+  const a = feedAnchors(s);
+  spawnFx(s, 'bloom-fx--glow', 940, {
+    ...fxPos(a.head.x, a.head.y),
+    '--fx-size': '200px',
+    '--fx-delay': '0.08s',
+  });
 }
 
 function playSeedDropFx(s) {
-  spawnFx(s, 'bloom-fx--seedfall', 620);
-  spawnFx(s, 'bloom-fx--ripple', 760);
+  const a = feedAnchors(s);
+  spawnFx(s, 'bloom-fx--seedfall', 660, fxPos(a.soil.x, a.soil.y));
+  spawnFx(s, 'bloom-fx--ripple', 790, fxPos(a.soil.x, a.soil.y + 2));
 }
 
 /* ----- 舞台与快照同步 ----- */
@@ -1655,11 +1765,17 @@ function syncStage() {
 
   if (empty) {
     s.gTarget = 0;
+    s.gv = 0;
     if (!s.motion) s.g = 0;
   } else {
     s.gTarget = targetG;
-    if (!s.motion) s.g = targetG;
+    if (!s.motion) {
+      s.g = targetG;
+      s.gv = 0;
+    }
   }
+  s.nutrients = empty ? 0 : nutrients;
+  paintProgress(s);
 
   // 资源按钮：数量常驻；0 / 盛放 / 无植株时置灰（保留可点击以给出轻提示）
   const water = Number(wallet.water) || 0;
@@ -1940,8 +2056,13 @@ async function onFeedClick(kind) {
   }
   s.busy = true;
   try {
+    const beforeIdx = stageIndexOf((Number(st.nutrients) || 0) / NUTRIENT_MAX);
     const data = await db.bloomFeed(kind);
     if (!data) return;
+    const afterIdx = data.state
+      ? stageIndexOf((Number(data.state.nutrients) || 0) / NUTRIENT_MAX)
+      : beforeIdx;
+    const grew = afterIdx > beforeIdx;
     applySnapshot(data);
     if (stage !== s) return;
     if (!data.ok) {
@@ -1951,11 +2072,34 @@ async function onFeedClick(kind) {
       return;
     }
     if (s.motion) {
-      playFeedFx(s, kind);
+      // 有没有跨阶段都播浇灌/施肥轻特效；跨阶段额外叠花头柔光
+      playFeedFx(s, kind, grew);
       s.sv += kind === 'water' ? -5.5 : 4.2; // 水滴：植株轻弹；化肥：植株舒展
+      if (grew) s.sv -= 3.2;
     }
   } catch (e) {
     console.warn('[bloom] 浇灌失败（已忽略）:', e && e.message);
+  } finally {
+    if (stage === s) s.busy = false;
+  }
+}
+
+/* ----- 测试环境重置（仅测试库；生产环境按钮隐藏，RPC 也不存在） ----- */
+
+async function onTestReset() {
+  const s = stage;
+  if (!s || s.busy || s.archiveFlying) return;
+  s.busy = true;
+  try {
+    const data = await db.bloomTestReset();
+    if (!data) return;
+    applySnapshot(data);
+    if (stage === s) {
+      showBloomHint('已重置：养分清零，水滴/化肥各 60');
+      if (s.motion) s.sv -= 3.4;
+    }
+  } catch (e) {
+    console.warn('[bloom] 测试重置失败（已忽略）:', e && e.message);
   } finally {
     if (stage === s) s.busy = false;
   }
@@ -1990,9 +2134,11 @@ export function openBloomStage(speciesId = 'rose') {
   const view = snap ? entryViewOf(snap) : { species: fallback, g: 0 };
   s.g = view.g;
   s.gTarget = view.g;
+  s.gv = 0;
   document.body.style.overflow = 'hidden';
 
   s.ui.close.addEventListener('click', closeBloomStage);
+  if (s.ui.testReset) s.ui.testReset.addEventListener('click', onTestReset);
   s.ui.bookBtn.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook(); });
   s.ui.bookBack.addEventListener('click', () => { if (stage) closeBook(); });
   s.ui.chooserBtn.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook(); });
