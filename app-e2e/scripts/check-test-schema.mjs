@@ -179,9 +179,18 @@ const missingFunctions = [];
 }
 
 // ---------- 3c. 你们的花：目录种子数据 ----------
-// bloom_species 是种子袋抽奖池的数据源（RPC 按目录动态计算未解锁品种，不写死 5 种）。
+// bloom_species 是种子袋抽奖池的数据源（RPC 按目录动态计算未解锁品种，不写死数量）。
 // 目录缺行不会让查询报错，但会让种子袋抽不到 / 花谱少一种 ⇒ E2E 才暴露；这里提前判红。
-const EXPECTED_BLOOM_SPECIES = ['rose', 'tulip', 'lily', 'sunflower', 'bellflower'];
+const EXPECTED_BLOOM_SPECIES = [
+  // 现有 5 种（sort_order 1..5）
+  'rose', 'tulip', 'lily', 'sunflower', 'bellflower',
+  // 扩充 25 种（sort_order 6..30，supabase/migration-bloom-species-expand.sql）
+  'cherry_blossom', 'peony', 'hydrangea', 'carnation', 'daisy',
+  'lavender', 'lily_of_the_valley', 'hyacinth', 'iris', 'calla_lily',
+  'camellia', 'gardenia', 'jasmine', 'peach_blossom', 'plum_blossom',
+  'osmanthus', 'kapok', 'poppy', 'cosmos', 'dahlia',
+  'pansy', 'forget_me_not', 'baby_breath', 'hibiscus', 'violet',
+];
 const missingBloomSpecies = [];
 {
   const { data, error } = await client.from('bloom_species').select('species_key');
@@ -275,7 +284,7 @@ if (missingTables.length > 0 || missingColumns.length > 0 || missingFunctions.le
     console.error(`  缺函数：${fn}()   （请执行 supabase/${file}）`);
   }
   for (const key of missingBloomSpecies) {
-    console.error(`  缺花种目录行：bloom_species.${key}   （请执行 supabase/migration-bloom-gameplay.sql）`);
+    console.error(`  缺花种目录行：bloom_species.${key}   （请执行 supabase/migration-bloom-gameplay.sql 与 supabase/migration-bloom-species-expand.sql）`);
   }
 
   const fixSql = [

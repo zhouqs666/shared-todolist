@@ -660,14 +660,14 @@ export const db = {
     return data;
   },
 
-  /** 待办入账：kind='create'（+1 化肥）| 'complete'（+2 化肥）→ 快照 + ok/reason/reward */
+  /** 待办入账：kind='create'（+1 花肥）| 'complete'（+2 花肥）→ 快照 + ok/reason/reward */
   async bloomTodoReward(todoId, kind) {
     const { data, error } = await supabase.rpc('bloom_todo_reward', { p_todo_id: todoId, p_kind: kind });
     if (error) throw wrapError(error);
     return data;
   },
 
-  /** 手动浇灌：kind='water'（-1 水滴 / +1 养分）| 'fertilizer'（-1 化肥 / +3 养分） */
+  /** 手动浇灌：kind='water'（-1 水滴 / +1 养分）| 'fertilizer'（-1 花肥 / +3 养分） */
   async bloomFeed(kind) {
     const { data, error } = await supabase.rpc('bloom_feed', { p_kind: kind });
     if (error) throw wrapError(error);
@@ -703,7 +703,7 @@ export const db = {
   },
 
   /**
-   * 测试环境专用：重置养花进度并补满测试资源（初始玫瑰 0 养分、花谱仅玫瑰、水滴/化肥各 60）。
+   * 测试环境专用：重置养花进度并补满测试资源（初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60）。
    * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；生产不会有此函数，按钮也隐藏。
    */
   async bloomTestReset() {

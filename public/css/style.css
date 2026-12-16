@@ -6321,15 +6321,6 @@ html.e2e-stable .bloom-entry * {
 }
 .bloom-stage__copy span.off { opacity: 0; }
 
-/* 种子袋阶段：未解锁余量（信息区，不挡花/土堆） */
-.bloom-stage__bagmeta {
-  margin-top: -4px;
-  font-family: var(--font-cn);
-  font-size: 11.5px;
-  line-height: 1.5;
-  letter-spacing: 0.08em;
-  color: #a08b6e;
-}
 /* 满 30 盛放：底部信息区固定主按钮「收进花谱」（在进度条/阶段文案下方、安全区内） */
 .bloom-stage__archivebtn {
   display: block;
@@ -6438,7 +6429,7 @@ html.e2e-stable .bloom-entry * {
   box-shadow: 0 0 0 2px rgba(201, 149, 63, 0.18);
 }
 
-/* --- 资源栏：水滴 ×N / 化肥 ×N（数量常驻；0 或盛放时置灰但仍可点出提示）--- */
+/* --- 资源栏：水滴 ×N / 花肥 ×N（数量常驻；0 或盛放时置灰但仍可点出提示）--- */
 .bloom-stage__res {
   display: flex;
   align-items: center;

@@ -1,15 +1,28 @@
 /**
  * 你们的花 —— 真实养花玩法 + 花谱（2026-12-16，测试通道 3.10.16 版）
  *
+ * 2026-12-16 花种扩容至 30 种（migration-bloom-species-expand.sql，仅新增 bloom_species 25 行）：
+ *   · 原有 5 种（玫瑰/郁金香/百合/向日葵/桔梗）内建保留、行为与 DOM 钩子零回归；新增 25 种拆到
+ *     bloom-species-{blossom,garden,wild,cluster,elegant}.js 五个模块（共用 bloom-species-kit.js），
+ *     bloom.js 按 SQL sort_order（1..30）合并进 SPECIES 与 SHOWCASE_CAM；
+ *   · 新花模块只 import kit，纯色填充（不引用渐变 id / 不自定义 DOM id）、实体不写 opacity、
+ *     无定时器与随机数（动画只由 rAF 驱动，固定风时间下可复现）；
+ *   · 扩容后的界面口径：去掉种子袋信息区的未解锁余数行（旧节点与样式一并删除），花谱只列已解锁卡 +
+ *     末尾一张留白；浇灌提示按当前养分/阶段给下一步（feedHintFor）；「花肥」命名统一；
+ *   · 种子袋演出期间花园高度锁保持到揭晓收起（dismissSeedReveal 才 unlockGardenHeight + 重算 ambScale），
+ *     避免揭晓前后信息区高度差让土堆屏幕坐标漂移（去掉余量行后约 13px）；
+ *   · 赏花镜头：30 种均校到花头底边与花名间距 ≥10px（新 25 种 showcaseCam 在各自模块）；
+ *   · createBloomProbe(speciesId) 导出测试探针（把指定品种挂进当前页面采样，仅测试/视觉自检用）。
+ *
  * 3.10.16 后续体验打磨（不另起版本号，随本通道合入）：
- *   · 五种花写实分层开瓣：花瓣周向角固定 + 原位外翻（无风车旋转），外层先内层后错峰，
+ *   · 30 种花写实分层开瓣（新增 25 种共用同一骨架，绘制工具箱见 bloom-species-kit.js）：花瓣周向角固定 + 原位外翻（无风车旋转），外层先内层后错峰，
  *     花苞壳/花萼/气球苞先实色包住再实体 display 交接，花心/花蕊最后露出；
  *   · 一步入谱 + 成功后花笺：满 30 底部主按钮「收进花谱」（点花同动作、无确认弹窗），
  *     动效通道收束轻颤 → 花卡飞向左上花谱 → 书本反馈 → 花笺（印章仅 ok=true 后动态生成）；
  *   · 种子袋贴土静置 + 摇袋 → 开袋暖光 → 种子沿抛物线落土（真实土堆坐标）→ 回弹/涟漪/土屑 →
  *     新种子落点出现 + 揭晓「种子袋开出「X」」；降级/静帧/reduced-motion 瞬时到位；
- *   · 花谱卡与赏花弹层日期统一为「盛开于 YYYY.MM.DD」；入谱/抽种演出期间锁花园区高度，
- *     避免 info 区显隐经 flex 改 garden 高度导致土堆屏幕坐标漂移。
+ *   · 花谱卡与赏花弹层日期统一为「盛开于 YYYY.MM.DD」；入谱/抽种演出至揭晓收起期间锁花园区高度
+ *     （dismissSeedReveal 解锁并重算环境缩放），避免 info 区显隐经 flex 改 garden 高度导致土堆屏幕坐标漂移。
  *   三处交互细节见下方「一、玩法」「二、画法」「三、降级与测试环境动效」。
  *
  * 3.10.16 视觉收尾（六项）：
@@ -30,13 +43,13 @@
  *   3.10.15 既有：生长 0–30 关键帧连续映射、自适应弹簧与施肥新特效、花谱剪影卡与赏花重播。
  *
  * 一、玩法（由真实待办数据驱动，双人共享一个花房钱包 + 同一株花）
- *   · 每株花需 30 点养分：水滴 1 滴 = +1，化肥 1 份 = +3；g = min(1, 养分 / 30)
- *   · 每日登录（每账号每天 +1 水滴）、新建待办（每个首次 +1 化肥，每天前 3 个）、
- *     完成待办（每个首次 +2 化肥，取消后再完成不重复；每天前 3 个）—— 全部由
+ *   · 每株花需 30 点养分：水滴 1 滴 = +1，花肥 1 份 = +3；g = min(1, 养分 / 30)
+ *   · 每日登录（每账号每天 +1 水滴）、新建待办（每个首次 +1 花肥，每天前 3 个）、
+ *     完成待办（每个首次 +2 花肥，取消后再完成不重复；每天前 3 个）—— 全部由
  *     服务端原子 RPC 入账（supabase/migration-bloom-gameplay.sql），前端只展示轻提示。
- *   · 手动浇灌：花名上方两枚资源按钮（水滴 ×N / 化肥 ×N），数量常驻；
+ *   · 手动浇灌：花名上方两枚资源按钮（水滴 ×N / 花肥 ×N），数量常驻；
  *     0 时置灰并轻提示，养分满 30（盛放）后按钮置灰防误消耗。
- *   · 差 1~2 点满 30 时仍可喂化肥：立刻盛放，超出 1~2 点记为「下一株余粮」，
+ *   · 差 1~2 点满 30 时仍可喂花肥：立刻盛放，超出 1~2 点记为「下一株余粮」，
  *     下一株落土时继承为初始养分（继承不改变「待盛开」状态 —— 是否开始养看 fed）。
  *   · 一步入谱：养分满 30 时底部信息区出现固定主按钮「收进花谱」，点花与点按钮同一动作；
  *     不弹确认，点击即调 bloom_archive()（busy 守卫只调一次）。
@@ -46,13 +59,13 @@
  *     降级/reduced-motion/fx-off 不播飞行与花笺动效，直接完成并进入 seedbag/choosing。
  *     不点就一直盛放：不催促、不自动重置、不枯萎。
  *   · 种子袋：入谱后若仍有未解锁品种 → 袋子静置在真实土堆顶面（底部贴土面，不居中悬浮）；
- *     信息区提示「点开种子袋，看看下一朵是什么花」并可显示「还有 N 种未解锁」。
+ *     信息区提示「点开种子袋，看看下一朵是什么花」。
  *     点开随机抽 1 个未解锁品种（不花钱、不重复、不落空）：动效通道播「摇袋 → 开袋暖光 →
  *     种子沿小抛物线落到 SVG 土面顶点的屏幕坐标（getScreenCTM 映射）→ 落地回弹/涟漪/土屑 →
  *     新种子在落点出现」并揭晓「种子袋开出「X」」+ 花语；演出期间 hold 舞台，不提前让新植株上台；
  *     降级通道瞬时落土 + 结果文案可断言。全部解锁后不再出现种子袋 → 引导去花谱自选下一株。
  *   · 花谱：左上书本按钮（有新解锁时亮金点）；只列已解锁卡片 + 末尾一张留白卡
- *     （四句文案轮换）；不固定格数、不显示 x/5、不露未解锁信息：
+ *     （四句文案轮换）；不固定格数、不显示数量进度、不露未解锁信息：
  *     已盛开卡片 = 彩色盛开 mini SVG + 花名 / 花语 /「已盛开」+「盛开于 YYYY.MM.DD」，
  *     点击打开赏花弹层（大号盛开图 / 花名 / 花语 / 盛开于日期 /「再看一次盛开」重播）；
  *     未盛开卡片 = 当前生长形态的淡色剪影（不提前泄露颜色形态）+ 花名 / 花语 /
@@ -69,9 +82,13 @@
  *       叶尖/小叶/瓣尖才叠加小幅 0.8/1.4Hz 细颤 —— 高频不进茎干，整株不再抖
  *     - 叶节固定在株高 n.frac 处；叶柄从茎边缘抽出并带弯曲；花头角度比茎切线晚 0.10s
  *       且只跟 0.82（保持朝上不甩头）；花瓣逐瓣延迟
- *   · 五朵花：玫瑰（原画法/配色保留，接入连续曲线与 27–30 再舒展）、郁金香（珊瑚橙红杯状）、
+ *   · 五种内建花：玫瑰（原画法/配色保留，接入连续曲线与 27–30 再舒展）、郁金香（珊瑚橙红杯状）、
  *     百合（奶白 + 香槟金六出星形）、向日葵（暖黄舌状花瓣 + 深棕花盘）、
  *     桔梗（蓝紫五裂星形，闭合期是气球状花苞）。
+ *   · 新增 25 种（按 SQL sort_order 6..30，模块见文件顶部注释）：
+ *     樱花/桃花/梅花/山茶/栀子（blossom）· 牡丹/绣球/康乃馨/雏菊/木槿（garden）·
+ *     虞美人/波斯菊/大丽花/三色堇/紫罗兰（wild）· 薰衣草/铃兰/风信子/茉莉/桂花（cluster）·
+ *     鸢尾/马蹄莲/木棉/勿忘我/满天星（elegant）。
  *   · 写实分层开瓣：花瓣周向角固定（不再用 rotate(a×open) 风车旋转），开放只驱动
  *     外翻角（内扣→直立→外展）、径向距离（近→远）、瓣长/瓣宽（收→展）；外层先、内层后连续错峰；
  *     花苞壳/花萼/气球苞先实色包住花瓣，待花瓣接住轮廓后实体 display 切换；花心/花蕊最后露出。
@@ -115,7 +132,7 @@
  *       book:[{species,unlockedAt,firstBloomAt,lastBloomAt,bloomCount,status}],
  *       newUnlock, lockedCount }
  *   测试环境另有 bloomTestReset（supabase/test-only/bloom-test-reset.sql，仅测试库）：
- *   重置为初始玫瑰 0 养分、花谱仅玫瑰、水滴/化肥各 60，返回同构快照。
+ *   重置为初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60，返回同构快照。
  *   Realtime 订阅 bloom_wallet / bloom_state / bloom_book 三表，收到变更即刷新快照；
  *   回前台（visibilitychange）也会补拉一次 —— 双账号共享数据实时/刷新后一致。
  *
@@ -127,6 +144,26 @@ import { isFxEnabled } from './theme.js';
 import { isTestEnv } from './env-switch.js';
 import { db } from './db.js';
 import { supabase } from './supabase.js';
+import {
+  foliage as blossomFoliage, leafShapes as blossomLeafShapes, flowers as blossomFlowers,
+  species as blossomSpecies, showcaseCam as blossomCam,
+} from './bloom-species-blossom.js';
+import {
+  foliage as gardenFoliage, leafShapes as gardenLeafShapes, flowers as gardenFlowers,
+  species as gardenSpecies, showcaseCam as gardenCam,
+} from './bloom-species-garden.js';
+import {
+  foliage as wildFoliage, leafShapes as wildLeafShapes, flowers as wildFlowers,
+  species as wildSpecies, showcaseCam as wildCam,
+} from './bloom-species-wild.js';
+import {
+  foliage as clusterFoliage, leafShapes as clusterLeafShapes, flowers as clusterFlowers,
+  species as clusterSpecies, showcaseCam as clusterCam,
+} from './bloom-species-cluster.js';
+import {
+  foliage as elegantFoliage, leafShapes as elegantLeafShapes, flowers as elegantFlowers,
+  species as elegantSpecies, showcaseCam as elegantCam,
+} from './bloom-species-elegant.js';
 
 /* ───────────────────────── 常量 ───────────────────────── */
 
@@ -143,7 +180,7 @@ const BX = 195;
 
 /** 每株花所需养分（满 30 盛放） */
 export const NUTRIENT_MAX = 30;
-/** 单个资源：水滴 +1 养分 / 1 滴；化肥 +3 养分 / 1 份 */
+/** 单个资源：水滴 +1 养分 / 1 滴；花肥 +3 养分 / 1 份 */
 const FEED_GAIN = Object.freeze({ water: 1, fertilizer: 3 });
 
 /** 顶栏迷你图标 4 形态阈值（按真实养分节点对齐：5 子叶破土 / 16 结出花苞 / 27 完全盛开） */
@@ -1243,6 +1280,37 @@ const FLOWER_BUILDERS = {
   },
 };
 
+/* ───────────────────────── 扩种：新增 25 种花合并（顺序 = SQL sort_order） ─────────────────────────
+ * 25 种新花拆在 5 个 bloom-species-*.js 模块（每个模块导出一套 foliage/leafShapes/flowers/
+ * species/showcaseCam），此处按 bloom_species.sort_order 合并进 5 张既有注册表。
+ * 新花只追加、不覆盖既有 5 种（既有 5 种零回归）。
+ */
+const NEW_SPECIES_MODS = [
+  { foliage: blossomFoliage, leafShapes: blossomLeafShapes, flowers: blossomFlowers, species: blossomSpecies, cam: blossomCam },
+  { foliage: gardenFoliage, leafShapes: gardenLeafShapes, flowers: gardenFlowers, species: gardenSpecies, cam: gardenCam },
+  { foliage: wildFoliage, leafShapes: wildLeafShapes, flowers: wildFlowers, species: wildSpecies, cam: wildCam },
+  { foliage: clusterFoliage, leafShapes: clusterLeafShapes, flowers: clusterFlowers, species: clusterSpecies, cam: clusterCam },
+  { foliage: elegantFoliage, leafShapes: elegantLeafShapes, flowers: elegantFlowers, species: elegantSpecies, cam: elegantCam },
+];
+const NEW_SPECIES_IDS = Object.freeze([
+  'cherry_blossom', 'peony', 'hydrangea', 'carnation', 'daisy',
+  'lavender', 'lily_of_the_valley', 'hyacinth', 'iris', 'calla_lily',
+  'camellia', 'gardenia', 'jasmine', 'peach_blossom', 'plum_blossom',
+  'osmanthus', 'kapok', 'poppy', 'cosmos', 'dahlia',
+  'pansy', 'forget_me_not', 'baby_breath', 'hibiscus', 'violet',
+]);
+const NEW_SPECIES_META = {};
+const NEW_SPECIES_CAMS = {};
+NEW_SPECIES_IDS.forEach((id) => {
+  const mod = NEW_SPECIES_MODS.find((m) => m.species && m.species[id]);
+  if (!mod) return;
+  if (mod.foliage && mod.foliage[id]) FOLIAGE[id] = mod.foliage[id];
+  if (mod.leafShapes && mod.leafShapes[id]) LEAF_SHAPES[id] = mod.leafShapes[id];
+  if (mod.flowers && mod.flowers[id]) FLOWER_BUILDERS[id] = mod.flowers[id];
+  if (mod.species && mod.species[id]) NEW_SPECIES_META[id] = mod.species[id];
+  if (mod.cam && mod.cam[id]) NEW_SPECIES_CAMS[id] = mod.cam[id];
+});
+
 /* ───────────────────────── 植株装配 ───────────────────────── */
 
 /** 把 SVG 骨架挂到 host，并装配茎/叶/花。返回渲染所需的全部节点句柄。 */
@@ -1778,6 +1846,143 @@ function renderPlant(P, g, t, sp, empty, lift = 0, crumbAge = -1, gather = 0, qu
   P.ground.setAttribute('cx', (150 + (ax - 150) * 0.12).toFixed(2));
 }
 
+/**
+ * 离屏渲染探针（仅自动化校验用）：在屏幕外 390×560 的 host 里真实装配指定花种，
+ * 按养分档位 n 与风时间 t 调用同一套 renderPlant，采集可序列化的画面指标。
+ * · 不改动真实舞台/真实状态/不发起任何网络请求；
+ * · 用完必须 dispose()（移除 host），否则页面会残留重复 #bl-* id；
+ * · 采样时保证花房关闭（或至少调用方自行隔离）。
+ */
+export function createBloomProbe(speciesId = 'rose') {
+  const sp = SPECIES[speciesId];
+  if (!sp) throw new Error('unknown species: ' + speciesId);
+  const host = document.createElement('div');
+  // 挂 .bloom-stage 类：让测试环境 e2e-stable 的花房过渡例外同样覆盖探针 host
+  // （否则全局 transition-property:all 会把每帧 SVG transform 拖进 1ms transition，采样读到滞后帧）
+  host.className = 'bloom-stage';
+  host.setAttribute('data-bloom-probe', speciesId);
+  host.style.cssText = 'position:fixed;inset:auto;left:-9999px;top:0;width:390px;height:560px;display:block;opacity:0;pointer-events:none;z-index:auto;';
+  document.body.appendChild(host);
+  const P = assemble(host, sp);
+  const svg = P.svg;
+  const nums = (s) => (String(s || '').match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+  const sample = (n = 30, t = 0) => {
+    const g = Math.max(0, Math.min(1, (Number(n) || 0) / NUTRIENT_MAX));
+    renderPlant(P, g, t, 0, false);
+    const flower = P.flower;
+    const petals = [...flower.querySelectorAll('[data-part="petal"]')].map((el) => {
+      const flGroup = el.closest('[data-floret]');
+      return {
+        layer: el.getAttribute('data-layer') || '',
+        angle: el.getAttribute('data-angle') || '',
+        transform: el.getAttribute('transform') || '',
+        open: el.getAttribute('data-open') || '',
+        nums: nums(el.getAttribute('transform') || ''),
+        floret: flGroup ? flGroup.getAttribute('data-floret') : '',
+      };
+    });
+    const shell = flower.querySelector('[data-part="shell"]');
+    const core = flower.querySelector('[data-part="core"]');
+    const calyx = [...flower.querySelectorAll('[data-part="calyx-piece"]')].map((el) => ({
+      angle: el.getAttribute('data-angle') || '', transform: el.getAttribute('transform') || '',
+    }));
+    const solidOpacityBad = [];
+    for (const el of svg.querySelectorAll('#bl-plantWrap [opacity], #bl-plantWrap [style*="opacity"]')) {
+      if (el.id === 'bl-ground' || el.id === 'bl-halo') continue;
+      if (el.closest && el.closest('#bl-halo')) continue;
+      const a = el.getAttribute('opacity');
+      const so = el.style ? el.style.opacity : '';
+      const v1 = a !== null ? parseFloat(a) : null;
+      const v2 = so !== '' ? parseFloat(so) : null;
+      const bad = (v1 !== null && Number.isFinite(v1) && v1 < 0.999) ? v1
+        : ((v2 !== null && Number.isFinite(v2) && v2 < 0.999) ? v2 : null);
+      if (bad !== null) solidOpacityBad.push((el.id || el.getAttribute('class') || el.tagName) + ':' + bad);
+    }
+    const leaves = [...svg.querySelectorAll('#bl-leaves .bl-leaf, #bl-leaves .bl-leaflet')];
+    const layerCls = ['bl-leaf__outline', 'bl-leaf__base', 'bl-leaf__lo', 'bl-leaf__light', 'bl-leaf__midrib'];
+    const layerBad = [];
+    for (const l of leaves) {
+      const kids = [...l.children];
+      for (const cls of layerCls) {
+        const els = kids.filter((c) => (c.getAttribute('class') || '') === cls);
+        if (els.length !== 1) layerBad.push(cls + '=' + els.length);
+        else if ((els[0].getAttribute('data-layer') || '') !== cls.replace('bl-leaf__', '')) layerBad.push(cls + ':layer');
+      }
+      if (kids.some((c) => (c.getAttribute('class') || '').indexOf('bl-leaf__') === 0 && !layerCls.includes(c.getAttribute('class')))) layerBad.push('extra');
+    }
+    const sr = svg.getBoundingClientRect();
+    const pr = P.plant.getBoundingClientRect();
+    const plantEmpty = pr.width < 1 && pr.height < 1;
+    const overflow = plantEmpty ? null : {
+      l: Math.round(sr.left - pr.left),
+      r: Math.round(pr.right - sr.right),
+      t: Math.round(sr.top - pr.top),
+      b: Math.round(pr.bottom - sr.bottom),
+    };
+    const fRect = flower.getBoundingClientRect();
+    const flowerBox = (flower.getAttribute('display') === 'none' || fRect.width < 1)
+      ? null
+      : {
+          l: Math.round(fRect.left - sr.left), r: Math.round(sr.right - fRect.right),
+          t: Math.round(fRect.top - sr.top), b: Math.round(sr.bottom - fRect.bottom),
+          w: Math.round(fRect.width), h: Math.round(fRect.height),
+        };
+    let flowerSig = '';
+    {
+      const fp = [flower.getAttribute('display') || '', flower.getAttribute('transform') || ''];
+      for (const el of flower.querySelectorAll('*')) {
+        fp.push(el.getAttribute('transform') || '', el.getAttribute('display') || '', el.getAttribute('data-open') || '');
+      }
+      flowerSig = fp.join('|');
+    }
+    let plantSig = '';
+    {
+      const pp = [];
+      for (const el of svg.querySelectorAll('#bl-plant *')) {
+        pp.push(el.getAttribute('transform') || '', el.getAttribute('d') || '', el.getAttribute('display') || '',
+          el.getAttribute('data-open') || '', el.getAttribute('fill') || '', el.getAttribute('cx') || '', el.getAttribute('cy') || '');
+      }
+      plantSig = pp.join('|');
+    }
+    return {
+      n, t, g,
+      flowerDisplay: flower.getAttribute('display') || '',
+      flowerTransform: flower.getAttribute('transform') || '',
+      petals,
+      shellDisplay: shell ? (shell.getAttribute('display') || '') : null,
+      shellTransform: shell ? (shell.getAttribute('transform') || '') : '',
+      shellNums: nums(shell && shell.getAttribute('transform')),
+      coreDisplay: core ? (core.getAttribute('display') || '') : null,
+      coreTransform: core ? (core.getAttribute('transform') || '') : '',
+      coreNums: nums(core && core.getAttribute('transform')),
+      calyx,
+      solidOpacityBad,
+      overflow, flowerBox,
+      leafLayerBad: layerBad,
+      leafCount: leaves.length,
+      leafDs: leaves.map((l) => { const p = l.querySelector('path'); return p ? (p.getAttribute('d') || '') : ''; }),
+      leafPathCounts: [...new Set(leaves.map((l) => l.querySelectorAll('path').length))],
+      leafClass: leaves.length ? (leaves[0].getAttribute('class') || '') : '',
+      hasCotyl: !!svg.querySelector('#bl-cotyl'),
+      cotylDisplay: P.cotyl ? (P.cotyl.getAttribute('display') || '') : '',
+      hasTip: !!svg.querySelector('#bl-tip'),
+      tipDisplay: P.tip ? (P.tip.getAttribute('display') || '') : '',
+      hasSpear: !!svg.querySelector('#bl-spear'),
+      spearDisplay: P.spear ? (P.spear.getAttribute('display') || '') : '',
+      petalCount: flower.querySelectorAll('[data-part="petal"]').length,
+      floretCount: flower.querySelectorAll('[data-floret]').length,
+      calyxCount: flower.querySelectorAll('[data-part="calyx-piece"]').length,
+      idCount: flower.querySelectorAll('[id]').length,
+      flowerSig,
+      plantSig,
+    };
+  };
+  const dispose = () => {
+    if (host.parentNode) host.parentNode.removeChild(host);
+  };
+  return { species: speciesId, sample, dispose, host };
+}
+
 /* ───────────────────────── 花种注册表 ─────────────────────────
  * 名称 / 花语 / 入口 aria 文案 / 4 形态（每个形态一张独立 46×46 迷你 SVG）都在这里。
  * 以后加花种：追加一项（+ SQL bloom_species 插入一行即可进抽奖池）；顶栏与花房头部都从注册表取。
@@ -2041,6 +2246,19 @@ export const SPECIES = {
     stages: stageSet(ENTRY_BUD_BELLFLOWER, ENTRY_BLOOM_BELLFLOWER),
   },
 };
+// 扩种 25 种：按 SQL sort_order 追加（每个新花种携带自己的 bud/bloom 迷你图标内层）
+NEW_SPECIES_IDS.forEach((id) => {
+  const meta = NEW_SPECIES_META[id];
+  if (!meta) return;
+  SPECIES[id] = {
+    id,
+    name: meta.name,
+    language: meta.language,
+    entryLabel: '你们的花',
+    accent: meta.accent,
+    stages: stageSet(meta.budInner, meta.bloomInner),
+  };
+});
 
 /* ───────────────────────── 状态快照与轻提示 ───────────────────────── */
 
@@ -2073,6 +2291,15 @@ function applySnapshot(data) {
 /** 轻提示：独立于全局 #toast（不弹窗、不与撤销/开奖提示抢通道） */
 let hintEl = null;
 let hintTimer = 0;
+/**
+ * 资源缺口的统一轻提示（前端零余额早退与服务端 no_resource 竞态拒绝共用同一份文案）。
+ * 内部字段/RPC 参数仍是 fertilizer，用户可见文案统一叫「花肥」。
+ */
+function feedHintFor(kind) {
+  return kind === 'water'
+    ? '今天的水滴用光啦，明天登录还会有一滴～'
+    : '新建或完成待办，都能攒下更多花肥哦';
+}
 function showBloomHint(text) {
   if (!text) return;
   if (!hintEl) {
@@ -2120,7 +2347,7 @@ export function bloomOnTodoCreated(todoId) {
     .then((data) => {
       if (!data) return;
       applySnapshot(data);
-      if (data.ok) showBloomHint('新建待办 · 化肥 +1');
+      if (data.ok) showBloomHint('新建待办 · 花肥 +1');
     })
     .catch((e) => console.warn('[bloom] 新建入账失败（已忽略）:', e && e.message));
 }
@@ -2131,7 +2358,7 @@ export function bloomOnTodoCompleted(todoId) {
     .then((data) => {
       if (!data) return;
       applySnapshot(data);
-      if (data.ok) showBloomHint('完成待办 · 化肥 +2');
+      if (data.ok) showBloomHint('完成待办 · 花肥 +2');
     })
     .catch((e) => console.warn('[bloom] 完成入账失败（已忽略）:', e && e.message));
 }
@@ -2255,7 +2482,7 @@ const STAGE_MARKUP = (sp) => `
       </button>
       <button class="bloom-stage__resbtn" data-res="fertilizer" type="button">
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true"><path d="M12 3L13.7 9.3L20 11L13.7 12.7L12 19L10.3 12.7L4 11L10.3 9.3L12 3Z" fill="#f0c869" stroke="#b08a3a" stroke-width="1.4" stroke-linejoin="round"/><circle cx="18.5" cy="17.5" r="1.5" fill="#f0c869"/><circle cx="6" cy="18" r="1.1" fill="#e8bd58"/></svg>
-        <span class="bloom-stage__reslabel">化肥 ×<span data-role="fertilizer">0</span></span>
+        <span class="bloom-stage__reslabel">花肥 ×<span data-role="fertilizer">0</span></span>
       </button>
     </div>
     <div class="bloom-stage__overflow" data-role="overflow" hidden></div>
@@ -2265,7 +2492,6 @@ const STAGE_MARKUP = (sp) => `
       <div class="bloom-stage__progress-label" data-role="progressLabel">养分 0 / ${NUTRIENT_MAX}</div>
     </div>
     <div class="bloom-stage__copy"><span data-role="copyA">埋在土里，还没醒</span><span data-role="copyB" class="off"></span></div>
-    <div class="bloom-stage__bagmeta" data-role="bagMeta" hidden></div>
     <button class="bloom-stage__archivebtn" data-role="archiveAction" type="button" hidden>收进花谱</button>
   </div>
   <div class="bloom-book" data-role="book" hidden>
@@ -2355,7 +2581,6 @@ function buildStage(speciesId) {
       seedbagBtn: q('.bloom-stage__seedbag-btn'),
       seedbagSvg: q('.bloom-stage__seedbag-svg'),
       seedbagMouth: q('.bloom-seedbag__mouth'),
-      bagMeta: q('[data-role="bagMeta"]'),
       archiveAction: q('[data-role="archiveAction"]'),
       note: q('[data-role="archiveNote"]'),
       noteTitle: q('[data-role="noteTitle"]'),
@@ -2561,7 +2786,7 @@ function frame(now) {
   s.sv += (-190 * s.sp - 13 * s.sv) * dt;
   s.sp += s.sv * dt;
   // 长势平滑到新 g：临界阻尼弹簧（ζ=1），角频率按单次增量自适应：
-  // 浇水 +1 用 ω=7（约 0.85s），化肥 +3 用 ω=6（约 1.2s）；接近目标时精确吸附到 gTarget
+  // 浇水 +1 用 ω=7（约 0.85s），花肥 +3 用 ω=6（约 1.2s）；接近目标时精确吸附到 gTarget
   // （保证降级/等待断言拿到精确的 data-g 字符串）。
   const w = s.springW || 7;
   const dg = s.gTarget - s.g;
@@ -2820,7 +3045,6 @@ function syncStage() {
     s.ui.fertBtn.setAttribute('aria-disabled', 'true');
     s.ui.bookDot.hidden = !snap.newUnlock;
     s.ui.archiveAction.hidden = true;
-    s.ui.bagMeta.hidden = true;
     if (archiveHold) {
       s.ui.seedbag.hidden = true;
       s.ui.chooser.hidden = true;
@@ -2915,15 +3139,7 @@ function syncStage() {
   const bloomed = !empty && nutrients >= NUTRIENT_MAX;
   s.ui.archiveAction.hidden = !(bloomed && s.archiveState === 'idle');
 
-  // 种子袋阶段：未解锁余量（信息区，不挡花/土堆）+ 袋子贴土面
-  const locked = Number(snap.lockedCount) || 0;
-  if (phase === 'seedbag' && locked > 0) {
-    s.ui.bagMeta.textContent = `还有 ${locked} 种未解锁`;
-    s.ui.bagMeta.hidden = false;
-  } else {
-    s.ui.bagMeta.textContent = '';
-    s.ui.bagMeta.hidden = true;
-  }
+  // 种子袋阶段：袋子贴土面（信息区只保留「点开种子袋，看看下一朵是什么花」+ 余粮）
 
   // 种子袋 / 选种引导
   s.ui.seedbag.hidden = !(phase === 'seedbag');
@@ -3183,6 +3399,7 @@ const SHOWCASE_CAM = {
   sunflower: { scale: 1.85, cy: 156 },
   bellflower: { scale: 1.9, cy: 152 },
 };
+Object.assign(SHOWCASE_CAM, NEW_SPECIES_CAMS);
 /** 「再看一次盛开」重播时长（ms） */
 const SHOWCASE_REPLAY_MS = 2200;
 
@@ -3456,7 +3673,13 @@ function dismissSeedReveal(s) {
     s.ui.revealTitle.textContent = '';
     s.ui.revealLang.textContent = '';
   }
-  if (s.seedbagDraw === 'reveal') setSeedbagDraw(s, null);
+  if (s.seedbagDraw === 'reveal') {
+    setSeedbagDraw(s, null);
+    // 高度锁保持到揭晓收起：落土→揭晓期间土堆/新种子坐标全程一致（去掉未解锁余量行后，
+    // 种子袋静置与揭晓后的信息区高度差约 13px，若揭晓时就解锁，落点与新种子会错位）。
+    unlockGardenHeight(s);
+    if (s.P) s.P.ambScale = readAmbScale(s.plantHost);
+  }
 }
 
 function showSeedReveal(s, sp) {
@@ -3564,10 +3787,9 @@ function finalizeSeedbagShow(s, data) {
   s.ui.seedbagBtn.classList.remove('is-shaking', 'is-opening');
   s.busy = false;
   // 先切到 reveal（不 hold 舞台），再按最新快照同步出土新种子/植株并显示揭晓
+  // 花区高度锁保持到揭晓收起（dismissSeedReveal / clearSeedbagShow），揭晓期间土堆坐标不漂移
   showSeedReveal(s, sp);
   syncStage();
-  // 揭晓按真实植株信息区布局（与种子袋静置高度仅差亚像素），此时解锁 garden 高度
-  unlockGardenHeight(s);
 }
 
 function tryFinishSeedbagShow(s) {
@@ -3770,13 +3992,17 @@ async function onFeedClick(kind) {
   const st = snap.state || {};
   const wallet = snap.wallet || { water: 0, fertilizer: 0 };
   const bal = kind === 'water' ? Number(wallet.water) || 0 : Number(wallet.fertilizer) || 0;
-  if (st.phase !== 'planted') return;
+  if (st.phase !== 'planted') {
+    // 无植株（种子袋待开袋 / choosing 自选）：置灰按钮仍可点，只给提示不调 RPC
+    showBloomHint('还没种花呢，先种下一朵吧');
+    return;
+  }
   if ((Number(st.nutrients) || 0) >= NUTRIENT_MAX) {
     showBloomHint('花开好了，先收进花谱吧');
     return;
   }
   if (bal <= 0) {
-    showBloomHint(kind === 'water' ? '今天登录就有 1 滴水啦' : '新建或完成待办可以攒化肥');
+    showBloomHint(feedHintFor(kind));
     return;
   }
   s.busy = true;
@@ -3792,7 +4018,8 @@ async function onFeedClick(kind) {
     if (stage !== s) return;
     if (!data.ok) {
       if (data.reason === 'no_resource') {
-        showBloomHint(kind === 'water' ? '今天登录就有 1 滴水啦' : '新建或完成待办可以攒化肥');
+        // 双端竞态：服务端拒绝时与前端零余额早退复用同一 helper，不维护第二份文案
+        showBloomHint(feedHintFor(kind));
       }
       return;
     }
@@ -3801,7 +4028,7 @@ async function onFeedClick(kind) {
       playFeedFx(s, kind, grew);
       if (kind === 'water') s.sv -= 5.5; // 水滴：植株轻弹
       else {
-        s.sv -= 3.6; // 化肥：植株轻弹 + 叶片轻抬（独立弹簧）
+        s.sv -= 3.6; // 花肥：植株轻弹 + 叶片轻抬（独立弹簧）
         s.lv += 15;
       }
       if (grew) s.sv -= 3.0;
@@ -3827,7 +4054,7 @@ async function onTestReset() {
     if (!data) return;
     applySnapshot(data);
     if (stage === s) {
-      showBloomHint('已重置：养分清零，水滴/化肥各 60');
+      showBloomHint('已重置：养分清零，水滴/花肥各 60');
       if (s.motion) s.sv -= 3.4;
     }
   } catch (e) {

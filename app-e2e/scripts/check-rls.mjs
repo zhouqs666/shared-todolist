@@ -130,7 +130,7 @@ export const PROBES = [
     table: 'bloom_species',
     row: () => ({ species_key: 'rose', display_name: 'rls-probe', sort_order: 99 }),
     readSelect: 'species_key', // 该表没有 id 列；用真实主键列做 anon 读探针
-    anonReadMustBeEmpty: true, // 目录有 5 行种子；anon 读得到 = SELECT 策略漏写 TO authenticated
+    anonReadMustBeEmpty: true, // 目录有 30 行种子（5 现有 + 25 扩充）；anon 读得到 = SELECT 策略漏写 TO authenticated
   },
   {
     table: 'bloom_wallet',
@@ -310,7 +310,7 @@ export async function probeRls({ url, anonKey, serviceKey }) {
   // 附加断言：anon 直接读也不能拿到行（能读到 ⇒ 策略过宽，例如漏写 `TO authenticated`）。
   // 局限（写清楚，免得被当成万能的）：表为空时 `[]` 是**空表假通过** —— 这也是为什么
   // 主断言用 INSERT 探针（与表里有没有数据无关）。测试库的 profiles 恒有两个测试账号，
-  // bloom_species 恒有 5 行种子，所以这两行在测试库里是真信号。
+  // bloom_species 恒有 30 行种子（5 现有 + 25 扩充），所以这两行在测试库里是真信号。
   // 读探针必须用表上真实存在的列（没有 id 列的表用 readSelect 指定）；非 200 一律 fail-closed
   // —— 否则 select 了不存在的列会得到 400/42703，脚本却因 rows=0 误判成 pass。
   for (const probe of PROBES.filter((p) => p.anonReadMustBeEmpty)) {

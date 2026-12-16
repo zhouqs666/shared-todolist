@@ -130,7 +130,7 @@ async function readAchievementProfiles() {
 // 理由与贴纸同理：入账账本按「每账号每天登录一次 / 每个待办入账一次」幂等，
 // 残留会让「首次登录入账 / 取消再完成不重复 / 每日上限 3 个」测不出来；
 // 花谱与植株残留会让「首次盛放 / 入谱 / 种子袋抽奖 / 留白卡轮换」不可测。
-// 保留 bloom_species 目录（静态 5 行种子：玫瑰/郁金香/百合/向日葵/桔梗）。
+// 保留 bloom_species 目录（静态 30 行种子：现有 5 种 + migration-bloom-species-expand.sql 新增 25 种）。
 const [
   rTodos, rStickers, rNotes,
   allCommentsRaw, allEventsRaw, allAchievementsRaw, allAchievementProgressRaw, achievementProfiles,
