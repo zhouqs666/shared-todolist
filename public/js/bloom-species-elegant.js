@@ -79,7 +79,7 @@ const callaLilyPalette = {
   primary: '#fffdf4', secondary: '#f4edd8', line: '#b9ad85', center: '#f4d15c', centerLine: '#a98422',
   fillA: '#fffdf4', fillB: '#f4edd8', budFill: '#e6e1c6', highlight: '#ffffff', sepal: '#8ea468', sepalLine: '#3c5336',
 };
-const callaLilyIcons = buildEntryArt(callaLilyPalette, callaLilyFlowerCfg, 'calla', { bloomY: 21, bloomS: 0.62 });
+const callaLilyIcons = buildEntryArt(callaLilyPalette, callaLilyFlowerCfg, 'calla', { bloomY: 28.5, bloomS: 0.78, normalize: false });
 
 /* ───────────────────────── 3. 木棉 kapok ───────────────────────── */
 

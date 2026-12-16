@@ -2138,7 +2138,7 @@ const ENTRY_BLOOM_LILY = `
 const ENTRY_BUD_SUNFLOWER = `
   <g class="bloom-entry__sway">
     ${MINI_STEM_BUD}
-    <g transform="translate(23,14) scale(0.7)">
+    <g transform="translate(23,16.8) scale(0.7)">
       <path d="M0,7 C-8,5 -11,-4 -8,-13 C-6,-18 -2,-20 0,-22 C2,-20 6,-18 8,-13 C11,-4 8,5 0,7 Z" fill="#7f9c5f" stroke="#3d5c40" stroke-width="2.2" stroke-linejoin="round"/>
       <path d="M-3,-5 C-5,-11 -4,-17 -1,-21" fill="none" stroke="#b6d39a" stroke-width="1.6" stroke-linecap="round"/>
       <path d="M0,-21 C3,-19 5,-15 5,-11 C2,-14 0,-17 0,-21 Z" fill="#f7c948" stroke="#b2741a" stroke-width="1.2" stroke-linejoin="round"/>
@@ -2170,7 +2170,7 @@ const ENTRY_BLOOM_SUNFLOWER = `
 const ENTRY_BUD_BELLFLOWER = `
   <g class="bloom-entry__sway">
     ${MINI_STEM_BUD}
-    <g transform="translate(23,14) scale(0.72)">
+    <g transform="translate(23,16.8) scale(0.72)">
       <path d="M0,7 C-8,5 -11,-3 -8,-11 C-6,-16 -2,-18 0,-21 C2,-18 6,-16 8,-11 C11,-3 8,5 0,7 Z" fill="#a79ff0" stroke="#463b8f" stroke-width="2.2" stroke-linejoin="round"/>
       <path d="M-3,-3 C-5,-8 -4,-13 -1,-17" fill="none" stroke="#ddd8ff" stroke-width="1.5" stroke-linecap="round"/>
       <path d="M-3,6 C-8,5 -8,0 -6,-3 C-4,-1 -3,3 -3,6 Z" fill="#6f9e66" stroke="${LEAF_LINE}" stroke-width="1.2" stroke-linejoin="round"/>

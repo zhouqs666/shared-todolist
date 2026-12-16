@@ -13,7 +13,10 @@
  *   · 花心 data-part="core" 最后露出（默认 open ≥ 0.36，对应养分 25 起），实色缩放长大；
  *   · 新增花头一律纯色填充（不引用自定义 gradient id，避免赏花 bv- 替换时丢失引用），
  *     实体部件不写 opacity 属性，只用 display 切换与实色变换；
- *   · 不使用 setInterval / 控制台错误输出 / Math.random（动画帧可复现）。
+ *   · 不使用 setInterval / 控制台错误输出 / Math.random（动画帧可复现）；
+ *   · 顶栏迷你图标（miniBudMarkup / miniBloomMarkup）只以本地原点 (0,0) 绘制，定位与缩放
+ *     唯一由 buildEntryArt 的 translate(axisX,…) scale(bloomS) 施加（内部禁止 translate(23,…)）；
+ *     径向花头按 miniRadialSpan 归一到统一半径，描边由 miniLine 做浅底对比度保底。
  */
 
 export const TAU = Math.PI * 2;
@@ -623,6 +626,199 @@ export function spikeFlower(cfg) {
 
 /* ───────────────────────── 顶栏迷你图标（46×46 内共用茎叶落点） ───────────────────────── */
 
+/**
+ * 顶栏入口 46×46 画布的统一布局常量。
+ * 约定：miniBudMarkup / miniBloomMarkup 只能在**本地原点**绘制几何，
+ * 定位与缩放唯一由 buildEntryArt 的 translate(MINI_ENTRY.axisX, …) scale(…) 负责 ——
+ * 禁止在迷你花内部再写绝对坐标 translate(23,…)，否则会出现二次平移（花头右偏出框）。
+ */
+export const MINI_ENTRY = {
+  viewBox: 46,
+  axisX: 23,        // 茎叶与花头共用的中轴
+  budY: 15.5,       // 花苞中心 y（slim/calla 高花苞描边也不贴顶）
+  bloomY: 20,       // 盛放花头中心 y
+  bloomS: 0.62,     // 盛放花头外层缩放
+  bloomRadius: 13,  // 径向花头目标外接半径（viewBox 单位，含描边）→ 直径约 26
+  bg: '#fdfbf9',    // 顶栏浅底色（描边对比度保底基准）
+  contrastMin: 2.8, // 描边相对浅底的最低对比度
+};
+
+function miniHexToRgb(hex) {
+  let h = String(hex || '').replace('#', '');
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+function miniLum([r, g, b]) {
+  const lin = (c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+function miniContrast(a, b) {
+  const la = miniLum(a), lb = miniLum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * 描边对比度保底：白花/奶油色系描边在浅底上过淡时向暖深色混合，
+ * 保证 30px 顶栏图标轮廓可辨（白瓣不会融进底色只剩花心黄点）。
+ */
+export function miniLine(hex, min = MINI_ENTRY.contrastMin, bg = MINI_ENTRY.bg) {
+  const c = miniHexToRgb(hex);
+  const base = miniHexToRgb(bg);
+  const dark = [58, 50, 45]; // #3a322d
+  if (!c || !base) return hex || '#7a2f47';
+  if (miniContrast(c, base) >= min) return hex;
+  for (let i = 1; i <= 34; i++) {
+    const t = i * 0.03;
+    const cur = c.map((v, k) => Math.round(v + (dark[k] - v) * t));
+    if (miniContrast(cur, base) >= min) {
+      return '#' + cur.map((v) => v.toString(16).padStart(2, '0')).join('');
+    }
+  }
+  return '#3a322d';
+}
+
+const MINI_PATH_PTS = new Map();
+/** 取花瓣路径坐标点（PETAL_PATHS 全为成对坐标；控制点包住曲线，用作外接半径上界） */
+function miniPathPoints(d) {
+  if (MINI_PATH_PTS.has(d)) return MINI_PATH_PTS.get(d);
+  const nums = String(d || '').match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi) || [];
+  const pts = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) pts.push([Number(nums[i]), Number(nums[i + 1])]);
+  MINI_PATH_PTS.set(d, pts);
+  return pts;
+}
+
+/** 花序（穗状/簇生）小花中心：tier 位移/缩放 × floret 位移/缩放，供迷你图标同源取形 */
+function miniTierFlorets(flowerCfg) {
+  const out = [];
+  ((flowerCfg && flowerCfg.tiers) || []).forEach((tier, ti) => {
+    const tx = tier.x || 0, ty = tier.y || 0;
+    const ts = tier.s == null ? 1 : tier.s;
+    (tier.florets || []).forEach((fl, fi) => {
+      out.push({
+        x: tx + (fl.x || 0) * ts,
+        y: ty + (fl.y || 0) * ts,
+        s: (fl.s == null ? 1 : fl.s) * ts,
+        rot: fl.rot || 0,
+        tier: ti, idx: fi,
+      });
+    });
+  });
+  return out;
+}
+
+/** 穗状花序：每层取左右两端（≤2 朵）保留桶形轮廓，上限 12 朵 */
+function miniSpikeSeeds(flowerCfg) {
+  const all = miniTierFlorets(flowerCfg);
+  if (!all.length) {
+    return Array.from({ length: 6 }, (_, i) => ({
+      x: i % 2 === 0 ? -1 : 1,
+      y: -15 + i * 3.5,
+      s: 1 - Math.abs(i - 2.5) * 0.06,
+      rot: 0,
+    }));
+  }
+  const byTier = new Map();
+  all.forEach((f) => {
+    if (!byTier.has(f.tier)) byTier.set(f.tier, []);
+    byTier.get(f.tier).push(f);
+  });
+  const out = [];
+  [...byTier.keys()].sort((a, b) => a - b).forEach((ti) => {
+    const list = byTier.get(ti).slice().sort((p, q) => p.x - q.x);
+    if (list.length === 1) out.push(list[0]);
+    else out.push(list[0], list[list.length - 1]);
+  });
+  if (out.length <= 12) return out;
+  const sampled = [];
+  for (let i = 0; i < 12; i++) sampled.push(out[Math.round((i * (out.length - 1)) / 11)]);
+  return sampled;
+}
+
+/** 簇生/球序花序：均匀抽样 ≤8 朵，保留整簇轮廓 */
+function miniClusterSeeds(flowerCfg, max = 8) {
+  const all = miniTierFlorets(flowerCfg);
+  if (!all.length) {
+    return [[0, 0, 1], [-6.6, 1.8, 0.9], [6.6, 1.8, 0.9], [-3.6, -5, 0.85], [3.8, -5.2, 0.9], [0, 5.6, 0.8]]
+      .map(([x, y, s], i) => ({ x, y, s, rot: i * 12, tier: 0, idx: i }));
+  }
+  if (all.length <= max) return all;
+  const out = [];
+  for (let i = 0; i < max; i++) out.push(all[Math.round((i * (all.length - 1)) / (max - 1))]);
+  return out;
+}
+
+/**
+ * 把花序小花中心缩放到目标半宽/半高并居中到本地原点。
+ * 两轴分别映射小花中心（小花形状本身不缩放，仍保持圆瓣）；uniform=true 时等比，穗状用分轴铺宽保留桶形。
+ */
+function miniSpread(seeds, halfW, halfH, uniform = true) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  seeds.forEach((s) => {
+    minX = Math.min(minX, s.x); maxX = Math.max(maxX, s.x);
+    minY = Math.min(minY, s.y); maxY = Math.max(maxY, s.y);
+  });
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const spanX = maxX - minX, spanY = maxY - minY;
+  let kx = spanX > 0.01 ? (halfW * 2) / spanX : 1;
+  let ky = spanY > 0.01 ? (halfH * 2) / spanY : 1;
+  if (uniform) {
+    const k = Math.min(kx, ky);
+    if (!Number.isFinite(k)) { kx = 1; ky = 1; } else { kx = Math.min(k, 3); ky = kx; }
+  } else {
+    kx = Math.min(Number.isFinite(kx) ? kx : 1, 3);
+    ky = Math.min(Number.isFinite(ky) ? ky : 1, 3);
+  }
+  return { pts: seeds.map((s) => ({ ...s, px: (s.x - cx) * kx, py: (s.y - cy) * ky })) };
+}
+
+/** 径向花头几何项（只取最外两层，与主花头同源坐标） */
+function miniRadialItems(flowerCfg) {
+  const layers = ((flowerCfg && flowerCfg.layers) || []).slice(0, 2);
+  const items = [];
+  layers.forEach((L, li) => {
+    const angles = L.angles || Array.from({ length: L.n || 5 }, (_, i) => (L.off || 0) + (i * 360) / (L.n || 5));
+    angles.forEach((rawA, i) => {
+      const ov = (L.overrides && (L.overrides[i] || L.overrides[rawA])) || {};
+      const a = normAngle(rawA);
+      const r = ((ov.r == null ? L.r : ov.r) || 8) * (li === 0 ? 0.92 : 0.64);
+      const sx = (ov.sx == null ? (L.sx == null ? 1 : L.sx) : ov.sx) * (li === 0 ? 0.50 : 0.44);
+      const sy = (ov.sy == null ? (L.sy == null ? 1 : L.sy) : ov.sy) * (li === 0 ? 0.50 : 0.44);
+      items.push({
+        a, r, sx, sy,
+        path: ov.path || L.path,
+        fill: ov.fill || L.fill,
+        line: ov.line || L.line,
+        tilt: (ov.tilt == null ? L.tilt : ov.tilt) || 0,
+        li, idx: i,
+      });
+    });
+  });
+  return items;
+}
+
+/** 径向花头自然外接半径（含描边），用于等比归一化到 MINI_ENTRY.bloomRadius */
+function miniRadialSpan(items, sw = 2.6) {
+  let maxR = 0;
+  items.forEach((it) => {
+    const pts = miniPathPoints(it.path);
+    const ca = Math.cos((it.a * Math.PI) / 180), sa = Math.sin((it.a * Math.PI) / 180);
+    const ct = Math.cos((it.tilt * Math.PI) / 180), st = Math.sin((it.tilt * Math.PI) / 180);
+    const strokeHalf = (sw / 2) * Math.max(Math.abs(it.sx), Math.abs(it.sy));
+    for (const [px, py] of pts) {
+      const x0 = px * it.sx, y0 = py * it.sy;
+      const x1 = x0 * ct - y0 * st, y1 = x0 * st + y0 * ct - it.r;
+      const x2 = x1 * ca - y1 * sa, y2 = x1 * sa + y1 * ca;
+      maxR = Math.max(maxR, Math.hypot(x2, y2) + strokeHalf);
+    }
+  });
+  return maxR;
+}
+
 const MINI_EARTH = '<path d="M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z" fill="#8f6551" stroke="#553628" stroke-width="1.3" stroke-linejoin="round"/>';
 const MINI_LEAF = 'M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z';
 function miniLeaf(tx, ty, rot, scale) {
@@ -650,7 +846,10 @@ const MINI_CLOSED = {
   calla: 'M-1,-14 C4,-11 5.6,-3 3,5 C1.6,8.4 -2.8,8.4 -3.8,5 C-5.6,-2 -4,-10 -1,-14 Z',
 };
 
-/** 迷你花苞：按花型生成 46×46 内的小闭合苞（含彩色瓣面、壳线与绿色萼片） */
+/**
+ * 迷你花苞：按花型生成本地原点的闭合小苞（含彩色瓣面、壳线与绿色萼片）。
+ * 定位由 buildEntryArt 统一 translate(axisX, budY) 负责，这里禁止写绝对坐标。
+ */
 export function miniBudMarkup(pal, form = 'ovoid') {
   const shapeKey = form === 'spike' ? 'slim'
     : form === 'cluster' ? 'cluster'
@@ -658,7 +857,8 @@ export function miniBudMarkup(pal, form = 'ovoid') {
         : (pal.budShape || 'ovoid');
   const d = MINI_CLOSED[shapeKey] || MINI_CLOSED.ovoid;
   const fill = pal.budFill || pal.primary;
-  const line = pal.line || '#7a2f47';
+  const line = miniLine(pal.line || '#7a2f47');
+  const sepalLine = miniLine(pal.sepalLine || LEAF_LINE);
   let inner = '';
   if (form === 'cluster') {
     inner += `<circle cx="0" cy="-4.6" r="3" fill="${pal.secondary}"/><circle cx="-4.4" cy="0.6" r="2.8" fill="${pal.secondary}"/><circle cx="4.4" cy="0.6" r="2.8" fill="${pal.secondary}"/><circle cx="0" cy="2.6" r="3" fill="${pal.primary}"/>`;
@@ -668,78 +868,102 @@ export function miniBudMarkup(pal, form = 'ovoid') {
     inner += `<circle cx="1.8" cy="-4" r="1.6" fill="${pal.secondary}"/><circle cx="-1.8" cy="0.4" r="1.6" fill="${pal.secondary}"/><circle cx="1.7" cy="4" r="1.5" fill="${pal.secondary}"/>`;
   } else {
     inner += `<path d="M-1.4,-7 C-2.8,-3 -2.6,1 -0.8,4" fill="none" stroke="${pal.highlight || '#ffffff'}" stroke-width="1.4" stroke-linecap="round"/>`;
-    inner += `<path d="M1.2,-6 C2.6,-2 2.4,1 1,3.6" fill="none" stroke="${pal.line}" stroke-width="1" stroke-linecap="round"/>`;
+    inner += `<path d="M1.2,-6 C2.6,-2 2.4,1 1,3.6" fill="none" stroke="${line}" stroke-width="1" stroke-linecap="round"/>`;
   }
   return `
-    <g transform="translate(23,14)">
+    <g>
       <path d="${d}" fill="${line}" stroke="${line}" stroke-width="2.1" stroke-linejoin="round"/>
       <path d="${d}" fill="${fill}"/>
       ${inner}
-      <path d="M-1.5,6.4 C-5,5.8 -7,3 -6.2,-0.2 C-4,1.4 -2.4,3.8 -1.5,6.4 Z" fill="${pal.sepal || '#6f9e66'}" stroke="${pal.sepalLine || LEAF_LINE}" stroke-width="1.3" stroke-linejoin="round"/>
-      <path d="M1.5,6.4 C5,5.8 7,3 6.2,-0.2 C4,1.4 2.4,3.8 1.5,6.4 Z" fill="${pal.sepal || '#6f9e66'}" stroke="${pal.sepalLine || LEAF_LINE}" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M-1.5,6.4 C-5,5.8 -7,3 -6.2,-0.2 C-4,1.4 -2.4,3.8 -1.5,6.4 Z" fill="${pal.sepal || '#6f9e66'}" stroke="${sepalLine}" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M1.5,6.4 C5,5.8 7,3 6.2,-0.2 C4,1.4 2.4,3.8 1.5,6.4 Z" fill="${pal.sepal || '#6f9e66'}" stroke="${sepalLine}" stroke-width="1.3" stroke-linejoin="round"/>
     </g>`;
 }
 
-/** 迷你盛放：径向花用浅层花瓣环 + 花心；穗状/簇生花用小花序堆叠 */
-export function miniBloomMarkup(flowerCfg, pal, form = 'radial') {
+/**
+ * 迷你盛放：以本地原点 (0,0) 为花头中心绘制（定位/缩放由 buildEntryArt 负责）。
+ * - spike：由 flowerCfg.tiers 同源生成穗状小花链（每层取左右两端，≤12 朵）
+ * - cluster：由 flowerCfg.tiers 抽样 ≤8 朵四瓣小花（保留簇形）
+ * - 径向/特例：由主花头最外两层几何等比归一化到统一目标半径（MINI_ENTRY.bloomRadius），
+ *   描边同步补偿回固定视觉线宽；calla 可通过 opts.normalize=false 特判保留狭长花型。
+ */
+export function miniBloomMarkup(flowerCfg, pal, form = 'radial', opts = {}) {
+  const line = miniLine(pal.line || '#7a2f47');
+  const centerLine = miniLine(pal.centerLine || '#a8842a');
+  const fillA = pal.fillA || pal.primary || '#f3a3bd';
+  const fillB = pal.fillB || pal.secondary || '#e883a4';
+  const center = pal.center || '#f3d66b';
+
   if (form === 'spike') {
-    const colors = [pal.fillA, pal.fillB];
-    let rows = '';
-    for (let i = 0; i < 6; i++) {
-      const y = -15 + i * 4.4;
-      const x = (i % 2 === 0 ? -1 : 1) * 2.2;
-      const r = 3.3 - Math.abs(i - 2.5) * 0.28;
-      rows += `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})"><circle cx="0" cy="0" r="${r.toFixed(1)}" fill="${colors[i % 2]}" stroke="${pal.line}" stroke-width="1"/><circle cx="0" cy="0" r="${(r * 0.36).toFixed(1)}" fill="${pal.center}"/></g>`;
-    }
-    return `<g transform="translate(23,18)">${rows}</g>`;
+    const seeds = miniSpikeSeeds(flowerCfg);
+    const { pts } = miniSpread(seeds, 7.5, 16, false);
+    let out = '';
+    pts.forEach((p, i) => {
+      const rr = +(4.3 * Math.max(0.58, Math.min(1.02, p.s))).toFixed(2);
+      const cx = p.px.toFixed(2), cy = p.py.toFixed(2);
+      const rx = +(rr * 0.92).toFixed(2);
+      out += `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${rr}" fill="${i % 2 ? fillB : fillA}" stroke="${line}" stroke-width="2" stroke-linejoin="round"/>`
+        + `<circle cx="${cx}" cy="${cy}" r="${(rr * 0.3).toFixed(2)}" fill="${center}" stroke="${centerLine}" stroke-width="1"/>`;
+    });
+    return `<g>${out}</g>`;
   }
   if (form === 'cluster') {
-    const pts = [[0, 0, 5.2], [-6.6, 1.8, 4.2], [6.6, 1.8, 4.2], [-3.6, -5, 4], [3.8, -5.2, 4.2], [0, 5.6, 3.8]];
+    const seeds = miniClusterSeeds(flowerCfg);
+    const { pts } = miniSpread(seeds, 12.5, 11.5, false);
+    const petal = 'M0,0 C-3,-1 -4.6,-4 -4,-7 C-2.4,-8.6 2.4,-8.6 4,-7 C4.6,-4 3,-1 0,0 Z';
+    const fScale = 0.5;
+    const sw = +(1.9 / fScale).toFixed(2);
     let out = '';
-    pts.forEach(([x, y, r], i) => {
-      out += `<g transform="translate(${x.toFixed(1)},${(y - 2).toFixed(1)})">`;
-      const n = 4;
-      for (let k = 0; k < n; k++) {
-        const d = 'M0,0 C-3,-1 -4.6,-4 -4,-7 C-2.4,-8.6 2.4,-8.6 4,-7 C4.6,-4 3,-1 0,0 Z';
-        out += `<path d="${d}" transform="rotate(${k * 90 + i * 12}) translate(0,-1.4)" fill="${i % 2 ? pal.fillB : pal.fillA}" stroke="${pal.line}" stroke-width="1.1" stroke-linejoin="round"/>`;
+    pts.forEach((p, i) => {
+      const x = p.px.toFixed(2), y = p.py.toFixed(2);
+      const rotBase = (p.rot || 0) + i * 12;
+      let fl = '';
+      for (let k = 0; k < 4; k++) {
+        fl += `<path d="${petal}" transform="rotate(${(rotBase + k * 90).toFixed(1)}) translate(0,-0.9)" fill="${i % 2 ? fillB : fillA}" stroke="${line}" stroke-width="${sw}" stroke-linejoin="round"/>`;
       }
-      out += `<circle cx="0" cy="0" r="1.7" fill="${pal.center}" stroke="${pal.centerLine || '#9a6b1e'}" stroke-width="0.9"/></g>`;
+      out += `<g transform="translate(${x},${y}) scale(${fScale})">${fl}<circle cx="0" cy="0" r="${(1.9 / fScale).toFixed(2)}" fill="${center}" stroke="${centerLine}" stroke-width="${(1.1 / fScale).toFixed(2)}"/></g>`;
     });
-    return `<g transform="translate(23,17)">${out}</g>`;
+    return `<g>${out}</g>`;
   }
-  // 径向 / 两侧对称 / 特例：直接由主花头最外两层几何缩微（保持各花种轮廓差异）
-  const cfgLayers = (flowerCfg.layers || []).slice(0, 2);
+
+  // 径向 / 两侧对称 / 特例：由主花头最外两层几何缩微并归一到统一视觉尺寸
+  const items = miniRadialItems(flowerCfg);
+  const coreD = flowerCfg.miniCore || `<circle cx="0" cy="0" r="2.8" fill="${center}" stroke="${centerLine}" stroke-width="1.2"/>`;
+  if (!items.length) return `<g>${coreD}</g>`;
+  const bloomS = opts.bloomS == null ? MINI_ENTRY.bloomS : opts.bloomS;
+  const normalize = opts.normalize !== false;
+  let k = 1;
+  if (normalize) {
+    const natural = Math.max(miniRadialSpan(items, 2.6), 3.4);
+    const targetLocal = MINI_ENTRY.bloomRadius / bloomS;
+    if (natural > 0.01) k = targetLocal / natural;
+  }
+  const outlineW = +(2.6 / k).toFixed(2);
   let out = '';
-  cfgLayers.forEach((L, li) => {
-    const angles = L.angles || Array.from({ length: L.n || 5 }, (_, i) => (L.off || 0) + (i * 360) / (L.n || 5));
-    angles.forEach((rawA, i) => {
-      const ov = (L.overrides && (L.overrides[i] || L.overrides[rawA])) || {};
-      const a = normAngle(rawA);
-      const r = ((ov.r == null ? L.r : ov.r) || 8) * (li === 0 ? 0.92 : 0.64);
-      const sx = (ov.sx == null ? (L.sx == null ? 1 : L.sx) : ov.sx) * (li === 0 ? 0.50 : 0.44);
-      const sy = (ov.sy == null ? (L.sy == null ? 1 : L.sy) : ov.sy) * (li === 0 ? 0.50 : 0.44);
-      const path = ov.path || L.path;
-      const fill = ov.fill || L.fill;
-      const line = ov.line || L.line;
-      out += `<g transform="rotate(${a}) translate(0,${(-r).toFixed(2)}) rotate(${((ov.tilt == null ? L.tilt : ov.tilt) || 0).toFixed(2)}) scale(${sx.toFixed(3)},${sy.toFixed(3)})">`
-        + `<path d="${path}" fill="${line}" stroke="${line}" stroke-width="2.6" stroke-linejoin="round"/>`
-        + `<path d="${path}" fill="${fill}"/></g>`;
-    });
+  items.forEach((it) => {
+    const itemLine = miniLine(it.line || pal.line || '#7a2f47');
+    const tr = `rotate(${it.a.toFixed(2)}) translate(0,${(-it.r).toFixed(2)}) rotate(${it.tilt.toFixed(2)}) scale(${it.sx.toFixed(3)},${it.sy.toFixed(3)})`;
+    out += `<g transform="${tr}">`
+      + `<path d="${it.path}" fill="${itemLine}" stroke="${itemLine}" stroke-width="${outlineW}" stroke-linejoin="round"/>`
+      + `<path d="${it.path}" fill="${it.fill}"/></g>`;
   });
-  const coreD = flowerCfg.miniCore || `<circle cx="0" cy="0" r="2.8" fill="${pal.center || '#f3d66b'}" stroke="${pal.centerLine || '#a8842a'}" stroke-width="1.2"/>`;
-  return `<g>${out}${coreD}</g>`;
+  return `<g transform="scale(${k.toFixed(4)})">${out}${coreD}</g>`;
 }
 
 /**
  * 生成顶栏入口 bud/bloom 内层 SVG（不含外层 <svg>，由 bloom.js stageSet 包裹）。
  * pal: { primary, secondary, line, center, centerLine, fillA, fillB, budFill, highlight, sepal, sepalLine }
  * flowerCfg: 传给 radialFlower/spikeFlower 的配置（用于迷你花型几何）
+ * opts: { budY, bloomY, bloomS, normalize } —— 定位/缩放/是否归一化只在这里统一施加
  */
 export function buildEntryArt(pal, flowerCfg, form = 'radial', opts = {}) {
-  const budInner = `<g class="bloom-entry__sway">${MINI_STEM_BUD}${miniBudMarkup(pal, form)}</g>${MINI_EARTH}`;
-  const bloomY = opts.bloomY == null ? 20 : opts.bloomY;
-  const bloomS = opts.bloomS == null ? 0.62 : opts.bloomS;
-  const bloomInner = `<g class="bloom-entry__sway">${MINI_STEM_BLOOM}<g transform="translate(23,${bloomY}) scale(${bloomS})" data-role="miniFlower">${miniBloomMarkup(flowerCfg, pal, form)}</g></g>${MINI_EARTH}`;
+  const axisX = MINI_ENTRY.axisX;
+  const budY = opts.budY == null ? MINI_ENTRY.budY : opts.budY;
+  const budInner = `<g class="bloom-entry__sway">${MINI_STEM_BUD}<g transform="translate(${axisX},${budY})" data-role="miniBud">${miniBudMarkup(pal, form)}</g></g>${MINI_EARTH}`;
+  const bloomY = opts.bloomY == null ? MINI_ENTRY.bloomY : opts.bloomY;
+  const bloomS = opts.bloomS == null ? MINI_ENTRY.bloomS : opts.bloomS;
+  const normalize = opts.normalize !== false;
+  const bloomInner = `<g class="bloom-entry__sway">${MINI_STEM_BLOOM}<g transform="translate(${axisX},${bloomY}) scale(${bloomS})" data-role="miniFlower">${miniBloomMarkup(flowerCfg, pal, form, { bloomS, normalize })}</g></g>${MINI_EARTH}`;
   return { budInner, bloomInner };
 }
 

@@ -3101,6 +3101,84 @@ with sync_playwright() as p:
                 and abs(r["artW"] - 30) <= 0.5 and abs(r["artH"] - 30) <= 0.5):
             render_problems.append(str(r))
     check("30 种 × 4 形态顶栏渲染：aria/形态/sway/30×30 画布（46×46 viewBox）全部正确", len(api["renders"]) == 120 and not render_problems, "; ".join(render_problems[:2]))
+    # 顶栏迷你图标几何审计（与 CI scripts/test_bloom_entry_icons.mjs 同口径）：
+    # 全部 4 形态落在 46×46 内；盛放花头唯一 data-role=miniFlower 居中、归一尺寸、贴茎顶、
+    # 内部无二次 translate(23,…)；kit 花苞带 data-role=miniBud 且同样本地原点绘制。
+    icon_audit = page.evaluate(r"""async () => {
+      const m = await import('/js/bloom.js');
+      const host = document.createElement('div');
+      host.style.cssText = 'position:absolute;left:-10000px;top:0;width:2400px;';
+      document.body.appendChild(host);
+      const problems = [];
+      const records = [];
+      const bboxInVb = (el, svg) => {
+        const bb = el.getBBox();
+        const mm = svg.getCTM().inverse().multiply(el.getCTM());
+        const xs = [], ys = [];
+        for (const [x, y] of [[bb.x, bb.y], [bb.x + bb.width, bb.y], [bb.x, bb.y + bb.height], [bb.x + bb.width, bb.y + bb.height]]) {
+          xs.push(mm.a * x + mm.c * y + mm.e);
+          ys.push(mm.b * x + mm.d * y + mm.f);
+        }
+        return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys), cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2 };
+      };
+      try {
+        for (const [id, sp] of Object.entries(m.SPECIES)) {
+          for (const k of ['seed', 'sprout', 'bud', 'bloom']) {
+            const cell = document.createElement('div');
+            cell.style.cssText = 'display:inline-block;width:92px;height:92px;';
+            cell.innerHTML = sp.stages[k].svg;
+            host.appendChild(cell);
+            const svg = cell.querySelector('svg');
+            if (!svg || svg.getAttribute('viewBox') !== '0 0 46 46') { problems.push(id + '.' + k + ' svg/viewBox'); continue; }
+            const b = svg.getBBox();
+            const eps = 0.05;
+            if (b.x < -eps || b.y < -eps || b.x + b.width > 46 + eps || b.y + b.height > 46 + eps) {
+              problems.push(id + '.' + k + ' 越界(' + b.x.toFixed(1) + ',' + b.y.toFixed(1) + ',' + (b.x + b.width).toFixed(1) + ',' + (b.y + b.height).toFixed(1) + ')');
+            }
+            const flowers = svg.querySelectorAll('[data-role="miniFlower"]');
+            const buds = svg.querySelectorAll('[data-role="miniBud"]');
+            records.push({ id, k, flowers: flowers.length, buds: buds.length });
+            if (k === 'bloom') {
+              if (flowers.length !== 1) { problems.push(id + '.bloom miniFlower×' + flowers.length); continue; }
+              const fl = flowers[0];
+              const tf = fl.getAttribute('transform') || '';
+              if (!/^translate\(23(?:\.\d+)?,\s*[\d.]+\)\s+scale\([\d.]+\)$/.test(tf)) problems.push(id + '.bloom 外定位=' + tf);
+              if (/translate\(\s*23\s*,/.test(fl.innerHTML)) problems.push(id + '.bloom 内部绝对 translate(23,…)');
+              const h = bboxInVb(fl, svg);
+              if (h.w < 12 || h.w > 32) problems.push(id + '.bloom 宽=' + h.w.toFixed(1));
+              if (h.h < 14 || h.h > 31) problems.push(id + '.bloom 高=' + h.h.toFixed(1));
+              if (Math.abs(h.cx - 23) > 2.5) problems.push(id + '.bloom 中心x=' + h.cx.toFixed(1));
+              if (h.cy < 11 || h.cy > 25) problems.push(id + '.bloom 中心y=' + h.cy.toFixed(1));
+              if (h.y < 2 || h.y > 11.8) problems.push(id + '.bloom 顶=' + h.y.toFixed(1));
+              if (h.bottom < 19 || h.bottom > 36) problems.push(id + '.bloom 底=' + h.bottom.toFixed(1));
+              if (h.x < 4 || h.right > 42) problems.push(id + '.bloom 横向=' + h.x.toFixed(1) + '..' + h.right.toFixed(1));
+            }
+            if (k === 'bud') {
+              if (flowers.length !== 0) problems.push(id + '.bud 不应含 miniFlower');
+              if (buds.length > 1) problems.push(id + '.bud miniBud×' + buds.length);
+              if (buds.length === 1) {
+                const bd = buds[0];
+                const tf = bd.getAttribute('transform') || '';
+                if (!/^translate\(23(?:\.\d+)?,\s*[\d.]+\)$/.test(tf)) problems.push(id + '.bud 外定位=' + tf);
+                if (/translate\(\s*23\s*,/.test(bd.innerHTML)) problems.push(id + '.bud 内部绝对 translate(23,…)');
+                const bb = bboxInVb(bd, svg);
+                if (bb.x < 2 || bb.right > 44) problems.push(id + '.bud 横向=' + bb.x.toFixed(1) + '..' + bb.right.toFixed(1));
+                if (bb.y < 1.2 || bb.bottom > 32) problems.push(id + '.bud 纵向=' + bb.y.toFixed(1) + '..' + bb.bottom.toFixed(1));
+                if (Math.abs((bb.x + bb.right) / 2 - 23) > 2.5) problems.push(id + '.bud 中心x=' + ((bb.x + bb.right) / 2).toFixed(1));
+              }
+            }
+          }
+        }
+      } finally {
+        host.remove();
+      }
+      return { count: records.length, flowerOk: records.filter((r) => r.k === 'bloom' && r.flowers === 1).length, budOk: records.filter((r) => r.k === 'bud' && r.buds === 1).length, problems };
+    }""")
+    check(
+        "30 种 × 4 形态顶栏迷你图标几何审计：全部落在 46×46 内；盛放花头居中/归一尺寸/贴茎顶且无二次平移；kit 花苞本地原点绘制",
+        icon_audit["count"] >= 120 and icon_audit["flowerOk"] == icon_audit["count"] // 4 and icon_audit["budOk"] >= 25 and not icon_audit["problems"],
+        f"count={icon_audit['count']} flowerOk={icon_audit['flowerOk']} budOk={icon_audit['budOk']} problems={'; '.join(icon_audit['problems'][:4])}",
+    )
     refresh_bloom(page)
     check("注册表渲染后恢复真实状态（玫瑰种子形态）", wait_entry(page, lambda e: e["species"] == "rose" and e["stage"] == "seed", "恢复入口"))
 
@@ -5289,6 +5367,35 @@ with sync_playwright() as p:
         and all(any(t_ in kit_src for t_ in (f"'data-part': '{part}'", f'data-part="{part}"'))
                 for part in ("petal", "shell", "core", "calyx-piece")),
         f"fixedRot={kit_src.count('rotate(${p.a.toFixed(2)})')}",
+    )
+    kit_bud_a = kit_src.find("export function miniBudMarkup")
+    kit_bloom_a = kit_src.find("export function miniBloomMarkup")
+    kit_build_a = kit_src.find("export function buildEntryArt")
+    kit_bud_seg = kit_src[kit_bud_a:kit_bloom_a] if 0 <= kit_bud_a < kit_bloom_a else ""
+    kit_bloom_seg = kit_src[kit_bloom_a:kit_build_a] if 0 <= kit_bloom_a < kit_build_a else ""
+    kit_build_seg = kit_src[kit_build_a:] if kit_build_a >= 0 else ""
+    abs_mini_re = r"translate\(\s*23\s*,"
+    check(
+        "顶栏迷你图标静态守卫（kit）：miniBudMarkup / miniBloomMarkup 内不得出现绝对坐标 translate(23,…)；定位只由 buildEntryArt 统一施加（axisX + miniBud/miniFlower）",
+        bool(kit_bud_seg) and bool(kit_bloom_seg)
+        and re.search(abs_mini_re, kit_bud_seg) is None
+        and re.search(abs_mini_re, kit_bloom_seg) is None
+        and "MINI_ENTRY.axisX" in kit_build_seg
+        and 'data-role="miniBud"' in kit_build_seg
+        and 'data-role="miniFlower"' in kit_build_seg
+        and "scale(${bloomS})" in kit_build_seg,
+        f"budSeg={len(kit_bud_seg)} bloomSeg={len(kit_bloom_seg)}",
+    )
+    check(
+        "顶栏迷你图标静态守卫（kit）：径向花头按 miniRadialSpan 等比归一到统一半径 + 描边对比度保底 miniLine；穗状/簇生由 flowerCfg.tiers 同源生成",
+        "miniRadialSpan(" in kit_bloom_seg
+        and "scale(${k.toFixed(4)})" in kit_bloom_seg
+        and "miniLine(" in kit_src
+        and "export function miniLine(" in kit_src
+        and "miniSpikeSeeds(flowerCfg)" in kit_bloom_seg
+        and "miniClusterSeeds(flowerCfg)" in kit_bloom_seg
+        and "function miniTierFlorets(" in kit_src,
+        "缺失归一化/对比度/花序同源守卫关键字",
     )
     timer_res = (r"\brequestAnimationFrame\s*\(", r"\bsetInterval\s*\(", r"\bsetTimeout\s*\(")
     check(

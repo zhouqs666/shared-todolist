@@ -160,7 +160,7 @@ const jasminePalette = {
   primary: '#fffdf5', secondary: '#f6f0dc', line: '#b0a88a', center: '#f4d15c', centerLine: '#9f7a22',
   fillA: '#fffdf5', fillB: '#f6f0dc', budFill: '#e7e3c9', highlight: '#ffffff', sepal: '#93aa76', sepalLine: '#3e5638',
 };
-const jasmineIcons = buildEntryArt(jasminePalette, jasmineFlowerCfg, 'radial');
+const jasmineIcons = buildEntryArt(jasminePalette, jasmineFlowerCfg, 'cluster');
 
 /* ───────────────────────── 5. 桂花 osmanthus ───────────────────────── */
 
