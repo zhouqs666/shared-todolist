@@ -6321,6 +6321,37 @@ html.e2e-stable .bloom-entry * {
 }
 .bloom-stage__copy span.off { opacity: 0; }
 
+/* 种子袋阶段：未解锁余量（信息区，不挡花/土堆） */
+.bloom-stage__bagmeta {
+  margin-top: -4px;
+  font-family: var(--font-cn);
+  font-size: 11.5px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  color: #a08b6e;
+}
+/* 满 30 盛放：底部信息区固定主按钮「收进花谱」（在进度条/阶段文案下方、安全区内） */
+.bloom-stage__archivebtn {
+  display: block;
+  width: min(232px, 100%);
+  min-height: 44px;
+  margin: 2px auto 0;
+  padding: 11px 26px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f3d9a4, #e2bd78);
+  color: #5f4a24;
+  font-family: var(--font-cn);
+  font-size: 14px;
+  line-height: 1.3;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(190, 150, 80, 0.28);
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-stage__archivebtn:active { transform: scale(0.97); }
+
 @media (prefers-reduced-motion: reduce) {
   .bloom-entry,
   .bloom-entry * { animation: none !important; transition: none !important; }
@@ -6332,8 +6363,9 @@ html.e2e-stable .bloom-entry * {
 /* ============================================================================
  * 你们的花 · 真实养花玩法 + 花谱（2026-12-16 测试通道 3.10.16）
  *
- * 新增元素：资源按钮 / 下一株余粮 / 浇花进度 / 种子袋 / 选种引导 / 盛放提示 /
- * 入谱卡片 / 花谱（已解锁卡片 + 留白卡）/ 小花房特效 / 独立轻提示 / 测试重置。
+ * 新增元素：资源按钮 / 下一株余粮 / 浇花进度 / 贴土种子袋（摇袋/开袋/落土揭晓）/ 选种引导 /
+ * 入谱主按钮 + 飞卡 + 花笺印章 + 书本反馈 / 花谱（已解锁卡片 + 留白卡）/ 小花房特效 /
+ * 独立轻提示 / 测试重置。
  * 降级：prefers-reduced-motion 或 __e2e_fx_off=1 时全部自动静止（无动画/过渡），
  * 特效元素根本不会被 JS 创建（见 bloom.js motionAllowed）。
  * 测试环境 html.e2e-stable 下默认仍静止；只有挂了 `.bloom-stage--motion` 的花房
@@ -6447,35 +6479,56 @@ html.e2e-stable .bloom-entry * {
   color: #b08a3a;
 }
 
-/* --- 种子袋（入谱后仍有未解锁品种时出现）--- */
+/* --- 种子袋：静置在真实土堆顶面（JS 用 getScreenCTM 定位到底部贴土面，不居中悬浮）--- */
 .bloom-stage__seedbag {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  pointer-events: none;
 }
 .bloom-stage__seedbag-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  width: 112px;
+  height: 117px;
   padding: 0;
   border: none;
   background: transparent;
-  color: #7c6a55;
-  font-family: var(--font-cn);
-  font-size: 13px;
-  letter-spacing: 0.14em;
   cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  transform: translate(-50%, calc(-100% + 3px));
   -webkit-tap-highlight-color: transparent;
 }
-.bloom-stage__seedbag-btn svg {
+.bloom-stage__seedbag-svg {
   display: block;
-  animation: bloom-seedbag-float 3.2s ease-in-out infinite;
+  width: 112px;
+  height: 117px;
+  overflow: visible;
 }
-.bloom-stage__seedbag-btn:active svg { animation-play-state: paused; transform: scale(0.96); }
-.bloom-stage__seedbag-txt { text-indent: 0.14em; }
+.bloom-seedbag__bag {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.bloom-seedbag__mouth {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+/* 动效通道才呼吸（静止时贴土面不动）；测试环境白名单在文件末尾单独放行 */
+.bloom-stage--motion .bloom-stage__seedbag-btn:not(.is-shaking):not(.is-opening) .bloom-seedbag__bag {
+  animation: bloom-seedbag-breathe 3.4s ease-in-out infinite;
+}
+.bloom-stage--motion .bloom-stage__seedbag-btn.is-shaking .bloom-seedbag__bag {
+  animation: bloom-seedbag-shake 0.48s ease-in-out both;
+}
+.bloom-stage--motion .bloom-stage__seedbag-btn.is-opening .bloom-seedbag__mouth {
+  animation: bloom-seedbag-mouth 0.2s ease-out forwards;
+}
 
 /* --- 全部解锁后的自选引导（去花谱挑一株）--- */
 .bloom-stage__chooser {
@@ -6512,80 +6565,53 @@ html.e2e-stable .bloom-entry * {
 }
 .bloom-stage__chooser-btn:active { transform: scale(0.97); }
 
-/* --- 盛放提示（养分满 30 出现；不点就一直盛放）--- */
-.bloom-stage__bloomhint {
+/* --- 入谱成功后花笺（花名 / 花语 / YYYY.MM.DD / 已入谱印章；印章仅 ok=true 后动态创建）--- */
+.bloom-stage__note {
   position: absolute;
   left: 50%;
-  bottom: 20px;
-  transform: translateX(-50%);
-  z-index: 3;
-  padding: 8px 16px;
+  top: 14px;
+  z-index: 14;
+  width: min(212px, calc(100vw - 48px));
+  padding: 14px 16px 13px;
   border: 1px solid rgba(201, 149, 63, 0.28);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.84);
-  color: #7d6d5a;
-  font-family: var(--font-cn);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-  pointer-events: none;
-  box-shadow: 0 4px 14px rgba(120, 100, 70, 0.12);
-  animation: bloom-bloomhint-pulse 2.6s ease-in-out infinite;
-}
-
-/* --- 入谱小卡片（点花弹出；点「收进花谱」飞向书本按钮）--- */
-.bloom-stage__archive {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(43, 36, 34, 0.24);
-  opacity: 0;
-  transition: opacity 0.22s ease;
-}
-.bloom-stage__archive--show { opacity: 1; }
-.bloom-stage__archive--fly { pointer-events: none; }
-.bloom-archive__card {
-  position: relative;
-  width: min(300px, calc(100vw - 56px));
-  padding: 26px 22px 22px;
-  border: 1px solid rgba(201, 149, 63, 0.22);
-  border-radius: 18px;
-  background: #fbf8f2;
+  border-radius: 16px;
+  background: #fffdf8;
   text-align: center;
-  box-shadow: 0 18px 44px rgba(90, 70, 50, 0.22);
-  transform: translateY(10px) scale(0.96);
-  transition: transform 0.26s cubic-bezier(0.22, 0.9, 0.35, 1.06), opacity 0.22s ease;
+  box-shadow: 0 12px 30px rgba(90, 70, 50, 0.18);
+  transform: translateX(-50%);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.bloom-stage__archive--show .bloom-archive__card { transform: translateY(0) scale(1); }
-.bloom-stage__archive--fly .bloom-archive__card {
-  transition: transform 0.4s cubic-bezier(0.5, 0.05, 0.4, 1), opacity 0.4s ease;
+.bloom-stage--motion .bloom-stage__note--show {
+  animation: bloom-note-in 0.24s cubic-bezier(0.22, 0.9, 0.35, 1.06) both;
 }
-.bloom-archive__title {
+.bloom-note__title {
   font-family: var(--font-cn);
-  font-size: 18px;
-  letter-spacing: 0.08em;
+  font-size: 20px;
+  line-height: 1.35;
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;
   color: #4b4347;
 }
-.bloom-archive__lang {
-  margin-top: 10px;
+.bloom-note__lang {
+  margin-top: 6px;
   font-family: var(--font-cn);
   font-size: 12px;
+  line-height: 1.5;
   letter-spacing: 0.08em;
   color: #a08b6e;
 }
-.bloom-archive__date {
-  margin-top: 6px;
+.bloom-note__date {
+  margin-top: 4px;
   font-family: var(--font-cn);
   font-size: 11px;
+  line-height: 1.5;
   letter-spacing: 0.12em;
   color: #b3abae;
 }
-.bloom-archive__stamp {
+.bloom-note__stamp {
   display: inline-block;
-  margin: 14px auto 0;
+  margin: 10px auto 0;
   padding: 3px 8px;
   border: 1px solid rgba(190, 90, 110, 0.65);
   border-radius: 6px;
@@ -6596,23 +6622,101 @@ html.e2e-stable .bloom-entry * {
   text-indent: 0.18em;
   transform: rotate(-6deg);
 }
-.bloom-archive__btn {
+
+/* --- 入谱花卡飞行（花头 → 左上花谱按钮；约 400ms，实体卡片不淡出）--- */
+.bloom-stage__flycard {
+  position: absolute;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border: 1px solid rgba(201, 149, 63, 0.36);
+  border-radius: 12px;
+  background: #fffdf8;
+  box-shadow: 0 8px 20px rgba(120, 90, 50, 0.22);
+  pointer-events: none;
+  will-change: transform;
+  transform-origin: center;
+}
+.bloom-stage__flycard-art {
   display: block;
-  margin: 18px auto 0;
-  padding: 11px 26px;
-  border: none;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #f3d9a4, #e2bd78);
-  color: #5f4a24;
-  font-family: var(--font-cn);
-  font-size: 13.5px;
-  letter-spacing: 0.12em;
-  text-indent: 0.12em;
+  width: 38px;
+  height: 38px;
+}
+.bloom-stage__flycard-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* --- 种子袋开袋揭晓（落土后显示 ~1.8s；不挡操作）--- */
+.bloom-stage__reveal {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  z-index: 13;
+  max-width: calc(100vw - 44px);
+  padding: 11px 20px 10px;
+  border: 1px solid rgba(201, 149, 63, 0.26);
+  border-radius: 18px;
+  background: rgba(255, 253, 248, 0.96);
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 10px 24px rgba(120, 100, 70, 0.14);
+  transform: translateX(-50%);
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(190, 150, 80, 0.28);
   -webkit-tap-highlight-color: transparent;
 }
-.bloom-archive__btn:active { transform: scale(0.97); }
+.bloom-reveal__title {
+  font-family: var(--font-cn);
+  font-size: 14.5px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  color: #4b4347;
+}
+.bloom-reveal__lang {
+  margin-top: 3px;
+  font-family: var(--font-cn);
+  font-size: 11.5px;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  color: #b08a3a;
+}
+
+/* --- 落土飞行中的种子（实体 SVG，全程完整实色）--- */
+.bloom-stage__seedflight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 10;
+  width: 15px;
+  height: 19px;
+  pointer-events: none;
+  will-change: transform;
+}
+.bloom-stage__seedflight svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* --- 花卡落进书本时的轻微反馈（弹一下 + 金环）--- */
+.bloom-stage__book--hit {
+  animation: bloom-book-hit 0.36s ease;
+}
+.bloom-stage__book--hit::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid rgba(201, 149, 63, 0.75);
+  pointer-events: none;
+  animation: bloom-book-ring 0.36s ease-out forwards;
+}
 
 /* --- 花谱（覆盖整个花房）--- */
 .bloom-book {
@@ -6783,7 +6887,7 @@ html.e2e-stable .bloom-entry * {
 }
 .bloom-book__date { display: inline-block; }
 
-/* --- 赏花弹层：已盛开卡片点开的大卡片（大号盛开图 / 花名 / 花语 / 首次盛开 / 再看一次盛开）--- */
+/* --- 赏花弹层：已盛开卡片点开的大卡片（大号盛开图 / 花名 / 花语 / 盛开于 / 再看一次盛开）--- */
 .bloom-view {
   position: absolute;
   inset: 0;
@@ -6975,14 +7079,95 @@ html.e2e-stable .bloom-entry * {
   background: linear-gradient(180deg, #d9b98c, #b48c5c);
   box-shadow: inset 0 0 0 1px rgba(141, 106, 68, 0.4);
 }
-
-@keyframes bloom-seedbag-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+/* 开袋暖光 / 星点 / 落土涟漪与土屑（光效与一次性 FX 允许 opacity；实体种子/袋子始终实色） */
+.bloom-fx--bagglow {
+  --fx-name: bloom-fx-bagglow;
+  --fx-dur: 700ms;
+  --fx-ease: ease-out;
+  --fx-w: var(--fx-size, 96px);
+  --fx-h: var(--fx-size, 96px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 224, 160, 0.78) 0%, rgba(255, 210, 140, 0.34) 45%, rgba(255, 210, 140, 0) 72%);
 }
-@keyframes bloom-bloomhint-pulse {
-  0%, 100% { opacity: 0.82; }
-  50% { opacity: 1; }
+.bloom-fx--bagspark {
+  --fx-name: bloom-fx-bagspark;
+  --fx-dur: 680ms;
+  --fx-ease: ease-out;
+  --fx-w: 7px;
+  --fx-h: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff8d8, #f0c869);
+  box-shadow: 0 0 6px rgba(240, 200, 105, 0.85);
+}
+.bloom-fx--soilripple {
+  --fx-name: bloom-fx-soilripple;
+  --fx-dur: 640ms;
+  --fx-ease: ease-out;
+  --fx-w: 42px;
+  --fx-h: 12px;
+  border: 1.5px solid rgba(143, 101, 81, 0.75);
+  border-radius: 50%;
+}
+.bloom-fx--soilcrumb {
+  --fx-name: bloom-fx-soilcrumb;
+  --fx-dur: 560ms;
+  --fx-ease: ease-out;
+  --fx-w: 5px;
+  --fx-h: 5px;
+  border-radius: 50%;
+  background: #8f6551;
+  box-shadow: 0 0 0 1px rgba(94, 63, 48, 0.25);
+}
+
+@keyframes bloom-seedbag-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.02, 0.982); }
+}
+@keyframes bloom-seedbag-shake {
+  0%, 100% { transform: scale(1, 1) rotate(0deg); }
+  10% { transform: scale(1.08, 0.92) rotate(-4deg); }
+  22% { transform: scale(0.94, 1.07) rotate(3.5deg); }
+  34% { transform: scale(1.07, 0.93) rotate(-3deg); }
+  46% { transform: scale(0.95, 1.06) rotate(3deg); }
+  58% { transform: scale(1.06, 0.94) rotate(-2.5deg); }
+  72% { transform: scale(0.97, 1.04) rotate(2deg); }
+  86% { transform: scale(1.03, 0.97) rotate(-1deg); }
+}
+@keyframes bloom-seedbag-mouth {
+  0% { transform: translateY(0) scale(1, 1); }
+  100% { transform: translateY(-10px) scale(1.08, 0.42); }
+}
+@keyframes bloom-note-in {
+  0% { transform: translateX(-50%) translateY(-6px) scale(0.94); }
+  100% { transform: translateX(-50%) translateY(0) scale(1); }
+}
+@keyframes bloom-book-hit {
+  0%, 100% { transform: scale(1); }
+  35% { transform: scale(1.18); }
+  65% { transform: scale(0.94); }
+}
+@keyframes bloom-book-ring {
+  0% { transform: scale(0.72); opacity: 0.9; }
+  100% { transform: scale(1.55); opacity: 0; }
+}
+@keyframes bloom-fx-bagglow {
+  0% { transform: scale(0.5); opacity: 0; }
+  25% { opacity: 0.95; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+@keyframes bloom-fx-bagspark {
+  0% { transform: translate(0, 0) scale(0.45); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(var(--fx-dx, 8px), var(--fx-dy, -24px)) scale(0.3); opacity: 0; }
+}
+@keyframes bloom-fx-soilripple {
+  0% { transform: scale(0.35); opacity: 0.9; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+@keyframes bloom-fx-soilcrumb {
+  0% { transform: translate(0, 0) scale(0.6); }
+  45% { transform: translate(calc(var(--fx-dx, 6px) * 0.8), var(--fx-dy, -12px)) scale(1); }
+  100% { transform: translate(var(--fx-dx, 6px), 2px) scale(0.35); }
 }
 @keyframes bloom-fx-drop {
   0% { transform: translate(0, -118px) scale(0.65); opacity: 0; }
@@ -7039,10 +7224,9 @@ html.e2e-stable .bloom-hint {
   transition: none !important;
 }
 
-/* --- 测试环境人工测试放行（2026-12-15）：仅 .bloom-stage--motion（动效开且非 reduced-motion）---
- * 只恢复白名单内的 UI 过渡与一次性 FX 动画；自动化 E2E 写 __e2e_fx_off=1 不挂此类，
- * 与旧版静止行为一致。顶栏常驻动画 / seedbag 浮动 / bloomhint 呼吸仍由上面规则压住
- * （Appium idle 只关心页面常驻动画；花房内 FX 为一次性且关闭舞台即清理）。 */
+/* --- 测试环境人工测试放行：仅 .bloom-stage--motion（动效开且非 reduced-motion）---
+ * 只恢复白名单内的 UI 过渡、一次性 FX 动画与种子袋动效；自动化 E2E 写 __e2e_fx_off=1
+ * 不挂此类，与降级行为一致。顶栏常驻动画仍由上面规则压住；关闭舞台即清理花房 FX/timers。 */
 html.e2e-stable .bloom-stage.bloom-stage--motion {
   transition-property: opacity !important;
   transition-duration: 0.22s !important;
@@ -7067,23 +7251,59 @@ html.e2e-stable .bloom-stage--motion .bloom-stage__resbtn {
   transition-timing-function: ease !important;
   transition-delay: 0s !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-stage__archive {
-  transition-property: opacity !important;
-  transition-duration: 0.22s !important;
-  transition-timing-function: ease !important;
-  transition-delay: 0s !important;
+html.e2e-stable .bloom-stage--motion .bloom-stage__note--show {
+  animation-name: bloom-note-in !important;
+  animation-duration: 0.24s !important;
+  animation-timing-function: cubic-bezier(0.22, 0.9, 0.35, 1.06) !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-archive__card {
-  transition-property: transform, opacity !important;
-  transition-duration: 0.26s, 0.22s !important;
-  transition-timing-function: cubic-bezier(0.22, 0.9, 0.35, 1.06), ease !important;
-  transition-delay: 0s !important;
+html.e2e-stable .bloom-stage--motion .bloom-stage__book--hit {
+  animation-name: bloom-book-hit !important;
+  animation-duration: 0.36s !important;
+  animation-timing-function: ease !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-stage__archive--fly .bloom-archive__card {
-  transition-property: transform, opacity !important;
-  transition-duration: 0.4s, 0.4s !important;
-  transition-timing-function: cubic-bezier(0.5, 0.05, 0.4, 1), ease !important;
-  transition-delay: 0s !important;
+html.e2e-stable .bloom-stage--motion .bloom-stage__book--hit::after {
+  animation-name: bloom-book-ring !important;
+  animation-duration: 0.36s !important;
+  animation-timing-function: ease-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__seedbag-btn.is-shaking .bloom-seedbag__bag {
+  animation-name: bloom-seedbag-shake !important;
+  animation-duration: 0.48s !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__seedbag-btn.is-opening .bloom-seedbag__mouth {
+  animation-name: bloom-seedbag-mouth !important;
+  animation-duration: 0.2s !important;
+  animation-timing-function: ease-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__seedbag-btn:not(.is-shaking):not(.is-opening) .bloom-seedbag__bag {
+  animation-name: bloom-seedbag-breathe !important;
+  animation-duration: 3.4s !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
 }
 html.e2e-stable .bloom-stage--motion .bloom-book {
   transition-property: opacity !important;

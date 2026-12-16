@@ -1,6 +1,17 @@
 /**
  * 你们的花 —— 真实养花玩法 + 花谱（2026-12-16，测试通道 3.10.16 版）
  *
+ * 3.10.16 后续体验打磨（不另起版本号，随本通道合入）：
+ *   · 五种花写实分层开瓣：花瓣周向角固定 + 原位外翻（无风车旋转），外层先内层后错峰，
+ *     花苞壳/花萼/气球苞先实色包住再实体 display 交接，花心/花蕊最后露出；
+ *   · 一步入谱 + 成功后花笺：满 30 底部主按钮「收进花谱」（点花同动作、无确认弹窗），
+ *     动效通道收束轻颤 → 花卡飞向左上花谱 → 书本反馈 → 花笺（印章仅 ok=true 后动态生成）；
+ *   · 种子袋贴土静置 + 摇袋 → 开袋暖光 → 种子沿抛物线落土（真实土堆坐标）→ 回弹/涟漪/土屑 →
+ *     新种子落点出现 + 揭晓「种子袋开出「X」」；降级/静帧/reduced-motion 瞬时到位；
+ *   · 花谱卡与赏花弹层日期统一为「盛开于 YYYY.MM.DD」；入谱/抽种演出期间锁花园区高度，
+ *     避免 info 区显隐经 flex 改 garden 高度导致土堆屏幕坐标漂移。
+ *   三处交互细节见下方「一、玩法」「二、画法」「三、降级与测试环境动效」。
+ *
  * 3.10.16 视觉收尾（六项）：
  *   · 裂缝贴土堆表面并加土堆 clipPath；土屑改为「顶破土面」一次性的实色短弧特效
  *     （升 10–16px → 落回土面 → 沉入缩到 0 隐藏；降级通道不显示、加载/重绘不重复触发）；
@@ -27,16 +38,23 @@
  *     0 时置灰并轻提示，养分满 30（盛放）后按钮置灰防误消耗。
  *   · 差 1~2 点满 30 时仍可喂化肥：立刻盛放，超出 1~2 点记为「下一株余粮」，
  *     下一株落土时继承为初始养分（继承不改变「待盛开」状态 —— 是否开始养看 fed）。
- *   · 盛放入谱：养分满 30 出现「轻触花朵，收进花谱」→ 点花出小卡片
- *     （花名 · 第 N 次入谱 / 花语 / 日期 / 已入谱印章）→ 点「收进花谱」飞进左上书本按钮。
+ *   · 一步入谱：养分满 30 时底部信息区出现固定主按钮「收进花谱」，点花与点按钮同一动作；
+ *     不弹确认，点击即调 bloom_archive()（busy 守卫只调一次）。
+ *     动效通道：花朵轻颤/收束 → 花卡飞向左上花谱按钮（约 400ms，不阻塞 RPC）→ 书本按钮轻弹金点反馈
+ *     → 成功后出现花笺（花名 / 花语 / YYYY.MM.DD /「已入谱」印章），约 1.8s 自动收起或点一下提前收起；
+ *     印章只在 bloom_archive() 返回 ok=true 后才创建进 DOM。失败不盖章不出花笺并重新按快照同步。
+ *     降级/reduced-motion/fx-off 不播飞行与花笺动效，直接完成并进入 seedbag/choosing。
  *     不点就一直盛放：不催促、不自动重置、不枯萎。
- *   · 种子袋：入谱后若仍有未解锁品种 → 出现种子袋；点开随机抽 1 个未解锁品种
- *     （不花钱、不重复、不落空）直接落土，花谱立即出现该品种卡片。
- *     全部解锁后不再出现种子袋 → 引导去花谱从已解锁品种自选下一株，选中即种下。
+ *   · 种子袋：入谱后若仍有未解锁品种 → 袋子静置在真实土堆顶面（底部贴土面，不居中悬浮）；
+ *     信息区提示「点开种子袋，看看下一朵是什么花」并可显示「还有 N 种未解锁」。
+ *     点开随机抽 1 个未解锁品种（不花钱、不重复、不落空）：动效通道播「摇袋 → 开袋暖光 →
+ *     种子沿小抛物线落到 SVG 土面顶点的屏幕坐标（getScreenCTM 映射）→ 落地回弹/涟漪/土屑 →
+ *     新种子在落点出现」并揭晓「种子袋开出「X」」+ 花语；演出期间 hold 舞台，不提前让新植株上台；
+ *     降级通道瞬时落土 + 结果文案可断言。全部解锁后不再出现种子袋 → 引导去花谱自选下一株。
  *   · 花谱：左上书本按钮（有新解锁时亮金点）；只列已解锁卡片 + 末尾一张留白卡
  *     （四句文案轮换）；不固定格数、不显示 x/5、不露未解锁信息：
- *     已盛开卡片 = 彩色盛开 mini SVG + 花名 / 花语 /「已盛开」+「首次盛开 YYYY.MM.DD」，
- *     点击打开赏花弹层（大号盛开图 / 花名 / 花语 / 首次盛开 /「再看一次盛开」重播）；
+ *     已盛开卡片 = 彩色盛开 mini SVG + 花名 / 花语 /「已盛开」+「盛开于 YYYY.MM.DD」，
+ *     点击打开赏花弹层（大号盛开图 / 花名 / 花语 / 盛开于日期 /「再看一次盛开」重播）；
  *     未盛开卡片 = 当前生长形态的淡色剪影（不提前泄露颜色形态）+ 花名 / 花语 /
  *     「正在生长」或「待盛开」，不可点击。`bloom_book` 字段与 RPC 返回不变。
  *   · 彻底移除「第几天」与 13 秒自动演示时间轴（旧演示控件/文案不得复活）。
@@ -54,6 +72,12 @@
  *   · 五朵花：玫瑰（原画法/配色保留，接入连续曲线与 27–30 再舒展）、郁金香（珊瑚橙红杯状）、
  *     百合（奶白 + 香槟金六出星形）、向日葵（暖黄舌状花瓣 + 深棕花盘）、
  *     桔梗（蓝紫五裂星形，闭合期是气球状花苞）。
+ *   · 写实分层开瓣：花瓣周向角固定（不再用 rotate(a×open) 风车旋转），开放只驱动
+ *     外翻角（内扣→直立→外展）、径向距离（近→远）、瓣长/瓣宽（收→展）；外层先、内层后连续错峰；
+ *     花苞壳/花萼/气球苞先实色包住花瓣，待花瓣接住轮廓后实体 display 切换；花心/花蕊最后露出。
+ *     玫瑰外 5→中 5→内 4；向日葵总苞/苞壳先松 + 外 14 射线 + 内 12 紧随 + 花盘连续长大；
+ *     百合 6 片固定 0/60/120/180/240/300° 外轮略先内轮略后；郁金香保持杯形外瓣先倾内瓣随后；
+ *     桔梗 5 瓣固定 72° 从收拢星形翻开。降级/静帧/reduced-motion 固定风时间下可复现。
  *   · 弹性：点植株/浇灌用阻尼弹簧的挤压拉伸。
  *
  * 三、降级与测试环境动效（与 reveal-card / achievements 同一原则）
@@ -63,7 +87,8 @@
  *   · 测试环境会给 <html> 挂 .e2e-stable（Appium idle 依赖顶栏常驻动画静止），
  *     但它**不再关闭花房动效**：人工测试包同样需要流畅生长与浇灌反馈。
  *     花房实例在允许动效时挂 `.bloom-stage--motion`，style.css 只放行花房内明确列出的
- *     过渡/一次性特效；顶栏常驻动画与形态叠化仍保持静止（自动化 E2E 走 __e2e_fx_off=1 降级）。
+ *     过渡/一次性特效（含花笺/飞卡/书本反馈/种子袋摇袋开袋呼吸与落土 FX）；
+ *     顶栏常驻动画与形态叠化仍保持静止（自动化 E2E 走 __e2e_fx_off=1 降级）。
  *   · 顶栏入口常驻动画仍只靠 CSS（5s 轻摆，仅苞/花挂 sway）；
  *     形态切换叠化 ~180ms 只在动效开且非 e2e-stable / 非 reduced-motion 时启用。
  *   · 顶栏不跑 rAF / setInterval 常驻循环；updateBloomEntry 只依据真实品种与真实 g。
@@ -226,7 +251,8 @@ const GROW_KEYS = {
   leaf: [[0, 0, 'lin'], [5, 0.14, 'smooth'], [8, 0.34, 'smooth'], [16, 0.64, 'smooth'], [23, 0.88, 'smooth'], [27, 0.96, 'smooth'], [30, 1.0, 'smooth']],
   // 花苞/花头：n≤15 完全不存在（display:none，不做透明度淡入），15→16 以实色小芽长大到 0.45
   headScale: [[0, 0, 'lin'], [15, 0, 'lin'], [16, 0.45, 'smooth'], [23, 0.82, 'smooth'], [27, 0.94, 'smooth'], [30, 1.0, 'smooth']],
-  open: [[0, 0, 'lin'], [5, 0, 'lin'], [8, 0, 'lin'], [22, 0, 'lin'], [23, 0.10, 'smooth'], [27, 0.78, 'smooth'], [30, 1.0, 'smooth']],
+  // 开瓣度：22 前紧闭；23 起连续放量（23=0.08 / 25=0.38 / 27=0.76 / 30=1），整数档位无死区
+  open: [[0, 0, 'lin'], [5, 0, 'lin'], [8, 0, 'lin'], [22, 0, 'lin'], [23, 0.08, 'smooth'], [25, 0.38, 'smooth'], [27, 0.76, 'smooth'], [30, 1.0, 'smooth']],
   tension: [[0, 0.25, 'lin'], [5, 0.30, 'smooth'], [8, 0.38, 'smooth'], [16, 0.46, 'smooth'], [23, 0.62, 'smooth'], [27, 0.86, 'smooth'], [30, 1.0, 'smooth']],
   coreFull: [[0, 0.5, 'lin'], [5, 0.5, 'smooth'], [8, 0.55, 'smooth'], [16, 0.60, 'smooth'], [23, 0.68, 'smooth'], [27, 0.75, 'smooth'], [30, 1.0, 'smooth']],
   cam: [[0, 0, 'lin'], [5, 0.13, 'smooth'], [8, 0.26, 'smooth'], [16, 0.54, 'smooth'], [23, 0.80, 'smooth'], [27, 0.955, 'smooth'], [30, 0.918, 'smooth']],
@@ -790,11 +816,16 @@ const LEAF_LINE = '#34533a';
 const SEPAL = 'M0,0 C-3.4,-4 -3,-10 0,-13.5 C3,-10 3.4,-4 0,0 Z';
 const PETAL = 'M0,0 C-9,-2 -16,-10 -17,-19 C-17,-24 -13,-27 -9,-26 C-6,-25 -4,-27 -1,-28 C2,-27 4,-25 7,-26 C12,-27 16,-24 16,-19 C15,-10 8,-2 0,0 Z';
 const PLINE = '#7a2f47';
+// 三层花瓣：外 5 → 中 5 → 内 4；delay/span 控制连续错峰（外层先开、内层后开）。
+// 周向角 a 全程固定，开放只驱动外翻角 / 径向距离 / 瓣长瓣宽（见 render）。
 const LAYERS = [
-  { n: 5, off: 0, delay: 0.00, r: 20, sx: 1.22, sy: 1.00, tilt: 14, fill: '#f3a3bd' },
-  { n: 5, off: 36, delay: 0.17, r: 11, sx: 1.00, sy: 0.98, tilt: 5, fill: '#e883a4' },
-  { n: 4, off: 22, delay: 0.42, r: 4, sx: 0.66, sy: 0.96, tilt: -8, fill: '#d8698d' },
+  { n: 5, off: 0, delay: 0.00, span: 0.56, r: 20, sx: 1.22, sy: 1.00, tilt: 14, tiltClosed: -50, fill: '#f3a3bd' },
+  { n: 5, off: 36, delay: 0.16, span: 0.60, r: 11, sx: 1.00, sy: 0.98, tilt: 5, tiltClosed: -58, fill: '#e883a4' },
+  { n: 4, off: 22, delay: 0.32, span: 0.68, r: 4, sx: 0.66, sy: 0.96, tilt: -8, tiltClosed: -66, fill: '#d8698d' },
 ];
+/** 花瓣周向角固定；开放进度 → 内扣→直立→外展 的外翻角与径向/长宽插值 */
+const ROSE_SHELL_HIDE_OPEN = 0.20;
+const ROSE_CORE_OPEN = 0.26;
 
 const ROSE_FLOWER_MARKUP = `
   <g id="bl-sepals"></g>
@@ -818,7 +849,7 @@ const FLOWER_BUILDERS = {
       const sepalsG = $('bl-sepals');
       const sepals = [];
       for (let i = 0; i < 5; i++) {
-        const g = mk('g', {});
+        const g = mk('g', { 'data-part': 'sepal', 'data-angle': String(i * 72) });
         g.appendChild(mk('path', { d: SEPAL, fill: LEAF_LINE, stroke: LEAF_LINE, 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
         g.appendChild(mk('path', { d: SEPAL, fill: '#6f9e66' }));
         g.appendChild(mk('path', { d: 'M0,-1.5 L0,-10.5', stroke: '#a6cf95', 'stroke-width': '.9', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
@@ -830,7 +861,8 @@ const FLOWER_BUILDERS = {
       const petals = [];
       LAYERS.forEach((L, li) => {
         for (let i = 0; i < L.n; i++) {
-          const g = mk('g', {});
+          const a = L.off + i * 360 / L.n;
+          const g = mk('g', { 'data-part': 'petal', 'data-layer': String(li), 'data-angle': String(Number(a.toFixed(2))) });
           g.appendChild(mk('path', { d: PETAL, fill: PLINE, stroke: PLINE, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
           g.appendChild(mk('path', { d: PETAL, fill: L.fill }));
           g.appendChild(mk('path', {
@@ -839,10 +871,10 @@ const FLOWER_BUILDERS = {
             'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke',
           }));
           petalsG.appendChild(g);
-          const clip = mk('path', { d: PETAL });
+          const clip = mk('path', { d: PETAL, 'data-clip-layer': String(li) });
           fc.appendChild(clip);
           petals.push({
-            g, clip, a: L.off + i * 360 / L.n, L, li,
+            g, clip, a, L, li,
             jit: 0.92 + (((i * 37 + li * 13) % 13) / 13) * 0.16,
             ph: i * 1.3 + li * 2.1,
           });
@@ -858,7 +890,8 @@ const FLOWER_BUILDERS = {
     render(P, env) {
       const { t, amp, open, lx, lum, G, late = 0, tension = 1, coreFull = 0.75 } = env;
       P.petals.forEach((p) => {
-        const lo = ease(seg(open, p.L.delay, 1));
+        // 外层先开、内层后开：每层有独立 delay/span，连续错峰
+        const lo = ease(seg(open, p.L.delay, Math.min(1, p.L.delay + p.L.span)));
         const lag = 0.06 + 0.07 * p.li + (p.a / 360) * 0.05;
         const tp = t - lag;
         const fl = (W(tp, p.ph) * 1.0 + FLUT(tp, p.ph) * 0.5) * amp * lo;
@@ -866,29 +899,43 @@ const FLOWER_BUILDERS = {
         // 27→30：外/中瓣再张开一点（外瓣最明显）、花瓣张力更足、花心更饱满
         const outerW = p.li === 0 ? 1 : p.li === 1 ? 0.55 : 0.22;
         const lt = late * outerW;
-        const k = (0.5 + 0.5 * lo) * (0.95 + 0.05 * tension) * (1 + 0.03 * lt)
+        const kBase = (0.95 + 0.05 * tension) * (1 + 0.03 * lt)
           * p.jit * (1 + 0.12 * (-Math.cos(p.a * Math.PI / 180))) * breath;
+        // 开放只驱动：外翻角（内扣→外展）、径向距离（近→远）、瓣长/瓣宽（收→展）
+        const sxK = 0.34 + 0.66 * lo;
+        const syK = 0.40 + 0.60 * lo;
         const sk = clampN(fl * 0.8, -3, 3);
-        const rOut = p.L.r * (lo + lt * 0.07);
-        const tiltOut = p.L.tilt * lo + late * 4.5 * outerW;
-        const tr = `rotate(${(p.a * lo).toFixed(2)}) translate(0,${(-rOut).toFixed(2)}) rotate(${(tiltOut + fl).toFixed(2)}) skewX(${sk.toFixed(2)}) scale(${(k * p.L.sx).toFixed(3)},${(k * p.L.sy).toFixed(3)})`;
+        const rOut = p.L.r * (0.10 + 0.90 * lo + lt * 0.07);
+        const tiltOut = p.L.tiltClosed * (1 - lo) + p.L.tilt * lo + late * 4.5 * outerW;
+        // 第一段 rotate(a) 固定周向角（风摆只放在第二段 rotate，不参与周向角）
+        const tr = `rotate(${p.a.toFixed(2)}) translate(0,${(-rOut).toFixed(2)}) rotate(${(tiltOut + fl).toFixed(2)}) skewX(${sk.toFixed(2)}) scale(${(kBase * sxK * p.L.sx).toFixed(3)},${(kBase * syK * p.L.sy).toFixed(3)})`;
         p.g.setAttribute('transform', tr);
         p.clip.setAttribute('transform', tr);
       });
       const oc = clamp01(open);
       P.under.setAttribute('transform', `scale(${(0.55 + 0.45 * oc).toFixed(3)})`);
       P.back.setAttribute('transform', `scale(${(0.55 + 0.45 * oc).toFixed(3)})`);
-      P.core.setAttribute('transform', `scale(${((0.4 + 0.6 * oc) * (0.82 + 0.18 * coreFull) * (1 + 0.08 * late)).toFixed(3)})`);
-      // 花苞壳：闭合期实色；开瓣一开始直接实体隐藏（不做 opacity 淡出，不留浅色残影）
-      const shellShow = open <= 0.0001;
+      // 花心最后露出：开瓣中段后才出现，实体缩放长大（无透明度淡入）
+      const coreIn = ease(seg(open, 0.55, 0.98));
+      const coreShow = open >= ROSE_CORE_OPEN;
+      P.core.setAttribute('display', coreShow ? 'inline' : 'none');
+      if (coreShow) {
+        P.core.setAttribute('transform', `scale(${((0.26 + 0.74 * coreIn) * (0.82 + 0.18 * coreFull) * (1 + 0.08 * late)).toFixed(3)})`);
+      }
+      // 花苞壳：先实色包住花瓣；松开到花瓣形态接住轮廓后直接实体 display 切换（不做透明度淡出）
+      const shellT = ease(seg(open, 0, ROSE_SHELL_HIDE_OPEN));
+      const shellShow = open < ROSE_SHELL_HIDE_OPEN - 1e-6;
       P.shell.setAttribute('display', shellShow ? 'inline' : 'none');
       P.shellHi.setAttribute('display', shellShow ? 'inline' : 'none');
       if (shellShow) {
-        P.shell.setAttribute('transform', `scale(${(0.86 + 0.14 * oc).toFixed(3)},${(1 - 0.12 * oc).toFixed(3)})`);
+        const st = `translate(0,${(5 * shellT).toFixed(2)}) scale(${(0.86 + 0.30 * shellT).toFixed(3)},${(1 - 0.28 * shellT).toFixed(3)})`;
+        P.shell.setAttribute('transform', st);
+        P.shellHi.setAttribute('transform', st);
       }
-      // 花萼：全程实色，开瓣时适度缩小（不再透明度淡出）
+      // 花萼：全程实色，先包住花瓣再实色外展/缩小（终态与旧版一致）
+      const sepOpen = ease(seg(open, 0, 0.18));
       P.sepals.forEach(({ g: sg2, a }) => {
-        sg2.setAttribute('transform', `rotate(${a}) translate(0,-2) scale(${(1 - 0.25 * oc).toFixed(3)})`);
+        sg2.setAttribute('transform', `rotate(${(a * (0.72 + 0.28 * sepOpen)).toFixed(2)}) translate(0,${(-2 + 2 * (1 - sepOpen)).toFixed(2)}) scale(${(1.04 - 0.29 * oc).toFixed(3)})`);
       });
       P.toonLight.setAttribute('gradientTransform', `translate(${((lx - 4) * 0.9 / G).toFixed(2)},0)`);
       // 明暗提亮层只由静态渐变（bl-toonLight / bl-toonRim 的 stop-opacity）提供，元素本身恒实色
@@ -900,10 +947,10 @@ const FLOWER_BUILDERS = {
     markup: `
       <path d="M-2,6 C-12,8 -17,2 -15,-6 C-9,-5 -4,0 -2,6 Z" fill="#6f9e66" stroke="#34533a" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
       <path d="M2,6 C12,8 17,2 15,-6 C9,-5 4,0 2,6 Z" fill="#6f9e66" stroke="#34533a" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-      <g data-part="back"></g>
-      <g data-part="left"></g>
-      <g data-part="right"></g>
-      <g data-part="center"></g>`,
+      <g data-part="back" data-whorl="inner"></g>
+      <g data-part="left" data-whorl="outer"></g>
+      <g data-part="right" data-whorl="outer"></g>
+      <g data-part="center" data-whorl="inner"></g>`,
     build(flowerEl) {
       const part = (n) => flowerEl.querySelector(`[data-part="${n}"]`);
       const tpl = 'M0,0 C-8,-4 -11,-16 -8,-28 C-6,-34 -2,-38 0,-40 C2,-38 6,-34 8,-28 C11,-16 8,-4 0,0 Z';
@@ -928,12 +975,22 @@ const FLOWER_BUILDERS = {
     },
     render(P, env) {
       const { t, amp, open, late = 0 } = env;
-      const e = ease(clamp01(open));
-      const fl = (W(t - 0.08, 1.1) * 1.3 + FLUT(t - 0.08, 1.1) * 0.7) * amp * e;
-      P.back.setAttribute('transform', `translate(0,4) rotate(${(fl * 0.5).toFixed(2)}) scale(${(1.06 + 0.03 * late).toFixed(3)},${(1.05 + 0.02 * late).toFixed(3)})`);
-      P.left.setAttribute('transform', `translate(-1,4) rotate(${(-17 * e - 3.2 * late + fl * 0.8).toFixed(2)})`);
-      P.right.setAttribute('transform', `translate(1,4) rotate(${(17 * e + 3.2 * late + fl * 0.8).toFixed(2)})`);
-      P.center.setAttribute('transform', `translate(0,4) rotate(${(fl * 0.35).toFixed(2)}) scale(${(0.9 + 0.08 * late).toFixed(3)},${(1 + 0.03 * late).toFixed(3)})`);
+      // 保持杯形：外瓣（left/right）先向外倾开，内瓣（center/back）随后展开（连续错峰）
+      const eO = ease(seg(open, 0, 0.62));
+      const eI = ease(seg(open, 0.16, 0.90));
+      const flO = (W(t - 0.08, 1.1) * 1.3 + FLUT(t - 0.08, 1.1) * 0.7) * amp * eO;
+      const flI = (W(t - 0.12, 1.5) * 1.1 + FLUT(t - 0.12, 1.5) * 0.6) * amp * eI;
+      // 闭态收束（收窄、沉入杯内）→ 开态回到原终态
+      P.back.setAttribute('transform',
+        `translate(0,${(4 + 2.2 * (1 - eI)).toFixed(2)}) rotate(${(flI * 0.5).toFixed(2)}) scale(${((0.80 + 0.20 * eI) * (1.06 + 0.03 * late)).toFixed(3)},${((0.96 + 0.04 * eI) * (1.05 + 0.02 * late)).toFixed(3)})`);
+      const outerSx = (0.80 + 0.20 * eO).toFixed(3);
+      const outerSy = (0.94 + 0.06 * eO).toFixed(3);
+      P.left.setAttribute('transform',
+        `translate(${(-0.4 - 0.6 * eO).toFixed(2)},4) rotate(${(-17 * eO - 3.2 * late + flO * 0.8).toFixed(2)}) scale(${outerSx},${outerSy})`);
+      P.right.setAttribute('transform',
+        `translate(${(0.4 + 0.6 * eO).toFixed(2)},4) rotate(${(17 * eO + 3.2 * late + flO * 0.8).toFixed(2)}) scale(${outerSx},${outerSy})`);
+      P.center.setAttribute('transform',
+        `translate(0,${(4 + 2.0 * (1 - eI)).toFixed(2)}) rotate(${(flI * 0.35).toFixed(2)}) scale(${((0.82 + 0.18 * eI) * (0.9 + 0.08 * late)).toFixed(3)},${((0.92 + 0.08 * eI) * (1 + 0.03 * late)).toFixed(3)})`);
     },
   },
 
@@ -955,7 +1012,7 @@ const FLOWER_BUILDERS = {
         const outer = i % 2 === 0;
         const d = outer ? outerD : innerD;
         const line = outer ? '#b79f74' : '#c4b086';
-        const g = mk('g', {});
+        const g = mk('g', { 'data-part': 'tepal', 'data-angle': String(a), 'data-whorl': outer ? 'outer' : 'inner' });
         g.appendChild(mk('path', { d, fill: line, stroke: line, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
         g.appendChild(mk('path', { d, fill: outer ? '#fffaf0' : '#f8ebd0' }));
         g.appendChild(mk('path', { d: 'M0,-4 C-1.5,-14 -1,-26 0,-34', fill: 'none', stroke: outer ? '#e6c67c' : '#d8b96f', 'stroke-width': 1.1, 'stroke-opacity': '.65', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
@@ -967,7 +1024,7 @@ const FLOWER_BUILDERS = {
       });
       const stamens = [];
       for (let i = 0; i < 5; i++) {
-        const g = mk('g', {});
+        const g = mk('g', { 'data-part': 'stamen', 'data-angle': String(-44 + i * 22) });
         g.appendChild(mk('path', { d: 'M0,0 C-1,-6 -1.5,-13 0,-20', fill: 'none', stroke: '#c9a45c', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
         g.appendChild(mk('ellipse', { cx: 0, cy: -22, rx: 2.6, ry: 3.8, fill: '#d9a441', stroke: '#9a6b1e', 'stroke-width': 1.2, 'vector-effect': 'non-scaling-stroke', transform: 'rotate(24 0 -22)' }));
         stamenHost.appendChild(g);
@@ -981,22 +1038,30 @@ const FLOWER_BUILDERS = {
     },
     render(P, env) {
       const { t, amp, open, late = 0 } = env;
-      const e = ease(clamp01(open));
+      // 6 片 tepals 固定 0/60/120/180/240/300°；外轮略先、内轮略后（连续错峰）
       P.tepals.forEach((p, idx) => {
+        const delay = p.outer ? 0 : 0.16;
+        const span = p.outer ? 0.68 : 0.84;
+        const lo = ease(seg(open, delay, Math.min(1, delay + span)));
         const tp = t - 0.04 - idx * 0.012;
-        const fl = (W(tp, p.i * 0.9 + 0.6) * 1.1 + FLUT(tp, p.i * 0.9 + 1.3) * 0.6) * amp * e;
-        const k = (0.55 + 0.45 * e) * (1 + 0.025 * late);
-        const tilt = p.outer ? -4 * e - 2.4 * late : 4 * e + 2.4 * late;
-        const tr = `rotate(${(p.a * e).toFixed(2)}) translate(0,${(-5 * e - 2.5 * late).toFixed(2)}) rotate(${(tilt + fl).toFixed(2)}) scale(${(k * (p.outer ? 1.05 : 0.94)).toFixed(3)},${k.toFixed(3)})`;
+        const fl = (W(tp, p.i * 0.9 + 0.6) * 1.1 + FLUT(tp, p.i * 0.9 + 1.3) * 0.6) * amp * lo;
+        // 闭态收束：窄、短、内扣在中心；开态回到原终态
+        const kBase = (0.82 + 0.18 * lo) * (1 + 0.025 * late);
+        const sxK = 0.30 + 0.70 * lo;
+        const syK = 0.58 + 0.42 * lo;
+        const rOut = 0.8 + 4.2 * lo + 2.5 * late;
+        const tiltClosed = p.outer ? -54 : -46;
+        const tilt = tiltClosed * (1 - lo) + (p.outer ? (-4 * lo - 2.4 * late) : (4 * lo + 2.4 * late));
+        const tr = `rotate(${p.a.toFixed(2)}) translate(0,${(-rOut).toFixed(2)}) rotate(${(tilt + fl).toFixed(2)}) scale(${(kBase * sxK * (p.outer ? 1.05 : 0.94)).toFixed(3)},${(kBase * syK).toFixed(3)})`;
         p.g.setAttribute('transform', tr);
       });
-      // 花蕊/雌蕊：实色缩放生长（so>0 才出现，无透明度淡入）
-      const so = seg(e, 0.4, 0.9);
+      // 花蕊/雌蕊：等花瓣分开后伸出（固定角度，实色缩放生长，无透明度淡入；降级/静帧可复现）
+      const so = ease(seg(open, 0.42, 0.92));
       const stShow = so > 0.0005;
       const sk = (0.30 + 0.70 * so) * (1 + 0.06 * late);
       P.stamens.forEach((st) => {
         st.g.setAttribute('display', stShow ? 'inline' : 'none');
-        if (stShow) st.g.setAttribute('transform', `rotate(${(st.a * e).toFixed(2)}) scale(${sk.toFixed(3)})`);
+        if (stShow) st.g.setAttribute('transform', `rotate(${st.a.toFixed(2)}) scale(${sk.toFixed(3)})`);
       });
       P.pistil.setAttribute('display', stShow ? 'inline' : 'none');
       if (stShow) P.pistil.setAttribute('transform', `scale(${sk.toFixed(3)})`);
@@ -1009,19 +1074,21 @@ const FLOWER_BUILDERS = {
       <g data-part="calyx"></g>
       <g data-part="ray1"></g>
       <g data-part="ray2"></g>
-      <g data-part="shell"></g>
-      <g data-part="disc"></g>`,
+      <g data-part="disc"></g>
+      <g data-part="shell"></g>`,
     build(flowerEl) {
       const part = (n) => flowerEl.querySelector(`[data-part="${n}"]`);
-      // 花萼：基部一圈绿萼片
+      // 花萼：基部一圈绿萼片（闭合时收拢，开放时先松开）
       const calyx = part('calyx');
+      const calyxList = [];
       [-50, -25, 0, 25, 50].forEach((deg) => {
-        const g = mk('g', { transform: `translate(0,6) rotate(${deg})` });
+        const g = mk('g', { 'data-part': 'calyx-piece', transform: `translate(0,6) rotate(${deg})` });
         g.appendChild(mk('path', { d: 'M0,0 C-6,-3 -8,-10 0,-17 C8,-10 6,-3 0,0 Z', fill: '#3d5c40', stroke: '#3d5c40', 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
         g.appendChild(mk('path', { d: 'M0,0 C-6,-3 -8,-10 0,-17 C8,-10 6,-3 0,0 Z', fill: '#6f9e66' }));
         calyx.appendChild(g);
+        calyxList.push({ g, deg });
       });
-      // 闭合花苞壳（绿色）—— 开放时淡出
+      // 闭合花苞壳（绿色）—— 先包住花瓣，松开后实体隐藏
       const shell = part('shell');
       const shellD = 'M0,6 C-13,4 -18,-10 -13,-24 C-9,-34 -3,-36 0,-40 C3,-36 9,-34 13,-24 C18,-10 13,4 0,6 Z';
       shell.appendChild(mk('path', { d: shellD, fill: '#3d5c40', stroke: '#3d5c40', 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
@@ -1031,18 +1098,19 @@ const FLOWER_BUILDERS = {
       const ray1 = [];
       const ray2 = [];
       const petalD = 'M0,-10 C-6.5,-16 -7,-29 0,-40 C7,-29 6.5,-16 0,-10 Z';
-      const mkRay = (parent, list, n, off, fill, line, sc, renderOrder) => {
+      const mkRay = (parent, list, n, off, fill, line, sc, renderOrder, layerKey) => {
         for (let i = 0; i < n; i++) {
-          const g = mk('g', {});
+          const a = off + i * 360 / n;
+          const g = mk('g', { 'data-part': 'ray', 'data-angle': String(Number(a.toFixed(2))), 'data-layer': layerKey });
           g.appendChild(mk('path', { d: petalD, fill: line, stroke: line, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
           g.appendChild(mk('path', { d: petalD, fill }));
           g.appendChild(mk('path', { d: 'M-2,-18 C-3,-24 -2,-30 0,-35', fill: 'none', stroke: '#fff0b8', 'stroke-width': 1.4, 'stroke-linecap': 'round', 'stroke-opacity': '.75', 'vector-effect': 'non-scaling-stroke' }));
           parent.appendChild(g);
-          list.push({ g, a: off + i * 360 / n, sc, ph: (i * 0.61 + renderOrder) % 2.1 });
+          list.push({ g, a, sc, ph: (i * 0.61 + renderOrder) % 2.1 });
         }
       };
-      mkRay(part('ray1'), ray1, 14, 0, '#f7c948', '#b2741a', 1.0, 0);
-      mkRay(part('ray2'), ray2, 12, 15, '#f2b233', '#a46812', 0.82, 1.2);
+      mkRay(part('ray1'), ray1, 14, 0, '#f7c948', '#b2741a', 1.0, 0, 'outer');
+      mkRay(part('ray2'), ray2, 12, 15, '#f2b233', '#a46812', 0.82, 1.2, 'inner');
       // 花盘：深棕 + 同心籽点
       const disc = part('disc');
       disc.appendChild(mk('circle', { cx: 0, cy: 0, r: 15, fill: '#3b2414', stroke: '#3b2414', 'stroke-width': 2.2, 'vector-effect': 'non-scaling-stroke' }));
@@ -1059,32 +1127,43 @@ const FLOWER_BUILDERS = {
           }));
         }
       });
-      return { shell, ray1, ray2, disc };
+      return { calyxList, shell, ray1, ray2, disc };
     },
     render(P, env) {
       const { t, amp, open, late = 0, coreFull = 0.75 } = env;
-      const e = ease(clamp01(open));
-      const kBase = (0.5 + 0.5 * e) * (1 + 0.02 * late);
-      const place = (p, i, offset) => {
+      // 总苞先松开：从收拢角（0.72×）外展到原角
+      const calyxOpen = ease(seg(open, 0, 0.28));
+      P.calyxList.forEach(({ g, deg }) => {
+        g.setAttribute('transform', `translate(0,6) rotate(${(deg * (0.72 + 0.28 * calyxOpen)).toFixed(2)})`);
+      });
+      // 两层射线固定周向角：外 14 先伸长，内 12 紧随（连续错峰）
+      const place = (p, i, offset, layerDelay, layerSpan) => {
+        const lo = ease(seg(open, layerDelay, Math.min(1, layerDelay + layerSpan)));
         const tp = t - 0.05 - (i % 5) * 0.02 - offset;
-        const fl = (W(tp, p.ph) * 1.1 + FLUT(tp, p.ph * 1.3) * 0.6) * amp * e;
-        const k = kBase * p.sc * (1 + 0.02 * Math.sin(TAU * 0.6 * tp + p.ph * 2));
-        p.g.setAttribute('transform', `rotate(${(p.a * e + fl).toFixed(2)}) translate(0,${(-3 * e - 2.2 * late).toFixed(2)}) scale(${(k * 1.04).toFixed(3)},${k.toFixed(3)})`);
+        const fl = (W(tp, p.ph) * 1.1 + FLUT(tp, p.ph * 1.3) * 0.6) * amp * lo;
+        const kAmp = (0.78 + 0.22 * lo) * (1 + 0.02 * late) * p.sc * (1 + 0.02 * Math.sin(TAU * 0.6 * tp + p.ph * 2));
+        const sxK = 0.34 + 0.66 * lo;
+        const syK = 0.22 + 0.78 * lo;
+        const rOut = 0.2 + 2.8 * lo + 2.2 * late;
+        const tilt = -64 * (1 - lo);
+        p.g.setAttribute('transform',
+          `rotate(${p.a.toFixed(2)}) translate(0,${(-rOut).toFixed(2)}) rotate(${(tilt + fl).toFixed(2)}) scale(${(kAmp * 1.04 * sxK).toFixed(3)},${(kAmp * syK).toFixed(3)})`);
       };
-      P.ray1.forEach((p, i) => place(p, i, 0));
-      P.ray2.forEach((p, i) => place(p, i, 0.08));
-      // 花苞壳：闭合期实色；一旦开始开瓣直接实体隐藏（绝不以 opacity<1 叠在花瓣/背景上）
-      const shellShow = open <= 0.0001;
+      P.ray1.forEach((p, i) => place(p, i, 0, 0.02, 0.62));
+      P.ray2.forEach((p, i) => place(p, i, 0.08, 0.16, 0.68));
+      // 花苞壳：闭合时实色包住花瓣；松开到 0.20 后直接实体隐藏（无透明度淡出）
+      const shellT = ease(seg(open, 0, 0.20));
+      const shellShow = open < 0.20 - 1e-6;
       P.shell.setAttribute('display', shellShow ? 'inline' : 'none');
-      if (shellShow) P.shell.setAttribute('transform', `scale(${(0.9 + 0.1 * e).toFixed(3)})`);
-      // 花盘：无透明度淡入 —— 开瓣到阈值后实色小盘缩放长大
-      const discK = seg(e, 0.22, 0.75);
-      const discShow = discK > 0.0005;
-      P.disc.setAttribute('display', discShow ? 'inline' : 'none');
-      if (discShow) {
-        const dk = (0.35 + 0.65 * discK) * (0.88 + 0.12 * coreFull) * (1 + 0.05 * late);
-        P.disc.setAttribute('transform', `scale(${dk.toFixed(3)})`);
+      if (shellShow) {
+        P.shell.setAttribute('transform',
+          `translate(0,${(4 * shellT).toFixed(2)}) scale(${(0.90 + 0.25 * shellT).toFixed(3)},${(1 - 0.30 * shellT).toFixed(3)})`);
       }
+      // 花盘：全程实色，随开瓣进度连续由小到大（花心最后饱满）
+      const discProgress = ease(clamp01(open));
+      const dk = (0.12 + 0.88 * discProgress) * (0.88 + 0.12 * coreFull) * (1 + 0.05 * late);
+      P.disc.setAttribute('display', 'inline');
+      P.disc.setAttribute('transform', `scale(${dk.toFixed(3)})`);
     },
   },
 
@@ -1108,12 +1187,13 @@ const FLOWER_BUILDERS = {
       const petD = 'M0,0 C-9,-2 -15,-11 -13,-21 C-11,-29 -4,-34 0,-38 C4,-34 11,-29 13,-21 C15,-11 9,-2 0,0 Z';
       const petals = [];
       for (let i = 0; i < 5; i++) {
-        const g = mk('g', {});
+        const a = i * 72;
+        const g = mk('g', { 'data-part': 'petal', 'data-angle': String(a) });
         g.appendChild(mk('path', { d: petD, fill: '#463b8f', stroke: '#463b8f', 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
         g.appendChild(mk('path', { d: petD, fill: i % 2 === 0 ? '#9289e3' : '#7d73d4' }));
         g.appendChild(mk('path', { d: 'M-2,-8 C-5,-15 -4,-24 0,-31', fill: 'none', stroke: '#c9c3ff', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-opacity': '.7', 'vector-effect': 'non-scaling-stroke' }));
         petalsHost.appendChild(g);
-        petals.push({ g, a: i * 72, ph: i * 0.9 });
+        petals.push({ g, a, ph: i * 0.9 });
       }
       const balloon = part('balloon');
       const bD = 'M0,6 C-13,4 -18,-8 -13,-22 C-9,-31 -3,-34 0,-38 C3,-34 9,-31 13,-22 C18,-8 13,4 0,6 Z';
@@ -1131,19 +1211,29 @@ const FLOWER_BUILDERS = {
     },
     render(P, env) {
       const { t, amp, open, late = 0, coreFull = 0.75 } = env;
-      const e = ease(clamp01(open));
-      // 气球状花苞：闭合期实色；开始开瓣直接实体隐藏（无透明度淡出）
-      const balloonShow = open <= 0.0001;
+      // 气球苞先松开（实色位移/缩放压扁），待 5 瓣星形接住轮廓后实体隐藏
+      const shellT = ease(seg(open, 0, 0.32));
+      const balloonShow = open < 0.32 - 1e-6;
       P.balloon.setAttribute('display', balloonShow ? 'inline' : 'none');
-      if (balloonShow) P.balloon.setAttribute('transform', `scale(${(0.92 + 0.08 * e).toFixed(3)})`);
+      if (balloonShow) {
+        P.balloon.setAttribute('transform',
+          `translate(0,${(3 * shellT).toFixed(2)}) scale(${(0.92 + 0.14 * shellT).toFixed(3)},${(0.92 - 0.36 * shellT).toFixed(3)})`);
+      }
+      // 5 瓣固定 72° 周向角：开放只驱动外翻角、径向距离与长宽（收拢星形 → 舒展）
+      const lo = ease(seg(open, 0, 0.86));
       P.petals.forEach((p, i) => {
         const tp = t - 0.05 - i * 0.015;
-        const fl = (W(tp, p.ph) * 1.1 + FLUT(tp, p.ph * 1.2) * 0.6) * amp * e;
-        const k = 0.62 + 0.38 * e + 0.02 * late;
-        p.g.setAttribute('transform', `rotate(${(p.a * e + fl).toFixed(2)}) translate(0,${(-4 * e - 2 * late).toFixed(2)}) scale(${k.toFixed(3)},${k.toFixed(3)})`);
+        const fl = (W(tp, p.ph) * 1.1 + FLUT(tp, p.ph * 1.2) * 0.6) * amp * lo;
+        const kBase = 0.62 + 0.38 * lo + 0.02 * late;
+        const sxK = 0.34 + 0.66 * lo;
+        const syK = 0.24 + 0.76 * lo;
+        const rOut = 0.4 + 3.6 * lo + 2 * late;
+        const tilt = -66 * (1 - lo);
+        p.g.setAttribute('transform',
+          `rotate(${p.a.toFixed(2)}) translate(0,${(-rOut).toFixed(2)}) rotate(${(tilt + fl).toFixed(2)}) scale(${(kBase * sxK).toFixed(3)},${(kBase * syK).toFixed(3)})`);
       });
-      // 花心：实色缩放出现（无透明度淡入）
-      const co = seg(e, 0.35, 0.85);
+      // 花心最后露出：实色缩放出现（无透明度淡入）
+      const co = ease(seg(open, 0.52, 0.95));
       const coreShow = co > 0.0005;
       P.core.setAttribute('display', coreShow ? 'inline' : 'none');
       if (coreShow) {
@@ -1387,7 +1477,7 @@ function stemGeom(t, hFrac) {
  * @param {boolean} empty 无植株状态（等待开种子袋 / 选下一株）：隐藏种子与植株，只留土堆
  * @param {number} crumbAge 土屑一次性特效已进行的秒数（-1 = 不在播放；降级/静帧恒为 -1）
  */
-function renderPlant(P, g, t, sp, empty, lift = 0, crumbAge = -1) {
+function renderPlant(P, g, t, sp, empty, lift = 0, crumbAge = -1, gather = 0, quiver = 0) {
   const E = GUST(t);
   const M = growthAt(g);
   const hFrac = M.stem;
@@ -1634,8 +1724,12 @@ function renderPlant(P, g, t, sp, empty, lift = 0, crumbAge = -1) {
     + (W(t - headLag, 1.4) * 1.1 + FLUT(t - headLag, 1.4) * 0.25) * amp + sp * 5;
   P.flower.setAttribute('display', flowerShow ? 'inline' : 'none');
   if (flowerShow) {
+    // 入谱收束：花朵轻颤/收束（gather 0→1，quiver 为小幅颤动），实体缩放不改透明度
+    const gk = clamp01(gather);
+    const fx = 1.04 * budScale * (1 - 0.12 * gk);
+    const fy = 1.04 * budScale * 0.88 * (1 - 0.08 * gk);
     P.flower.setAttribute('transform',
-      `translate(${ax.toFixed(2)},${ay.toFixed(2)}) rotate(${headAng.toFixed(2)}) scale(${(1.04 * budScale).toFixed(3)},${(1.04 * budScale * 0.88).toFixed(3)})`);
+      `translate(${ax.toFixed(2)},${(ay + 2.0 * gk).toFixed(2)}) rotate(${(headAng + quiver).toFixed(2)}) scale(${fx.toFixed(3)},${fy.toFixed(3)})`);
     P.flowerDraw({
       g, n, t, amp, open, budScale, headScale: budScale, late: M.late, tension: M.tension,
       coreFull: M.coreFull, glow: M.glow, ax, ay, headAng, lx, lum, sp, G,
@@ -2118,33 +2212,39 @@ const STAGE_MARKUP = (sp) => `
   <div class="bloom-stage__garden">
     <div class="bloom-stage__plant" data-role="plant"></div>
     <div class="bloom-stage__seedbag" data-role="seedbag" hidden>
-      <button class="bloom-stage__seedbag-btn" type="button" aria-label="种子袋">
-        <svg viewBox="0 0 140 160" width="140" height="160" xmlns="${NS}" aria-hidden="true">
-          <ellipse cx="70" cy="146" rx="44" ry="7" fill="#6f655c" opacity=".16"/>
-          <path d="M36,52 C36,38 50,30 70,30 C90,30 104,38 104,52 L108,124 C108,133 100,138 70,138 C40,138 32,133 32,124 Z" fill="#d9b98c" stroke="#8d6a44" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M36,52 C36,38 50,30 70,30 C90,30 104,38 104,52 C96,58 86,60 70,60 C54,60 44,58 36,52 Z" fill="#c7a170" stroke="#8d6a44" stroke-width="3" stroke-linejoin="round"/>
-          <path d="M36,54 C22,50 18,36 28,30 C36,26 48,34 48,48" fill="none" stroke="#8d6a44" stroke-width="4" stroke-linecap="round"/>
-          <path d="M104,54 C118,50 122,36 112,30 C104,26 92,34 92,48" fill="none" stroke="#8d6a44" stroke-width="4" stroke-linecap="round"/>
-          <path d="M62,78 C58,74 50,74 50,82 C50,90 62,96 62,96 C62,96 74,90 74,82 C74,74 66,74 62,78 Z" fill="#f3a3bd" stroke="#a8432a" stroke-width="2.4" stroke-linejoin="round"/>
-          <path d="M62,104 C58,100 50,100 50,108 C50,116 62,122 62,122 C62,122 74,116 74,108 C74,100 66,100 62,104 Z" fill="#f7c948" stroke="#a86a12" stroke-width="2.4" stroke-linejoin="round"/>
-          <path d="M56,40 C60,34 80,34 84,40" fill="none" stroke="#f1dcc0" stroke-width="2.4" stroke-linecap="round"/>
+      <button class="bloom-stage__seedbag-btn" type="button" aria-label="点开种子袋">
+        <svg class="bloom-stage__seedbag-svg" viewBox="0 0 140 146" width="112" height="117" xmlns="${NS}" aria-hidden="true">
+          <ellipse class="bloom-seedbag__shadow" cx="70" cy="139" rx="42" ry="6" fill="#6f655c" opacity=".18"/>
+          <g class="bloom-seedbag__bag">
+            <path d="M34,50 C34,38 48,31 70,31 C92,31 106,38 106,50 L110,121 C110,131 100,137 70,137 C40,137 30,131 30,121 Z" fill="#d9b98c" stroke="#8d6a44" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M62,78 C58,74 50,74 50,82 C50,90 62,96 62,96 C62,96 74,90 74,82 C74,74 66,74 62,78 Z" fill="#f3a3bd" stroke="#a8432a" stroke-width="2.4" stroke-linejoin="round"/>
+            <path d="M62,104 C58,100 50,100 50,108 C50,116 62,122 62,122 C62,122 74,116 74,108 C74,100 66,100 62,104 Z" fill="#f7c948" stroke="#a86a12" stroke-width="2.4" stroke-linejoin="round"/>
+            <path d="M56,74 C60,70 80,70 86,76" fill="none" stroke="#c7a170" stroke-width="2.2" stroke-linecap="round"/>
+            <ellipse class="bloom-seedbag__throat" cx="70" cy="46" rx="26" ry="7.5" fill="#5e4026"/>
+            <ellipse class="bloom-seedbag__throat-hi" cx="70" cy="44.5" rx="19" ry="4.2" fill="#7d5733"/>
+            <g class="bloom-seedbag__mouth">
+              <path d="M36,50 C36,38 50,29 70,29 C90,29 104,38 104,50 C96,57 86,60 70,60 C54,60 44,57 36,50 Z" fill="#c7a170" stroke="#8d6a44" stroke-width="3" stroke-linejoin="round"/>
+              <path d="M36,53 C22,49 18,35 28,29 C36,25 48,33 48,47" fill="none" stroke="#8d6a44" stroke-width="4" stroke-linecap="round"/>
+              <path d="M104,53 C118,49 122,35 112,29 C104,25 92,33 92,47" fill="none" stroke="#8d6a44" stroke-width="4" stroke-linecap="round"/>
+              <path d="M56,40 C60,34 80,34 84,40" fill="none" stroke="#f1dcc0" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M59,45 C62,41 78,41 81,45" fill="none" stroke="#8d6a44" stroke-width="2" stroke-linecap="round"/>
+            </g>
+          </g>
         </svg>
-        <span class="bloom-stage__seedbag-txt">种子袋</span>
       </button>
     </div>
     <div class="bloom-stage__chooser" data-role="chooser" hidden>
       <p class="bloom-stage__chooser-txt">花开好了，去花谱挑一株，种下下一朵吧</p>
       <button class="bloom-stage__chooser-btn" type="button">去花谱挑一株</button>
     </div>
-    <div class="bloom-stage__bloomhint" data-role="bloomHint" hidden>轻触花朵，收进花谱</div>
-    <div class="bloom-stage__archive" data-role="archive" hidden>
-      <div class="bloom-archive__card" data-role="archiveCard" role="dialog" aria-modal="true" aria-label="入谱卡片">
-        <div class="bloom-archive__title" data-role="archiveTitle"></div>
-        <div class="bloom-archive__lang" data-role="archiveLang"></div>
-        <div class="bloom-archive__date" data-role="archiveDate"></div>
-        <div class="bloom-archive__stamp" aria-hidden="true">已入谱</div>
-        <button class="bloom-archive__btn" type="button">收进花谱</button>
-      </div>
+    <div class="bloom-stage__note" data-role="archiveNote" hidden>
+      <div class="bloom-note__title" data-role="noteTitle"></div>
+      <div class="bloom-note__lang" data-role="noteLang"></div>
+      <div class="bloom-note__date" data-role="noteDate"></div>
+    </div>
+    <div class="bloom-stage__reveal" data-role="seedReveal" hidden>
+      <div class="bloom-reveal__title" data-role="seedRevealTitle"></div>
+      <div class="bloom-reveal__lang" data-role="seedRevealLang"></div>
     </div>
   </div>
   <div class="bloom-stage__info">
@@ -2165,6 +2265,8 @@ const STAGE_MARKUP = (sp) => `
       <div class="bloom-stage__progress-label" data-role="progressLabel">养分 0 / ${NUTRIENT_MAX}</div>
     </div>
     <div class="bloom-stage__copy"><span data-role="copyA">埋在土里，还没醒</span><span data-role="copyB" class="off"></span></div>
+    <div class="bloom-stage__bagmeta" data-role="bagMeta" hidden></div>
+    <button class="bloom-stage__archivebtn" data-role="archiveAction" type="button" hidden>收进花谱</button>
   </div>
   <div class="bloom-book" data-role="book" hidden>
     <div class="bloom-book__head">
@@ -2217,7 +2319,29 @@ function buildStage(speciesId) {
     motion,
     busy: false,
     renderedEmpty: false,
-    archiveCardOpen: false, archiveFlying: false,
+    archiveState: 'idle', // idle | gathering | flying | note
+    archiveT0: 0,
+    archiveGather: 0,
+    archiveQuiver: 0,
+    archivePending: null,
+    archiveNoteTimer: 0,
+    archiveNoteInfo: null,
+    flycard: null,
+    flyAnim: null,
+    bookHitTimer: 0,
+    seedbagDraw: null, // null | shaking | opening | falling | landed | reveal
+    seedbagStart: 0,
+    seedbagTimer: 0,
+    seedbagMouthPoint: null,
+    seedbagSoilPoint: null,
+    bagTrackG: null,
+    seedFallRaf: 0,
+    seedFlyEl: null,
+    seedbagLandedDone: false,
+    pendingSeedData: null,
+    revealTimer: 0,
+    gardenLock: 0,
+    bagPosKey: '',
     bookOpen: false, bookOpenCount: 0, bookBlankIdx: 0,
     view: null,
     progressShown: -1,
@@ -2229,15 +2353,19 @@ function buildStage(speciesId) {
       bookDot: q('[data-role="bookDot"]'),
       seedbag: q('[data-role="seedbag"]'),
       seedbagBtn: q('.bloom-stage__seedbag-btn'),
+      seedbagSvg: q('.bloom-stage__seedbag-svg'),
+      seedbagMouth: q('.bloom-seedbag__mouth'),
+      bagMeta: q('[data-role="bagMeta"]'),
+      archiveAction: q('[data-role="archiveAction"]'),
+      note: q('[data-role="archiveNote"]'),
+      noteTitle: q('[data-role="noteTitle"]'),
+      noteLang: q('[data-role="noteLang"]'),
+      noteDate: q('[data-role="noteDate"]'),
+      reveal: q('[data-role="seedReveal"]'),
+      revealTitle: q('[data-role="seedRevealTitle"]'),
+      revealLang: q('[data-role="seedRevealLang"]'),
       chooser: q('[data-role="chooser"]'),
       chooserBtn: q('.bloom-stage__chooser-btn'),
-      bloomHint: q('[data-role="bloomHint"]'),
-      archive: q('[data-role="archive"]'),
-      archiveCard: q('[data-role="archiveCard"]'),
-      archiveTitle: q('[data-role="archiveTitle"]'),
-      archiveLang: q('[data-role="archiveLang"]'),
-      archiveDate: q('[data-role="archiveDate"]'),
-      archiveBtn: q('.bloom-archive__btn'),
       waterBtn: q('[data-res="water"]'),
       fertBtn: q('[data-res="fertilizer"]'),
       waterCount: q('[data-role="water"]'),
@@ -2264,6 +2392,8 @@ function buildStage(speciesId) {
   };
   // 动效开关类：测试环境 html.e2e-stable 下只放行花房内动效（见 CSS 同名区块）
   el.classList.toggle('bloom-stage--motion', motion);
+  el.dataset.archiveState = 'idle';
+  el.dataset.seedbagDraw = 'idle';
   // 测试环境专属重置入口（生产环境 isTestEnv()=false，按钮始终隐藏）
   if (s.ui.testReset) s.ui.testReset.hidden = !isTestEnv();
   return s;
@@ -2290,7 +2420,40 @@ function stageTimeout(s, fn, ms) {
 function clearStageTimers(s) {
   s.timers.forEach((id) => clearTimeout(id));
   s.timers.clear();
+  if (s.seedFallRaf) {
+    cancelAnimationFrame(s.seedFallRaf);
+    s.seedFallRaf = 0;
+  }
+  if (s.seedFlyEl && s.seedFlyEl.parentNode) s.seedFlyEl.parentNode.removeChild(s.seedFlyEl);
+  s.seedFlyEl = null;
+  if (s.flyAnim) {
+    try { s.flyAnim.cancel(); } catch (_e) { /* ignore */ }
+    s.flyAnim = null;
+  }
+  if (s.flycard && s.flycard.parentNode) s.flycard.parentNode.removeChild(s.flycard);
+  s.flycard = null;
   s.garden.querySelectorAll('.bloom-fx').forEach((n) => n.remove());
+  s.seedbagDraw = null;
+  s.seedbagTimer = 0;
+  s.seedbagLandedDone = false;
+  s.pendingSeedData = null;
+  s.archiveState = 'idle';
+  s.archiveNoteTimer = 0;
+  s.bookHitTimer = 0;
+  s.revealTimer = 0;
+  if (s.ui && s.ui.seedbagBtn) s.ui.seedbagBtn.classList.remove('is-shaking', 'is-opening');
+  if (s.ui && s.ui.bookBtn) s.ui.bookBtn.classList.remove('bloom-stage__book--hit');
+  if (s.ui && s.ui.note) {
+    s.ui.note.hidden = true;
+    s.ui.note.classList.remove('bloom-stage__note--show');
+    const stamp = s.ui.note.querySelector('[data-role="noteStamp"]');
+    if (stamp) stamp.remove();
+  }
+  if (s.ui && s.ui.reveal) {
+    s.ui.reveal.hidden = true;
+    s.ui.revealTitle.textContent = '';
+    s.ui.revealLang.textContent = '';
+  }
 }
 
 function bindSvgPointer(s) {
@@ -2299,9 +2462,10 @@ function bindSvgPointer(s) {
     if (!stage || stage !== s) return;
     const st = snap && snap.state;
     if (st && st.phase === 'planted' && (Number(st.nutrients) || 0) >= NUTRIENT_MAX) {
-      openArchiveCard();
+      triggerArchive();
       return;
     }
+    if (s.seedbagDraw === 'reveal') dismissSeedReveal(s);
     s.sv -= 7.5;
   });
 }
@@ -2355,7 +2519,20 @@ function paintStage() {
       crumbAge = -1;
     }
   }
-  renderPlant(s.P, s.g, t, s.sp, s.renderedEmpty, s.lift, crumbAge);
+  // 入谱收束：花朵轻颤 → 收束（实体缩放/小幅晃动，无透明度变化）
+  let gather = 0;
+  let quiver = 0;
+  if (s.motion && s.archiveState !== 'idle') {
+    if (s.archiveState === 'gathering') {
+      const elp = Math.max(0, now - s.archiveT0);
+      gather = ease(seg(elp, 0, 200));
+      const q = Math.sin(elp / 18) * 2.2 * (1 - 0.5 * seg(elp, 0, 200));
+      quiver = q;
+    } else {
+      gather = s.archiveState === 'note' ? 0.85 : 1;
+    }
+  }
+  renderPlant(s.P, s.g, t, s.sp, s.renderedEmpty, s.lift, crumbAge, gather, quiver);
 
   const gStr = s.g.toFixed(3);
   if (s.el.dataset.g !== gStr) s.el.dataset.g = gStr;
@@ -2408,7 +2585,14 @@ function frame(now) {
     if (Math.abs(s.lift) < 0.0008 && Math.abs(s.lv) < 0.004) { s.lift = 0; s.lv = 0; }
   }
   // 花谱/赏花弹层打开时主画面被遮住（赏花有自己的 rAF），跳过主植物渲染省电
-  if (!s.bookOpen && !s.view) paintStage();
+  if (!s.bookOpen && !s.view) {
+    paintStage();
+    // 动效通道：入谱后镜头从满 30 推近回退到 0 的弹簧过渡期间，种子袋始终贴住实时土堆顶面
+    if (s.el.dataset.phase === 'seedbag' && !s.ui.seedbag.hidden && s.bagTrackG !== s.g) {
+      s.bagTrackG = s.g;
+      positionSeedbag(s);
+    }
+  }
   s.raf = requestAnimationFrame(frame);
 }
 
@@ -2550,11 +2734,107 @@ function playSeedDropFx(s) {
 
 /* ----- 舞台与快照同步 ----- */
 
+/** 真实土堆顶面在 garden 内的像素坐标（用 SVG getScreenCTM 映射，非 bbox 近似） */
+function soilTopPoint(s) {
+  if (!s || !s.P || !s.P.baseFront) return null;
+  try {
+    const garden = s.garden.getBoundingClientRect();
+    const ctm = s.P.baseFront.getScreenCTM();
+    if (!ctm) return null;
+    const pt = s.P.svg.createSVGPoint();
+    pt.x = 150;
+    pt.y = 206.5;
+    const q = pt.matrixTransform(ctm);
+    return { x: q.x - garden.left, y: q.y - garden.top };
+  } catch (_e) {
+    return null;
+  }
+}
+
+/**
+ * 演出期间锁住花园区高度：入谱隐藏主按钮、种子袋 hold 隐藏余量行/进度条时，
+ * 信息区高度变化会经 flex 重新分配 garden 高度 ⇒ SVG 内土堆屏幕坐标漂移
+ *（实测 13px+），落土目标与揭晓后新种子就会错位。锁住后土堆坐标全程稳定。
+ */
+function lockGardenHeight(s) {
+  if (!s || !s.garden || s.gardenLock > 0) return;
+  const h = s.garden.getBoundingClientRect().height;
+  if (!(h > 0)) return;
+  s.gardenLock = h;
+  s.garden.style.flex = '0 0 auto';
+  s.garden.style.height = `${h.toFixed(2)}px`;
+}
+
+function unlockGardenHeight(s) {
+  if (!s || !s.garden || !s.gardenLock) return;
+  s.gardenLock = 0;
+  s.garden.style.flex = '';
+  s.garden.style.height = '';
+}
+
+function relockGardenHeight(s) {
+  if (!s || !s.garden || !s.gardenLock) return;
+  s.garden.style.flex = '';
+  s.garden.style.height = '';
+  const h = s.garden.getBoundingClientRect().height;
+  if (h > 0) {
+    s.gardenLock = h;
+    s.garden.style.flex = '0 0 auto';
+    s.garden.style.height = `${h.toFixed(2)}px`;
+  }
+}
+
+/** 把种子袋底座对齐到真实土堆顶面（屏幕坐标 → garden 像素） */
+function positionSeedbag(s) {
+  if (!s || !s.ui.seedbag) return;
+  const garden = s.garden.getBoundingClientRect();
+  let pt = soilTopPoint(s);
+  if (!pt) pt = { x: garden.width / 2, y: garden.height * 0.78 };
+  const key = `${Math.round(pt.x)}:${Math.round(pt.y)}:${Math.round(garden.width)}:${Math.round(garden.height)}`;
+  s.seedbagSoilPoint = pt;
+  if (key === s.bagPosKey) return;
+  s.bagPosKey = key;
+  s.ui.seedbag.style.left = `${pt.x.toFixed(1)}px`;
+  s.ui.seedbag.style.top = `${pt.y.toFixed(1)}px`;
+}
+
 function syncStage() {
   if (!stage || !snap) return;
   const s = stage;
   const st = snap.state || {};
   const wallet = snap.wallet || { water: 0, fertilizer: 0 };
+  const water = Number(wallet.water) || 0;
+  const fertilizer = Number(wallet.fertilizer) || 0;
+  const archiveHold = s.archiveState !== 'idle';
+  const seedHold = !!s.seedbagDraw && s.seedbagDraw !== 'reveal';
+
+  // 入谱飞行/花笺、抽种演出期间：快照照常更新（Realtime 回声也不会抢画面），
+  // 但舞台视觉保持当前旧画面，等演出结束再按最新快照同步。
+  if (archiveHold || seedHold) {
+    s.ui.waterCount.textContent = String(water);
+    s.ui.fertCount.textContent = String(fertilizer);
+    const dis = true;
+    s.ui.waterBtn.classList.toggle('is-disabled', dis);
+    s.ui.fertBtn.classList.toggle('is-disabled', dis);
+    s.ui.waterBtn.setAttribute('aria-disabled', 'true');
+    s.ui.fertBtn.setAttribute('aria-disabled', 'true');
+    s.ui.bookDot.hidden = !snap.newUnlock;
+    s.ui.archiveAction.hidden = true;
+    s.ui.bagMeta.hidden = true;
+    if (archiveHold) {
+      s.ui.seedbag.hidden = true;
+      s.ui.chooser.hidden = true;
+    } else {
+      // seedHold：保持种子袋在土面上，新植株/引导不得提前上台
+      s.ui.seedbag.hidden = false;
+      s.ui.chooser.hidden = true;
+      s.renderedEmpty = true;
+      s.ui.progress.hidden = true;
+    }
+    if (s.bookOpen) renderBook();
+    return;
+  }
+
   const phase = st.phase || 'planted';
   const speciesId = SPECIES[st.species] ? st.species : 'rose';
   const empty = phase !== 'planted';
@@ -2597,8 +2877,6 @@ function syncStage() {
   paintProgress(s);
 
   // 资源按钮：数量常驻；0 / 盛放 / 无植株时置灰（保留可点击以给出轻提示）
-  const water = Number(wallet.water) || 0;
-  const fertilizer = Number(wallet.fertilizer) || 0;
   s.ui.waterCount.textContent = String(water);
   s.ui.fertCount.textContent = String(fertilizer);
   const full = !empty && nutrients >= NUTRIENT_MAX;
@@ -2633,17 +2911,23 @@ function syncStage() {
     setStageCopy(s, STAGES[idx].copy);
   }
 
-  // 盛放轻提示 / 入谱卡片
-  // 入谱卡片飞行期间（archiveFlying）即使快照已切到 seedbag/choosing 也不立即关卡片：
-  // 否则 applySnapshot 后卡片当场 hidden，所谓「飞进书本」只剩一个看不见的 class。
+  // 满 30 时信息区固定主按钮（点花与点按钮同一动作；入谱流程中隐藏）
   const bloomed = !empty && nutrients >= NUTRIENT_MAX;
-  if (!bloomed && s.archiveCardOpen && !s.archiveFlying) closeArchiveCard(true);
-  s.ui.bloomHint.hidden = !bloomed || s.archiveCardOpen;
+  s.ui.archiveAction.hidden = !(bloomed && s.archiveState === 'idle');
 
-  // 种子袋 / 选种引导（卡片飞行期间先不显示，等落进书本后再出现）
-  const hold = s.archiveFlying;
-  s.ui.seedbag.hidden = !(phase === 'seedbag' && !hold);
-  s.ui.chooser.hidden = !(phase === 'choosing' && !hold);
+  // 种子袋阶段：未解锁余量（信息区，不挡花/土堆）+ 袋子贴土面
+  const locked = Number(snap.lockedCount) || 0;
+  if (phase === 'seedbag' && locked > 0) {
+    s.ui.bagMeta.textContent = `还有 ${locked} 种未解锁`;
+    s.ui.bagMeta.hidden = false;
+  } else {
+    s.ui.bagMeta.textContent = '';
+    s.ui.bagMeta.hidden = true;
+  }
+
+  // 种子袋 / 选种引导
+  s.ui.seedbag.hidden = !(phase === 'seedbag');
+  s.ui.chooser.hidden = !(phase === 'choosing');
 
   // 花谱金点：有新解锁时亮起
   s.ui.bookDot.hidden = !snap.newUnlock;
@@ -2653,102 +2937,240 @@ function syncStage() {
 
   // 降级通道无 rAF：立即按新 g 重画一次
   if (!s.motion) paintStage();
+  // 必须在 paintStage 之后定位：soilTopPoint 走 getScreenCTM，上一帧镜头变换（满 30 推近）会偏移土堆屏幕坐标
+  if (phase === 'seedbag') positionSeedbag(s);
 }
 
-/* ----- 入谱小仪式 ----- */
+/* ----- 入谱小仪式（一步入谱 + 成功后花笺）----- */
 
-function openArchiveCard() {
+const ARCHIVE_GATHER_MS = 200;
+const ARCHIVE_FLY_MS = 400;
+const ARCHIVE_NOTE_MS = 1800;
+const ARCHIVE_BOOK_HIT_MS = 360;
+
+function cancelStageTimer(s, id) {
+  if (!id) return;
+  clearTimeout(id);
+  s.timers.delete(id);
+}
+
+function setArchiveState(s, state) {
+  s.archiveState = state;
+  if (s.el) s.el.dataset.archiveState = state;
+}
+
+function removeFlycard(s) {
+  if (s.flyAnim) {
+    try { s.flyAnim.cancel(); } catch (_e) { /* ignore */ }
+    s.flyAnim = null;
+  }
+  if (s.flycard && s.flycard.parentNode) s.flycard.parentNode.removeChild(s.flycard);
+  s.flycard = null;
+}
+
+function clearArchiveVisual(s) {
+  cancelStageTimer(s, s.archiveNoteTimer);
+  s.archiveNoteTimer = 0;
+  cancelStageTimer(s, s.bookHitTimer);
+  s.bookHitTimer = 0;
+  if (s.ui.bookBtn) s.ui.bookBtn.classList.remove('bloom-stage__book--hit');
+  removeFlycard(s);
+  unlockGardenHeight(s);
+  if (s.ui.note) {
+    s.ui.note.hidden = true;
+    s.ui.note.classList.remove('bloom-stage__note--show');
+    s.ui.noteTitle.textContent = '';
+    s.ui.noteLang.textContent = '';
+    s.ui.noteDate.textContent = '';
+    const oldStamp = s.ui.note.querySelector('[data-role="noteStamp"]');
+    if (oldStamp) oldStamp.remove();
+  }
+  s.archiveNoteInfo = null;
+}
+
+function flashBookHit(s) {
+  const btn = s.ui.bookBtn;
+  if (!btn) return;
+  btn.classList.remove('bloom-stage__book--hit');
+  void btn.offsetWidth;
+  btn.classList.add('bloom-stage__book--hit');
+  cancelStageTimer(s, s.bookHitTimer);
+  s.bookHitTimer = stageTimeout(s, () => {
+    s.bookHitTimer = 0;
+    btn.classList.remove('bloom-stage__book--hit');
+  }, ARCHIVE_BOOK_HIT_MS);
+}
+
+function showArchiveNote(s, sp, dateStr) {
+  setArchiveState(s, 'note');
+  s.ui.noteTitle.textContent = sp.name;
+  s.ui.noteLang.textContent = `花语 · ${sp.language}`;
+  s.ui.noteDate.textContent = dateStr;
+  // 印章只在 bloomArchive() 返回 ok=true 后才创建进 DOM（点击前不预渲染）
+  const stamp = document.createElement('div');
+  stamp.className = 'bloom-note__stamp';
+  stamp.dataset.role = 'noteStamp';
+  stamp.setAttribute('aria-hidden', 'true');
+  stamp.textContent = '已入谱';
+  s.ui.note.appendChild(stamp);
+  s.archiveNoteInfo = { species: sp.id, dateStr };
+  s.ui.note.hidden = false;
+  s.ui.note.classList.remove('bloom-stage__note--show');
+  void s.ui.note.offsetWidth;
+  s.ui.note.classList.add('bloom-stage__note--show');
+  cancelStageTimer(s, s.archiveNoteTimer);
+  s.archiveNoteTimer = stageTimeout(s, () => {
+    s.archiveNoteTimer = 0;
+    if (stage === s && s.archiveState === 'note') finishArchiveNote(s);
+  }, ARCHIVE_NOTE_MS);
+}
+
+/** 花笺收起：清空内容/移除印章，恢复 idle 并按最新快照进入种子袋/选择引导 */
+function finishArchiveNote(s) {
+  if (!s) return;
+  cancelStageTimer(s, s.archiveNoteTimer);
+  s.archiveNoteTimer = 0;
+  s.ui.note.hidden = true;
+  s.ui.note.classList.remove('bloom-stage__note--show');
+  s.ui.noteTitle.textContent = '';
+  s.ui.noteLang.textContent = '';
+  s.ui.noteDate.textContent = '';
+  const stamp = s.ui.note.querySelector('[data-role="noteStamp"]');
+  if (stamp) stamp.remove();
+  s.archiveNoteInfo = null;
+  setArchiveState(s, 'idle');
+  s.busy = false;
+  unlockGardenHeight(s);
+  syncStage();
+}
+
+/** 点花 / 点「收进花谱」同一入口：一步入谱，成功后飞卡 → 书本反馈 → 花笺 */
+async function triggerArchive() {
   const s = stage;
   if (!s || !snap) return;
   const st = snap.state || {};
+  if (s.busy || s.archiveState !== 'idle') return;
   if (st.phase !== 'planted' || (Number(st.nutrients) || 0) < NUTRIENT_MAX) return;
-  if (s.archiveCardOpen || s.archiveFlying) return;
   const sp = SPECIES[st.species] || SPECIES.rose;
-  const row = (snap.book || []).find((b) => b.species === sp.id);
-  const nextN = (row ? Number(row.bloomCount) || 0 : 0) + 1;
-  s.ui.archiveTitle.textContent = `${sp.name} · 第 ${nextN} 次入谱`;
-  s.ui.archiveLang.textContent = `花语 · ${sp.language}`;
-  s.ui.archiveDate.textContent = fmtDate(new Date());
-  s.archiveCardOpen = true;
-  s.ui.archive.hidden = false;
-  s.ui.archive.classList.remove('bloom-stage__archive--fly');
-  s.ui.archiveCard.style.transform = '';
-  s.ui.archiveCard.style.opacity = '';
-  if (s.motion) {
-    s.ui.archive.classList.remove('bloom-stage__archive--show');
-    void s.ui.archive.offsetWidth;
-    s.ui.archive.classList.add('bloom-stage__archive--show');
-    playBloomRitualFx(s);
-    s.sv -= 4.2; // 花朵轻颤（阻尼弹簧）
-  } else {
-    s.ui.archive.classList.add('bloom-stage__archive--show');
-  }
-  s.ui.bloomHint.hidden = true;
-}
-
-function closeArchiveCard(silent) {
-  const s = stage;
-  if (!s) return;
-  s.archiveCardOpen = false;
-  s.ui.archive.hidden = true;
-  s.ui.archive.classList.remove('bloom-stage__archive--show', 'bloom-stage__archive--fly');
-  s.ui.archiveCard.style.transform = '';
-  s.ui.archiveCard.style.opacity = '';
-  if (!silent) syncStage();
-}
-
-function flyArchiveCardToBook(s, done) {
-  const card = s.ui.archiveCard;
-  const btn = s.ui.bookBtn;
-  const cr = card.getBoundingClientRect();
-  const br = btn.getBoundingClientRect();
-  const dx = (br.left + br.width / 2) - (cr.left + cr.width / 2);
-  const dy = (br.top + br.height / 2) - (cr.top + cr.height / 2);
-  s.ui.archive.classList.add('bloom-stage__archive--fly');
-  void card.offsetWidth;
-  card.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.12)`;
-  card.style.opacity = '0.15';
-  stageTimeout(s, done, 420);
-}
-
-async function onArchiveConfirm() {
-  const s = stage;
-  if (!s || s.busy || s.archiveFlying) return;
+  const dateStr = fmtDate(new Date());
   s.busy = true;
-  try {
-    const data = await db.bloomArchive();
-    if (!data) return;
-    if (!data.ok) {
+  if (s.motion) lockGardenHeight(s);
+  if (s.ui.archiveAction) s.ui.archiveAction.hidden = true;
+
+  // 降级 / reduced-motion / fx-off：不播飞行动画、不出花笺/印章，瞬时完成并直接进入 seedbag/choosing
+  if (!s.motion) {
+    try {
+      const data = await db.bloomArchive();
+      if (stage !== s) return;
+      s.busy = false;
+      if (!data) { syncStage(); return; }
       applySnapshot(data);
-      if (stage === s) closeArchiveCard();
-      return;
-    }
-    if (stage === s && s.motion) {
-      s.archiveFlying = true;
-      applySnapshot(data); // phase → seedbag / choosing；花谱数据更新
+    } catch (e) {
+      console.warn('[bloom] 入谱失败（已忽略）:', e && e.message);
       if (stage === s) {
-        flyArchiveCardToBook(s, () => {
-          if (stage !== s) return;
-          s.archiveFlying = false;
-          s.archiveCardOpen = false;
-          s.ui.archive.hidden = true;
-          s.ui.archive.classList.remove('bloom-stage__archive--show', 'bloom-stage__archive--fly');
-          s.ui.archiveCard.style.transform = '';
-          s.ui.archiveCard.style.opacity = '';
-          syncStage();
-        });
+        s.busy = false;
+        syncStage();
+        refreshBloomState();
       }
-    } else {
-      s.archiveCardOpen = false;
-      s.ui.archive.hidden = true;
-      s.ui.archive.classList.remove('bloom-stage__archive--show');
-      applySnapshot(data);
     }
+    return;
+  }
+
+  // 动效通道：先收束轻颤，RPC 并发进行（不阻塞网络）
+  setArchiveState(s, 'gathering');
+  s.archiveT0 = performance.now();
+  s.archiveGather = 0;
+  s.archiveQuiver = 0;
+  s.sv -= 4.2;
+  playBloomRitualFx(s);
+  const headEl = s.P.flower;
+  let headFrom = null;
+  try {
+    const hr = headEl.getBoundingClientRect();
+    if (hr.width) headFrom = { x: hr.left + hr.width / 2, y: hr.top + hr.height / 2 };
+  } catch (_e) { headFrom = null; }
+
+  let data = null;
+  try {
+    data = await db.bloomArchive();
   } catch (e) {
     console.warn('[bloom] 入谱失败（已忽略）:', e && e.message);
-  } finally {
-    if (stage === s) s.busy = false;
+    if (stage === s) {
+      clearArchiveVisual(s);
+      setArchiveState(s, 'idle');
+      s.busy = false;
+      syncStage();
+      refreshBloomState();
+    }
+    return;
   }
+  if (stage !== s) return;
+  if (!data) {
+    clearArchiveVisual(s);
+    setArchiveState(s, 'idle');
+    s.busy = false;
+    syncStage();
+    return;
+  }
+  if (!data.ok) {
+    // 失败（ok=false）：不盖章不出花笺，关闭过渡状态并按快照重新同步
+    clearArchiveVisual(s);
+    setArchiveState(s, 'idle');
+    s.busy = false;
+    applySnapshot(data);
+    return;
+  }
+
+  // ok=true：先按最新快照更新全局状态（archiveState 非 idle 时 syncStage 会 hold 旧画面）
+  applySnapshot(data);
+  if (stage !== s) return;
+
+  const beginFlight = () => {
+    if (stage !== s || s.archiveState !== 'gathering') return;
+    setArchiveState(s, 'flying');
+    const stageRect = s.el.getBoundingClientRect();
+    const br = s.ui.bookBtn.getBoundingClientRect();
+    const from = headFrom
+      ? { x: headFrom.x - stageRect.left, y: headFrom.y - stageRect.top }
+      : { x: stageRect.width / 2, y: stageRect.height * 0.58 };
+    const to = { x: br.left + br.width / 2 - stageRect.left, y: br.top + br.height / 2 - stageRect.top };
+    const card = document.createElement('div');
+    card.className = 'bloom-stage__flycard';
+    card.dataset.role = 'flycard';
+    card.setAttribute('aria-hidden', 'true');
+    card.innerHTML = `<span class="bloom-stage__flycard-art">${sp.stages.bloom.svg}</span>`;
+    const SIZE = 46;
+    card.style.left = `${(from.x - SIZE / 2).toFixed(1)}px`;
+    card.style.top = `${(from.y - SIZE / 2).toFixed(1)}px`;
+    s.el.appendChild(card);
+    s.flycard = card;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    if (typeof card.animate === 'function') {
+      try {
+        s.flyAnim = card.animate([
+          { transform: 'translate(0px, 0px) scale(1)' },
+          { transform: `translate(${(dx * 0.55).toFixed(1)}px, ${(dy * 0.55 - 18).toFixed(1)}px) scale(0.72)`, offset: 0.55 },
+          { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.26)` },
+        ], { duration: ARCHIVE_FLY_MS, easing: 'cubic-bezier(0.5, 0.05, 0.4, 1)', fill: 'forwards' });
+      } catch (_e) {
+        card.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.26)`;
+      }
+    } else {
+      card.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.26)`;
+    }
+    stageTimeout(s, () => {
+      if (stage !== s || s.archiveState !== 'flying') return;
+      removeFlycard(s);
+      flashBookHit(s);
+      showArchiveNote(s, sp, dateStr);
+    }, ARCHIVE_FLY_MS);
+  };
+
+  const elapsed = performance.now() - s.archiveT0;
+  const wait = Math.max(0, ARCHIVE_GATHER_MS - elapsed);
+  if (wait > 0) stageTimeout(s, beginFlight, wait);
+  else beginFlight();
 }
 
 /* ----- 花谱 ----- */
@@ -2837,7 +3259,7 @@ function openShowcase(speciesId) {
   s.ui.viewArt.appendChild(art.svg);
   s.ui.viewName.textContent = sp.name;
   s.ui.viewLang.textContent = `花语 · ${sp.language}`;
-  s.ui.viewDate.textContent = row.firstBloomAt ? `首次盛开 ${fmtDate(row.firstBloomAt)}` : '首次盛开';
+  s.ui.viewDate.textContent = row.firstBloomAt ? `盛开于 ${fmtDate(row.firstBloomAt)}` : '盛开于';
   const v = {
     open: true, speciesId: sp.id, sp, art,
     openVal: 1, playing: false, playStart: 0, raf: 0, state: 'bloom',
@@ -2921,7 +3343,7 @@ function renderBook() {
     if (!sp) continue;
     const status = row.status || 'waiting';
     if (status === 'bloomed') {
-      const dateLine = row.firstBloomAt ? `首次盛开 ${fmtDate(row.firstBloomAt)}` : '首次盛开';
+      const dateLine = row.firstBloomAt ? `盛开于 ${fmtDate(row.firstBloomAt)}` : '盛开于';
       html += `<div class="bloom-book__card bloom-book__card--bloomed" data-species="${sp.id}" data-status="bloomed" data-art-form="bloom" role="button" tabindex="0" aria-label="赏花：${sp.name}">
         <div class="bloom-book__art bloom-book__art--bloom" aria-hidden="true">${sp.stages.bloom.svg}</div>
         <div class="bloom-book__meta">
@@ -2962,6 +3384,9 @@ function renderBook() {
 function openBook() {
   const s = stage;
   if (!s || s.bookOpen) return;
+  if (s.archiveState !== 'idle') return;
+  if (s.seedbagDraw && s.seedbagDraw !== 'reveal') return;
+  dismissSeedReveal(s);
   if (s.view) closeShowcase();
   s.bookOpen = true;
   s.bookBlankIdx = s.bookOpenCount % BLANK_CARD_LINES.length;
@@ -2987,6 +3412,9 @@ function closeBook() {
 async function onChooseSpecies(speciesId) {
   const s = stage;
   if (!s || s.busy || !speciesId) return;
+  if (s.archiveState !== 'idle') return;
+  if (s.seedbagDraw && s.seedbagDraw !== 'reveal') return;
+  dismissSeedReveal(s);
   const sp = SPECIES[speciesId];
   if (!sp) return;
   s.busy = true;
@@ -3006,36 +3434,339 @@ async function onChooseSpecies(speciesId) {
   }
 }
 
-/* ----- 种子袋 ----- */
+/* ----- 种子袋（土面摇袋 → 开袋 → 落土 → 揭晓）----- */
+
+const SEEDBAG_SHAKE_MS = 480;
+const SEEDBAG_OPEN_MS = 200;
+const SEEDBAG_FALL_MS = 400;
+const SEEDBAG_BOUNCE_MS = 140;
+const SEED_REVEAL_MS = 1800;
+
+function setSeedbagDraw(s, state) {
+  s.seedbagDraw = state;
+  if (s.el) s.el.dataset.seedbagDraw = state || 'idle';
+}
+
+function dismissSeedReveal(s) {
+  if (!s) return;
+  cancelStageTimer(s, s.revealTimer);
+  s.revealTimer = 0;
+  if (s.ui.reveal) {
+    s.ui.reveal.hidden = true;
+    s.ui.revealTitle.textContent = '';
+    s.ui.revealLang.textContent = '';
+  }
+  if (s.seedbagDraw === 'reveal') setSeedbagDraw(s, null);
+}
+
+function showSeedReveal(s, sp) {
+  setSeedbagDraw(s, 'reveal');
+  s.ui.revealTitle.textContent = `种子袋开出「${sp.name}」`;
+  s.ui.revealLang.textContent = `花语 · ${sp.language}`;
+  s.ui.reveal.hidden = false;
+  cancelStageTimer(s, s.revealTimer);
+  s.revealTimer = stageTimeout(s, () => {
+    s.revealTimer = 0;
+    if (stage === s) dismissSeedReveal(s);
+  }, SEED_REVEAL_MS);
+}
+
+function bagMouthPoint(s) {
+  const svg = s.ui.seedbagSvg;
+  const gr = s.garden.getBoundingClientRect();
+  try {
+    const ctm = svg.getScreenCTM();
+    if (ctm) {
+      const pt = svg.createSVGPoint();
+      pt.x = 70;
+      pt.y = 44;
+      const q = pt.matrixTransform(ctm);
+      return { x: q.x - gr.left, y: q.y - gr.top };
+    }
+  } catch (_e) { /* fallthrough */ }
+  const r = svg.getBoundingClientRect();
+  return { x: r.left + r.width / 2 - gr.left, y: r.top + r.height * 0.3 - gr.top };
+}
+
+function clearSeedbagShow(s) {
+  if (!s) return;
+  unlockGardenHeight(s);
+  cancelStageTimer(s, s.seedbagTimer);
+  s.seedbagTimer = 0;
+  if (s.seedFallRaf) {
+    cancelAnimationFrame(s.seedFallRaf);
+    s.seedFallRaf = 0;
+  }
+  if (s.seedFlyEl && s.seedFlyEl.parentNode) s.seedFlyEl.parentNode.removeChild(s.seedFlyEl);
+  s.seedFlyEl = null;
+  s.seedbagLandedDone = false;
+  s.pendingSeedData = null;
+  if (s.ui.seedbagBtn) s.ui.seedbagBtn.classList.remove('is-shaking', 'is-opening');
+  if (s.garden) {
+    s.garden.querySelectorAll('.bloom-fx--bagglow, .bloom-fx--bagspark, .bloom-fx--soilripple, .bloom-fx--soilcrumb')
+      .forEach((n) => n.remove());
+  }
+  setSeedbagDraw(s, null);
+}
+
+function spawnBagOpenFx(s, mouth) {
+  spawnFx(s, 'bloom-fx--bagglow', 720, {
+    ...fxPos(mouth.x, mouth.y),
+    '--fx-size': '96px',
+  });
+  const SPARKS = [
+    { dx: -16, dy: -26, delay: 0.02, dur: 620 },
+    { dx: 4, dy: -34, delay: 0.06, dur: 680 },
+    { dx: 18, dy: -22, delay: 0.10, dur: 600 },
+  ];
+  SPARKS.forEach((sp) => {
+    spawnFx(s, 'bloom-fx--bagspark', sp.dur + sp.delay * 1000 + 60, {
+      ...fxPos(mouth.x + sp.dx * 0.25, mouth.y - 3),
+      '--fx-w': '7px',
+      '--fx-h': '7px',
+      '--fx-dx': `${sp.dx}px`,
+      '--fx-dy': `${sp.dy}px`,
+      '--fx-delay': `${sp.delay.toFixed(2)}s`,
+      '--fx-dur': `${sp.dur}ms`,
+    });
+  });
+}
+
+function spawnLandingFx(s, soil) {
+  spawnFx(s, 'bloom-fx--soilripple', 640, fxPos(soil.x, soil.y + 1));
+  const CRUMBS = [
+    { dx: -15, dy: -13, delay: 0, dur: 560 },
+    { dx: 12, dy: -16, delay: 0.03, dur: 580 },
+    { dx: 2, dy: -11, delay: 0.05, dur: 540 },
+  ];
+  CRUMBS.forEach((c) => {
+    spawnFx(s, 'bloom-fx--soilcrumb', c.dur + c.delay * 1000 + 40, {
+      ...fxPos(soil.x + c.dx * 0.15, soil.y - 1),
+      '--fx-w': '5px',
+      '--fx-h': '5px',
+      '--fx-dx': `${c.dx}px`,
+      '--fx-dy': `${c.dy}px`,
+      '--fx-delay': `${c.delay.toFixed(2)}s`,
+      '--fx-dur': `${c.dur}ms`,
+    });
+  });
+}
+
+function finalizeSeedbagShow(s, data) {
+  if (stage !== s) return;
+  const sp = SPECIES[data.drawn] || SPECIES.rose;
+  cancelStageTimer(s, s.seedbagTimer);
+  s.seedbagTimer = 0;
+  if (s.seedFlyEl && s.seedFlyEl.parentNode) s.seedFlyEl.parentNode.removeChild(s.seedFlyEl);
+  s.seedFlyEl = null;
+  s.seedbagLandedDone = false;
+  s.pendingSeedData = null;
+  s.ui.seedbagBtn.classList.remove('is-shaking', 'is-opening');
+  s.busy = false;
+  // 先切到 reveal（不 hold 舞台），再按最新快照同步出土新种子/植株并显示揭晓
+  showSeedReveal(s, sp);
+  syncStage();
+  // 揭晓按真实植株信息区布局（与种子袋静置高度仅差亚像素），此时解锁 garden 高度
+  unlockGardenHeight(s);
+}
+
+function tryFinishSeedbagShow(s) {
+  if (stage !== s || !s.seedbagLandedDone) return;
+  const data = s.pendingSeedData;
+  if (!data || !data.ok || !data.drawn) return;
+  finalizeSeedbagShow(s, data);
+}
+
+function enterSeedbagOpening(s) {
+  if (stage !== s || s.seedbagDraw !== 'shaking') return;
+  setSeedbagDraw(s, 'opening');
+  s.ui.seedbagBtn.classList.remove('is-shaking');
+  s.ui.seedbagBtn.classList.add('is-opening');
+  const mouth = bagMouthPoint(s);
+  s.seedbagMouthPoint = mouth;
+  spawnBagOpenFx(s, mouth);
+  s.seedbagTimer = stageTimeout(s, () => enterSeedbagFalling(s), SEEDBAG_OPEN_MS);
+}
+
+function enterSeedbagFalling(s) {
+  if (stage !== s || s.seedbagDraw !== 'opening') return;
+  setSeedbagDraw(s, 'falling');
+  const from = bagMouthPoint(s);
+  const to = soilTopPoint(s) || s.seedbagSoilPoint || { x: from.x, y: from.y + 80 };
+  s.seedbagMouthPoint = from;
+  s.seedbagSoilPoint = to;
+  const el = document.createElement('div');
+  el.className = 'bloom-stage__seedflight';
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = `<svg viewBox="0 0 16 20" xmlns="${NS}" aria-hidden="true">
+    <path d="M8,1.5 C12.8,3.2 14.6,10 8,17.2 C1.4,10 3.2,3.2 8,1.5 Z" fill="#6e4f38" stroke="#6e4f38" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M8,1.5 C12.8,3.2 14.6,10 8,17.2 C1.4,10 3.2,3.2 8,1.5 Z" fill="#cfa67c"/>
+    <path d="M8,1.5 C12.8,3.2 14.6,10 8,17.2 Z" fill="#a9825c"/>
+    <path d="M5.4,6.2 C6.2,4.6 7.2,3.6 8,3.2" fill="none" stroke="#f3dec4" stroke-width="1.4" stroke-linecap="round"/>
+  </svg>`;
+  el.style.transform = `translate(${from.x.toFixed(1)}px, ${from.y.toFixed(1)}px) translate(-50%, -50%) rotate(0deg)`;
+  s.garden.appendChild(el);
+  s.seedFlyEl = el;
+  const start = performance.now();
+  const DUR = SEEDBAG_FALL_MS;
+  const BOUNCE = SEEDBAG_BOUNCE_MS;
+  const dx = to.x - from.x;
+  const arc = clampN(Math.abs(dx) * 0.35 + 34, 26, 72);
+  const step = (now) => {
+    if (stage !== s || (s.seedbagDraw !== 'falling' && s.seedbagDraw !== 'landed')) {
+      s.seedFallRaf = 0;
+      return;
+    }
+    const elapsed = now - start;
+    if (elapsed < DUR) {
+      const u = clamp01(elapsed / DUR);
+      const x = from.x + dx * u;
+      const y = from.y + (to.y - from.y) * u - arc * 4 * u * (1 - u);
+      const rot = 14 + 320 * u;
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${rot.toFixed(1)}deg)`;
+      s.seedFallRaf = requestAnimationFrame(step);
+      return;
+    }
+    if (s.seedbagDraw === 'falling') {
+      setSeedbagDraw(s, 'landed');
+      spawnLandingFx(s, to);
+    }
+    const tb = elapsed - DUR;
+    if (tb < BOUNCE) {
+      const v = clamp01(tb / BOUNCE);
+      const bounce = -4.2 * Math.sin(Math.PI * v) * (1 - v * 0.35);
+      const sx = 1 - 0.14 * Math.sin(Math.PI * v);
+      el.style.transform = `translate(${to.x.toFixed(1)}px, ${(to.y + bounce).toFixed(1)}px) translate(-50%, -50%) rotate(14deg) scale(${sx.toFixed(3)},${(1 / sx).toFixed(3)})`;
+      s.seedFallRaf = requestAnimationFrame(step);
+      return;
+    }
+    s.seedFallRaf = 0;
+    el.style.transform = `translate(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px) translate(-50%, -50%) rotate(14deg)`;
+    s.seedbagLandedDone = true;
+    tryFinishSeedbagShow(s);
+  };
+  s.seedFallRaf = requestAnimationFrame(step);
+}
 
 async function onSeedbagOpen() {
   const s = stage;
-  if (!s || s.busy) return;
+  if (!s || s.busy || !snap) return;
+  const st0 = snap.state || {};
+  if (st0.phase !== 'seedbag' || s.seedbagDraw) return;
+  dismissSeedReveal(s);
   s.busy = true;
-  try {
-    const data = await db.bloomOpenSeedbag();
-    if (!data) return;
-    applySnapshot(data);
-    if (stage !== s) return;
-    if (data.ok && data.drawn) {
-      const sp = SPECIES[data.drawn] || SPECIES.rose;
-      showBloomHint(`种子袋里是「${sp.name}」`);
-      if (s.motion) playSeedDropFx(s);
-    } else if (data.reason === 'empty_pool') {
-      showBloomHint('花谱已经齐了，挑一株喜欢的种下吧');
+
+  // 降级通道：不播摇袋/抛物线，瞬时显示新种子落在土堆上 + 结果文案
+  if (!s.motion) {
+    try {
+      const data = await db.bloomOpenSeedbag();
+      if (stage !== s) return;
+      s.busy = false;
+      if (!data) { syncStage(); return; }
+      applySnapshot(data);
+      if (stage !== s) return;
+      if (data.ok && data.drawn) {
+        const sp = SPECIES[data.drawn] || SPECIES.rose;
+        showSeedReveal(s, sp);
+      } else if (data.reason === 'empty_pool') {
+        showBloomHint('花谱已经齐了，挑一株喜欢的种下吧');
+      }
+    } catch (e) {
+      console.warn('[bloom] 打开种子袋失败（已忽略）:', e && e.message);
+      if (stage === s) {
+        s.busy = false;
+        syncStage();
+        refreshBloomState();
+      }
     }
+    return;
+  }
+
+  // 兜底（empty_pool 边界态：已无未解锁品种）：不播摇袋/抽种动画，直接走 RPC → 自选引导 + 轻提示
+  if ((Number(snap.lockedCount) || 0) <= 0) {
+    try {
+      const data = await db.bloomOpenSeedbag();
+      if (stage !== s) return;
+      s.busy = false;
+      if (!data) { syncStage(); return; }
+      applySnapshot(data);
+      if (stage !== s) return;
+      if (!data.ok && data.reason === 'empty_pool') {
+        showBloomHint('花谱已经齐了，挑一株喜欢的种下吧');
+      } else if (data.ok && data.drawn) {
+        const sp = SPECIES[data.drawn] || SPECIES.rose;
+        showSeedReveal(s, sp);
+      }
+    } catch (e) {
+      console.warn('[bloom] 打开种子袋失败（已忽略）:', e && e.message);
+      if (stage === s) {
+        s.busy = false;
+        syncStage();
+        refreshBloomState();
+      }
+    }
+    return;
+  }
+
+  // 动效通道：立即开始摇袋（不等 RPC）；期间 applySnapshot 只更新全局快照、不提前让新植株上台
+  lockGardenHeight(s);
+  setSeedbagDraw(s, 'shaking');
+  s.seedbagStart = performance.now();
+  s.seedbagLandedDone = false;
+  s.pendingSeedData = null;
+  positionSeedbag(s);
+  s.ui.seedbagBtn.classList.remove('is-opening');
+  s.ui.seedbagBtn.classList.add('is-shaking');
+  s.seedbagTimer = stageTimeout(s, () => enterSeedbagOpening(s), SEEDBAG_SHAKE_MS);
+
+  let data = null;
+  try {
+    data = await db.bloomOpenSeedbag();
   } catch (e) {
     console.warn('[bloom] 打开种子袋失败（已忽略）:', e && e.message);
-  } finally {
-    if (stage === s) s.busy = false;
+    if (stage === s) {
+      clearSeedbagShow(s);
+      s.busy = false;
+      syncStage();
+      refreshBloomState();
+    }
+    return;
   }
+  if (stage !== s) return;
+  if (!data) {
+    clearSeedbagShow(s);
+    s.busy = false;
+    syncStage();
+    return;
+  }
+  applySnapshot(data);
+  if (stage !== s) return;
+  if (!data.ok) {
+    const reason = data.reason;
+    clearSeedbagShow(s);
+    s.busy = false;
+    syncStage();
+    if (reason === 'empty_pool') showBloomHint('花谱已经齐了，挑一株喜欢的种下吧');
+    return;
+  }
+  if (!data.drawn) {
+    clearSeedbagShow(s);
+    s.busy = false;
+    syncStage();
+    return;
+  }
+  s.pendingSeedData = data;
+  tryFinishSeedbagShow(s);
 }
 
 /* ----- 手动浇灌 ----- */
 
 async function onFeedClick(kind) {
   const s = stage;
-  if (!s || s.busy || s.archiveFlying || !snap) return;
+  if (!s || s.busy || !snap) return;
+  if (s.archiveState !== 'idle') return;
+  if (s.seedbagDraw && s.seedbagDraw !== 'reveal') return;
+  dismissSeedReveal(s);
   const st = snap.state || {};
   const wallet = snap.wallet || { water: 0, fertilizer: 0 };
   const bal = kind === 'water' ? Number(wallet.water) || 0 : Number(wallet.fertilizer) || 0;
@@ -3086,7 +3817,10 @@ async function onFeedClick(kind) {
 
 async function onTestReset() {
   const s = stage;
-  if (!s || s.busy || s.archiveFlying) return;
+  if (!s || s.busy) return;
+  if (s.archiveState !== 'idle') return;
+  if (s.seedbagDraw && s.seedbagDraw !== 'reveal') return;
+  dismissSeedReveal(s);
   s.busy = true;
   try {
     const data = await db.bloomTestReset();
@@ -3112,8 +3846,8 @@ function onStageKey(e) {
     closeShowcase();
     return;
   }
-  if (stage.archiveCardOpen && !stage.archiveFlying) {
-    closeArchiveCard();
+  if (stage.archiveState === 'note') {
+    finishArchiveNote(stage);
     return;
   }
   if (stage.bookOpen) {
@@ -3126,6 +3860,8 @@ function onStageKey(e) {
 function onStageResize() {
   if (!stage) return;
   stage.P.ambScale = readAmbScale(stage.plantHost);
+  if (stage.gardenLock) relockGardenHeight(stage);
+  if (stage.ui.seedbag && !stage.ui.seedbag.hidden) positionSeedbag(stage);
 }
 
 export function openBloomStage(speciesId = 'rose') {
@@ -3145,9 +3881,12 @@ export function openBloomStage(speciesId = 'rose') {
   s.ui.bookBack.addEventListener('click', () => { if (stage) closeBook(); });
   s.ui.chooserBtn.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook(); });
   s.ui.seedbagBtn.addEventListener('click', onSeedbagOpen);
-  s.ui.archiveBtn.addEventListener('click', onArchiveConfirm);
-  s.ui.archive.addEventListener('pointerdown', (e) => {
-    if (e.target === s.ui.archive && stage && stage.archiveCardOpen && !stage.archiveFlying) closeArchiveCard();
+  s.ui.archiveAction.addEventListener('click', triggerArchive);
+  s.ui.note.addEventListener('click', () => {
+    if (stage === s && s.archiveState === 'note') finishArchiveNote(s);
+  });
+  s.ui.reveal.addEventListener('click', () => {
+    if (stage === s) dismissSeedReveal(s);
   });
   s.ui.waterBtn.addEventListener('click', () => onFeedClick('water'));
   s.ui.fertBtn.addEventListener('click', () => onFeedClick('fertilizer'));
@@ -3177,7 +3916,11 @@ export function openBloomStage(speciesId = 'rose') {
 
   document.addEventListener('keydown', onStageKey);
   window.addEventListener('resize', onStageResize);
-  requestAnimationFrame(() => { if (stage) stage.el.classList.add('bloom-stage--show'); });
+  requestAnimationFrame(() => {
+    if (!stage) return;
+    stage.el.classList.add('bloom-stage--show');
+    if (!stage.ui.seedbag.hidden) positionSeedbag(stage);
+  });
 
   if (s.motion) {
     s.lastNow = performance.now();
