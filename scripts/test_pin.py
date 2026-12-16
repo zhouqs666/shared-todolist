@@ -71,6 +71,23 @@ JS_CHAPTER_OF = """(text) => {
 JS_CARD_COUNT = """(text) =>
   [...document.querySelectorAll('#todoList > .todo')].filter((el) => el.textContent.includes(text)).length"""
 
+# 空 day 章头：章头存在但其后到下一个章头之间一张 .todo 都没有。
+# 测试库合法承载业主真机人工数据（见 done_count 注释），「唯一一条被置顶后页面不再有任何
+# day 章」不再恒成立；但「不留只有标签的空章头」这个真正的不变量仍然成立且可判定。
+JS_EMPTY_DAY_CHAPTERS = """() => {
+  const counts = new Map();
+  let cur = null;
+  for (const el of document.getElementById('todoList').children) {
+    if (el.classList.contains('tl-chap')) {
+      cur = el.dataset.chapKey || '';
+      if (cur.startsWith('day:')) counts.set(cur, 0);
+    } else if (el.classList.contains('todo') && counts.has(cur)) {
+      counts.set(cur, counts.get(cur) + 1);
+    }
+  }
+  return [...counts.entries()].filter(([, n]) => n === 0).map(([k]) => k);
+}"""
+
 
 def chapters(page):
     return page.evaluate(JS_CHAPTERS)
@@ -82,6 +99,10 @@ def chapter_of(page, text):
 
 def card_count(page, text):
     return page.evaluate(JS_CARD_COUNT, text)
+
+
+def empty_day_chapters(page):
+    return page.evaluate(JS_EMPTY_DAY_CHAPTERS)
 
 
 def keys(page):
@@ -208,11 +229,13 @@ with sync_playwright() as p:
         page, lambda: card_count(page, B) == 0, desc="乙从主列表消失",
     ))
     pin(page, A)
-    check("唯一一条被置顶后，该天章头不再渲染（不留只有标签的空章）", wait_until(
+    # 人工数据在场时 day 章会因其它卡片继续存在；真正的不变量是「不留只有标签的空章头」：
+    # 无人工数据时今天章整个消失（counts 里没有 day: 项，空列表），有人工数据时该日章仍有卡。
+    check("唯一一条被置顶后不留空 day 章头（无人工数据时该天章头不再渲染）", wait_until(
         page,
-        lambda: not any(k.startswith("day:") for k in keys(page)),
-        desc="day: 章头消失",
-    ))
+        lambda: len(empty_day_chapters(page)) == 0,
+        desc="无空 day 章头",
+    ), f"空章={empty_day_chapters(page)} keys={keys(page)}")
     # 「页面总 keys 恰好一个」依赖测试库纯净——该前提已被真机人工数据永久打破（见 done_count 注释）。
     # 本用例不变量收窄为：甲在置顶章 + 页面无 day: 章（上一条已断言）+ 乙不在页面（上一条已断言）
     check("此时甲在置顶章（页面唯一性不作断言）",
