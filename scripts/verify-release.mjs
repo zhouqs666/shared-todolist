@@ -113,6 +113,7 @@ check(zipBuf.length > 0, '对象可下载且非空', `${(zipBuf.length / 1024).t
 // 而不是「我们以为打包进去的内容」。
 const tmpDir = mkdtempSync(join(tmpdir(), 'verify-release-'));
 let innerHtml = '';
+let innerSupabase = '';
 try {
   const tmpZip = join(tmpDir, `${row.version}.zip`);
   writeFileSync(tmpZip, zipBuf);
@@ -124,6 +125,13 @@ try {
     check(false, '包内 index.html 可解出',
       `unzip 失败：${e.message}（确认包结构与 updater 要求一致：zip 根目录即 web 内容）`);
   }
+  try {
+    innerSupabase = execFileSync('unzip', ['-p', tmpZip, 'js/supabase.js'], {
+      encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+    });
+  } catch (e) {
+    check(false, '包内 js/supabase.js 可解出', `unzip 失败：${e.message}`);
+  }
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }
@@ -134,6 +142,25 @@ if (innerHtml) {
   if (metaMatch) {
     check(metaMatch[1] === row.version, '包内 meta 与版本号一致',
       metaMatch[1] === row.version ? metaMatch[1] : `meta=${metaMatch[1]}，版本行=${row.version}（App 会判定版本不一致，反复下载）`);
+  }
+}
+
+// ---------- 3b. 包内库指向（生产包必须连生产库，绝不指向测试库） ----------
+if (innerSupabase) {
+  const primaryMatch = innerSupabase.match(/const SUPABASE_URL = '([^']*)';/);
+  check(!!primaryMatch, '包内 js/supabase.js 含主默认 URL');
+  if (primaryMatch) {
+    check(primaryMatch[1] === url, '包内主默认 URL = 生产库',
+      primaryMatch[1] === url ? url : `实际=${primaryMatch[1]}，生产=${url}（客户端会连错库）`);
+  }
+  // 生产渠道纯净门禁（2026-12-16 起的新版本必须带；历史版本/回退包只提示不判红）
+  const hasPurityGate = /^const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST \? 'test' : 'prod';$/m.test(innerSupabase)
+    && /^export const IS_TEST_CHANNEL = BUILD_ENV === 'test';$/m.test(innerSupabase)
+    && innerSupabase.includes("if (!IS_TEST_CHANNEL) return 'prod';");
+  if (hasPurityGate) {
+    check(true, '生产渠道纯净门禁：强制连生产库（忽略残留 app_env），测试入口仅测试包可用');
+  } else {
+    console.log('  ⚠ 包内无生产渠道纯净门禁标记（历史版本或 --from-git 回退包，仅提示）');
   }
 }
 

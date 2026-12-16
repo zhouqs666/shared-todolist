@@ -18,7 +18,7 @@
  * session：vendor supabase-js 的 storageKey 按项目 ref 分仓，切回曾登录过的环境免登录。
  */
 
-import { CURRENT_ENV, ENV_OVERRIDE_KEY } from './supabase.js';
+import { CURRENT_ENV, ENV_OVERRIDE_KEY, IS_TEST_CHANNEL } from './supabase.js';
 import { cancelAllReminders } from './reminder.js';
 
 /** 当前环境（'prod' | 'test'） */
@@ -28,6 +28,11 @@ export function getEnv() {
 
 export function isTestEnv() {
   return CURRENT_ENV === 'test';
+}
+
+/** 是否为测试渠道包（主默认被改写指向测试库）；生产渠道包恒 false */
+export function isTestChannel() {
+  return IS_TEST_CHANNEL;
 }
 
 function envLabel(env) {

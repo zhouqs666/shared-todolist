@@ -1,5 +1,5 @@
 -- ============================================================
--- 迁移：「你们的花」真实养花玩法 + 花谱（仅测试环境 3.10.13）
+-- 迁移：「你们的花」真实养花玩法 + 花谱（生产/测试通用；3.10.13 起，3.10.19 上线生产）
 --
 -- 把 13 秒自动演示的玫瑰演示花房，改造成由真实待办数据驱动的双人共享养花：
 --   1. bloom_species  花种目录（抽奖池 = 目录中尚未解锁的品种，不写死「只有 5 种」）
@@ -28,8 +28,9 @@
 --
 -- 幂等：可重复执行（IF NOT EXISTS / DROP POLICY IF EXISTS / CREATE OR REPLACE /
 --       ON CONFLICT DO NOTHING）
--- 执行（仅测试库）：
+-- 执行（先测试库验证，再生产库；生产写入需 --confirm 逐字文件路径）：
 --   node scripts/apply-sql.mjs supabase/migration-bloom-gameplay.sql --project test --apply
+--   node scripts/apply-sql.mjs supabase/migration-bloom-gameplay.sql --project prod --apply --confirm migration-bloom-gameplay.sql
 -- ============================================================
 
 -- ===== 1. 花种目录 =====

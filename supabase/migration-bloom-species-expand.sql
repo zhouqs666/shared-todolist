@@ -8,8 +8,9 @@
 -- 幂等：ON CONFLICT (species_key) DO NOTHING；sort_order 接现有 5 种排 6..30。
 -- 现有 5 行（rose/tulip/lily/sunflower/bellflower 的 sort_order 1..5）不改。
 --
--- 执行（仅测试库；生产库等正式发版另行确认，不在本轮执行）：
+-- 执行（测试库与生产库均适用；生产写入需 --confirm 逐字文件名）：
 --   node scripts/apply-sql.mjs supabase/migration-bloom-species-expand.sql --project test --apply
+--   node scripts/apply-sql.mjs supabase/migration-bloom-species-expand.sql --project prod --apply --confirm migration-bloom-species-expand.sql
 -- ============================================================
 
 INSERT INTO bloom_species (species_key, display_name, sort_order) VALUES

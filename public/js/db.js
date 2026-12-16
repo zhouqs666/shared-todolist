@@ -10,7 +10,7 @@
  *   前端: id, text, completed, createdBy,  createdAt,  completedBy,  completedAt
  */
 
-import { supabase } from './supabase.js';
+import { supabase, IS_TEST_CHANNEL } from './supabase.js';
 import { avatarForUsername } from './avatars.js';
 import { toExternal, toNote, toSticker, toTodoComment, toCommentLike } from './transforms.js';
 import { storagePathFromUrl } from './storage-utils.js';
@@ -707,6 +707,8 @@ export const db = {
    * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；生产不会有此函数，按钮也隐藏。
    */
   async bloomTestReset() {
+    // 生产渠道包兜底：即便从控制台直接调用也不出网（生产库也没有该函数）
+    if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');
     const { data, error } = await supabase.rpc('bloom_test_reset');
     if (error) throw wrapError(error);
     return data;

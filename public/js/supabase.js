@@ -14,7 +14,8 @@
  *     的改写目标（正则 `/const SUPABASE_URL = '[^']*';/` 的首个匹配必须是它），勿改格式。
  *   · 显式配置对（*_TEST / *_PROD）：环境切换的两个目标。主默认被改写为测试库的包
  *     仍保留完整生产对（反之亦然），两个方向都切得动。
- *   · 生效顺序：localStorage['app_env'] 标记 > 主默认（标记缺省时跟随渠道身份）。
+ *   · 生效顺序：生产渠道包恒为生产库（忽略 app_env，保证正式包纯净）；
+ *     测试渠道包为 localStorage['app_env'] 标记 > 主默认（标记缺省时=测试库）。
  *     切换 = 写标记 + 整页 reload——单例、Realtime 订阅、登录态都随重载重建，
  *     不做运行时热切（无缝切换要把订阅重连/飞行请求/队列迁移全处理对，收益不值）。
  *   · session 分仓：vendor supabase-js 的 storageKey 按项目 ref 推导
@@ -39,13 +40,27 @@ const SUPABASE_ANON_KEY_PROD = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ
 /** 环境标记的 localStorage 键（env-switch.js 写入；'prod' | 'test' | 缺省=跟随主默认） */
 export const ENV_OVERRIDE_KEY = 'app_env';
 
-/** 解析当前环境：标记优先；缺省时主默认被改写过（=测试渠道包）即测试环境 */
+/**
+ * 渠道身份（构建期决定，只读）：主默认 URL 被测试通道改写 = 'test'，否则 = 'prod'。
+ * 与 CURRENT_ENV 的区别：CURRENT_ENV 是「本页实际连哪个库」（测试渠道可切到生产），
+ * 渠道身份是「这个包是正式包还是测试包」。
+ *
+ * 生产包纯净性（2026-12-16 上线生产前加固）：
+ *   · 生产渠道包**强制只连生产库**，忽略 localStorage 里可能残留的 app_env 标记；
+ *   · 测试入口（花房「测试重置」、账号菜单「切换环境」、测试角标、e2e-stable）只在测试渠道包出现；
+ *   · 测试渠道包保留「切换环境」，供真机测试在测试/生产库之间往返。
+ */
+const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST ? 'test' : 'prod';
+export const IS_TEST_CHANNEL = BUILD_ENV === 'test';
+
+/** 解析当前环境：生产渠道恒 prod；测试渠道标记优先，缺省=test */
 function resolveEnv() {
+  if (!IS_TEST_CHANNEL) return 'prod';
   try {
     const m = localStorage.getItem(ENV_OVERRIDE_KEY);
     if (m === 'test' || m === 'prod') return m;
   } catch (_) { /* localStorage 不可用（隐私模式等）→ 跟随主默认 */ }
-  return SUPABASE_URL === SUPABASE_URL_TEST ? 'test' : 'prod';
+  return 'test';
 }
 
 /** 本页生命周期内的环境（模块加载时解析一次；切换靠 reload 重建） */

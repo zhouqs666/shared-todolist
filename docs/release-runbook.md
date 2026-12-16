@@ -89,6 +89,19 @@ node scripts/release.mjs <版本号> --notes "<说明>"
 - 3.8.1 之前发布的历史版本行**没有** checksum：它们在 ≤8.51 的壳上正常，在 ≥8.52 的壳上装不上
   （壳内置版本不受影响，因为不需要下载）。
 
+### 生产包纯净护栏（2026-12-16 起，fail-closed）
+
+- 生产渠道包（`public/js/supabase.js` 主默认=生产库）恒只连生产库：`IS_TEST_CHANNEL=false` 时
+  `resolveEnv()` 直接返回 `prod`，**忽略** `localStorage['app_env']` 残留；测试入口只在测试渠道包出现
+  （花房「测试重置」按钮不渲染、账号菜单无「切换环境」、测试角标隐藏、不挂 `html.e2e-stable`、
+  `db.bloomTestReset()` 发请求前拒绝）。
+- `release.mjs` 打包前强制校验暂存包：主默认 URL == 生产库，且（非 `--from-git` 回退时）带生产渠道
+  门禁标记；不满足直接中止。`verify-release.mjs` 回读下载包，核对包内 `js/supabase.js` 主默认=生产库。
+- `apply-sql.mjs` 拒绝把 `supabase/test-only/*.sql` 应用到 `--project prod`
+  （如 `bloom_test_reset.sql`），测试专用 SQL 只能进测试项目。
+- CI：`scripts/test_prod_clean.mjs` 同时实测生产渠道（无测试入口/强制 prod）与测试渠道（测试工具保留），
+  所有外部请求在浏览器层 abort；也可传解压后的发布目录校验实际产物。
+
 ### 执行环境二选一（同一套脚本，不是两条通道）
 
 - **本地直跑**（前置：在 main 上、工作区干净）

@@ -132,7 +132,8 @@ jobs:
             scripts/test_comments_logic.mjs \
             scripts/test_comments_migration.mjs \
             scripts/test_state_dedupe.mjs \
-            scripts/test_bloom_entry_icons.mjs; do
+            scripts/test_bloom_entry_icons.mjs \
+            scripts/test_prod_clean.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"

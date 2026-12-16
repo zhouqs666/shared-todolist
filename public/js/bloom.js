@@ -131,8 +131,9 @@
  *     { wallet:{water,fertilizer}, state:{phase,species,nutrients,overflow,fed},
  *       book:[{species,unlockedAt,firstBloomAt,lastBloomAt,bloomCount,status}],
  *       newUnlock, lockedCount }
- *   测试环境另有 bloomTestReset（supabase/test-only/bloom-test-reset.sql，仅测试库）：
+ *   测试渠道包的测试环境另有 bloomTestReset（supabase/test-only/bloom-test-reset.sql，仅测试库）：
  *   重置为初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60，返回同构快照。
+ *   生产渠道包（主默认=生产库）不渲染测试重置按钮、不挂 e2e-stable、恒只连生产库。
  *   Realtime 订阅 bloom_wallet / bloom_state / bloom_book 三表，收到变更即刷新快照；
  *   回前台（visibilitychange）也会补拉一次 —— 双账号共享数据实时/刷新后一致。
  *
@@ -141,7 +142,7 @@
  */
 
 import { isFxEnabled } from './theme.js';
-import { isTestEnv } from './env-switch.js';
+import { isTestEnv, isTestChannel } from './env-switch.js';
 import { db } from './db.js';
 import { supabase } from './supabase.js';
 import {
@@ -2434,7 +2435,7 @@ const STAGE_MARKUP = (sp) => `
     <button class="bloom-stage__close" type="button" aria-label="关闭">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
-    <button class="bloom-stage__testreset" data-role="testReset" type="button" aria-label="测试重置：清空当前养花进度并补满测试资源" hidden>测试重置</button>
+    ${isTestChannel() ? '<button class="bloom-stage__testreset" data-role="testReset" type="button" aria-label="测试重置：清空当前养花进度并补满测试资源" hidden>测试重置</button>' : ''}
   </div>
   <div class="bloom-stage__garden">
     <div class="bloom-stage__plant" data-role="plant"></div>
@@ -2619,7 +2620,7 @@ function buildStage(speciesId) {
   el.classList.toggle('bloom-stage--motion', motion);
   el.dataset.archiveState = 'idle';
   el.dataset.seedbagDraw = 'idle';
-  // 测试环境专属重置入口（生产环境 isTestEnv()=false，按钮始终隐藏）
+  // 测试环境专属重置入口：生产渠道包不渲染按钮；测试渠道包连生产库时（当前环境=prod）也隐藏
   if (s.ui.testReset) s.ui.testReset.hidden = !isTestEnv();
   return s;
 }

@@ -223,6 +223,40 @@ async function main() {
       META_RE, `<meta name="app-version" content="${VERSION}" />`
     ), 'utf8');
 
+    // 1b.【fail-closed】生产包纯净护栏（2026-12-16 上线前加固）：
+    //   · 包内主默认 URL 必须 == 生产库（绝不能把指向测试库的包发到生产通道）；
+    //   · 正常发布（非 --from-git 回退）必须带生产渠道门禁：生产包强制只连生产库、
+    //     测试入口（测试重置/切换环境/测试角标/e2e-stable）不出现。
+    //   回退包可能来自旧 ref（没有新门禁），只做库指向校验，避免紧急回滚被卡死。
+    const stagedSupabasePath = join(STAGE_DIR, 'js', 'supabase.js');
+    let stagedSupabase;
+    try {
+      stagedSupabase = await readFile(stagedSupabasePath, 'utf8');
+    } catch (e) {
+      console.error(`✗ 生产包护栏失败：读不出暂存的 js/supabase.js（${e.message}）`);
+      process.exit(1);
+    }
+    const stagedPrimaryUrl = (stagedSupabase.match(/const SUPABASE_URL = '([^']*)';/) || [])[1];
+    if (stagedPrimaryUrl !== SUPABASE_URL) {
+      console.error('✗ 生产包护栏失败：包内主默认 URL ≠ 生产库，拒绝发布。');
+      console.error(`  包内=${stagedPrimaryUrl || '(未解析到)'}`);
+      console.error(`  生产库=${SUPABASE_URL}`);
+      console.error('  → 检查 public/js/supabase.js 是否被测试改写残留（铁律一：生产通道绝不能发测试库包）。');
+      process.exit(1);
+    }
+    if (!fromGit) {
+      const purityMissing = [];
+      if (!/^const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST \? 'test' : 'prod';$/m.test(stagedSupabase)) purityMissing.push('BUILD_ENV');
+      if (!/^export const IS_TEST_CHANNEL = BUILD_ENV === 'test';$/m.test(stagedSupabase)) purityMissing.push('IS_TEST_CHANNEL');
+      if (!stagedSupabase.includes("if (!IS_TEST_CHANNEL) return 'prod';")) purityMissing.push('resolveEnv 生产强制');
+      if (purityMissing.length) {
+        console.error(`✗ 生产包护栏失败：缺少生产渠道纯净门禁（${purityMissing.join(' / ')}），拒绝发布。`);
+        console.error('  → 生产包必须强制只连生产库、测试入口只在测试通道出现（见 supabase.js / test_prod_clean.mjs）。');
+        process.exit(1);
+      }
+    }
+    console.log(`  ✓ 生产包护栏：主默认=生产库${fromGit ? '（回退包）' : ' + 生产渠道纯净门禁'}`);
+
     // 2. 打包：在暂存目录内执行 zip，通配 * 让 zip 根目录直接是 web 内容
     //    （@capgo/capacitor-updater 要求 zip 解压后根目录即 index.html，不能有外层目录）
     console.log('  → 打包为 zip ...');
