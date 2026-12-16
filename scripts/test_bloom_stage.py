@@ -1,5 +1,5 @@
 """
-你们的花（真实养花玩法 + 花谱 + 赏花）E2E —— 测试通道 3.10.15
+你们的花（真实养花玩法 + 花谱 + 赏花）E2E —— 测试通道 3.10.16
 
 覆盖（全部在真实测试环境壳里跑，默认 html.e2e-stable + __e2e_fx_off=1 降级通道，
 另开 FX 开启 / 测试包真实通道（保留 e2e-stable 仅开 FX）/ prefers-reduced-motion 三个上下文）：
@@ -24,9 +24,10 @@
      choosing 花谱卡片：已盛开 + 首次盛开 +「种这株」；点卡面仍可赏花、点「种这株」才选种
   9. SPECIES 注册表 × 4 形态（46×46）；FOLIAGE 5 品种叶形/叶序/单双子叶差异（玫瑰复叶+刺、
      郁金香宽带基生叶+抱茎鞘、百合螺旋细长叶、向日葵互生粗齿宽心叶、桔梗近对生锯齿卵叶；
-     单子叶卷叶尖无子叶、双子叶两片子叶）；
+     单子叶卷叶尖无子叶、双子叶两片子叶永久保留）；叶片五层稳定钩子（outline/base/lo/light/midrib，
+     无 gloss 描边/无多段侧脉）；单双子叶顶芽/卷叶尖 5→15 持续贴茎顶、16 花苞实体接手；
      5 种花关键养分档花房视觉不溢出（含进度条）：玫瑰全量 9 档（0/5/8/16/22/23/25/27/30），
-     其余 4 种各 5 个关键形态档（0/5/16/23/30）
+     其余 4 种各 6 个关键形态档（0/5/15/16/23/30）
  10. 新 context 重登一致性（每日登录不重复入账、快照与库一致）
  11. FX 开启路径（去掉 __e2e_fx_off 与 e2e-stable）：风动、g 弹簧平滑过渡、浇灌特效、
      施肥特效（金色主颗粒 + 6 金粒 + 2 金环 + 6 星点，同阶段无 glow）、跨阶段柔光、
@@ -36,13 +37,19 @@
  13. 测试包真实通道（保留 html.e2e-stable 仅去掉 __e2e_fx_off）：花房内动效/过渡/FX 生效
      （计算样式 animationName/duration 非 none/1ms），顶栏常驻动画与 bloomhint 呼吸仍静止；
      白名单含赏花弹层；自适应弹簧时长（+1 约 0.8–1.0s、+3 约 1.1–1.3s）；新施肥 FX inventory；
-     跨阶段施肥保留 glow；赏花「再看一次盛开」多帧重播可反复播放
+     跨阶段施肥保留 glow；赏花「再看一次盛开」多帧重播可反复播放；
+     土屑一次性特效：4→5 真实浇水跨过破土阈值 n≈4.4 时触发一次（4 块实色、短弧上升 10–16 画面 px、
+     旋转 ≤45°、落回贴土面沉入缩到 0 后隐藏、全程无 opacity 属性），之后重绘/加载/高养分重开不再触发
  14. 测试重置 + 养分 1→30 全量逐档：点「测试重置」→ 钱包 60/60、花谱仅玫瑰；未盛开剪影随真实
      养分取 seed/sprout/bud（bloom 映射 bud）；真实点水滴 30 次逐档核对文案 / 进度条 / 顶栏形态 /
-     31 档画面连续指标（0–4 裂壳弧形裂缝+芽尖、5–7 子叶实色、8–15 子叶黄垂缩落+真叶、16–22 花苞
-     紧闭、23–30 开瓣/外瓣/花心、27–30 柔光/微尘/镜头推近、全程连续无死区）
+     31 档画面连续指标（0–4 裂壳弧形裂缝(土堆 clip)+芽尖、5–7 种壳实色沉土+子叶实色展开、8–30 子叶
+     常驻嫩绿→成熟绿缩到约 65% 靠拢茎基+真叶、16 花苞实体接手芽尖、16–22 闭合壳实色、23–30 壳实体
+     隐藏+开瓣/外瓣/花心、23 起光尘围绕花头、27–30 柔光/光尘渐强/镜头推近、全程实体无 0<opacity<1、
+     茎圆头且高光不穿顶、连续无死区）
  15. 静态源码守卫：无 setInterval、无 console.error、顶栏入口段无 rAF/setTimeout、
-     bloom.js 无「尚未入谱」「盛开 N 次」旧文案与旧 X 裂缝、style.css 保留 e2e-stable 冻帧规则
+     bloom.js 无「尚未入谱」「盛开 N 次」旧文案与旧 X 裂缝、土堆 clipPath/土屑/五层叶片钩子/
+     已删旧字段（SOIL_CRUMBS/cotylFall/cotylDroop/cotylYellow/flowerAppear/gloss/veins）、
+     style.css 保留 e2e-stable 冻帧规则
  16. 全程零页面错误
 
 跑法（铁律二：必须连测试库）：
@@ -100,7 +107,7 @@ STAGE_SWAY = {"seed": False, "sprout": False, "bud": True, "bloom": True}
 STAGE_COPY = [
     "埋在土里，还没醒",
     "顶出土了，先伸出两片子叶探探",
-    "真叶一片片舒开，子叶慢慢退场",
+    "真叶一片片舒开，子叶守在茎基",
     "枝头结出小花苞，还紧紧地合着",
     "花瓣慢慢舒开，就快开好了",
     "开得正好，就今天",
@@ -524,22 +531,50 @@ STAGE_METRICS_JS = r"""() => {
   const res = stage.querySelector('.bloom-stage__res');
   const ir = info ? info.getBoundingClientRect() : null;
   const rr = res ? res.getBoundingClientRect() : null;
+  const A = (el, n) => (el ? (el.getAttribute(n) || '') : null);
+  const ALLOW_OPACITY = new Set(['bl-ground', 'bl-halo']);
+  const solidOpacityBad = [];
+  for (const el of svg.querySelectorAll('#bl-plantWrap [opacity], #bl-plantWrap [style*="opacity"]')) {
+    if (ALLOW_OPACITY.has(el.id)) continue;
+    if (el.closest && el.closest('#bl-halo')) continue;
+    const attr = el.getAttribute('opacity');
+    const stRaw = el.style ? el.style.opacity : '';
+    const v1 = attr !== null ? parseFloat(attr) : null;
+    const v2 = stRaw !== '' ? parseFloat(stRaw) : null;
+    const badV = (v1 !== null && Number.isFinite(v1) && v1 < 0.999) ? v1
+      : ((v2 !== null && Number.isFinite(v2) && v2 < 0.999) ? v2 : null);
+    if (badV !== null) solidOpacityBad.push((el.id || el.getAttribute('class') || el.tagName) + ':' + badV);
+  }
+  // 3.10.16 实体部件改 display:none 后，n=0 时 #bl-plant 内无可见几何（bbox 退化为 0×0 点），
+  // 此时不存在越界实体；非空植株才按包围盒判越界
+  const plantEmpty = pr.width < 1 && pr.height < 1;
+  const overflow = plantEmpty
+    ? { l: -999, r: -999, t: -999, b: -999 }
+    : {
+        l: Math.round(sr.left - pr.left),
+        r: Math.round(pr.right - sr.right),
+        t: Math.round(sr.top - pr.top),
+        b: Math.round(pr.bottom - sr.bottom),
+      };
   return {
-    overflow: {
-      l: Math.round(sr.left - pr.left),
-      r: Math.round(pr.right - sr.right),
-      t: Math.round(sr.top - pr.top),
-      b: Math.round(pr.bottom - sr.bottom),
-    },
+    overflow,
     flowerSize: [Math.round(fr.width), Math.round(fr.height)],
     hScroll: stage.scrollWidth - stage.clientWidth,
     infoWithin: !!ir && ir.bottom <= innerHeight + 1 && ir.left >= -1 && ir.right <= innerWidth + 1,
     resWithin: !rr || (rr.left >= -1 && rr.right <= innerWidth + 1),
+    solidOpacityBad,
+    plantDisplay: A(plant, 'display'),
+    flowerDisplay: A(flower, 'display'),
+    tipDisplay: A(svg.querySelector('#bl-tip'), 'display'),
+    spearDisplay: A(svg.querySelector('#bl-spear'), 'display'),
+    cotylDisplay: A(svg.querySelector('#bl-cotyl'), 'display'),
+    shellDisplay: A(svg.querySelector('#bl-shell'), 'display'),
   };
 }"""
 
-# 0→30 逐档画面指标（玫瑰，降级通道固定风时间 t=0）：覆盖种子/裂缝/土屑/茎/子叶/飘落小叶/
-# 芽尖/真叶/叶柄/刺/花托/花头/花瓣/花心/外壳/柔光/微尘/镜头/环境光
+# 0→30 逐档画面指标（玫瑰，降级通道固定风时间 t=0）：覆盖种子(实色沉土)/裂缝(clip+全点在内)/
+# 土屑(恒隐藏)/茎(圆头+高光内嵌)/子叶(常驻绿+缩小)/顶芽(贴茎顶→实体交接)/真叶(display)/
+# 花托/花头/花瓣/花苞壳(display 交接)/柔光/光尘(23 起, 环绕花头 28–58)/实体无中间 opacity/镜头/环境光
 SWEEP_METRICS_JS = r"""() => {
   const stage = document.querySelector('.bloom-stage');
   if (!stage) return null;
@@ -554,21 +589,60 @@ SWEEP_METRICS_JS = r"""() => {
   const crack = $('bl-crack');
   const crackPaths = crack ? [...crack.querySelectorAll('path')] : [];
   const crumbs = mound ? [...mound.querySelectorAll('.bl-crumb')] : [];
-  const crumbGroups = crumbs.map((c) => c.parentNode);
+  const crumbPaths = crumbs.map((g) => g.querySelector('path'));
   const stemFill = $('bl-stemFill');
-  const stemPts = nn(A(stemFill, 'd'));
-  const ys = [];
-  for (let i = 0; i + 1 < stemPts.length; i += 2) ys.push(stemPts[i + 1]);
+  const stemHi = $('bl-stemHi');
+  const stemD = A(stemFill, 'd');
+  // 茎轮廓：M+24L（左侧）→ C 三次贝塞尔圆头 → 24L（右侧逆序）→ Z
+  const cmds = stemD.match(/[MLCZ][^MLCZ]*/g) || [];
+  const cIdx = cmds.findIndex((s) => s[0] === 'C');
+  let stemHasCap = cIdx > 0;
+  let stemTopW = null, stemMidW = null, stemRatio = null;
+  if (cIdx > 0) {
+    const left = cmds.slice(0, cIdx).map((s) => { const p = nn(s.slice(1)); return [p[0], p[1]]; });
+    const cpts = nn(cmds[cIdx].slice(1));
+    // 只取 L 段（排除尾部 Z；否则会多出一个 [undefined, undefined] 让右列错位）
+    const right = cmds.slice(cIdx + 1).filter((s) => s[0] === 'L').map((s) => { const p = nn(s.slice(1)); return [p[0], p[1]]; }).reverse();
+    if (cpts.length >= 6) right.push([cpts[4], cpts[5]]);
+    const dist = (i) => {
+      if (!left[i] || !right[i]) return null;
+      return Math.hypot(left[i][0] - right[i][0], left[i][1] - right[i][1]);
+    };
+    stemTopW = dist(left.length - 1);
+    stemMidW = dist(Math.round((left.length - 1) * 0.3));
+    stemRatio = (stemTopW != null && stemMidW) ? stemTopW / stemMidW : null;
+  }
+  const hiPts = nn(A(stemHi, 'd'));
+  let stemHiInside = hiPts.length >= 2;
+  let stemHiTopY = null;
+  for (let i = 0; i + 1 < hiPts.length; i += 2) {
+    const pt = svg.createSVGPoint(); pt.x = hiPts[i]; pt.y = hiPts[i + 1];
+    if (stemHiTopY === null || pt.y < stemHiTopY) stemHiTopY = pt.y;
+    try { if (!stemFill.isPointInFill(pt)) stemHiInside = false; } catch (_e) { /* ignore */ }
+  }
+  // 裂缝所有采样点都落在土堆轮廓内（clipPath 与土堆共用 MOUND_D）
+  const moundPath = document.querySelector('#bl-moundClip path');
+  const crackClip = A(crack, 'clip-path');
+  let crackInside = !!moundPath && crackPaths.length > 0;
+  if (moundPath) {
+    for (const p of crackPaths) {
+      let len = 0;
+      try { len = p.getTotalLength(); } catch (_e) { len = 0; }
+      for (let k = 0; k <= 12; k++) {
+        const q = p.getPointAtLength(len * k / 12);
+        const sp = svg.createSVGPoint(); sp.x = q.x; sp.y = q.y;
+        try { if (!moundPath.isPointInFill(sp)) crackInside = false; } catch (_e) { /* ignore */ }
+      }
+    }
+  }
   const leavesG = $('bl-leaves');
   const petG = $('bl-petioles');
   const petGroups = petG ? [...petG.children] : [];
   const leafEls = leavesG ? [...leavesG.querySelectorAll('.bl-leaf, .bl-leaflet')] : [];
   const cotyl = $('bl-cotyl');
   const cotylLeaf = cotyl ? cotyl.querySelector('.bl-cotyl__leaf') : null;
-  const cotylFill = cotyl ? cotyl.querySelector('.bl-cotyl__fill') : null;
+  const cotylFillEl = cotyl ? cotyl.querySelector('.bl-cotyl__fill') : null;
   const cotylLeafNums = nn(A(cotylLeaf, 'transform'));
-  const cotylFall = $('bl-cotylFall');
-  const cotylFallItem = cotylFall ? cotylFall.querySelector('.bl-cotyl-fall__item') : null;
   const tip = $('bl-tip'), spear = $('bl-spear');
   const halo = $('bl-halo');
   const flower = $('bl-flower');
@@ -580,15 +654,46 @@ SWEEP_METRICS_JS = r"""() => {
   const core = $('bl-core');
   const coreN = nn(A(core, 'transform'));
   const shell = $('bl-shell');
-  const motes = $('bl-motes') ? [...$('bl-motes').children] : [];
+  const motesEls = $('bl-motes') ? [...$('bl-motes').children] : [];
+  const motesShown = motesEls.filter((c) => A(c, 'display') !== 'none').length;
   const thorns = svg.querySelectorAll('#bl-thorns .bl-thorn');
   const sun = stage.querySelector('.bloom-stage__ambient--sun');
   const pw = nn(A($('bl-plantWrap'), 'transform'));
-  const stemD = A(stemFill, 'd');
-  // 可见叶节点数（pet 组 opacity > 0.01；玫瑰复叶每节点 3 枚小叶同属一个 pet 组）
-  const leafNodesShown = petGroups.filter((g) => parseFloat(A(g, 'opacity') || '0') > 0.01).length;
+  // 花头世界坐标（含 plantWrap 平移/缩放与弹性挤压；SOIL=212）：x = BX + sx*(ax-150), y = BY + sy*(ay-212)
+  let headWorld = null;
+  if (pw.length >= 4 && fT.length >= 2) headWorld = [pw[0] + pw[2] * (fT[0] - 150), pw[1] + pw[3] * (fT[1] - 212)];
+  const motesInfo = motesEls.map((c) => {
+    const op = N(c, 'opacity');
+    const d = A(c, 'display');
+    const cx = N(c, 'cx'), cy = N(c, 'cy');
+    const vis = d !== 'none' && op !== null && op > 0.001;
+    return { d, op, cx, cy, r: N(c, 'r'), vis };
+  });
+  const moteVisList = motesInfo.filter((m) => m.vis);
+  const moteDists = headWorld ? moteVisList.map((m) => Math.hypot(m.cx - headWorld[0], m.cy - headWorld[1])) : [];
+  // 实体部件透明度违规：plantWrap 内除「地面阴影 / 花头柔光」外，任何元素不得带 0<opacity<1 的透明度
+  const ALLOW_OPACITY = new Set(['bl-ground', 'bl-halo']);
+  const solidOpacityBad = [];
+  for (const el of svg.querySelectorAll('#bl-plantWrap [opacity], #bl-plantWrap [style*="opacity"]')) {
+    if (ALLOW_OPACITY.has(el.id)) continue;
+    if (el.closest && el.closest('#bl-halo')) continue;
+    const attr = el.getAttribute('opacity');
+    const stRaw = el.style ? el.style.opacity : '';
+    const v1 = attr !== null ? parseFloat(attr) : null;
+    const v2 = stRaw !== '' ? parseFloat(stRaw) : null;
+    const badV = (v1 !== null && Number.isFinite(v1) && v1 < 0.999) ? v1
+      : ((v2 !== null && Number.isFinite(v2) && v2 < 0.999) ? v2 : null);
+    if (badV !== null) solidOpacityBad.push((el.id || el.getAttribute('class') || el.tagName) + ':' + badV);
+  }
+  const crumbInfo = crumbs.map((g, i) => ({ d: A(g, 'display'), tr: A(g, 'transform'), op: N(g, 'opacity'), pop: N(crumbPaths[i], 'opacity') }));
+  const stemNums = nn(stemD);
+  let stemYTop = null;
+  for (let i = 1; i < stemNums.length; i += 2) {
+    if (stemYTop === null || stemNums[i] < stemYTop) stemYTop = stemNums[i];
+  }
   return {
-    plantOpacity: N($('bl-plant'), 'opacity'),
+    solidOpacityBad,
+    plantDisplay: A($('bl-plant'), 'display'),
     seedDisplay: A(seed, 'display'),
     seedOpacity: N(seed, 'opacity'),
     seedTransform: A(seed, 'transform'),
@@ -600,43 +705,53 @@ SWEEP_METRICS_JS = r"""() => {
     moundNums: nn(A(mound, 'transform')),
     crackDisplay: A(crack, 'display'),
     crackOpacity: N(crack, 'opacity'),
+    crackClip,
+    crackInside,
     crackDash: crackPaths.map((p) => N(p, 'stroke-dashoffset')),
     crackDashTotal: crackPaths.map((p) => {
       const da = A(p, 'stroke-dasharray').split(/\s+/).map(Number);
       return Number.isFinite(da[0]) ? da[0] : null;
     }),
-    crumbsShown: crumbGroups.filter((g) => A(g, 'display') !== 'none').length,
-    crumbOpacity: crumbGroups.length ? N(crumbGroups[0], 'opacity') : null,
-    crumbTransform: crumbs.length ? A(crumbs[0], 'transform') : '',
+    crumbsShown: crumbInfo.filter((c) => c.d !== 'none').length,
+    crumbInfo,
+    crumbOpacity: crumbInfo.length ? crumbInfo[0].op : null,
+    crumbTransform: crumbInfo.length ? crumbInfo[0].tr : '',
+    stemDisplay: A(stemFill, 'display'),
     stemOpacity: N(stemFill, 'opacity'),
     stemD,
-    stemYTop: ys.length ? Math.min(...ys) : null,
+    stemHasCap,
+    stemTopW,
+    stemMidW,
+    stemRatio,
+    stemHiInside,
+    stemHiTopY,
+    stemYTop,
     cotylExists: !!cotyl,
+    cotylFallExists: !!$('bl-cotylFall'),
     cotylDisplay: A(cotyl, 'display'),
     cotylOpacity: N(cotyl, 'opacity'),
     cotylTransform: A(cotyl, 'transform'),
     cotylLeafTransform: A(cotylLeaf, 'transform'),
     cotylLeafRot: cotylLeafNums.length ? cotylLeafNums[0] : null,
     cotylLeafScale: cotylLeafNums.length >= 2 ? cotylLeafNums[1] : null,
-    cotylFill: A(cotylFill, 'fill'),
-    cotylFallDisplay: A(cotylFall, 'display'),
-    cotylFallOpacity: N(cotylFall, 'opacity'),
-    cotylFallTransform: A(cotylFall, 'transform'),
-    cotylFallItemTransform: A(cotylFallItem, 'transform'),
+    cotylFill: A(cotylFillEl, 'fill'),
     tipDisplay: A(tip, 'display'),
+    tipOpacity: N(tip, 'opacity'),
     tipTransform: A(tip, 'transform'),
     tipNums: nn(A(tip, 'transform')),
     spearDisplay: A(spear, 'display'),
-    leafNodesShown,
+    leafNodesShown: petGroups.filter((g) => A(g, 'display') !== 'none').length,
     leafSig: leafEls.map((el) => A(el, 'transform')),
-    petSig: petGroups.map((g) => A(g, 'opacity')),
+    petDisplay: petGroups.map((g) => A(g, 'display')),
     thornsShown: [...thorns].filter((g) => A(g, 'display') !== 'none').length,
     thornSig: [...thorns].map((g) => A(g, 'transform')),
+    flowerDisplay: A(flower, 'display'),
     flowerOpacity: N(flower, 'opacity'),
     flowerTransform: A(flower, 'transform'),
     flowerScale: fT.length >= 5 ? fT[4] : null,
     flowerRot: fT.length >= 3 ? fT[2] : null,
     flowerTranslate: fT.length >= 2 ? [fT[0], fT[1]] : null,
+    shellDisplay: A(shell, 'display'),
     shellOpacity: N(shell, 'opacity'),
     shellTransform: A(shell, 'transform'),
     coreScale: coreN.length ? coreN[0] : null,
@@ -647,16 +762,25 @@ SWEEP_METRICS_JS = r"""() => {
     haloOpacity: N(halo, 'opacity'),
     haloDisplay: A(halo, 'display'),
     haloTransform: A(halo, 'transform'),
-    moteR: motes.length ? N(motes[0], 'r') : null,
-    moteOp: motes.length ? N(motes[0], 'opacity') : null,
+    moteTotal: motesEls.length,
+    moteShown: motesShown,
+    moteCount: moteVisList.length,
+    moteR: motesEls.length ? N(motesEls[0], 'r') : null,
+    moteMinDist: moteDists.length ? Math.min(...moteDists) : null,
+    moteMaxDist: moteDists.length ? Math.max(...moteDists) : null,
+    moteOpMin: moteVisList.length ? Math.min(...moteVisList.map((m) => m.op)) : null,
+    moteOpMax: moteVisList.length ? Math.max(...moteVisList.map((m) => m.op)) : null,
+    moteBounds: moteVisList.length ? [
+      Math.min(...moteVisList.map((m) => m.cx)), Math.max(...moteVisList.map((m) => m.cx)),
+      Math.min(...moteVisList.map((m) => m.cy)), Math.max(...moteVisList.map((m) => m.cy)),
+    ] : null,
+    moteSig: motesInfo.map((m) => (m.vis ? [m.cx, m.cy, m.r, m.op].join(',') : 'off')).join('|'),
     sunOpacity: sun ? parseFloat(sun.style.opacity || '0') : null,
     plantWrap: A($('bl-plantWrap'), 'transform'),
     G: pw.length >= 3 ? pw[2] : null,
     groundCx: N($('bl-ground'), 'cx'),
   };
 }"""
-
-
 # ===== 页面辅助 =====
 def new_test_context(browser, **kwargs):
     opts = dict(
@@ -923,6 +1047,47 @@ def install_fx_observer(page):
 
 def fx_log(page):
     return page.evaluate("() => (window.__fxLog || []).slice()")
+
+
+CRUMB_SAMPLER_JS = r"""(maxMs) => {
+  window.__crumbSamples = [];
+  window.__crumbRun = true;
+  window.__crumbSeen = false;
+  const t0 = performance.now();
+  const tick = () => {
+    const now = performance.now();
+    const pw = document.querySelector('#bl-plantWrap');
+    const pm = (pw && (pw.getAttribute('transform') || '').match(/-?\d+(?:\.\d+)?/g)) || [];
+    const gScale = pm.length >= 3 ? +pm[2] : 0;
+    const gs = [...document.querySelectorAll('#bl-crumbs .bl-crumb')];
+    const row = { t: Math.round(now - t0), g: gScale, c: [] };
+    let any = false;
+    for (const el of gs) {
+      const d = el.getAttribute('display') || '';
+      const tr = el.getAttribute('transform') || '';
+      const m = tr.match(/-?\d+(?:\.\d+)?/g) || [];
+      const p = el.querySelector('path');
+      if (d !== 'none') any = true;
+      row.c.push({
+        d,
+        x: m.length > 0 ? +m[0] : null, y: m.length > 1 ? +m[1] : null,
+        rot: m.length > 2 ? +m[2] : null, sc: m.length > 3 ? +m[3] : null,
+        op: el.getAttribute('opacity'), pop: p ? p.getAttribute('opacity') : null,
+        fill: p ? (p.getAttribute('fill') || '') : '',
+      });
+    }
+    row.any = any;
+    if (any) window.__crumbSeen = true;
+    window.__crumbSamples.push(row);
+    const elapsed = now - t0;
+    if (elapsed > maxMs || (window.__crumbSeen && !any && elapsed > 250)) {
+      window.__crumbRun = false;
+      return;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}"""
 
 
 def local_today(page):
@@ -1942,9 +2107,14 @@ with sync_playwright() as p:
         blankLines: m.BLANK_CARD_LINES.slice(),
         foliage: {},
         curve: [],
+        growthKeys: [],
+        oldGrowthKeys: [],
         species: {},
         renders: [],
       };
+      const gm0 = m.growthAt(0);
+      out.growthKeys = Object.keys(gm0);
+      out.oldGrowthKeys = ['cotylDroop', 'cotylYellow', 'flowerAppear'].filter((k) => k in gm0);
       for (const [id, p] of Object.entries(m.FOLIAGE_PROFILES)) {
         out.foliage[id] = {
           id: p.id, budType: p.budType, kind: p.kind,
@@ -1953,6 +2123,7 @@ with sync_playwright() as p:
           closedDeg: p.closedDeg === undefined ? null : p.closedDeg,
           restDeg: p.restDeg === undefined ? null : p.restDeg,
           base: p.base.join(','), line: p.line, vein: p.vein,
+          hasGloss: 'gloss' in p, hasVeins: 'veins' in p,
         };
       }
       for (let n = 0; n <= 30; n++) {
@@ -1963,8 +2134,7 @@ with sync_playwright() as p:
           coreFull: M.coreFull, cam: M.cam, G: M.G, BY: M.BY, light: M.light, motes: M.motes,
           glow: M.glow, seedSplit: M.seedSplit, seedDrop: M.seedDrop, mound: M.mound,
           crackGrow: M.crackGrow, crackClose: M.crackClose, cotylEmerge: M.cotylEmerge,
-          cotylYellow: M.cotylYellow, cotylDroop: M.cotylDroop, flowerAppear: M.flowerAppear,
-          late: M.late,
+          cotylMature: M.cotylMature, late: M.late,
         });
       }
       for (const [id, sp] of Object.entries(m.SPECIES)) {
@@ -2025,8 +2195,15 @@ with sync_playwright() as p:
         and fol["bellflower"]["budType"] == "dicot" and fol["bellflower"]["kind"] == "opposite"
         and fol["bellflower"]["nodeCount"] == 7 and fol["bellflower"]["petioleLen"] > 0
         and all(fol[k]["closedDeg"] < fol[k]["restDeg"] for k in ["tulip", "lily", "sunflower", "bellflower"])
+        and all(fol[k]["hasGloss"] is False and fol[k]["hasVeins"] is False for k in SPECIES_ORDER)
         and len({json.dumps(fol[k], sort_keys=True) for k in SPECIES_ORDER}) == 5,
         str(fol),
+    )
+    check(
+        "growthAt 导出 cotylMature（子叶成熟度），旧字段 cotylDroop/cotylYellow/flowerAppear 已移除，FOLIAGE 无 gloss/veins 配置",
+        "cotylMature" in api["growthKeys"] and api["oldGrowthKeys"] == []
+        and all(fol[k]["hasGloss"] is False and fol[k]["hasVeins"] is False for k in SPECIES_ORDER),
+        f"growthKeys={api['growthKeys']} old={api['oldGrowthKeys']}",
     )
     cv = api["curve"]
     assert len(cv) == 31
@@ -2051,29 +2228,33 @@ with sync_playwright() as p:
         curve_bad.append("crackClose 5→8 合拢")
     if not (strict_inc(col("stem")) and strict_inc(col("leaf"))):
         curve_bad.append("stem/leaf 0→30 全程递增")
-    if not (all(abs(c_at(n)["headScale"]) < 1e-9 for n in range(0, 9))
-            and strict_inc([r["headScale"] for r in cv[8:]])):
-        curve_bad.append("headScale 8→30 花苞/花头长大")
+    if not (all(abs(c_at(n)["headScale"]) < 1e-9 for n in range(0, 16))
+            and abs(c_at(16)["headScale"] - 0.45) < 1e-9
+            and strict_inc([r["headScale"] for r in cv[16:]])
+            and abs(c_at(30)["headScale"] - 1) < 1e-9):
+        curve_bad.append("headScale 0–15 不存在、16 起 0.45→30 递增到 1")
     if not (all(abs(c_at(n)["open"]) < 1e-9 for n in range(0, 23))
             and strict_inc([r["open"] for r in cv[22:31]])
             and abs(c_at(30)["open"] - 1) < 1e-9):
         curve_bad.append("open 22 前紧闭、22→30 递增到 1")
+    if not (all(abs(c_at(n)["motes"]) < 1e-9 for n in range(0, 23))
+            and abs(c_at(23)["motes"] - 0.45) < 1e-9
+            and strict_inc([r["motes"] for r in cv[22:31]])
+            and abs(c_at(30)["motes"] - 1) < 1e-9
+            and max(abs(col("motes")[i + 1] - col("motes")[i]) for i in range(23, 30)) <= 0.25):
+        curve_bad.append("motes 0–22 恒 0、23 起 0.45→30 渐强到 1（23→30 单步 ≤0.25）")
     if not (strict_inc(col("tension")) and strict_inc([r["coreFull"] for r in cv[5:]])
-            and strict_inc(col("light")) and strict_inc(col("motes"))
+            and strict_inc(col("light"))
             and all(abs(c_at(n)["glow"]) < 1e-9 for n in range(0, 6)) and strict_inc([r["glow"] for r in cv[5:]])):
-        curve_bad.append("tension/coreFull/light/motes/glow 递进")
+        curve_bad.append("tension/coreFull/light/glow 递进")
     if not (all(abs(c_at(n)["cotylEmerge"]) < 1e-9 for n in range(0, 5))
             and strict_inc([r["cotylEmerge"] for r in cv[4:7]])
             and all(abs(c_at(n)["cotylEmerge"] - 1) < 1e-9 for n in range(6, 31))):
         curve_bad.append("cotylEmerge 4.2→5.2 出土")
-    if not (all(abs(c_at(n)["cotylDroop"]) < 1e-9 for n in range(0, 9))
-            and strict_inc([r["cotylDroop"] for r in cv[8:17]])
-            and all(abs(c_at(n)["cotylDroop"] - 1) < 1e-9 for n in range(16, 31))
-            and col("cotylDroop") == col("cotylYellow")):
-        curve_bad.append("cotylDroop/Yellow 8→16 变黄下垂")
-    if not (all(abs(c_at(n)["flowerAppear"]) < 1e-9 for n in range(0, 16))
-            and all(abs(c_at(n)["flowerAppear"] - 1) < 1e-9 for n in range(16, 31))):
-        curve_bad.append("flowerAppear 16 出现")
+    if not (all(abs(c_at(n)["cotylMature"]) < 1e-9 for n in range(0, 9))
+            and strict_inc([r["cotylMature"] for r in cv[8:28]])
+            and all(abs(c_at(n)["cotylMature"] - 1) < 1e-9 for n in range(27, 31))):
+        curve_bad.append("cotylMature 8→27 递增到 1（之后恒 1）")
     if not (all(abs(c_at(n)["late"]) < 1e-9 for n in range(0, 28)) and strict_inc([r["late"] for r in cv[27:31]])
             and abs(c_at(30)["late"] - 1) < 1e-9):
         curve_bad.append("late 27→30 终端舒展")
@@ -2082,7 +2263,7 @@ with sync_playwright() as p:
             and 1.03 <= G[30] / G[27] <= 1.05):
         curve_bad.append(f"镜头 0→27 拉远、27→30 轻推 3–5%（G0={G[0]} G27={G[27]} G30={G[30]}）")
     check(
-        "growthAt 曲线：关键帧 0/5/8/16/23/27/30 落点正确、分段单调、27→30 末端舒展（开放/张力/花心/柔光/微尘/镜头推近约 4%）",
+        "growthAt 曲线：关键帧 0/5/8/16/23/27/30 落点正确、分段单调、27→30 末端舒展（开放/张力/花心/柔光/光尘/镜头推近约 4%）",
         not curve_bad,
         "; ".join(curve_bad),
     )
@@ -2095,12 +2276,15 @@ with sync_playwright() as p:
     )
     # 关键段：step 变化量有界（无突变）
     jump_bad = []
-    for key, lim in (("open", 0.25), ("headScale", 0.10), ("late", 0.50), ("glow", 0.22),
-                     ("light", 0.08), ("motes", 0.08), ("tension", 0.10), ("coreFull", 0.14)):
+    for key, lim in (("open", 0.25), ("late", 0.50), ("glow", 0.22),
+                     ("light", 0.08), ("tension", 0.10), ("coreFull", 0.14)):
         vals = col(key)
         mx = max(abs(vals[i + 1] - vals[i]) for i in range(30))
         if mx > lim:
             jump_bad.append(f"{key} maxStep={mx:.4f}>{lim}")
+    hs_steps = [abs(cv[i + 1]["headScale"] - cv[i]["headScale"]) for i in range(16, 30)]
+    if max(hs_steps) > 0.15 or abs(cv[16]["headScale"] - cv[15]["headScale"] - 0.45) > 1e-9:
+        jump_bad.append(f"headScale 16 起 0.45 单步接管/后续单步≤0.15 max={max(hs_steps):.4f}")
     check("growthAt 各段单步变化有界（无突然跳变）", not jump_bad, "; ".join(jump_bad))
     check(
         "留白卡四句导出为 4 条互不相同文案",
@@ -2142,27 +2326,51 @@ with sync_playwright() as p:
     # 玫瑰全量 9 档（0/5/8/16/22/23/25/27/30，配合第 14 节 0→30 连续扫描）；
     # 其余 4 种取 5 个关键形态档（种子/出芽/花苞/初开/盛开）——全量 45 档会把本用例顶过 runner 300s 超时。
     FULL_SWEEP_KEYS = (0, 5, 8, 16, 22, 23, 25, 27, 30)
-    COMMON_SWEEP_KEYS = (0, 5, 16, 23, 30)
+    COMMON_SWEEP_KEYS = (0, 5, 15, 16, 23, 30)
     PROF_JS = r"""() => {
       const stage = document.querySelector('.bloom-stage');
       const svg = stage && stage.querySelector('.bloom-stage__svg');
       if (!svg) return null;
       const q = (s) => svg.querySelector(s);
+      const disp = (id) => { const el = q('#' + id); return el ? (el.getAttribute('display') || '') : null; };
       const leaves = [...svg.querySelectorAll('#bl-leaves .bl-leaf, #bl-leaves .bl-leaflet')];
       const firstDs = [...new Set(leaves.map((l) => { const p = l.querySelector('path'); return p ? (p.getAttribute('d') || '') : ''; }))];
       const leafPaths = leaves.map((l) => l.querySelectorAll('path').length);
       const petGroup = q('#bl-petioles');
+      const layerCls = ['bl-leaf__outline', 'bl-leaf__base', 'bl-leaf__lo', 'bl-leaf__light', 'bl-leaf__midrib'];
+      const layerBad = [];
+      for (const l of leaves) {
+        const kids = [...l.children];
+        for (const cls of layerCls) {
+          const els = kids.filter((c) => (c.getAttribute('class') || '') === cls);
+          if (els.length !== 1) layerBad.push(cls + '=' + els.length);
+          else if ((els[0].getAttribute('data-layer') || '') !== cls.replace('bl-leaf__', '')) layerBad.push(cls + ':layer');
+        }
+        if (kids.some((c) => (c.getAttribute('class') || '').indexOf('bl-leaf__') === 0 && !layerCls.includes(c.getAttribute('class')))) layerBad.push('extra');
+      }
+      const l0 = leaves[0] || null;
+      const lightEl = l0 ? l0.querySelector('.bl-leaf__light') : null;
+      const midEl = l0 ? l0.querySelector('.bl-leaf__midrib') : null;
       return {
         hasCotyl: !!q('#bl-cotyl'),
-        cotylDisplay: q('#bl-cotyl') ? (q('#bl-cotyl').getAttribute('display') || '') : '',
+        cotylDisplay: disp('bl-cotyl'),
         hasTip: !!q('#bl-tip'),
+        tipDisplay: disp('bl-tip'),
         hasSpear: !!q('#bl-spear'),
-        spearDisplay: q('#bl-spear') ? (q('#bl-spear').getAttribute('display') || '') : '',
+        spearDisplay: disp('bl-spear'),
+        flowerDisplay: disp('bl-flower'),
         leafClass: leaves.length ? (leaves[0].getAttribute('class') || '') : '',
         leafCount: leaves.length,
         leafletCount: svg.querySelectorAll('#bl-leaves .bl-leaflet').length,
         leafShapeDs: firstDs,
         leafPathCounts: [...new Set(leafPaths)],
+        leafHostCount: leaves.length,
+        layerBad,
+        lightFill: lightEl ? lightEl.getAttribute('fill') : null,
+        lightStroke: lightEl ? lightEl.getAttribute('stroke') : null,
+        midFill: midEl ? midEl.getAttribute('fill') : null,
+        midD: midEl ? (midEl.getAttribute('d') || '') : '',
+        hasOldVein: l0 ? !!l0.querySelector('.bl-leaf__veins, .bl-leaf__vein, .bl-leaf__gloss') : false,
         petioleNodes: petGroup ? petGroup.children.length : 0,
         petiolePaths: svg.querySelectorAll('#bl-petioles path').length,
         thorns: svg.querySelectorAll('#bl-thorns .bl-thorn').length,
@@ -2191,52 +2399,80 @@ with sync_playwright() as p:
             ok = (
                 m is not None and max_ov <= 1 and m["hScroll"] <= 0
                 and m["infoWithin"] and m["resWithin"]
+                and m["solidOpacityBad"] == []
                 and (nutrients != 30 or stage_snap(page)["bloomHintVisible"] is True)
             )
             if not ok:
                 stage_problems.append(f"{sid}@{nutrients} metrics={m}")
             if nutrients == 5:
                 prof_obs[sid] = {"at5": page.evaluate(PROF_JS)}
+            elif nutrients == 15:
+                prof_obs.setdefault(sid, {})["at15"] = page.evaluate(PROF_JS)
             elif nutrients == 16:
                 prof_obs.setdefault(sid, {})["at16"] = page.evaluate(PROF_JS)
+            elif nutrients == 23:
+                prof_obs.setdefault(sid, {})["at23"] = page.evaluate(PROF_JS)
         close_stage(page)
         wait_entry(page, lambda e, s=sid: e["species"] == s, f"关闭后入口保持 {name}")
         check(
-            f"{name} 花房视觉：{len(keys)} 个养分档（{'/'.join(map(str, keys))}）均不溢出舞台、无横向滚动、信息区与资源栏在视口内",
+            f"{name} 花房视觉：{len(keys)} 个养分档（{'/'.join(map(str, keys))}）均不溢出舞台、无横向滚动、信息区与资源栏在视口内、实体无 0<opacity<1",
             len(stage_problems) == before_count,
             "; ".join(stage_problems[before_count:]),
         )
     # 5 种叶形 / 叶序 / 出芽方式 DOM 分化
+    def layer_ok(o):
+        return (
+            o["layerBad"] == [] and o["leafHostCount"] > 0
+            and o["lightFill"] == "url(#bl-leafHiG)" and o["lightStroke"] is None
+            and o["midFill"] == "none" and o["midD"].count("Q") == 1
+            and o["hasOldVein"] is False
+        )
     pr_bad = []
-    r5, r16 = prof_obs["rose"]["at5"], prof_obs["rose"]["at16"]
+    r5, r16, r23 = prof_obs["rose"]["at5"], prof_obs["rose"]["at16"], prof_obs["rose"]["at23"]
+    # 玫瑰 15 养分（顶芽贴顶）由第 14 节 1→30 逐档 sweep 覆盖（这里玫瑰只开 9 档）
     if not (r16["leafletCount"] == 15 and "bl-leaflet--rose" in r16["leafClass"]
             and r16["thorns"] == 4 and r16["thornsShown"] == 3
             and r16["hasCotyl"] and r16["hasTip"] and not r16["hasSpear"]
-            and r5["cotylDisplay"] == "inline"):
-        pr_bad.append(f"rose5={r5} rose16={r16}")
+            and r5["cotylDisplay"] == "inline" and r5["tipDisplay"] != "none" and r5["flowerDisplay"] == "none"
+            and r16["cotylDisplay"] == "inline" and r16["tipDisplay"] == "none" and r16["flowerDisplay"] != "none"
+            and r23["cotylDisplay"] == "inline" and r23["tipDisplay"] == "none" and r23["flowerDisplay"] != "none"
+            and r16["layerBad"] == [] and r16["leafHostCount"] == 15
+            and r16["lightFill"] == "url(#bl-leafHiG)" and r16["lightStroke"] is None
+            and r16["midFill"] == "none" and r16["midD"].count("Q") == 1 and r16["hasOldVein"] is False):
+        pr_bad.append(f"rose5={r5} rose16={r16} rose23={r23}")
     for sid in ("tulip", "lily"):
-        o5, o16 = prof_obs[sid]["at5"], prof_obs[sid]["at16"]
+        o5, o15, o16, o23 = (prof_obs[sid]["at5"], prof_obs[sid]["at15"],
+                             prof_obs[sid]["at16"], prof_obs[sid]["at23"])
         exp_nodes = {"tulip": 3, "lily": 8}[sid]
         exp_paths = {"tulip": 6, "lily": 5}[sid]  # 郁金香多一片抱茎小鞘
         if not (not o16["hasCotyl"] and o16["hasSpear"] and not o16["hasTip"]
                 and ("bl-leaf bl-leaf--" + sid) == o16["leafClass"]
                 and o16["leafCount"] == exp_nodes and o16["leafPathCounts"] == [exp_paths]
                 and o16["petioleNodes"] == exp_nodes
-                and o5["spearDisplay"] == "inline"
+                and o5["spearDisplay"] == "inline" and o5["flowerDisplay"] == "none"
+                and o15["spearDisplay"] == "inline" and o15["flowerDisplay"] == "none"
+                and o16["spearDisplay"] == "none" and o16["flowerDisplay"] != "none"
+                and o23["spearDisplay"] == "none" and o23["flowerDisplay"] != "none"
+                and layer_ok(o16)
                 and (sid != "tulip" or o16["petiolePaths"] == 0)
                 and (sid != "lily" or o16["petiolePaths"] == exp_nodes * 2)):
-            pr_bad.append(f"{sid}5={o5} {sid}16={o16}")
+            pr_bad.append(f"{sid}5={o5} {sid}15={o15} {sid}16={o16} {sid}23={o23}")
     for sid, nodes in (("sunflower", 5), ("bellflower", 7)):
-        o5, o16 = prof_obs[sid]["at5"], prof_obs[sid]["at16"]
+        o5, o15, o16, o23 = (prof_obs[sid]["at5"], prof_obs[sid]["at15"],
+                             prof_obs[sid]["at16"], prof_obs[sid]["at23"])
         if not (o16["hasCotyl"] and o16["hasTip"] and not o16["hasSpear"]
                 and ("bl-leaf bl-leaf--" + sid) == o16["leafClass"]
                 and o16["leafCount"] == nodes and o16["leafPathCounts"] == [5]
                 and o16["petioleNodes"] == nodes and o16["petiolePaths"] == nodes * 2
-                and o5["cotylDisplay"] == "inline"):
-            pr_bad.append(f"{sid}5={o5} {sid}16={o16}")
+                and o5["cotylDisplay"] == "inline" and o5["tipDisplay"] != "none" and o5["flowerDisplay"] == "none"
+                and o15["cotylDisplay"] == "inline" and o15["tipDisplay"] != "none" and o15["flowerDisplay"] == "none"
+                and o16["cotylDisplay"] == "inline" and o16["tipDisplay"] == "none" and o16["flowerDisplay"] != "none"
+                and o23["cotylDisplay"] == "inline" and o23["tipDisplay"] == "none" and o23["flowerDisplay"] != "none"
+                and layer_ok(o16)):
+            pr_bad.append(f"{sid}5={o5} {sid}15={o15} {sid}16={o16} {sid}23={o23}")
     shape_sets = {sid: tuple(sorted(prof_obs[sid]["at16"]["leafShapeDs"])) for sid in SPECIES_ORDER}
     check(
-        "5 种叶形 DOM 分化：玫瑰羽状复叶（5 节×3 小叶+4 刺）/郁金香宽带抱茎叶（3 叶 6 路径+无叶柄）/百合螺旋细长叶（8 叶）/向日葵互生（5 叶）/桔梗近对生（7 叶）；单/双子叶出芽分离",
+        "5 种叶形 DOM 分化与叶片五层稳定钩子：玫瑰羽状复叶（5 节×3 小叶+4 刺）/郁金香宽带抱茎叶（3 叶 6 路径+无叶柄）/百合螺旋细长叶（8 叶）/向日葵互生（5 叶）/桔梗近对生（7 叶）；每片叶 outline/base/lo/light/midrib 各一、light 无描边 url(#bl-leafHiG)、midrib 单条曲线且 fill=none、无旧 gloss/veins；单/双子叶出芽分离且顶芽/卷叶尖 5→15 贴茎顶、16 花苞实体接手、双子叶两片子叶永久保留",
         not pr_bad and len(set(shape_sets.values())) == 5 and all(len(v) >= 1 for v in shape_sets.values()),
         "; ".join(pr_bad) + " shapes=" + str({k: len(v) for k, v in shape_sets.items()}),
     )
@@ -2299,10 +2535,10 @@ with sync_playwright() as p:
     open_stage(page_fx)
     wait_stage(page_fx, lambda s: s["g"] == "0.500", "FX 花房打开 g=0.500")
     page_fx.wait_for_timeout(200)
-    wind1 = page_fx.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
+    wind1 = page_fx.evaluate("() => document.querySelector('#bl-stemFill').getAttribute('d')")
     page_fx.wait_for_timeout(350)
-    wind2 = page_fx.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
-    check("FX 开启：花房 rAF 风动在跑（两次采样花头 transform 不同）", wind1 != wind2, f"{wind1} vs {wind2}")
+    wind2 = page_fx.evaluate("() => document.querySelector('#bl-stemFill').getAttribute('d')")
+    check("FX 开启：花房 rAF 风动在跑（两次采样茎路径不同）", wind1 is not None and wind2 is not None and wind1 != wind2, f"{wind1} vs {wind2}")
     install_g_observer(page_fx)
     install_fx_observer(page_fx)
     rpc_before = rpc_count(page_fx, "bloom_feed")
@@ -2477,10 +2713,10 @@ with sync_playwright() as p:
         all(v in ("none",) for v in rm_anim.values()),
         str(rm_anim),
     )
-    t1 = page_rm.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
+    t1 = page_rm.evaluate("() => document.querySelector('#bl-stemFill').getAttribute('d')")
     page_rm.wait_for_timeout(350)
-    t2 = page_rm.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
-    check("reduced-motion：花头无 rAF 风动（两次采样 transform 相同）", t1 == t2, f"{t1} vs {t2}")
+    t2 = page_rm.evaluate("() => document.querySelector('#bl-stemFill').getAttribute('d')")
+    check("reduced-motion：花房无 rAF 风动（两次采样茎路径相同）", t1 is not None and t1 == t2, f"{t1} vs {t2}")
     # reduced-motion 下赏花：静态盛开图，重播直接终态、不轻摆
     book_rm = open_book(page_rm)
     check(
@@ -2536,12 +2772,12 @@ with sync_playwright() as p:
     wait_stage(page_te, lambda s: s["g"] == "0.500", "测试包真实通道花房打开 g=0.500")
     te_st = stage_snap(page_te)
     page_te.wait_for_timeout(200)
-    tw1 = page_te.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
+    tw1 = page_te.evaluate("() => document.querySelector('#bl-stemFill').getAttribute('d')")
     page_te.wait_for_timeout(350)
-    tw2 = page_te.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
+    tw2 = page_te.evaluate("() => document.querySelector('#bl-stemFill').getAttribute('d')")
     check(
-        "测试包真实通道：e2e-stable 下花房仍挂 bloom-stage--motion、rAF 风动在跑（不再被 e2e-stable 关掉）",
-        te_st["motion"] is True and tw1 != tw2,
+        "测试包真实通道：e2e-stable 下花房仍挂 bloom-stage--motion、rAF 风动在跑（茎路径两次采样不同）",
+        te_st["motion"] is True and tw1 is not None and tw2 is not None and tw1 != tw2,
         f"motion={te_st['motion']} {tw1} vs {tw2}",
     )
     te_css = page_te.evaluate("""() => {
@@ -2748,11 +2984,13 @@ with sync_playwright() as p:
     m23 = page_te.evaluate(SWEEP_METRICS_JS)
     te_st23 = stage_snap(page_te)
     check(
-        "测试包真实通道：施肥 20→23 跨阶段保留花头 glow，金色主颗粒仍在，开瓣启动（外壳 opacity 渐隐、文案切「花瓣慢慢舒开」）",
-        cross_seen and m23 is not None and 0 < (m23["shellOpacity"] or 0) < 1
+        "测试包真实通道：施肥 20→23 跨阶段保留花头 glow，金色主颗粒仍在，开瓣启动（闭合花苞壳直接实体隐藏、无半透明残影、文案切「花瓣慢慢舒开」）",
+        cross_seen and m23 is not None and m23["shellDisplay"] == "none"
+        and m23["shellOpacity"] is None and m23["solidOpacityBad"] == []
+        and m23["flowerDisplay"] != "none"
         and te_st23["copy"] == STAGE_COPY[4]
         and te_st23["progressLabel"] == "养分 23 / 30" and te_st23["progressNow"] == "23",
-        f"fx={fx_log(page_te)[:20]} shell={m23 and m23.get('shellOpacity')} copy={te_st23['copy']}",
+        f"fx={fx_log(page_te)[:20]} shell={m23 and (m23.get('shellDisplay'), m23.get('shellOpacity'))} copy={te_st23['copy']}",
     )
     # 赏花弹层（真实通道·保留 e2e-stable）：白名单过渡放行；「再看一次盛开」多帧重播可反复播放
     book_te = open_book(page_te)
@@ -2841,6 +3079,97 @@ with sync_playwright() as p:
     )
     close_showcase(page_te)
     close_book(page_te)
+    # 土屑一次性特效（真实动效通道）：重置到 4 养分，真实浇水 4→5 跨过破土阈值 n≈4.4
+    set_planted("rose", 4, 0, False, water=3, fertilizer=3)
+    refresh_bloom(page_te)
+    wait_entry(page_te, lambda e: e["species"] == "rose" and e["stage"] == "seed", "土屑前置入口玫瑰种子")
+    wait_stage(page_te, lambda s: s["g"] == "0.133" and s["motion"] is True, "土屑前置 g=0.133 动效通道")
+    pre_crumbs = page_te.evaluate("""() => [...document.querySelectorAll('#bl-crumbs .bl-crumb')].map((g) => {
+      const p = g.querySelector('path');
+      return {
+        d: g.getAttribute('display') || '', tr: g.getAttribute('transform') || '',
+        op: g.getAttribute('opacity'), pop: p ? p.getAttribute('opacity') : null,
+      };
+    })""")
+    check(
+        "土屑前置：4 个 .bl-crumb 全部 display:none、无 opacity 属性（降级/静态/重绘不显示土屑）",
+        len(pre_crumbs) == 4 and all(c["d"] == "none" and c["op"] is None and c["pop"] is None for c in pre_crumbs),
+        str(pre_crumbs),
+    )
+    page_te.evaluate(CRUMB_SAMPLER_JS, 2600)
+    rpc_before = rpc_count(page_te, "bloom_feed")
+    page_te.locator('.bloom-stage__resbtn[data-res="water"]').click()
+    wait_rpc(page_te, "bloom_feed", rpc_before)
+    wait_state(page_te, lambda s: s["state"]["nutrients"] == 5 and s["wallet"]["water"] == 2, "土屑触发后 5 养分")
+    page_te.wait_for_function("() => window.__crumbRun === false", timeout=5000)
+    cs = page_te.evaluate("() => window.__crumbSamples.slice()")
+    crumb_bad = []
+    vis_rows = [r for r in cs if r["any"]]
+    if len(cs) < 10 or not vis_rows:
+        crumb_bad.append(f"无任何土屑可见帧 samples={len(cs)}")
+    else:
+        if max(sum(1 for c in r["c"] if c["d"] != "none") for r in cs) != 4:
+            crumb_bad.append("4 块土屑未同时可见")
+        if any(c["op"] is not None or c["pop"] is not None for r in cs for c in r["c"]):
+            crumb_bad.append("土屑带 opacity 属性（应全程实色）")
+        vis_cells = [c for r in cs for c in r["c"] if c["d"] != "none"]
+        if any(c["fill"] in ("", "none") or c["fill"].startswith("url(") for c in vis_cells):
+            crumb_bad.append("土屑填充非实色")
+        Gc = vis_rows[0]["g"] or 3.0
+        for i in range(4):
+            vs = [r for r in cs if r["c"][i]["d"] != "none"]
+            if len(vs) < 3:
+                crumb_bad.append(f"crumb{i} 可见帧过少 {len(vs)}")
+                continue
+            ys = [r["c"][i]["y"] for r in vs]
+            rots = [r["c"][i]["rot"] for r in vs]
+            scs = [r["c"][i]["sc"] for r in vs]
+            y0, ymin, ylast = ys[0], min(ys), ys[-1]
+            lift = y0 - ymin
+            screen_lift = lift * Gc
+            if not (3.2 <= lift <= 5.6 and 10.0 <= screen_lift <= 17.0):
+                crumb_bad.append(f"crumb{i} 上升幅度 local={lift:.2f} screen={screen_lift:.2f}")
+            if not (5.0 <= max(rots) - min(rots) <= 45.5):
+                crumb_bad.append(f"crumb{i} 旋转 {max(rots) - min(rots):.1f}° 应 >0 且 ≤45°")
+            if not (ylast - y0 >= 1.2 and max(ys) - ymin >= 2.5):
+                crumb_bad.append(f"crumb{i} 未落回贴土面 y0={y0:.2f} ymin={ymin:.2f} ylast={ylast:.2f} max={max(ys):.2f}")
+            if not (0.95 <= max(scs) <= 1.001 and scs[-1] <= 0.2):
+                crumb_bad.append(f"crumb{i} 缩放应 1→0 缩没 max={max(scs):.3f} last={scs[-1]:.3f}")
+        vis_dur = (vis_rows[-1]["t"] - vis_rows[0]["t"]) / 1000.0
+        if not (1.1 <= vis_dur <= 1.5):
+            crumb_bad.append(f"土屑总时长应约 1.2–1.5s 实测 {vis_dur:.2f}s")
+        if cs[-1]["any"] or any(c["d"] != "none" for c in cs[-1]["c"]):
+            crumb_bad.append("采样结束时仍有土屑")
+    check(
+        "土屑一次性特效（真实通道浇水 4→5 跨过 n≈4.4）：4 块实色土屑短弧上升约 10–16 画面 px、旋转 ≤45°、落回贴土面沉入缩到 0 后隐藏，全程无 opacity 属性，约 1.2–1.5s 后全部 display:none",
+        not crumb_bad,
+        "; ".join(crumb_bad[:8]) + f" samples={len(cs)} vis={len(vis_rows)}",
+    )
+    # 重绘不重复触发：同养分 refresh（Realtime 回声/重绘等价路径）后 600ms 内不得出现土屑
+    page_te.evaluate(CRUMB_SAMPLER_JS, 600)
+    refresh_bloom(page_te)
+    page_te.wait_for_function("() => window.__crumbRun === false", timeout=3000)
+    cs_re = page_te.evaluate("() => window.__crumbSamples.slice()")
+    check(
+        "土屑不重复触发：5 养分重绘/刷新（refreshBloomState）后 600ms 内无任何土屑显示",
+        len(cs_re) >= 5 and not any(r["any"] for r in cs_re),
+        f"samples={len(cs_re)} any={sum(1 for r in cs_re if r['any'])}",
+    )
+    # 已达高养分重新打开花房不触发
+    close_stage(page_te)
+    set_planted("rose", 12, 0, False, water=3, fertilizer=3)
+    refresh_bloom(page_te)
+    wait_entry(page_te, lambda e: e["species"] == "rose", "高养分重开前置入口")
+    open_stage(page_te)
+    wait_stage(page_te, lambda s: s["g"] == "0.400" and s["motion"] is True, "高养分重开 g=0.400 动效通道")
+    page_te.evaluate(CRUMB_SAMPLER_JS, 700)
+    page_te.wait_for_function("() => window.__crumbRun === false", timeout=3000)
+    cs_hi = page_te.evaluate("() => window.__crumbSamples.slice()")
+    check(
+        "土屑不重复触发：12 养分重新打开花房（已达破土阈值）动效通道 700ms 内无任何土屑显示",
+        len(cs_hi) >= 5 and not any(r["any"] for r in cs_hi),
+        f"samples={len(cs_hi)} any={sum(1 for r in cs_hi if r['any'])}",
+    )
     ctx_te.close()
 
     print("== 14. 测试重置 + 养分 1→30 全量逐档（真实点击水滴 30 次，逐档核对文案/进度/顶栏/画面指标）==", flush=True)
@@ -2972,94 +3301,136 @@ with sync_playwright() as p:
         if m is None:
             visual_bad.append(f"n={n} metrics=None")
             continue
-        if m["plantOpacity"] != 1.0:
-            visual_bad.append(f"n={n} plantOpacity={m['plantOpacity']}")
-        # 种子：0–4 完整/鼓胀裂壳；5–7 随壳退场变淡；8 起隐藏
-        if n <= 4:
-            if not (m["seedDisplay"] != "none" and m["seedOpacity"] == 1.0):
-                visual_bad.append(f"n={n} 种子应可见 seed={m['seedDisplay']}/{m['seedOpacity']}")
-        elif n == 5:
-            if not (m["seedDisplay"] != "none" and m["seedOpacity"] == 1.0):
-                visual_bad.append(f"n=5 种壳应仍完整 seed={m['seedDisplay']}/{m['seedOpacity']}")
-        elif n <= 7:
-            if not (m["seedDisplay"] != "none" and m["seedOpacity"] is not None and 0.0 < m["seedOpacity"] < 1.0):
-                visual_bad.append(f"n={n} 种壳退场应半透明 seed={m['seedDisplay']}/{m['seedOpacity']}")
+        # 全程：植株实体可见、实体部件无 0<opacity<1、降级/静帧土屑恒隐藏、旧 cotylFall 已移除
+        if m["plantDisplay"] == "none":
+            visual_bad.append(f"n={n} 植株不应隐藏")
+        if m["solidOpacityBad"]:
+            visual_bad.append(f"n={n} 实体部件出现 0<opacity<1 {m['solidOpacityBad']}")
+        if m["crumbsShown"] != 0:
+            visual_bad.append(f"n={n} 降级/静帧土屑应隐藏 crumbs={m['crumbsShown']}")
+        if m["cotylFallExists"]:
+            visual_bad.append(f"n={n} 旧 cotylFall DOM 仍存在")
+        # 种子：0–5 完整实色；5→7 两瓣实色下落沉入土堆（y 递增），8 起 display:none
+        if n <= 7:
+            if not (m["seedDisplay"] != "none" and m["seedOpacity"] is None):
+                visual_bad.append(f"n={n} 种子应实色可见 seed={m['seedDisplay']}/{m['seedOpacity']}")
+            if n <= 4:
+                sl, sr = m["seedLNums"] or [], m["seedRNums"] or []
+                if not (len(sl) >= 3 and len(sr) >= 3 and sl[0] < -0.1 and sr[0] > 0.1
+                        and sl[2] < -0.5 and sr[2] > 0.5):
+                    visual_bad.append(f"n={n} 裂壳两瓣应分开 seedL={sl} seedR={sr}")
+            else:
+                if not (len(m["seedLNums"]) >= 2 and len(m["seedRNums"]) >= 2):
+                    visual_bad.append(f"n={n} 种壳位移缺失")
+                elif n == 7 and not (m["seedLNums"][1] >= 12.0 and m["seedRNums"][1] >= 12.0):
+                    visual_bad.append(f"n=7 种壳应已下落入土堆 y={m['seedLNums'][1]}/{m['seedRNums'][1]}")
         elif m["seedDisplay"] != "none":
             visual_bad.append(f"n={n} 种子应已退场 seed={m['seedDisplay']}")
-        # 弧形裂缝 / 土屑 / 芽尖
-        if n == 0:
-            if not (m["crackDisplay"] == "none" and m["crumbsShown"] == 0 and m["tipDisplay"] == "none"):
-                visual_bad.append(f"n=0 初始不应有裂缝/土屑/芽尖 crack={m['crackDisplay']} crumbs={m['crumbsShown']} tip={m['tipDisplay']}")
-        elif n <= 4:
-            sl = m["seedLNums"] or []
-            sr = m["seedRNums"] or []
-            if not (m["crackDisplay"] != "none" and m["crumbsShown"] == 4 and m["tipDisplay"] != "none"
-                    and len(sl) >= 3 and len(sr) >= 3
-                    and sl[0] < -0.1 and sr[0] > 0.1 and sl[2] < -0.5 and sr[2] > 0.5):
-                visual_bad.append(f"n={n} 裂壳期 crack={m['crackDisplay']} crumbs={m['crumbsShown']} tip={m['tipDisplay']} seedL={sl} seedR={sr}")
-        elif n <= 8:
-            if not (m["crackDisplay"] != "none" and m["tipDisplay"] == "none"):
-                visual_bad.append(f"n={n} 合拢期 crack={m['crackDisplay']} tip={m['tipDisplay']}")
-        else:
-            if m["crackDisplay"] != "none" or m["tipDisplay"] != "none":
-                visual_bad.append(f"n={n} 裂缝/芽尖应已收起 crack={m['crackDisplay']} tip={m['tipDisplay']}")
-        if 1 <= n <= 7 and m["crumbsShown"] != 4:
-            visual_bad.append(f"n={n} 土屑应被顶起 crumbs={m['crumbsShown']}")
-        if n >= 8 and m["crumbsShown"] != 0:
-            visual_bad.append(f"n={n} 土屑应落回 crumbs={m['crumbsShown']}")
-        # 茎：3 养分起出现
+        # 弧形裂缝：clip 在土堆轮廓内、只用 dashoffset；0 none，1–8 可见，9 起 none；无 opacity
+        if m["crackClip"] != "url(#bl-moundClip)" or m["crackInside"] is not True:
+            visual_bad.append(f"n={n} 裂缝应落在土堆 clip 内 clip={m['crackClip']} inside={m['crackInside']}")
+        if m["crackOpacity"] is not None:
+            visual_bad.append(f"n={n} 裂缝不应带 opacity={m['crackOpacity']}")
+        if n == 0 or n >= 9:
+            if m["crackDisplay"] != "none":
+                visual_bad.append(f"n={n} 裂缝应隐藏 crack={m['crackDisplay']}")
+        elif m["crackDisplay"] != "inline":
+            visual_bad.append(f"n={n} 裂缝应可见 crack={m['crackDisplay']}")
+        # 茎：0–2 尚未抽出（display:none），3 起 inline 实色；圆顶贝塞尔封口、顶端宽/中下宽 45–60%、高光不出圆顶
         if n <= 2:
-            if m["stemOpacity"] != 0.0:
-                visual_bad.append(f"n={n} 茎尚未抽出 stemOpacity={m['stemOpacity']}")
-        elif m["stemOpacity"] != 1.0:
-            visual_bad.append(f"n={n} 茎应可见 stemOpacity={m['stemOpacity']}")
-        # 双子叶（玫瑰）子叶：5–15 实色（opacity 恒 1），8 前绿色，9 起变黄；12–15 飘落小叶；16 起退场
-        if 5 <= n <= 15:
-            if not (m["cotylDisplay"] != "none" and m["cotylOpacity"] == 1.0):
-                visual_bad.append(f"n={n} 子叶应实色可见 cotyl={m['cotylDisplay']}/{m['cotylOpacity']}")
-            if n <= 8 and m["cotylFill"] != "#8fb37c":
-                visual_bad.append(f"n={n} 子叶应绿色 fill={m['cotylFill']}")
-            if n >= 9 and m["cotylFill"] == "#8fb37c":
-                visual_bad.append(f"n={n} 子叶应已开始变黄 fill={m['cotylFill']}")
-        elif m["cotylDisplay"] != "none":
-            visual_bad.append(f"n={n} 子叶不应显示 cotyl={m['cotylDisplay']}")
-        if 12 <= n <= 15:
-            if not (m["cotylFallDisplay"] != "none" and m["cotylFallOpacity"] == 1.0):
-                visual_bad.append(f"n={n} 飘落小叶应实色可见 fall={m['cotylFallDisplay']}/{m['cotylFallOpacity']}")
-        elif m["cotylFallDisplay"] != "none":
-            visual_bad.append(f"n={n} 飘落小叶不应显示 fall={m['cotylFallDisplay']}")
-        # 花头：16 起出现且完全不透明；16–22 紧闭壳=1，23–25 壳渐隐，26 起壳=0；柔光 16 起出现
+            if m["stemDisplay"] != "none":
+                visual_bad.append(f"n={n} 茎尚未抽出 stem={m['stemDisplay']}")
+        elif m["stemDisplay"] == "none":
+            visual_bad.append(f"n={n} 茎应可见")
+        if m["stemOpacity"] is not None:
+            visual_bad.append(f"n={n} 茎不应带 opacity={m['stemOpacity']}")
+        if not (m["stemHasCap"] is True and m["stemRatio"] is not None and 0.45 <= m["stemRatio"] <= 0.60):
+            visual_bad.append(f"n={n} 茎顶应圆头封顶且顶端/中下宽 45–60% cap={m['stemHasCap']} ratio={m['stemRatio']}")
+        if n >= 3:
+            if m["stemHiInside"] is not True:
+                visual_bad.append(f"n={n} 茎高光应完全在茎体内（不穿出圆顶）")
+            elif not (m["stemHiTopY"] is not None and m["stemYTop"] is not None and m["stemHiTopY"] > m["stemYTop"] + 0.05):
+                visual_bad.append(f"n={n} 茎高光顶端应低于圆顶 stemHiTop={m['stemHiTopY']} stemTop={m['stemYTop']}")
+        # 顶芽/卷叶尖：1–15 贴茎顶实性可见（随株高放大），16 起花苞实体接手 display:none
+        if 1 <= n <= 15:
+            if not (m["tipDisplay"] != "none" and m["tipOpacity"] is None):
+                visual_bad.append(f"n={n} 顶芽应实色可见 tip={m['tipDisplay']}/{m['tipOpacity']}")
+            tn = m["tipNums"] or []
+            if len(tn) >= 4 and m["stemDisplay"] != "none":
+                dy = tn[1] - (m["stemYTop"] or 0)
+                if not (0.0 <= dy <= 3.5):
+                    visual_bad.append(f"n={n} 顶芽基座应贴茎顶 dy={dy:.2f}")
+        elif m["tipDisplay"] != "none":
+            visual_bad.append(f"n={n} 花苞接手后顶芽应隐藏 tip={m['tipDisplay']}")
+        if m["spearDisplay"] not in ("", "none"):
+            visual_bad.append(f"n={n} 玫瑰不应出现单子叶卷叶尖 spear={m['spearDisplay']}")
+        # 双子叶子叶：5–30 永久实色可见，嫩绿→成熟绿（不黄不褐），缩到约 65% 并向茎基靠拢
+        if n <= 4:
+            if m["cotylDisplay"] != "none":
+                visual_bad.append(f"n={n} 子叶尚未出土 cotyl={m['cotylDisplay']}")
+        else:
+            if not (m["cotylDisplay"] != "none" and m["cotylOpacity"] is None):
+                visual_bad.append(f"n={n} 子叶应实色常驻 cotyl={m['cotylDisplay']}/{m['cotylOpacity']}")
+            fill = m["cotylFill"] or ""
+            if n <= 8 and fill != "#8fb37c":
+                visual_bad.append(f"n={n} 子叶应嫩绿 fill={fill}")
+            elif n >= 27 and fill != "#6f9e66":
+                visual_bad.append(f"n={n} 子叶应成熟绿 fill={fill}")
+            if len(fill) == 7 and fill.startswith("#"):
+                r0, g0, b0 = int(fill[1:3], 16), int(fill[3:5], 16), int(fill[5:7], 16)
+                if not (g0 > r0 and g0 > b0):
+                    visual_bad.append(f"n={n} 子叶应保持绿色（不黄不褐） fill={fill}")
+        if n >= 12 and m["leafNodesShown"] < 1:
+            visual_bad.append(f"n={n} 真叶应已萌发 leafNodesShown={m['leafNodesShown']}")
+        # 花头/花托：n≤15 display:none；16 起实色完整可见；柔光仅 16 起
         if n <= 15:
-            if m["flowerOpacity"] != 0.0:
-                visual_bad.append(f"n={n} 花头不应出现 flowerOpacity={m['flowerOpacity']}")
+            if m["flowerDisplay"] != "none":
+                visual_bad.append(f"n={n} 花头不应出现 flowerDisplay={m['flowerDisplay']}")
+            if m["flowerOpacity"] is not None:
+                visual_bad.append(f"n={n} 花头不应带 opacity={m['flowerOpacity']}")
             if m["haloDisplay"] != "none":
                 visual_bad.append(f"n={n} 柔光不应出现 haloDisplay={m['haloDisplay']}")
         else:
-            if m["flowerOpacity"] != 1.0:
-                visual_bad.append(f"n={n} 花头应完全可见 flowerOpacity={m['flowerOpacity']}")
+            if not (m["flowerDisplay"] != "none" and m["flowerOpacity"] is None):
+                visual_bad.append(f"n={n} 花头应实色可见 flower={m['flowerDisplay']}/{m['flowerOpacity']}")
             if m["haloDisplay"] == "none" or not (m["haloOpacity"] and m["haloOpacity"] > 0):
                 visual_bad.append(f"n={n} 柔光未出现 halo={m['haloDisplay']}/{m['haloOpacity']}")
-        if 16 <= n <= 22 and m["shellOpacity"] != 1.0:
-            visual_bad.append(f"n={n} 闭合花苞壳应=1 shell={m['shellOpacity']}")
-        if 23 <= n <= 25 and not (m["shellOpacity"] is not None and 0.0 < m["shellOpacity"] < 1.0):
-            visual_bad.append(f"n={n} 初开壳应渐隐 shell={m['shellOpacity']}")
-        if n >= 26 and m["shellOpacity"] != 0.0:
-            visual_bad.append(f"n={n} 盛开壳应=0 shell={m['shellOpacity']}")
+        # 花苞壳（玫瑰）：16–22 闭合实色 inline，23 开瓣即 display:none；全程无 opacity 属性
+        if m["shellOpacity"] is not None:
+            visual_bad.append(f"n={n} 花苞壳不应带 opacity={m['shellOpacity']}")
+        if 16 <= n <= 22 and m["shellDisplay"] != "inline":
+            visual_bad.append(f"n={n} 闭合花苞壳应实色显示 shell={m['shellDisplay']}")
+        if n >= 23 and m["shellDisplay"] != "none":
+            visual_bad.append(f"n={n} 开瓣后花苞壳应实体隐藏 shell={m['shellDisplay']}")
+        # 光尘（光效）：n≤22 完全不可见；23 起可见，总数 9 围绕花头 28–58
+        if m["moteTotal"] != 9:
+            visual_bad.append(f"n={n} 光尘总数应 9 实测 {m['moteTotal']}")
+        if n <= 22:
+            if not (m["moteShown"] == 0 and m["moteCount"] == 0):
+                visual_bad.append(f"n={n} 光尘应完全不可见 shown={m['moteShown']} vis={m['moteCount']}")
+        else:
+            if not (4 <= m["moteCount"] <= 10 and m["moteShown"] == m["moteCount"]):
+                visual_bad.append(f"n={n} 光尘应实显 4–10 粒 shown={m['moteShown']} vis={m['moteCount']}")
+            if not (m["moteMinDist"] is not None and m["moteMinDist"] >= 28 and m["moteMaxDist"] <= 58):
+                visual_bad.append(f"n={n} 光尘应围绕花头 28–58 实测 {m['moteMinDist']}/{m['moteMaxDist']}")
+            if not (m["moteOpMin"] is not None and m["moteOpMin"] > 0.05 and m["moteOpMax"] <= 1.0):
+                visual_bad.append(f"n={n} 光尘透明度异常 {m['moteOpMin']}/{m['moteOpMax']}")
     check("1→30 逐档文案与画面一致（6 段 0/5/8/16/23/27 全部命中）", not copy_bad, "; ".join(copy_bad[:6]))
     check("1→30 逐档进度条：文本 / aria-valuenow / 填充宽度比例全部随养分变化", not prog_bad, "; ".join(prog_bad[:6]))
     check("1→30 逐档顶栏形态与阈值 5/16/27 对齐（seed/sprout/bud/bloom）", not entry_bad, "; ".join(entry_bad[:6]))
-    check("1→30 逐档画面指标：种子→裂壳弧形裂缝/土屑/芽尖→种壳退场→子叶实色→变黄→飘落→花苞闭合壳=1→初开壳渐隐→全开壳=0，与阶段文案真实同步", not visual_bad, "; ".join(visual_bad[:10]))
+    check("1→30 逐档画面指标：种子实色→裂壳弧形裂缝(clip 内)+顶芽→种壳实色沉土→子叶常驻绿/缩小→顶芽贴茎顶到 15→16 花苞实体接手→闭合壳实色→23 壳实体隐藏→开瓣/光尘→全程实体无 0<opacity<1、茎圆头高光内嵌，与阶段文案真实同步", not visual_bad, "; ".join(visual_bad[:12]))
 
     # === 连续性 / 分段演进（真实 DOM 指标：0 养分基准 + 1..30 sweep）===
     M = {0: m0}
     M.update({r["n"]: r["metrics"] for r in sweep if r["metrics"]})
     cont_bad = []
-    sig_keys = ("seedDisplay", "seedOpacity", "seedTransform", "moundTransform", "crackDisplay",
-                "crackOpacity", "crackDash", "crumbsShown", "crumbTransform", "stemYTop",
-                "cotylDisplay", "cotylTransform", "cotylLeafTransform", "cotylFill",
-                "cotylFallDisplay", "cotylFallItemTransform", "tipDisplay", "tipTransform",
-                "leafSig", "petSig", "thornsShown", "flowerScale", "shellOpacity",
-                "petalSig", "coreScale", "haloOpacity", "haloDisplay", "moteR", "G", "sunOpacity")
+    sig_keys = ("seedDisplay", "seedTransform", "seedLTransform", "seedRTransform", "moundTransform",
+                "crackDisplay", "crackDash", "crumbsShown", "stemDisplay", "stemD", "stemHiTopY",
+                "cotylDisplay", "cotylTransform", "cotylLeafTransform", "cotylLeafRot", "cotylLeafScale", "cotylFill",
+                "tipDisplay", "tipTransform", "leafSig", "petDisplay", "thornsShown", "thornSig",
+                "flowerDisplay", "flowerScale", "shellDisplay", "shellOpacity",
+                "petalSig", "coreScale", "haloOpacity", "haloDisplay",
+                "moteShown", "moteCount", "moteR", "moteOpMin", "G", "sunOpacity")
     for n in range(0, 30):
         a, b = M.get(n), M.get(n + 1)
         if not a or not b:
@@ -3078,33 +3449,64 @@ with sync_playwright() as p:
     mound_y = [M[n]["moundNums"][1] if M[n].get("moundNums") else None for n in range(0, 9)]
     if not (all(v is not None for v in mound_y[:6]) and strict_dec(mound_y[:6])):
         seg_bad.append(f"土面 0→5 应逐档隆起 {mound_y[:6]}")
-    tip_k = [M[n]["tipNums"][3] if len(M[n].get("tipNums") or []) >= 4 else None for n in range(1, 5)]
-    if not (all(v is not None for v in tip_k) and strict_inc(tip_k)):
-        seg_bad.append(f"芽尖 1→4 应逐档探头变大 {tip_k}")
-    seed_op = [M[n]["seedOpacity"] for n in (5, 6, 7)]
-    if not (all(v is not None for v in seed_op) and strict_dec(seed_op)):
-        seg_bad.append(f"种壳 5→7 应逐档退场变淡 {seed_op}")
+    # 顶芽 1→15 随株高持续放大（6 养分起进入稳定增长；16 交给花苞）
+    tip_k = [M[n]["tipNums"][3] if len(M[n].get("tipNums") or []) >= 4 else None for n in range(1, 16)]
+    if not (all(v is not None for v in tip_k) and strict_inc(tip_k) and strict_inc(tip_k[4:])):
+        seg_bad.append(f"顶芽 1→15 应逐档放大（5→15 持续递增）{tip_k}")
+    # 种壳 5→7 实色下落（y 递增、不靠透明度退场）
+    seed_y = [M[n]["seedLNums"][1] if len(M[n].get("seedLNums") or []) >= 2 else None for n in (5, 6, 7)]
+    if not (all(v is not None for v in seed_y) and strict_inc(seed_y) and seed_y[-1] >= 12.0):
+        seg_bad.append(f"种壳 5→7 应实色下沉（y 递增到 ≥12）{seed_y}")
+    # 子叶：5→6 展开到满、6–8 保持；8→27 缩到约 65%（60–70%）；转向内收不散开/不脱落
     if not (M[5]["cotylLeafScale"] < M[6]["cotylLeafScale"]
-            and abs(M[6]["cotylLeafScale"] - 1.0) < 1e-6 and abs(M[7]["cotylLeafScale"] - 1.0) < 1e-6):
-        seg_bad.append(f"子叶 5→6 展开到满、6–7 保持实色展开 {[M[n]['cotylLeafScale'] for n in (5, 6, 7)]}")
-    cot_scale = [M[n]["cotylLeafScale"] for n in range(8, 16)]
+            and abs(M[6]["cotylLeafScale"] - 1.0) < 1e-6 and abs(M[7]["cotylLeafScale"] - 1.0) < 1e-6
+            and abs(M[8]["cotylLeafScale"] - 1.0) < 1e-6):
+        seg_bad.append(f"子叶 5→6 展开到满、6–8 保持展开 {[M[n]['cotylLeafScale'] for n in (5, 6, 7, 8)]}")
+    cot_scale = [M[n]["cotylLeafScale"] for n in range(8, 28)]
     if not strict_dec(cot_scale):
-        seg_bad.append(f"子叶 8→15 应逐档缩小 {cot_scale}")
-    cot_rot = [abs(M[n]["cotylLeafRot"]) for n in range(8, 16)]
-    if not strict_inc(cot_rot):
-        seg_bad.append(f"子叶 8→15 应逐档下垂（转角幅值递增）{cot_rot}")
+        seg_bad.append(f"子叶 8→27 应逐档缩小 {cot_scale}")
+    if not all(abs(M[n]["cotylLeafScale"] - 0.65) < 1e-6 for n in range(27, 31)) or not (0.60 <= M[30]["cotylLeafScale"] <= 0.70):
+        seg_bad.append(f"子叶 27→30 应稳定在约 65%（60–70%）{[M[n]['cotylLeafScale'] for n in (27, 28, 29, 30)]}")
+    cot_rot = [M[n]["cotylLeafRot"] for n in range(5, 31)]
+    if not (all(v < 0 for v in cot_rot) and abs(M[5]["cotylLeafRot"]) < abs(M[6]["cotylLeafRot"]) - 0.5):
+        seg_bad.append(f"子叶应全程同向实色展开（5→6 展开）{cot_rot[:3]}")
+    cot_rot_abs = [abs(M[n]["cotylLeafRot"]) for n in range(8, 28)]
+    if not (strict_dec(cot_rot_abs) and abs(M[27]["cotylLeafRot"]) <= abs(M[6]["cotylLeafRot"]) * 0.78
+            and all(abs(abs(M[n]["cotylLeafRot"]) - abs(M[30]["cotylLeafRot"])) < 1e-6 for n in range(27, 31))):
+        seg_bad.append(f"子叶 8→27 应向茎基内收（转角幅值递减约 28%）并稳定到 30 {cot_rot_abs[:3]}..{cot_rot_abs[-2:]}")
+    cot_y = []
+    for _n in range(0, 31):
+        _nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", (M[_n].get("cotylTransform") or ""))]
+        cot_y.append(_nums[1] if len(_nums) >= 2 else None)
+    cot_y_seg = cot_y[8:28]
+    if not (all(v is not None for v in cot_y_seg) and strict_inc(cot_y_seg) and cot_y[30] - cot_y[8] >= 2.0):
+        seg_bad.append(f"子叶 8→27 应逐档向茎基靠拢（y 递增 ≥2）y8={cot_y[8]} y27={cot_y[27]}")
     stem_top = [M[n]["stemYTop"] for n in range(0, 31)]
     if not (all(v is not None for v in stem_top) and strict_dec(stem_top)):
         seg_bad.append("茎高 0→30 应逐档上升（stemYTop 递减）")
+    stem_ratio = [M[n]["stemRatio"] for n in range(0, 31)]
+    if not (all(v is not None for v in stem_ratio) and all(0.45 <= v <= 0.60 for v in stem_ratio)
+            and max(stem_ratio) - min(stem_ratio) < 0.01):
+        seg_bad.append(f"茎顶端宽/中下宽 0→30 应恒定在 45–60%（极差 <1%）{stem_ratio[:3]}..")
     f_sc = [M[n]["flowerScale"] for n in range(16, 31)]
     if not strict_inc(f_sc):
         seg_bad.append(f"花头 16→30 应逐档长大 {f_sc}")
     halo_op = [M[n]["haloOpacity"] for n in range(16, 31)]
     if not strict_inc(halo_op):
         seg_bad.append(f"柔光 16→30 应逐档增强 {halo_op}")
-    mote_r = [M[n]["moteR"] for n in range(0, 31)]
+    # 光尘：0–22 恒隐藏（r 保持基线 0.95），23→30 首粒半径逐档增大、可见粒数 5→9 不回落
+    mote_r_pre = [M[n]["moteR"] for n in range(0, 23)]
+    if not (all(v is not None and abs(v - 0.95) < 1e-6 for v in mote_r_pre)):
+        seg_bad.append(f"光尘 0–22 应隐藏且半径保持基线 0.95 {mote_r_pre[:3]}..")
+    mote_r = [M[n]["moteR"] for n in range(23, 31)]
     if not strict_inc(mote_r):
-        seg_bad.append(f"微尘 0→30 应逐档变大 {mote_r[:4]}..")
+        seg_bad.append(f"光尘 23→30 应逐档变大 {mote_r}")
+    mote_counts = [M[n]["moteCount"] for n in range(23, 31)]
+    if not (mote_counts[0] >= 4 and mote_counts[-1] == 9
+            and all(mote_counts[i + 1] >= mote_counts[i] for i in range(len(mote_counts) - 1))):
+        seg_bad.append(f"光尘 23→30 可见粒数应增至 9 且不回落 {mote_counts}")
+    if not (M[30]["moteOpMin"] > M[23]["moteOpMin"]):
+        seg_bad.append(f"光尘 27→30 应渐强 opMin={M[23]['moteOpMin']}→{M[30]['moteOpMin']}")
     open_k = [M[n]["outerAvgK"] for n in range(23, 31)]
     open_t = [M[n]["outerAvgTilt"] for n in range(23, 31)]
     if not strict_inc(open_k):
@@ -3120,9 +3522,18 @@ with sync_playwright() as p:
     if not (1.03 <= Gs[30] / Gs[27] <= 1.05):
         seg_bad.append(f"27→30 镜头推近幅度应 3–5% 实测 {(Gs[30] / Gs[27] - 1) * 100:.2f}%")
     check(
-        "分段演进连续：0→4 裂缝/土隆/芽尖 · 5→7 子叶实色+种壳退场 · 8→15 子叶黄垂缩落 · 16→22 花苞闭合长大 · 23→30 外瓣/花心/柔光/微尘/花头逐档增长 · 27→30 镜头推近 3–5%",
+        "分段演进连续：0→4 裂缝/土隆/顶芽 · 5→7 种壳实色沉土+子叶展开 · 8→15 子叶常驻绿/内收缩小+真叶 · 1→15 顶芽随株高放大 · 16→22 花苞闭合长大 · 23→30 壳实体隐藏/外瓣/花心/柔光/光尘/花头逐档增长 · 27→30 镜头推近 3–5%",
         not seg_bad,
         "; ".join(seg_bad),
+    )
+    m30_a = page_sw.evaluate(SWEEP_METRICS_JS)
+    m30_b = page_sw.evaluate(SWEEP_METRICS_JS)
+    check(
+        "30 养分光尘定型可复现：降级/静帧通道重复采样完全一致，9 粒全部可见且无实体半透明",
+        m30_a is not None and m30_b is not None
+        and m30_a["moteSig"] == m30_b["moteSig"] == M[30]["moteSig"]
+        and m30_a["moteCount"] == 9 and m30_a["moteShown"] == 9 and m30_a["solidOpacityBad"] == [],
+        f"match={(m30_a or {}).get('moteSig') == (m30_b or {}).get('moteSig')} count={(m30_a or {}).get('moteCount')}",
     )
     st30 = stage_snap(page_sw)
     check(
@@ -3179,11 +3590,28 @@ with sync_playwright() as p:
         f"oldText={'尚未入谱' in bloom_src} count={'bloom-book__count' in bloom_src}",
     )
     check(
-        "bloom.js 裂缝为弧形分叉路径（无旧直线 X 路径 M150,207 L142.5,203.5），导出 FOLIAGE_PROFILES 与 growthAt",
+        "bloom.js 裂缝为弧形分叉路径（无旧直线 X 路径 M150,207 L142.5,203.5），土堆 clipPath 共用 MOUND_D 且裂缝组挂 clip-path，导出 FOLIAGE_PROFILES 与 growthAt",
         "M150,207 L142.5,203.5" not in bloom_src
-        and "CRACK_PATHS" in bloom_src and "M147.4,208.6 C" in bloom_src
+        and "CRACK_PATHS" in bloom_src and "M145.5,211.6 C" in bloom_src
+        and 'id="bl-moundClip"' in bloom_src and "url(#bl-moundClip)" in bloom_src
         and "export function growthAt" in bloom_src and "export const FOLIAGE_PROFILES" in bloom_src,
-        "crack/foliage/growthAt",
+        "crack/moundClip/foliage/growthAt",
+    )
+    op_lines = [ln.strip() for ln in bloom_src.splitlines() if "setAttribute('opacity'" in ln]
+    check(
+        "3.10.16 视觉收尾静态守卫：无旧 SOIL_CRUMBS/cotylFall/cotylDroop/cotylYellow/flowerAppear/gloss/veins；土屑 4 块实色一次性（CRUMB_TRIGGER_N=4.4/CRUMB_FX_DUR=1.42）；五层叶片钩子与 bl-leafHiG；文案「子叶守在茎基」；setAttribute('opacity') 只用于光效（halo/motes）",
+        "SOIL_CRUMBS" not in bloom_src
+        and "CRUMB_TRIGGER_N = 4.4" in bloom_src and "CRUMB_FX_DUR = 1.42" in bloom_src
+        and "class: 'bl-crumb'" in bloom_src
+        and "cotylFall" not in bloom_src and "cotylDroop" not in bloom_src
+        and "cotylYellow" not in bloom_src and "flowerAppear" not in bloom_src
+        and "prof.gloss" not in bloom_src and re.search(r"\bgloss\s*:", bloom_src) is None
+        and "prof.veins" not in bloom_src and re.search(r"\bveins\s*:", bloom_src) is None
+        and all(c in bloom_src for c in ("bl-leaf__outline", "bl-leaf__base", "bl-leaf__lo", "bl-leaf__light", "bl-leaf__midrib"))
+        and "url(#bl-leafHiG)" in bloom_src and "data-layer" in bloom_src
+        and "子叶守在茎基" in bloom_src and "子叶慢慢退场" not in bloom_src
+        and len(op_lines) >= 3 and all(("halo" in ln or "m.el" in ln) for ln in op_lines),
+        f"opLines={op_lines}",
     )
     freeze_ok = re.search(
         r"html\.e2e-stable\s+\.bloom-stage,\s*html\.e2e-stable\s+\.bloom-stage\s*\*,[\s\S]{0,200}?"
