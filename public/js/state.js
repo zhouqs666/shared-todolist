@@ -45,7 +45,32 @@ export function setTodos(next) {
   // handleAppVisibility），它们拿到的可能是「删除请求还没落库」那一瞬间的旧数据，
   // 整份 setTodos 进来就把刚删掉的待办又装回列表（2026-09-16 定位：E2E 10 次里 3 次复现，
   // 栈显示是 init 的装载路径）。放在唯一入口上，调用方不必各自记得过滤。
-  todos = removedTodoIds.size ? next.filter((t) => !removedTodoIds.has(t.id)) : next;
+  const alive = removedTodoIds.size ? next.filter((t) => !removedTodoIds.has(t.id)) : next;
+  // 按 id 去重（**保留最后写入的一项**）：一条待办在状态里只能有一份。
+  // 为什么也放在唯一出口（2026-12-16 定位）：新建待办时 Realtime INSERT 自我回声可能
+  // 早于 createTodo() 的 HTTP 响应到达 —— 回声先把条目放进列表，addTodo 的 await 返回后
+  // 又无条件 append 同一 id，状态里就有两个同 id 对象。列表按 data-id 只画一张卡，
+  // 但章节计数会把两份都算上；更致命的是「完成」只改了其中一个对象，而「撤销」的
+  // find(id) 命中的是排在前面的另一个（completed=false）→ 幂等早退，点了撤销毫无反应
+  // （test_undo_complete H1[legendary] 实测：晚到 1.5s 的 create 响应可稳定复现）。
+  // 去重后任何调用方重复 append 都不会污染状态；与墓碑过滤同层，不依赖调用方自觉。
+  let unique;
+  if (alive.length <= 1) {
+    unique = alive;
+  } else {
+    const seen = new Set();
+    unique = [];
+    for (let i = alive.length - 1; i >= 0; i--) {
+      const item = alive[i];
+      if (item && item.id) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+      }
+      unique.push(item);
+    }
+    unique.reverse();
+  }
+  todos = unique;
   dispatch(renderFns, todos);
 }
 
