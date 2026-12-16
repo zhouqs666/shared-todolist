@@ -1,12 +1,12 @@
 """
-你们的花（真实养花玩法 + 花谱）E2E —— 测试通道 3.10.14
+你们的花（真实养花玩法 + 花谱 + 赏花）E2E —— 测试通道 3.10.15
 
 覆盖（全部在真实测试环境壳里跑，默认 html.e2e-stable + __e2e_fx_off=1 降级通道，
 另开 FX 开启 / 测试包真实通道（保留 e2e-stable 仅开 FX）/ prefers-reduced-motion 三个上下文）：
   1. 登录入账（+1 水滴，每账号每天幂等）+ 初始状态（玫瑰种子形态，无金点）
   2. 顶栏布局 390/360：信封→更新箭头→花→图鉴→头像 顺序、互不相交、不溢出、36×36
   3. 花房极简：无「第几天」/eyebrow/演示控件/生长演示文案；打开不自动播放；
-     进度条「养分 0 / 30」可见、测试环境「测试重置」按钮可见、降级通道无动效
+     进度条「养分 0 / 30」可见、测试环境「测试重置」按钮可见、降级通道无动效（含赏花弹层过渡 none）
   4. 入账：新建 +1 化肥 / 完成 +2 化肥；取消再完成不重复；服务端幂等；
      每日每类前 3 个上限；非本人创建的待办 not_owner
   5. 手动浇灌：水滴 -1/+1、化肥 -1/+3；0/满 30 置灰 + 轻提示；
@@ -14,28 +14,42 @@
      降级通道下 g 瞬时到位；阶段文案 6 段（0/5/8/16/23/27）与顶栏阈值 5/16/27 同步；
      进度条文本 / aria-valuenow / 填充比例每步更新
   6. 盛放入谱：轻触花朵→入谱卡片（标题/花语/日期/已入谱/按钮）→点背板可取消→
-     点「收进花谱」→花谱更新，phase 进 seedbag / choosing（空状态隐藏进度条）
+     点「收进花谱」→花谱更新，phase 进 seedbag / choosing（空状态隐藏进度条）；
+     花谱卡改为「已盛开 + 首次盛开日期」；点已盛开卡打开赏花弹层（大号盛开图/花名/花语/日期/
+     「再看一次盛开」），降级通道直接终态不播动画；Esc 先关弹层不关花谱
   7. 种子袋：随机抽未解锁品种、不重复、直接落土、继承余粮（仍显示待盛开→浇灌后正在养）、
-     花谱立即出现新卡、书本金点亮起、重复调用被拒
-  8. 5 种全部解锁 → choosing 引导去花谱自选 → 选中即种下；再次盛开次数累计
-  9. 花谱：只列已解锁卡片（花名/花语/状态/首次入谱日期/次数）+ 末尾留白卡四句轮换；
-     不露未解锁名、无 x/5；打开后金点熄灭
- 10. 5 种 SPECIES 注册表 × 4 形态（46×46 迷你图标）与 5 种花房视觉不溢出（含进度条）
- 11. 新 context 重登一致性（每日登录不重复入账、快照与库一致）
- 12. FX 开启路径（去掉 __e2e_fx_off 与 e2e-stable）：风动、g 弹簧平滑过渡、浇灌特效、
-     跨阶段柔光、顶栏两层叠化、入谱卡片飞行、种子袋落土/选种特效
+     花谱立即出现新卡（未盛开为淡色剪影、状态「待盛开」、不可点）、非当前植株剪影固定 seed、
+     书本金点亮起、重复调用被拒
+  8. 5 种全部解锁 → choosing 引导去花谱自选 → 选中即种下；再次盛开次数累计；
+     choosing 花谱卡片：已盛开 + 首次盛开 +「种这株」；点卡面仍可赏花、点「种这株」才选种
+  9. SPECIES 注册表 × 4 形态（46×46）；FOLIAGE 5 品种叶形/叶序/单双子叶差异（玫瑰复叶+刺、
+     郁金香宽带基生叶+抱茎鞘、百合螺旋细长叶、向日葵互生粗齿宽心叶、桔梗近对生锯齿卵叶；
+     单子叶卷叶尖无子叶、双子叶两片子叶）；
+     5 种花关键养分档花房视觉不溢出（含进度条）：玫瑰全量 9 档（0/5/8/16/22/23/25/27/30），
+     其余 4 种各 5 个关键形态档（0/5/16/23/30）
+ 10. 新 context 重登一致性（每日登录不重复入账、快照与库一致）
+ 11. FX 开启路径（去掉 __e2e_fx_off 与 e2e-stable）：风动、g 弹簧平滑过渡、浇灌特效、
+     施肥特效（金色主颗粒 + 6 金粒 + 2 金环 + 6 星点，同阶段无 glow）、跨阶段柔光、
+     顶栏两层叠化、入谱卡片飞行、种子袋落土/选种特效
+ 12. prefers-reduced-motion：移除 fx 关与 e2e-stable 后仍静止（无 rAF/特效/叠化）；
+     赏花「再看一次盛开」直接终态、无轻摆
  13. 测试包真实通道（保留 html.e2e-stable 仅去掉 __e2e_fx_off）：花房内动效/过渡/FX 生效
-     （计算样式 animationName/duration 非 none/1ms），顶栏常驻动画与 bloomhint 呼吸仍静止
- 14. prefers-reduced-motion：移除 fx 关与 e2e-stable 后仍静止（无 rAF/特效/叠化）
- 15. 测试重置 + 养分 1→30 全量逐档：点「测试重置」→ 钱包 60/60、花谱仅玫瑰；真实点水滴
-     30 次逐档核对文案 / 进度条（文本·aria·比例）/ 顶栏形态 / 玫瑰视觉指标（花苞闭合→开放）
- 16. 静态源码守卫：无 setInterval、无 console.error、顶栏入口段无 rAF/setTimeout
- 17. 全程零页面错误
+     （计算样式 animationName/duration 非 none/1ms），顶栏常驻动画与 bloomhint 呼吸仍静止；
+     白名单含赏花弹层；自适应弹簧时长（+1 约 0.8–1.0s、+3 约 1.1–1.3s）；新施肥 FX inventory；
+     跨阶段施肥保留 glow；赏花「再看一次盛开」多帧重播可反复播放
+ 14. 测试重置 + 养分 1→30 全量逐档：点「测试重置」→ 钱包 60/60、花谱仅玫瑰；未盛开剪影随真实
+     养分取 seed/sprout/bud（bloom 映射 bud）；真实点水滴 30 次逐档核对文案 / 进度条 / 顶栏形态 /
+     31 档画面连续指标（0–4 裂壳弧形裂缝+芽尖、5–7 子叶实色、8–15 子叶黄垂缩落+真叶、16–22 花苞
+     紧闭、23–30 开瓣/外瓣/花心、27–30 柔光/微尘/镜头推近、全程连续无死区）
+ 15. 静态源码守卫：无 setInterval、无 console.error、顶栏入口段无 rAF/setTimeout、
+     bloom.js 无「尚未入谱」「盛开 N 次」旧文案与旧 X 裂缝、style.css 保留 e2e-stable 冻帧规则
+ 16. 全程零页面错误
 
 跑法（铁律二：必须连测试库）：
     node scripts/serve-test.mjs
     python3 scripts/test_bloom_stage.py
 """
+import http.client
 import json
 import os
 import re
@@ -44,6 +58,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 
 try:
     import certifi
@@ -132,8 +147,33 @@ def _load_dbinfo():
 _DBINFO = _load_dbinfo()
 
 
+_REST_URL = urllib.parse.urlsplit(SUPABASE_URL)
+_REST_HOST = _REST_URL.netloc
+_REST_CONN = [None]
+
+
+def _rest_conn():
+    """测试库 REST 专用 keep-alive 连接：每次 urllib 都新建 TLS 握手约 1s，本用例几十次
+    PATCH/GET 会白等几十秒（runner 单用例硬超时 300s）；复用同一条 HTTPS 连接约 0.45s/次。"""
+    c = _REST_CONN[0]
+    if c is None:
+        c = http.client.HTTPSConnection(_REST_HOST, timeout=15, context=_SSL_CTX)
+        _REST_CONN[0] = c
+    return c
+
+
+def _rest_drop_conn():
+    c = _REST_CONN[0]
+    _REST_CONN[0] = None
+    if c is not None:
+        try:
+            c.close()
+        except OSError:
+            pass
+
+
 def rest(method, path, payload=None, prefer=None):
-    url = f"{SUPABASE_URL}/rest/v1/{path}"
+    full_path = f"/rest/v1/{path}"
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     headers = {
         "apikey": SERVICE_KEY,
@@ -144,19 +184,22 @@ def rest(method, path, payload=None, prefer=None):
         headers["Prefer"] = prefer
     last_err = None
     for attempt in range(3):
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        conn = _rest_conn()
         try:
-            with urllib.request.urlopen(req, timeout=15, context=_SSL_CTX) as resp:
-                raw = resp.read().decode("utf-8")
-                return json.loads(raw) if raw else None
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", "replace")
-            raise RuntimeError(f"REST {method} {path} 失败 HTTP {e.code}: {body[:200]}")
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            # 测试库偶发 SSL 握手/连接超时：短暂退避后重试（GET/PATCH 幂等；POST 探针重复由 reset 清理）
+            conn.request(method, full_path, body=data, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8", "replace")
+            if resp.status >= 400:
+                raise RuntimeError(f"REST {method} {path} 失败 HTTP {resp.status}: {raw[:200]}")
+            return json.loads(raw) if raw.strip() else None
+        except RuntimeError:
+            raise
+        except (http.client.HTTPException, TimeoutError, OSError) as e:
+            # 复用连接可能被服务端空闲关闭 / 偶发网络抖动：丢弃重建后重试
             last_err = e
+            _rest_drop_conn()
             if attempt < 2:
-                time.sleep(0.8 * (attempt + 1))
+                time.sleep(0.6 * (attempt + 1))
     raise RuntimeError(f"REST {method} {path} 网络失败（已重试 3 次）：{last_err}")
 
 
@@ -350,24 +393,93 @@ ENTRY_JS = r"""() => {
 BOOK_JS = r"""() => {
   const book = document.querySelector('.bloom-book');
   if (!book) return null;
-  const cards = [...book.querySelectorAll('.bloom-book__card')].map((c) => ({
-    species: c.dataset.species || '',
-    status: c.dataset.status || '',
-    blank: c.classList.contains('bloom-book__card--blank'),
-    name: (c.querySelector('.bloom-book__name') || {}).textContent || '',
-    lang: (c.querySelector('.bloom-book__lang') || {}).textContent || '',
-    statusText: (c.querySelector('.bloom-book__status') || {}).textContent || '',
-    date: (c.querySelector('.bloom-book__date') || {}).textContent || '',
-    count: (c.querySelector('.bloom-book__count') || {}).textContent || '',
-    blankText: (c.querySelector('.bloom-book__blank-text') || {}).textContent || '',
-    pick: (c.querySelector('.bloom-book__pick') || {}).textContent || '',
-  }));
+  const cards = [...book.querySelectorAll('.bloom-book__card')].map((c) => {
+    const art = c.querySelector('.bloom-book__art');
+    const svg = art ? art.querySelector('svg') : null;
+    let artFilter = '';
+    let artOpacity = '';
+    if (svg) {
+      const cs = getComputedStyle(svg);
+      artFilter = cs.filter || '';
+      artOpacity = cs.opacity || '';
+    }
+    return {
+      species: c.dataset.species || '',
+      status: c.dataset.status || '',
+      blank: c.classList.contains('bloom-book__card--blank'),
+      unopened: c.classList.contains('bloom-book__card--unopened'),
+      bloomed: c.classList.contains('bloom-book__card--bloomed'),
+      artForm: c.dataset.artForm || '',
+      artSilhouette: !!(art && art.classList.contains('bloom-book__art--silhouette')),
+      artBloom: !!(art && art.classList.contains('bloom-book__art--bloom')),
+      artSvgForm: svg ? (svg.getAttribute('data-form') || '') : '',
+      artSvgCount: art ? art.querySelectorAll('svg').length : 0,
+      artFilter,
+      artOpacity,
+      role: c.getAttribute('role') || '',
+      tabindex: c.getAttribute('tabindex') || '',
+      aria: c.getAttribute('aria-label') || '',
+      name: (c.querySelector('.bloom-book__name') || {}).textContent || '',
+      lang: (c.querySelector('.bloom-book__lang') || {}).textContent || '',
+      statusText: (c.querySelector('.bloom-book__status') || {}).textContent || '',
+      date: (c.querySelector('.bloom-book__date') || {}).textContent || '',
+      count: (c.querySelector('.bloom-book__count') || {}).textContent || '',
+      blankText: (c.querySelector('.bloom-book__blank-text') || {}).textContent || '',
+      pick: (c.querySelector('.bloom-book__pick') || {}).textContent || '',
+      pickAttr: c.querySelector('.bloom-book__pick') ? (c.querySelector('.bloom-book__pick').dataset.pick || '') : '',
+    };
+  });
   return {
     open: !book.hidden && book.classList.contains('bloom-book--show'),
     hidden: book.hidden,
     title: (book.querySelector('.bloom-book__title') || {}).textContent || '',
     cards,
     text: book.innerText || '',
+  };
+}"""
+
+VIEW_JS = r"""() => {
+  const v = document.querySelector('.bloom-view');
+  if (!v) return null;
+  const q = (s) => v.querySelector(s);
+  const vis = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    if (el.hidden || cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const art = q('[data-role="viewArt"]');
+  const svg = art ? art.querySelector('svg') : null;
+  const head = v.querySelector('.bloom-view__head');
+  const name = q('[data-role="viewName"]');
+  const card = q('[data-role="viewCard"]');
+  const nr = name ? name.getBoundingClientRect() : null;
+  const hr = head ? head.getBoundingClientRect() : null;
+  const cr = card ? card.getBoundingClientRect() : null;
+  const halo = v.querySelector('.bloom-view__halo');
+  const ids = svg ? [...svg.querySelectorAll('[id]')].map((e) => e.id) : [];
+  const dangling = ids.filter((id) => document.querySelectorAll('#' + CSS.escape(id)).length > 1);
+  return {
+    exists: true,
+    hidden: v.hidden,
+    shown: v.classList.contains('bloom-view--show'),
+    open: v.dataset.open || '',
+    state: v.dataset.replayState || '',
+    species: svg ? (svg.getAttribute('data-species') || '') : '',
+    svgCount: art ? art.querySelectorAll('svg').length : 0,
+    name: name ? name.textContent : '',
+    lang: (q('[data-role="viewLang"]') || {}).textContent || '',
+    date: (q('[data-role="viewDate"]') || {}).textContent || '',
+    replayText: (q('[data-role="viewReplay"]') || {}).textContent ? q('[data-role="viewReplay"]').textContent.trim() : '',
+    closeVisible: vis(q('.bloom-view__close')),
+    replayVisible: vis(q('[data-role="viewReplay"]')),
+    cardWithin: !!cr && cr.left >= -1 && cr.right <= innerWidth + 1 && cr.top >= -1 && cr.bottom <= innerHeight + 1,
+    noOverlap: !!(hr && nr) && hr.bottom <= nr.top + 0.5,
+    headTransform: head ? (head.getAttribute('transform') || '') : '',
+    haloOpacity: halo ? parseFloat(halo.getAttribute('opacity')) : null,
+    nonBvIdCount: ids.filter((id) => !id.startsWith('bv-')).length,
+    dupIdCount: dangling.length,
   };
 }"""
 
@@ -426,25 +538,121 @@ STAGE_METRICS_JS = r"""() => {
   };
 }"""
 
-# 1→30 逐档视觉指标：玫瑰的种子 / 茎 / 花头 / 花苞壳 / 开放程度
+# 0→30 逐档画面指标（玫瑰，降级通道固定风时间 t=0）：覆盖种子/裂缝/土屑/茎/子叶/飘落小叶/
+# 芽尖/真叶/叶柄/刺/花托/花头/花瓣/花心/外壳/柔光/微尘/镜头/环境光
 SWEEP_METRICS_JS = r"""() => {
   const stage = document.querySelector('.bloom-stage');
   if (!stage) return null;
   const svg = stage.querySelector('.bloom-stage__svg');
   if (!svg) return null;
-  const num = (sel, attr) => {
-    const el = svg.querySelector(sel);
-    if (!el) return null;
-    const v = parseFloat(el.getAttribute(attr));
-    return Number.isFinite(v) ? v : null;
-  };
+  const $ = (id) => svg.querySelector('#' + id);
+  const A = (el, n) => (el ? (el.getAttribute(n) || '') : '');
+  const N = (el, n) => { const v = parseFloat(A(el, n)); return Number.isFinite(v) ? v : null; };
+  const nn = (s) => (String(s || '').match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+  const seed = $('bl-seed'), seedL = $('bl-seedL'), seedR = $('bl-seedR');
+  const mound = $('bl-baseFront');
+  const crack = $('bl-crack');
+  const crackPaths = crack ? [...crack.querySelectorAll('path')] : [];
+  const crumbs = mound ? [...mound.querySelectorAll('.bl-crumb')] : [];
+  const crumbGroups = crumbs.map((c) => c.parentNode);
+  const stemFill = $('bl-stemFill');
+  const stemPts = nn(A(stemFill, 'd'));
+  const ys = [];
+  for (let i = 0; i + 1 < stemPts.length; i += 2) ys.push(stemPts[i + 1]);
+  const leavesG = $('bl-leaves');
+  const petG = $('bl-petioles');
+  const petGroups = petG ? [...petG.children] : [];
+  const leafEls = leavesG ? [...leavesG.querySelectorAll('.bl-leaf, .bl-leaflet')] : [];
+  const cotyl = $('bl-cotyl');
+  const cotylLeaf = cotyl ? cotyl.querySelector('.bl-cotyl__leaf') : null;
+  const cotylFill = cotyl ? cotyl.querySelector('.bl-cotyl__fill') : null;
+  const cotylLeafNums = nn(A(cotylLeaf, 'transform'));
+  const cotylFall = $('bl-cotylFall');
+  const cotylFallItem = cotylFall ? cotylFall.querySelector('.bl-cotyl-fall__item') : null;
+  const tip = $('bl-tip'), spear = $('bl-spear');
+  const halo = $('bl-halo');
+  const flower = $('bl-flower');
+  const fT = nn(A(flower, 'transform'));
+  const petals = flower ? [...flower.querySelectorAll('#bl-petals > g')] : [];
+  const petalTs = petals.map((g) => nn(A(g, 'transform')));
+  const outer = petalTs.slice(0, 5);
+  const avg = (arr, ix) => (arr.length ? arr.reduce((a, t) => a + (Number.isFinite(t[ix]) ? t[ix] : 0), 0) / arr.length : null);
+  const core = $('bl-core');
+  const coreN = nn(A(core, 'transform'));
+  const shell = $('bl-shell');
+  const motes = $('bl-motes') ? [...$('bl-motes').children] : [];
+  const thorns = svg.querySelectorAll('#bl-thorns .bl-thorn');
+  const sun = stage.querySelector('.bloom-stage__ambient--sun');
+  const pw = nn(A($('bl-plantWrap'), 'transform'));
+  const stemD = A(stemFill, 'd');
+  // 可见叶节点数（pet 组 opacity > 0.01；玫瑰复叶每节点 3 枚小叶同属一个 pet 组）
+  const leafNodesShown = petGroups.filter((g) => parseFloat(A(g, 'opacity') || '0') > 0.01).length;
   return {
-    seedOpacity: num('#bl-seed', 'opacity'),
-    stemOpacity: num('#bl-stemFill', 'opacity'),
-    flowerOpacity: num('#bl-flower', 'opacity'),
-    shellOpacity: num('#bl-shell', 'opacity'),
-    plantOpacity: num('#bl-plant', 'opacity'),
-    flowerTransform: (svg.querySelector('#bl-flower') || { getAttribute: () => '' }).getAttribute('transform') || '',
+    plantOpacity: N($('bl-plant'), 'opacity'),
+    seedDisplay: A(seed, 'display'),
+    seedOpacity: N(seed, 'opacity'),
+    seedTransform: A(seed, 'transform'),
+    seedLTransform: A(seedL, 'transform'),
+    seedRTransform: A(seedR, 'transform'),
+    seedLNums: nn(A(seedL, 'transform')),
+    seedRNums: nn(A(seedR, 'transform')),
+    moundTransform: A(mound, 'transform'),
+    moundNums: nn(A(mound, 'transform')),
+    crackDisplay: A(crack, 'display'),
+    crackOpacity: N(crack, 'opacity'),
+    crackDash: crackPaths.map((p) => N(p, 'stroke-dashoffset')),
+    crackDashTotal: crackPaths.map((p) => {
+      const da = A(p, 'stroke-dasharray').split(/\s+/).map(Number);
+      return Number.isFinite(da[0]) ? da[0] : null;
+    }),
+    crumbsShown: crumbGroups.filter((g) => A(g, 'display') !== 'none').length,
+    crumbOpacity: crumbGroups.length ? N(crumbGroups[0], 'opacity') : null,
+    crumbTransform: crumbs.length ? A(crumbs[0], 'transform') : '',
+    stemOpacity: N(stemFill, 'opacity'),
+    stemD,
+    stemYTop: ys.length ? Math.min(...ys) : null,
+    cotylExists: !!cotyl,
+    cotylDisplay: A(cotyl, 'display'),
+    cotylOpacity: N(cotyl, 'opacity'),
+    cotylTransform: A(cotyl, 'transform'),
+    cotylLeafTransform: A(cotylLeaf, 'transform'),
+    cotylLeafRot: cotylLeafNums.length ? cotylLeafNums[0] : null,
+    cotylLeafScale: cotylLeafNums.length >= 2 ? cotylLeafNums[1] : null,
+    cotylFill: A(cotylFill, 'fill'),
+    cotylFallDisplay: A(cotylFall, 'display'),
+    cotylFallOpacity: N(cotylFall, 'opacity'),
+    cotylFallTransform: A(cotylFall, 'transform'),
+    cotylFallItemTransform: A(cotylFallItem, 'transform'),
+    tipDisplay: A(tip, 'display'),
+    tipTransform: A(tip, 'transform'),
+    tipNums: nn(A(tip, 'transform')),
+    spearDisplay: A(spear, 'display'),
+    leafNodesShown,
+    leafSig: leafEls.map((el) => A(el, 'transform')),
+    petSig: petGroups.map((g) => A(g, 'opacity')),
+    thornsShown: [...thorns].filter((g) => A(g, 'display') !== 'none').length,
+    thornSig: [...thorns].map((g) => A(g, 'transform')),
+    flowerOpacity: N(flower, 'opacity'),
+    flowerTransform: A(flower, 'transform'),
+    flowerScale: fT.length >= 5 ? fT[4] : null,
+    flowerRot: fT.length >= 3 ? fT[2] : null,
+    flowerTranslate: fT.length >= 2 ? [fT[0], fT[1]] : null,
+    shellOpacity: N(shell, 'opacity'),
+    shellTransform: A(shell, 'transform'),
+    coreScale: coreN.length ? coreN[0] : null,
+    petalCount: petals.length,
+    petalSig: petals.map((g) => A(g, 'transform')),
+    outerAvgK: avg(outer, 5),
+    outerAvgTilt: avg(outer, 3),
+    haloOpacity: N(halo, 'opacity'),
+    haloDisplay: A(halo, 'display'),
+    haloTransform: A(halo, 'transform'),
+    moteR: motes.length ? N(motes[0], 'r') : null,
+    moteOp: motes.length ? N(motes[0], 'opacity') : null,
+    sunOpacity: sun ? parseFloat(sun.style.opacity || '0') : null,
+    plantWrap: A($('bl-plantWrap'), 'transform'),
+    G: pw.length >= 3 ? pw[2] : null,
+    groundCx: N($('bl-ground'), 'cx'),
   };
 }"""
 
@@ -476,7 +684,7 @@ def rpc_count(page, name):
 def wait_rpc(page, name, prev_count, timeout_ms=8000):
     return wait_until(
         page, lambda: rpc_count(page, name) > prev_count,
-        timeout_ms=timeout_ms, desc=f"RPC {name} 完成",
+        timeout_ms=timeout_ms, desc=f"RPC {name} 完成", interval_ms=50,
     )
 
 
@@ -498,7 +706,7 @@ def hints(page):
 
 
 def wait_hint(page, text, timeout_ms=6000):
-    return wait_until(page, lambda: text in hints(page), timeout_ms=timeout_ms, desc=f"轻提示「{text}」")
+    return wait_until(page, lambda: text in hints(page), timeout_ms=timeout_ms, desc=f"轻提示「{text}」", interval_ms=60)
 
 
 def bloom_snapshot(page):
@@ -529,7 +737,7 @@ def wait_state(page, cond, desc, timeout_ms=8000):
     def probe():
         s = bloom_snapshot(page)
         return s if (s and cond(s)) else None
-    return wait_until(page, probe, timeout_ms=timeout_ms, desc=desc)
+    return wait_until(page, probe, timeout_ms=timeout_ms, desc=desc, interval_ms=60)
 
 
 def stage_snap(page):
@@ -540,7 +748,7 @@ def wait_stage(page, cond, desc, timeout_ms=8000):
     def probe():
         s = page.evaluate(STAGE_JS)
         return s if (s and cond(s)) else None
-    return wait_until(page, probe, timeout_ms=timeout_ms, desc=desc)
+    return wait_until(page, probe, timeout_ms=timeout_ms, desc=desc, interval_ms=60)
 
 
 def entry_snap(page):
@@ -551,11 +759,79 @@ def wait_entry(page, cond, desc, timeout_ms=8000):
     def probe():
         s = page.evaluate(ENTRY_JS)
         return s if (s and cond(s)) else None
-    return wait_until(page, probe, timeout_ms=timeout_ms, desc=desc)
+    return wait_until(page, probe, timeout_ms=timeout_ms, desc=desc, interval_ms=60)
 
 
 def book_snap(page):
     return page.evaluate(BOOK_JS)
+
+
+def view_snap(page):
+    return page.evaluate(VIEW_JS)
+
+
+def wait_view(page, cond, desc, timeout_ms=6000):
+    last = {"value": None}
+
+    def probe():
+        s = page.evaluate(VIEW_JS)
+        last["value"] = s
+        return bool(s and cond(s))
+
+    ok = wait_until(page, probe, timeout_ms=timeout_ms, desc=desc, interval_ms=60)
+    return last["value"] if ok else (last["value"] or {})
+
+
+def open_showcase(page, species):
+    page.locator(f'.bloom-book__card[data-species="{species}"][data-status="bloomed"] .bloom-book__art').click()
+    return wait_view(page, lambda v: v["shown"], f"赏花弹层打开（{species}）")
+
+
+def close_showcase(page):
+    page.locator(".bloom-view__close").click()
+    wait_until(
+        page, lambda: (view_snap(page) or {}).get("shown") is False,
+        timeout_ms=4000, desc="赏花弹层关闭",
+    )
+
+
+def install_view_observer(page):
+    page.evaluate("""() => {
+      const v = document.querySelector('.bloom-view');
+      window.__viewLog = [];
+      if (!v) return;
+      if (window.__viewObs) window.__viewObs.disconnect();
+      const rec = () => {
+        const cur = { open: v.dataset.open || '', state: v.dataset.replayState || '' };
+        const log = window.__viewLog;
+        const last = log[log.length - 1];
+        if (!last || last.open !== cur.open || last.state !== cur.state) log.push(cur);
+      };
+      rec();
+      window.__viewObs = new MutationObserver(rec);
+      window.__viewObs.observe(v, { attributes: true, attributeFilter: ['data-open', 'data-replay-state'] });
+    }""")
+
+
+def view_log(page):
+    return page.evaluate("() => (window.__viewLog || []).slice()")
+
+
+def install_g_timer(page):
+    page.evaluate("""() => {
+      const stage = document.querySelector('.bloom-stage');
+      window.__gTimes = [];
+      if (!stage) return;
+      const push = () => window.__gTimes.push([performance.now(), stage.dataset.g || '']);
+      push();
+      if (window.__gTimeObs) window.__gTimeObs.disconnect();
+      window.__gTimeObs = new MutationObserver(push);
+      window.__gTimeObs.observe(stage, { attributes: true, attributeFilter: ['data-g'] });
+    }""")
+
+
+def g_times(page):
+    return page.evaluate("() => (window.__gTimes || []).slice()")
 
 
 def open_stage(page):
@@ -668,6 +944,21 @@ def fill_pct_style_ok(style, n):
     except (TypeError, ValueError):
         return False
     return abs(got - min(1.0, n / 30) * 100) <= 0.05
+
+
+def strict_inc(vals, eps=1e-9):
+    return all(vals[i + 1] > vals[i] + eps for i in range(len(vals) - 1))
+
+
+def strict_dec(vals, eps=1e-9):
+    return all(vals[i + 1] < vals[i] - eps for i in range(len(vals) - 1))
+
+
+def spring_duration(times):
+    """由 data-g 时间戳序列算弹簧时长：首个变化帧 → 最后变化帧（不含点击到 RPC 返回的延迟）。"""
+    if not times or len(times) < 3:
+        return None, len(times or [])
+    return (times[-1][0] - times[1][0]) / 1000.0, len(times)
 
 
 # ===== 开始 =====
@@ -812,14 +1103,17 @@ with sync_playwright() as p:
         stageTransition: gcs('.bloom-stage', 'transitionProperty'),
         copySpanTransition: gcs('.bloom-stage__copy span', 'transitionProperty'),
         progressFillTransition: gcs('.bloom-stage__progress-fill', 'transitionProperty'),
+        viewTransition: gcs('.bloom-view', 'transitionProperty'),
+        viewCardTransition: gcs('.bloom-view__card', 'transitionProperty'),
       };
     }""")
     check(
-        "e2e-stable + 降级（__e2e_fx_off=1）下花房无动画/过渡（entry/hint/bloomhint 动画 none，stage/copy/进度条过渡 none）",
+        "e2e-stable + 降级（__e2e_fx_off=1）下花房无动画/过渡（entry/hint/bloomhint 动画 none，stage/copy/进度条/赏花弹层过渡 none）",
         css_deg["entryAnim"] in ("none", "missing") and css_deg["hintAnim"] == "none"
         and css_deg["hintTransition"] == "none" and css_deg["bloomhintAnim"] == "none"
         and css_deg["archiveTransition"] == "none" and css_deg["stageTransition"] == "none"
-        and css_deg["copySpanTransition"] == "none" and css_deg["progressFillTransition"] == "none",
+        and css_deg["copySpanTransition"] == "none" and css_deg["progressFillTransition"] == "none"
+        and css_deg["viewTransition"] == "none" and css_deg["viewCardTransition"] == "none",
         str(css_deg),
     )
     close_stage(page)
@@ -1287,21 +1581,59 @@ with sync_playwright() as p:
     )
     rc = species_cards[0]
     check(
-        "已解锁卡片内容：玫瑰 / 花语 · 偏爱 · 爱 / 已盛开 / 首次入谱今日 / 盛开 1 次",
+        "已盛开卡片改版：玫瑰 / 花语 / 已盛开 / 首次盛开今日 / 无「盛开 N 次」/ 彩色盛开图 / 可点赏花",
         rc["species"] == "rose" and rc["name"] == "玫瑰" and rc["lang"] == "花语 · 偏爱 · 爱"
         and rc["status"] == "bloomed" and rc["statusText"] == "已盛开"
-        and rc["date"] == f"首次入谱 {today}" and rc["count"] == "盛开 1 次" and rc["pick"] == "",
+        and rc["date"] == f"首次盛开 {today}" and rc["count"] == "" and rc["pick"] == ""
+        and rc["bloomed"] is True and rc["unopened"] is False
+        and rc["artBloom"] is True and rc["artSilhouette"] is False
+        and rc["artForm"] == "bloom" and rc["artSvgForm"] == "bloom" and rc["artSvgCount"] == 1
+        and rc["role"] == "button" and rc["tabindex"] == "0" and rc["aria"] == "赏花：玫瑰"
+        and rc["artFilter"] == "none",
         str(rc),
     )
     check(
-        "花谱不露未解锁品种名、无 x/5 或 /5、无选种按钮",
+        "花谱不露未解锁品种名、无 x/5 或 /5、无选种按钮；无「尚未入谱」「盛开 N 次」旧文案",
         all(n not in book1["text"] for n in locked_names)
         and "/5" not in book1["text"] and "5 种" not in book1["text"]
-        and all(c["pick"] == "" for c in book1["cards"]),
+        and all(c["pick"] == "" for c in book1["cards"])
+        and "尚未入谱" not in book1["text"] and "盛开 1 次" not in book1["text"],
         book1["text"],
     )
     page.wait_for_timeout(150)
     check("花谱打开后无新解锁 → 书本金点保持隐藏（newUnlock=false）", stage_snap(page)["bookDotVisible"] is False and bloom_snapshot(page)["newUnlock"] is False, str(stage_snap(page)))
+    # 点已盛开卡打开赏花弹层（降级通道：静态盛开图 + 重播直接终点、不播动画）
+    v = open_showcase(page, "rose")
+    check(
+        "赏花弹层（降级）：大号盛开图 / 花名 / 花语 / 首次盛开日期 /「再看一次盛开」/ 图与花名不重叠",
+        v["shown"] is True and v["species"] == "rose" and v["svgCount"] == 1
+        and v["name"] == "玫瑰" and v["lang"] == "花语 · 偏爱 · 爱"
+        and v["date"] == f"首次盛开 {today}" and v["replayText"] == "再看一次盛开"
+        and v["closeVisible"] is True and v["replayVisible"] is True
+        and v["cardWithin"] is True and v["noOverlap"] is True
+        and v["open"] == "1.000" and v["state"] == "bloom"
+        and v["nonBvIdCount"] == 0 and v["dupIdCount"] == 0
+        and v["haloOpacity"] is not None and v["haloOpacity"] > 0.3,
+        str(v),
+    )
+    install_view_observer(page)
+    h_before = view_snap(page)["headTransform"]
+    page.locator('[data-role="viewReplay"]').click()
+    page.wait_for_timeout(220)
+    v_re = view_snap(page)
+    vl = view_log(page)
+    check(
+        "赏花「再看一次盛开」降级通道：直接落终态（data-open 始终 1.000、无 playing 中间态、不播动画）",
+        v_re["open"] == "1.000" and v_re["state"] == "bloom"
+        and all(e["open"] == "1.000" for e in vl)
+        and all(e["state"] != "playing" for e in vl)
+        and v_re["headTransform"] == h_before,
+        f"v={v_re} log={vl}",
+    )
+    # Esc 先关赏花弹层，不关花谱
+    page.keyboard.press("Escape")
+    wait_until(page, lambda: (view_snap(page) or {}).get("shown") is False, timeout_ms=4000, desc="Esc 关闭赏花")
+    check("Esc 先关闭赏花弹层、花谱仍打开", (book_snap(page) or {}).get("open") is True, str(book_snap(page)))
     close_book(page)
 
     print("== 7. 种子袋：随机未解锁/不重复/直接落土/继承余粮/金点 ==", flush=True)
@@ -1353,14 +1685,33 @@ with sync_playwright() as p:
     species_cards = [c for c in book2["cards"] if not c["blank"]]
     unlocked_now = {"rose", drawn_first}
     remaining_locked_names = [SPECIES_META[s][0] for s in SPECIES_ORDER if s not in unlocked_now]
+    new_card = next((c for c in species_cards if c["species"] == drawn_first), None)
+    rose_card2 = next((c for c in species_cards if c["species"] == "rose"), None)
     check(
-        "花谱第二次打开：2 张已解锁卡 + 1 张留白卡；新卡显示待盛开/尚未入谱/盛开 0 次",
+        "花谱第二次打开：2 张已解锁卡 + 1 张留白卡；新卡为淡色剪影（待盛开/seed 形态/无日期次数/不可点），玫瑰卡仍彩色已盛开",
         len(species_cards) == 2 and len(blank_cards) == 1 and len(book2["cards"]) == 3
-        and any(c["species"] == drawn_first and c["status"] == "waiting" and c["statusText"] == "待盛开"
-                and c["date"] == "尚未入谱" and c["count"] == "盛开 0 次" for c in species_cards)
+        and new_card is not None and new_card["status"] == "waiting" and new_card["statusText"] == "待盛开"
+        and new_card["date"] == "" and new_card["count"] == "" and new_card["pick"] == ""
+        and new_card["unopened"] is True and new_card["bloomed"] is False
+        and new_card["artSilhouette"] is True and new_card["artBloom"] is False
+        and new_card["artForm"] == "seed" and new_card["artSvgForm"] == "seed" and new_card["artSvgCount"] == 1
+        and "grayscale(1)" in new_card["artFilter"] and 0 < float(new_card["artOpacity"] or "1") <= 0.7
+        and new_card["role"] == "" and new_card["tabindex"] == "" and new_card["aria"] == ""
+        and rose_card2 is not None and rose_card2["status"] == "bloomed" and rose_card2["artBloom"] is True
+        and rose_card2["artFilter"] == "none" and rose_card2["role"] == "button"
         and all(n not in book2["text"] for n in remaining_locked_names)
-        and "/5" not in book2["text"] and all(c["pick"] == "" for c in book2["cards"]),
+        and "/5" not in book2["text"] and all(c["pick"] == "" for c in book2["cards"])
+        and "尚未入谱" not in book2["text"] and "盛开 0 次" not in book2["text"],
         str(book2),
+    )
+    # 未盛开卡不可点：点击淡色剪影卡不打开赏花弹层
+    page.locator(f'.bloom-book__card[data-species="{drawn_first}"]').click()
+    page.wait_for_timeout(220)
+    v_wait = view_snap(page)
+    check(
+        "未盛开卡不可点：点击淡色剪影卡不打开赏花弹层",
+        (v_wait or {}).get("shown") is not True,
+        str(v_wait),
     )
     check(
         "留白卡文案按打开次数轮换（第 1 次与第 2 次不同，四句之一）",
@@ -1374,6 +1725,25 @@ with sync_playwright() as p:
         str(stage_snap(page)),
     )
     close_book(page)
+    # 非当前植株的未盛开卡固定用 seed 未开形态（即使它曾被养过 / 当前是别的花）
+    patch_state(species="rose", nutrients=30, fed=True, phase="planted")
+    refresh_bloom(page)
+    wait_stage(page, lambda s: s["name"] == "玫瑰" and s["g"] == "1.000", "切回玫瑰 30 养分")
+    book2b = open_book(page)
+    drawn_card = next((c for c in book2b["cards"] if c["species"] == drawn_first), None)
+    check(
+        "非当前植株的未盛开卡固定用 seed 剪影（不随当前品种养分变形态），不露颜色形态",
+        len(book2b["cards"]) == 3 and drawn_card is not None
+        and drawn_card["status"] == "waiting" and drawn_card["artForm"] == "seed"
+        and drawn_card["artSvgForm"] == "seed" and drawn_card["artSilhouette"] is True
+        and "grayscale(1)" in drawn_card["artFilter"]
+        and drawn_card["date"] == "" and drawn_card["role"] == "",
+        str(book2b),
+    )
+    close_book(page)
+    patch_state(species=drawn_first, nutrients=2, fed=False, overflow=0)
+    refresh_bloom(page)
+    wait_stage(page, lambda s: s["name"] == drawn_name and s["g"] == "0.067", "恢复新株状态")
     dup_bag = rpc_page(page, "bloomOpenSeedbag")
     check(
         "非种子袋阶段重复调用开袋被拒（no_seedbag，状态不变）",
@@ -1464,17 +1834,31 @@ with sync_playwright() as p:
     blanks = [c for c in book3["cards"] if c["blank"]]
     cards = [c for c in book3["cards"] if not c["blank"]]
     check(
-        "choosing 花谱：5 张已解锁卡 + 1 张留白卡，每张卡带「种这株」按钮",
+        "choosing 花谱：5 张已盛开卡 + 1 张留白卡，每张卡彩色盛开图 + 已盛开 + 首次盛开日期 +「种这株」",
         book3["open"] is True and len(book3["cards"]) == 6 and len(blanks) == 1
-        and len(cards) == 5 and all(c["pick"] == "种这株" for c in cards)
-        and set(c["species"] for c in cards) == set(SPECIES_ORDER),
+        and len(cards) == 5 and all(c["pick"] == "种这株" and c["pickAttr"] == c["species"] for c in cards)
+        and set(c["species"] for c in cards) == set(SPECIES_ORDER)
+        and all(c["status"] == "bloomed" and c["statusText"] == "已盛开" and c["count"] == ""
+                and c["date"].startswith("首次盛开 ") and c["artBloom"] is True and c["artSilhouette"] is False
+                and c["artForm"] == "bloom" and c["role"] == "button" and c["aria"].startswith("赏花：") for c in cards),
         str(book3),
     )
+    # choosing 阶段点卡面（非「种这株」）仍可赏花，点「种这株」才选种
+    v_ch = open_showcase(page, "sunflower")
     check(
-        "choosing 花谱卡片：全部已盛开、首次入谱日期、盛开 1 次",
-        all(c["status"] == "bloomed" and c["statusText"] == "已盛开" and c["count"] == "盛开 1 次"
-            and c["date"].startswith("首次入谱 ") for c in cards),
-        str(cards[:2]),
+        "choosing 花谱点卡面打开赏花（向日葵，不选种）：花名/花语/日期正确，且 phase 仍 choosing",
+        v_ch["shown"] is True and v_ch["species"] == "sunflower" and v_ch["name"] == "向日葵"
+        and v_ch["lang"] == "花语 · 向着你" and v_ch["date"].startswith("首次盛开 ")
+        and v_ch["open"] == "1.000" and v_ch["state"] == "bloom"
+        and bloom_snapshot(page)["state"]["phase"] == "choosing",
+        str(v_ch),
+    )
+    close_showcase(page)
+    b_after = book_snap(page)
+    check(
+        "关闭赏花后花谱仍打开（5 张已盛开卡 + 种这株仍在）",
+        b_after["open"] is True and sum(1 for c in b_after["cards"] if c["pick"] == "种这株") == 5,
+        str(b_after["cards"][:1]),
     )
     page.wait_for_timeout(150)
     check("打开花谱后金点熄灭（newUnlock=false）", wait_stage(page, lambda s: s["bookDotVisible"] is False, "金点熄灭") and bloom_snapshot(page)["newUnlock"] is False, str(stage_snap(page)))
@@ -1534,26 +1918,17 @@ with sync_playwright() as p:
         and wrong_phase["state"]["species"] == "rose",
         str(wrong_phase),
     )
-    # 留白卡四句轮换（同一花房实例内：打开 #4 → 第 4 句；再打开 #5 → 回到第 1 句）
-    book4 = open_book(page)
-    book_open_count["n"] += 1
-    line4 = [c for c in book4["cards"] if c["blank"]][0]["blankText"]
-    close_book(page)
-    book5 = open_book(page)
-    book_open_count["n"] += 1
-    line5 = [c for c in book5["cards"] if c["blank"]][0]["blankText"]
-    close_book(page)
-    lines_seen = [
-        [c for c in book1["cards"] if c["blank"]][0]["blankText"],
-        [c for c in book2["cards"] if c["blank"]][0]["blankText"],
-        [c for c in book3["cards"] if c["blank"]][0]["blankText"],
-        line4,
-        line5,
-    ]
+    # 留白卡四句轮换（自包含连续开合 5 次：前 4 句互不相同，第 5 次回到第 1 句）
+    rot_seen = []
+    for _ in range(5):
+        bk = open_book(page)
+        book_open_count["n"] += 1
+        rot_seen.append([c for c in bk["cards"] if c["blank"]][0]["blankText"])
+        close_book(page)
     check(
         "留白卡四句文案按打开次数轮换且第 5 次回到第 1 句（4 句互不相同）",
-        len(set(lines_seen[:4])) == 4 and line5 == lines_seen[0],
-        str(lines_seen),
+        len(set(rot_seen[:4])) == 4 and rot_seen[4] == rot_seen[0],
+        str(rot_seen),
     )
     close_stage(page)
 
@@ -1565,9 +1940,33 @@ with sync_playwright() as p:
         seq: [0, 5 / 30 - 0.0001, 5 / 30, 16 / 30 - 0.0001, 16 / 30, 27 / 30 - 0.0001, 27 / 30, 1]
           .map((g) => m.entryStageOfG(g)),
         blankLines: m.BLANK_CARD_LINES.slice(),
+        foliage: {},
+        curve: [],
         species: {},
         renders: [],
       };
+      for (const [id, p] of Object.entries(m.FOLIAGE_PROFILES)) {
+        out.foliage[id] = {
+          id: p.id, budType: p.budType, kind: p.kind,
+          leaflet: !!p.leaflet, thorns: !!p.thorns, sheath: !!p.sheath,
+          petioleLen: p.petiole.len, nodeCount: p.nodes.length,
+          closedDeg: p.closedDeg === undefined ? null : p.closedDeg,
+          restDeg: p.restDeg === undefined ? null : p.restDeg,
+          base: p.base.join(','), line: p.line, vein: p.vein,
+        };
+      }
+      for (let n = 0; n <= 30; n++) {
+        const M = m.growthAt(n / 30);
+        out.curve.push({
+          n,
+          stem: M.stem, leaf: M.leaf, headScale: M.headScale, open: M.open, tension: M.tension,
+          coreFull: M.coreFull, cam: M.cam, G: M.G, BY: M.BY, light: M.light, motes: M.motes,
+          glow: M.glow, seedSplit: M.seedSplit, seedDrop: M.seedDrop, mound: M.mound,
+          crackGrow: M.crackGrow, crackClose: M.crackClose, cotylEmerge: M.cotylEmerge,
+          cotylYellow: M.cotylYellow, cotylDroop: M.cotylDroop, flowerAppear: M.flowerAppear,
+          late: M.late,
+        });
+      }
       for (const [id, sp] of Object.entries(m.SPECIES)) {
         const stages = {};
         for (const [k, v] of Object.entries(sp.stages)) {
@@ -1612,6 +2011,97 @@ with sync_playwright() as p:
         and api["seq"] == ["seed", "seed", "sprout", "sprout", "bud", "bud", "bloom", "bloom"],
         str(api["T"]) + " " + str(api["seq"]),
     )
+    fol = api["foliage"]
+    check(
+        "五种花各有独立 FOLIAGE 叶形配置：玫瑰复叶+刺、郁金香宽带叶+抱茎鞘、百合螺旋细长叶、向日葵互生心形叶、桔梗近对生锯齿叶；单/双子叶正确",
+        list(fol.keys()) == SPECIES_ORDER
+        and fol["rose"]["budType"] == "dicot" and fol["rose"]["leaflet"] is True and fol["rose"]["thorns"] is True
+        and fol["tulip"]["budType"] == "monocot" and fol["tulip"]["sheath"] is True
+        and fol["tulip"]["petioleLen"] == 0 and fol["tulip"]["nodeCount"] == 3
+        and fol["lily"]["budType"] == "monocot" and fol["lily"]["kind"] == "spiral"
+        and fol["lily"]["nodeCount"] == 8 and fol["lily"]["petioleLen"] > 0
+        and fol["sunflower"]["budType"] == "dicot" and fol["sunflower"]["kind"] == "alternate"
+        and fol["sunflower"]["nodeCount"] == 5 and fol["sunflower"]["petioleLen"] > 0
+        and fol["bellflower"]["budType"] == "dicot" and fol["bellflower"]["kind"] == "opposite"
+        and fol["bellflower"]["nodeCount"] == 7 and fol["bellflower"]["petioleLen"] > 0
+        and all(fol[k]["closedDeg"] < fol[k]["restDeg"] for k in ["tulip", "lily", "sunflower", "bellflower"])
+        and len({json.dumps(fol[k], sort_keys=True) for k in SPECIES_ORDER}) == 5,
+        str(fol),
+    )
+    cv = api["curve"]
+    assert len(cv) == 31
+    col = lambda k: [r[k] for r in cv]
+    c_at = lambda n: cv[n]
+    curve_bad = []
+    # 关键帧与分段单调（0 / 5 / 8 / 16 / 23 / 27 / 30）
+    if not (abs(c_at(0)["seedSplit"]) < 1e-9 and strict_inc([r["seedSplit"] for r in cv[:5]])
+            and all(abs(c_at(n)["seedSplit"] - 1) < 1e-9 for n in range(5, 31))):
+        curve_bad.append("seedSplit 0→4 递增到 1")
+    if not (all(abs(c_at(n)["seedDrop"]) < 1e-9 for n in range(0, 6))
+            and strict_inc([r["seedDrop"] for r in cv[5:9]])
+            and all(abs(c_at(n)["seedDrop"] - 1) < 1e-9 for n in range(8, 31))):
+        curve_bad.append("seedDrop 5→8 退场到 1")
+    if not (strict_inc([r["mound"] for r in cv[:6]]) and strict_dec([r["mound"] for r in cv[5:]])):
+        curve_bad.append("mound 0→5 隆起、5→30 回落")
+    if not (strict_inc([r["crackGrow"] for r in cv[:5]]) and all(abs(c_at(n)["crackGrow"] - 1) < 1e-9 for n in range(5, 31))):
+        curve_bad.append("crackGrow 0→4 裂缝生长")
+    if not (all(abs(c_at(n)["crackClose"]) < 1e-9 for n in range(0, 6))
+            and strict_inc([r["crackClose"] for r in cv[5:10]])
+            and all(abs(c_at(n)["crackClose"] - 1) < 1e-9 for n in range(9, 31))):
+        curve_bad.append("crackClose 5→8 合拢")
+    if not (strict_inc(col("stem")) and strict_inc(col("leaf"))):
+        curve_bad.append("stem/leaf 0→30 全程递增")
+    if not (all(abs(c_at(n)["headScale"]) < 1e-9 for n in range(0, 9))
+            and strict_inc([r["headScale"] for r in cv[8:]])):
+        curve_bad.append("headScale 8→30 花苞/花头长大")
+    if not (all(abs(c_at(n)["open"]) < 1e-9 for n in range(0, 23))
+            and strict_inc([r["open"] for r in cv[22:31]])
+            and abs(c_at(30)["open"] - 1) < 1e-9):
+        curve_bad.append("open 22 前紧闭、22→30 递增到 1")
+    if not (strict_inc(col("tension")) and strict_inc([r["coreFull"] for r in cv[5:]])
+            and strict_inc(col("light")) and strict_inc(col("motes"))
+            and all(abs(c_at(n)["glow"]) < 1e-9 for n in range(0, 6)) and strict_inc([r["glow"] for r in cv[5:]])):
+        curve_bad.append("tension/coreFull/light/motes/glow 递进")
+    if not (all(abs(c_at(n)["cotylEmerge"]) < 1e-9 for n in range(0, 5))
+            and strict_inc([r["cotylEmerge"] for r in cv[4:7]])
+            and all(abs(c_at(n)["cotylEmerge"] - 1) < 1e-9 for n in range(6, 31))):
+        curve_bad.append("cotylEmerge 4.2→5.2 出土")
+    if not (all(abs(c_at(n)["cotylDroop"]) < 1e-9 for n in range(0, 9))
+            and strict_inc([r["cotylDroop"] for r in cv[8:17]])
+            and all(abs(c_at(n)["cotylDroop"] - 1) < 1e-9 for n in range(16, 31))
+            and col("cotylDroop") == col("cotylYellow")):
+        curve_bad.append("cotylDroop/Yellow 8→16 变黄下垂")
+    if not (all(abs(c_at(n)["flowerAppear"]) < 1e-9 for n in range(0, 16))
+            and all(abs(c_at(n)["flowerAppear"] - 1) < 1e-9 for n in range(16, 31))):
+        curve_bad.append("flowerAppear 16 出现")
+    if not (all(abs(c_at(n)["late"]) < 1e-9 for n in range(0, 28)) and strict_inc([r["late"] for r in cv[27:31]])
+            and abs(c_at(30)["late"] - 1) < 1e-9):
+        curve_bad.append("late 27→30 终端舒展")
+    G = col("G")
+    if not (strict_dec(G[:28]) and strict_inc(G[27:]) and abs(G[0] - 3.30) < 1e-6
+            and 1.03 <= G[30] / G[27] <= 1.05):
+        curve_bad.append(f"镜头 0→27 拉远、27→30 轻推 3–5%（G0={G[0]} G27={G[27]} G30={G[30]}）")
+    check(
+        "growthAt 曲线：关键帧 0/5/8/16/23/27/30 落点正确、分段单调、27→30 末端舒展（开放/张力/花心/柔光/微尘/镜头推近约 4%）",
+        not curve_bad,
+        "; ".join(curve_bad),
+    )
+    # 每加 1 点养分都有可见变化（相邻整数无死区）：镜头 G 每一步都变（且单步不超过 0.12，无跳变）
+    g_steps = [abs(G[i + 1] - G[i]) for i in range(30)]
+    check(
+        "0→30 连续无死区：每个整数养分相邻步进镜头 G 都在变化（无平台期），单步 |ΔG| ≤ 0.12 无跳变",
+        all(d > 0.004 for d in g_steps) and max(g_steps) <= 0.12,
+        f"minStep={min(g_steps):.4f} maxStep={max(g_steps):.4f}",
+    )
+    # 关键段：step 变化量有界（无突变）
+    jump_bad = []
+    for key, lim in (("open", 0.25), ("headScale", 0.10), ("late", 0.50), ("glow", 0.22),
+                     ("light", 0.08), ("motes", 0.08), ("tension", 0.10), ("coreFull", 0.14)):
+        vals = col(key)
+        mx = max(abs(vals[i + 1] - vals[i]) for i in range(30))
+        if mx > lim:
+            jump_bad.append(f"{key} maxStep={mx:.4f}>{lim}")
+    check("growthAt 各段单步变化有界（无突然跳变）", not jump_bad, "; ".join(jump_bad))
     check(
         "留白卡四句导出为 4 条互不相同文案",
         len(api["blankLines"]) == 4 and len(set(api["blankLines"])) == 4 and all(s.strip() for s in api["blankLines"]),
@@ -1648,16 +2138,53 @@ with sync_playwright() as p:
     refresh_bloom(page)
     check("注册表渲染后恢复真实状态（玫瑰种子形态）", wait_entry(page, lambda e: e["species"] == "rose" and e["stage"] == "seed", "恢复入口"))
 
-    # 5 种花 × 2 个生长点（16 / 30 养分）打开花房：植株不越出舞台、无横向溢出、信息区在视口内
+    # 5 种花养分档位打开花房：植株不越出舞台、无横向滚动、信息区在视口内
+    # 玫瑰全量 9 档（0/5/8/16/22/23/25/27/30，配合第 14 节 0→30 连续扫描）；
+    # 其余 4 种取 5 个关键形态档（种子/出芽/花苞/初开/盛开）——全量 45 档会把本用例顶过 runner 300s 超时。
+    FULL_SWEEP_KEYS = (0, 5, 8, 16, 22, 23, 25, 27, 30)
+    COMMON_SWEEP_KEYS = (0, 5, 16, 23, 30)
+    PROF_JS = r"""() => {
+      const stage = document.querySelector('.bloom-stage');
+      const svg = stage && stage.querySelector('.bloom-stage__svg');
+      if (!svg) return null;
+      const q = (s) => svg.querySelector(s);
+      const leaves = [...svg.querySelectorAll('#bl-leaves .bl-leaf, #bl-leaves .bl-leaflet')];
+      const firstDs = [...new Set(leaves.map((l) => { const p = l.querySelector('path'); return p ? (p.getAttribute('d') || '') : ''; }))];
+      const leafPaths = leaves.map((l) => l.querySelectorAll('path').length);
+      const petGroup = q('#bl-petioles');
+      return {
+        hasCotyl: !!q('#bl-cotyl'),
+        cotylDisplay: q('#bl-cotyl') ? (q('#bl-cotyl').getAttribute('display') || '') : '',
+        hasTip: !!q('#bl-tip'),
+        hasSpear: !!q('#bl-spear'),
+        spearDisplay: q('#bl-spear') ? (q('#bl-spear').getAttribute('display') || '') : '',
+        leafClass: leaves.length ? (leaves[0].getAttribute('class') || '') : '',
+        leafCount: leaves.length,
+        leafletCount: svg.querySelectorAll('#bl-leaves .bl-leaflet').length,
+        leafShapeDs: firstDs,
+        leafPathCounts: [...new Set(leafPaths)],
+        petioleNodes: petGroup ? petGroup.children.length : 0,
+        petiolePaths: svg.querySelectorAll('#bl-petioles path').length,
+        thorns: svg.querySelectorAll('#bl-thorns .bl-thorn').length,
+        thornsShown: [...svg.querySelectorAll('#bl-thorns .bl-thorn')].filter((g) => (g.getAttribute('display') || '') !== 'none').length,
+      };
+    }"""
     stage_problems = []
+    prof_obs = {}
     for sid in SPECIES_ORDER:
         name = SPECIES_META[sid][0]
         before_count = len(stage_problems)
-        for nutrients in (16, 30):
-            set_planted(sid, nutrients, 0, True)
-            refresh_bloom(page)
-            wait_entry(page, lambda e, s=sid: e["species"] == s, f"入口切到 {name}")
-            open_stage(page)
+        keys = FULL_SWEEP_KEYS if sid == "rose" else COMMON_SWEEP_KEYS
+        # 每种花只开/关花房一次：花房打开期间改库 + refreshBloomState 会原位重建植株（syncStage → rebuildPlant），
+        # 保留多档覆盖的同时省掉关闭等待（总时长需留在 runner 300s 超时内）。
+        set_planted(sid, keys[0], 0, True)
+        refresh_bloom(page)
+        wait_entry(page, lambda e, s=sid: e["species"] == s, f"入口切到 {name}")
+        open_stage(page)
+        for nutrients in keys:
+            if nutrients != keys[0]:
+                set_planted(sid, nutrients, 0, True)
+                refresh_bloom(page)
             wait_stage(page, lambda s, n=nutrients: s["g"] == f"{min(1.0, n / 30):.3f}" and s["plantAria"] == f"一株正在生长的{name}", f"{name} g={nutrients}")
             m = page.evaluate(STAGE_METRICS_JS)
             max_ov = max(m["overflow"].values()) if m else 999
@@ -1668,12 +2195,51 @@ with sync_playwright() as p:
             )
             if not ok:
                 stage_problems.append(f"{sid}@{nutrients} metrics={m}")
-            close_stage(page)
+            if nutrients == 5:
+                prof_obs[sid] = {"at5": page.evaluate(PROF_JS)}
+            elif nutrients == 16:
+                prof_obs.setdefault(sid, {})["at16"] = page.evaluate(PROF_JS)
+        close_stage(page)
+        wait_entry(page, lambda e, s=sid: e["species"] == s, f"关闭后入口保持 {name}")
         check(
-            f"{name} 花房视觉：2 个生长点均不溢出舞台、无横向滚动、信息区与资源栏在视口内",
+            f"{name} 花房视觉：{len(keys)} 个养分档（{'/'.join(map(str, keys))}）均不溢出舞台、无横向滚动、信息区与资源栏在视口内",
             len(stage_problems) == before_count,
             "; ".join(stage_problems[before_count:]),
         )
+    # 5 种叶形 / 叶序 / 出芽方式 DOM 分化
+    pr_bad = []
+    r5, r16 = prof_obs["rose"]["at5"], prof_obs["rose"]["at16"]
+    if not (r16["leafletCount"] == 15 and "bl-leaflet--rose" in r16["leafClass"]
+            and r16["thorns"] == 4 and r16["thornsShown"] == 3
+            and r16["hasCotyl"] and r16["hasTip"] and not r16["hasSpear"]
+            and r5["cotylDisplay"] == "inline"):
+        pr_bad.append(f"rose5={r5} rose16={r16}")
+    for sid in ("tulip", "lily"):
+        o5, o16 = prof_obs[sid]["at5"], prof_obs[sid]["at16"]
+        exp_nodes = {"tulip": 3, "lily": 8}[sid]
+        exp_paths = {"tulip": 6, "lily": 5}[sid]  # 郁金香多一片抱茎小鞘
+        if not (not o16["hasCotyl"] and o16["hasSpear"] and not o16["hasTip"]
+                and ("bl-leaf bl-leaf--" + sid) == o16["leafClass"]
+                and o16["leafCount"] == exp_nodes and o16["leafPathCounts"] == [exp_paths]
+                and o16["petioleNodes"] == exp_nodes
+                and o5["spearDisplay"] == "inline"
+                and (sid != "tulip" or o16["petiolePaths"] == 0)
+                and (sid != "lily" or o16["petiolePaths"] == exp_nodes * 2)):
+            pr_bad.append(f"{sid}5={o5} {sid}16={o16}")
+    for sid, nodes in (("sunflower", 5), ("bellflower", 7)):
+        o5, o16 = prof_obs[sid]["at5"], prof_obs[sid]["at16"]
+        if not (o16["hasCotyl"] and o16["hasTip"] and not o16["hasSpear"]
+                and ("bl-leaf bl-leaf--" + sid) == o16["leafClass"]
+                and o16["leafCount"] == nodes and o16["leafPathCounts"] == [5]
+                and o16["petioleNodes"] == nodes and o16["petiolePaths"] == nodes * 2
+                and o5["cotylDisplay"] == "inline"):
+            pr_bad.append(f"{sid}5={o5} {sid}16={o16}")
+    shape_sets = {sid: tuple(sorted(prof_obs[sid]["at16"]["leafShapeDs"])) for sid in SPECIES_ORDER}
+    check(
+        "5 种叶形 DOM 分化：玫瑰羽状复叶（5 节×3 小叶+4 刺）/郁金香宽带抱茎叶（3 叶 6 路径+无叶柄）/百合螺旋细长叶（8 叶）/向日葵互生（5 叶）/桔梗近对生（7 叶）；单/双子叶出芽分离",
+        not pr_bad and len(set(shape_sets.values())) == 5 and all(len(v) >= 1 for v in shape_sets.values()),
+        "; ".join(pr_bad) + " shapes=" + str({k: len(v) for k, v in shape_sets.items()}),
+    )
     set_planted("rose", 0, 0, False)
     refresh_bloom(page)
 
@@ -1769,7 +2335,7 @@ with sync_playwright() as p:
         and sway_anim == "bloom-sway",
         f"entry={en} swayAnim={sway_anim}",
     )
-    # 化肥特效（grain + spark）；同一阶段（16→19）不跨阶段 ⇒ 不额外出 glow
+    # 化肥特效（金色主颗粒 + 6 金粒 + 2 金环 + 星点）；同一阶段（16→19）不跨阶段 ⇒ 不额外出 glow
     page_fx.evaluate("() => { window.__fxLog = []; }")
     rpc_before = rpc_count(page_fx, "bloom_feed")
     page_fx.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
@@ -1777,14 +2343,19 @@ with sync_playwright() as p:
     wait_state(page_fx, lambda s: s["state"]["nutrients"] == 19 and s["wallet"]["fertilizer"] == 4, "FX 化肥后 19 养分")
     fert_fx = wait_until(
         page_fx,
-        lambda: "bloom-fx--grain" in fx_log(page_fx) and "bloom-fx--spark" in fx_log(page_fx),
+        lambda: all(("bloom-fx--" + k) in fx_log(page_fx) for k in ("goldmain", "grain", "goldring", "spark")),
         timeout_ms=2000, desc="化肥特效元素出现",
     )
+    fx_log_now = fx_log(page_fx)
+    grain_n = fx_log_now.count("bloom-fx--grain")
+    ring_n = fx_log_now.count("bloom-fx--goldring")
+    spark_n = fx_log_now.count("bloom-fx--spark")
     check(
-        "FX 开启：化肥浇灌生成 grain/spark 特效元素（同阶段无 glow），最终 g 平滑到 0.633",
-        fert_fx and "bloom-fx--glow" not in fx_log(page_fx)
+        "FX 开启：化肥浇灌生成 金色主颗粒 + 6 金粒 + 2 金环 + 星点 特效元素（同阶段无 glow），最终 g 平滑到 0.633",
+        fert_fx and grain_n == 6 and ring_n == 2 and spark_n >= 4
+        and "bloom-fx--goldmain" in fx_log_now and "bloom-fx--glow" not in fx_log_now
         and wait_stage(page_fx, lambda s: s["g"] == "0.633", "FX g=0.633", timeout_ms=5000),
-        str(fx_log(page_fx)[:12]),
+        str(fx_log_now[:24]),
     )
     # 入谱卡片：glow 特效 + 飞行入书（真实状态 phase planted rose 30 → choosing）
     page_fx.evaluate("() => { window.__fxLog = []; }")
@@ -1910,10 +2481,39 @@ with sync_playwright() as p:
     page_rm.wait_for_timeout(350)
     t2 = page_rm.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform')")
     check("reduced-motion：花头无 rAF 风动（两次采样 transform 相同）", t1 == t2, f"{t1} vs {t2}")
+    # reduced-motion 下赏花：静态盛开图，重播直接终态、不轻摆
+    book_rm = open_book(page_rm)
+    check(
+        "reduced-motion：花谱 5 张已盛开卡（彩色盛开图 + 已盛开 + 首次盛开日期）",
+        book_rm["open"] is True
+        and sum(1 for c in book_rm["cards"]
+                if c["status"] == "bloomed" and c["artBloom"] is True and c["statusText"] == "已盛开"
+                and c["date"].startswith("首次盛开 ")) == 5,
+        str(book_rm["cards"][:1]),
+    )
+    v_rm = open_showcase(page_rm, "rose")
+    install_view_observer(page_rm)
+    h_rm1 = v_rm["headTransform"]
+    page_rm.locator('[data-role="viewReplay"]').click()
+    page_rm.wait_for_timeout(260)
+    v_rm2 = view_snap(page_rm)
+    vl_rm = view_log(page_rm)
+    page_rm.wait_for_timeout(220)
+    h_rm2 = view_snap(page_rm)["headTransform"]
+    check(
+        "reduced-motion：赏花打开即终态，「再看一次盛开」直接落终态（无 playing、无多帧、无轻摆）",
+        v_rm["shown"] is True and v_rm["open"] == "1.000" and v_rm["state"] == "bloom"
+        and v_rm2["open"] == "1.000" and v_rm2["state"] == "bloom"
+        and all(e["open"] == "1.000" and e["state"] != "playing" for e in vl_rm)
+        and h_rm1 == h_rm2 == v_rm2["headTransform"],
+        f"v1={v_rm} v2={v_rm2} log={vl_rm}",
+    )
+    close_showcase(page_rm)
+    close_book(page_rm)
     ctx_rm.close()
 
     print("== 13. 测试包真实通道：保留 html.e2e-stable 仅开 FX（花房动效生效、顶栏仍静止）==", flush=True)
-    set_planted("rose", 15, 0, False, water=3, fertilizer=2)
+    set_planted("rose", 15, 0, False, water=3, fertilizer=3)
     ctx_te, page_te = new_test_context(browser)
     check("测试包真实通道 context 登录成功", login(page_te, BASE, TEST_USER, TEST_PASSWORD), page_te.url)
     wait_rpc(page_te, "bloom_daily_login", 0)
@@ -1981,6 +2581,7 @@ with sync_playwright() as p:
     )
     # 浇 1 滴（15→16，跨文案阶段 2→3 + 顶栏幼苗→花苞）
     install_g_observer(page_te)
+    install_g_timer(page_te)
     rpc_before = rpc_count(page_te, "bloom_feed")
     page_te.locator('.bloom-stage__resbtn[data-res="water"]').click()
     wait_rpc(page_te, "bloom_feed", rpc_before)
@@ -2008,20 +2609,28 @@ with sync_playwright() as p:
         f"live={live_fx} css={fx_css}",
     )
     wait_state(page_te, lambda s: s["state"]["nutrients"] == 16 and s["wallet"]["water"] == 2, "测试包真实通道水滴后 16 养分")
-    wait_stage(page_te, lambda s: s["g"] == "0.533", "测试包真实通道 g 平滑到 0.533", timeout_ms=5000)
+    wait_stage(page_te, lambda s: s["g"] == "0.533", "测试包真实通道 g 平滑到 0.533", timeout_ms=9000)
     wait_entry(page_te, lambda e: e["stage"] == "bud", "测试包真实通道顶栏切花苞")
     te_gl = g_log(page_te)
     te_st = stage_snap(page_te)
     te_en = entry_snap(page_te)
     te_fx = fx_log(page_te)
+    te_spring1, te_n1 = spring_duration(g_times(page_te))
+    te_nums = [float(v) for v in te_gl]
+    te_mono = all(te_nums[i + 1] >= te_nums[i] - 1e-9 for i in range(len(te_nums) - 1))
     check(
-        "测试包真实通道：浇灌有平滑中间帧（g_log 多值）、跨阶段出 glow、文案/进度同步、顶栏直接换形态不做叠化",
-        len(te_gl) >= 3 and te_gl[-1] == "0.533"
+        "测试包真实通道：浇灌有平滑中间帧（g_log 多值且单调）、跨阶段出 glow、文案/进度同步、顶栏直接换形态不做叠化",
+        len(te_gl) >= 3 and te_gl[-1] == "0.533" and te_mono
         and "bloom-fx--glow" in te_fx and te_st["copy"] == STAGE_COPY[3]
         and te_st["progressLabel"] == "养分 16 / 30" and te_st["progressNow"] == "16"
         and te_en["stage"] == "bud" and te_en["layers"] == 0
         and page_te.evaluate("() => window.__entryLayerMax || 0") == 0,
         f"gLog={te_gl[:10]} fx={te_fx[:12]} stage={te_st['copy']} entry={te_en}",
+    )
+    check(
+        "测试包真实通道：浇水 +1 自适应弹簧过渡约 0.8–1.0s（实测 0.65–1.15s 窗口、采样充足）",
+        te_spring1 is not None and 0.65 <= te_spring1 <= 1.15 and te_n1 >= 6,
+        f"spring={te_spring1}s samples={te_n1}",
     )
     # 同一阶段再浇 1 滴（16→17）：画面无阶段变化也要有轻量水滴动效（且无 glow）
     page_te.evaluate("() => { window.__fxLog = []; }")
@@ -2034,7 +2643,7 @@ with sync_playwright() as p:
         lambda: "bloom-fx--drop" in fx_log(page_te) and "bloom-fx--ripple" in fx_log(page_te),
         timeout_ms=2000, desc="同阶段水滴特效出现",
     )
-    wait_stage(page_te, lambda s: s["g"] == "0.567", "测试包真实通道 g 平滑到 0.567", timeout_ms=5000)
+    wait_stage(page_te, lambda s: s["g"] == "0.567", "测试包真实通道 g 平滑到 0.567", timeout_ms=9000)
     te_st2 = stage_snap(page_te)
     check(
         "测试包真实通道：花没有跨阶段（16→17）也有 drop/ripple 轻量动效、无 glow，进度即时 17/30",
@@ -2043,6 +2652,195 @@ with sync_playwright() as p:
         and te_st2["progressNow"] == "17" and te_st2["motion"] is True,
         f"fx={fx_log(page_te)[:10]} stage={te_st2}",
     )
+    # 化肥 17→20（同阶段）：金色主颗粒 + 6 金粒 + 2 金环 + 6 星点，无 glow；+3 弹簧约 1.1–1.3s
+    page_te.evaluate("() => { window.__fxLog = []; }")
+    install_g_observer(page_te)
+    install_g_timer(page_te)
+    rpc_before = rpc_count(page_te, "bloom_feed")
+    page_te.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
+    wait_rpc(page_te, "bloom_feed", rpc_before)
+    live_fert = wait_until(
+        page_te,
+        lambda: page_te.evaluate("() => !!document.querySelector('.bloom-fx--goldmain')"),
+        timeout_ms=2500, desc="测试包真实通道金色主颗粒出现",
+    )
+    fert_css = page_te.evaluate("""() => {
+      const inv = (sel) => [...document.querySelectorAll(sel)].map((el) => {
+        const s = getComputedStyle(el);
+        return {
+          anim: s.animationName, dur: s.animationDuration, delay: s.animationDelay,
+          count: s.animationIterationCount, fill: s.animationFillMode,
+          w: Math.round(parseFloat(s.width) * 10) / 10, h: Math.round(parseFloat(s.height) * 10) / 10,
+          sx: el.style.getPropertyValue('--fx-sx'), sy: el.style.getPropertyValue('--fx-sy'),
+          mx: el.style.getPropertyValue('--fx-mx'), my: el.style.getPropertyValue('--fx-my'),
+          x: el.style.getPropertyValue('--fx-x'), y: el.style.getPropertyValue('--fx-y'),
+          dx: el.style.getPropertyValue('--fx-dx'), dy: el.style.getPropertyValue('--fx-dy'),
+        };
+      });
+      return {
+        main: inv('.bloom-fx--goldmain'), grains: inv('.bloom-fx--grain'),
+        rings: inv('.bloom-fx--goldring'), sparks: inv('.bloom-fx--spark'),
+      };
+    }""")
+    main_ok = (
+        len(fert_css["main"]) == 1 and fert_css["main"][0]["anim"] == "bloom-fx-goldmain"
+        and fert_css["main"][0]["dur"] == "0.7s" and fert_css["main"][0]["count"] == "1"
+        and fert_css["main"][0]["fill"] == "forwards"
+        and fert_css["main"][0]["x"].endswith("px") and fert_css["main"][0]["y"].endswith("px")
+        and abs(fert_css["main"][0]["w"] - 15) <= 0.5 and abs(fert_css["main"][0]["h"] - 15) <= 0.5
+    )
+    grains = fert_css["grains"]
+    grains_ok = (
+        len(grains) == 6
+        and all(g["anim"] == "bloom-fx-grain" and g["count"] == "1" and g["fill"] == "forwards" for g in grains)
+        and len({g["w"] for g in grains}) >= 4
+        and len({g["delay"] for g in grains}) >= 4
+        and len({(g["sx"], g["sy"]) for g in grains}) == 6
+        and len({(g["mx"], g["my"]) for g in grains}) >= 4
+        and all(g["sx"].endswith("px") and g["sy"].endswith("px") for g in grains)
+        and all(float(g["sy"].rstrip("px")) < -80 for g in grains)
+        and all(abs(float(g["sx"].rstrip("px"))) > 10 for g in grains)
+    )
+    rings = fert_css["rings"]
+    rings_ok = (
+        len(rings) == 2
+        and all(r["anim"] == "bloom-fx-goldring" and r["count"] == "1" and r["fill"] == "forwards" for r in rings)
+        and rings[0]["w"] != rings[1]["w"] and rings[0]["delay"] != rings[1]["delay"]
+        and rings[0]["dur"] != rings[1]["dur"]
+    )
+    sparks = fert_css["sparks"]
+    sparks_ok = (
+        len(sparks) == 6
+        and all(s["anim"] == "bloom-fx-spark" and s["count"] == "1" and s["fill"] == "forwards" for s in sparks)
+        and len({s["dx"] for s in sparks}) == 6 and len({s["w"] for s in sparks}) == 6
+        and len({s["delay"] for s in sparks}) == 6
+    )
+    check(
+        "测试包真实通道：施肥 FX inventory＝1 颗 15px 金色主颗粒（bloom-fx-goldmain 0.7s）+ 6 颗金粒（大小/延迟/起点弧线各异，非横排）+ 2 个金环（大小/延迟/时长不同）+ 6 星点",
+        live_fert and main_ok and grains_ok and rings_ok and sparks_ok,
+        f"main={fert_css['main'][:1]} grains={[(g['w'], g['delay'], g['sx'], g['sy'], g['mx'], g['my']) for g in grains]} rings={[(r['w'], r['delay'], r['dur']) for r in rings]} sparks={[(s['dx'], s['w'], s['delay']) for s in sparks]}",
+    )
+    wait_state(page_te, lambda s: s["state"]["nutrients"] == 20 and s["wallet"]["fertilizer"] == 2, "测试包真实通道化肥后 20 养分")
+    wait_stage(page_te, lambda s: s["g"] == "0.667", "测试包真实通道 g 平滑到 0.667", timeout_ms=9000)
+    te_gl3 = g_log(page_te)
+    te_spring3, te_n3 = spring_duration(g_times(page_te))
+    te_nums3 = [float(v) for v in te_gl3]
+    te_mono3 = all(te_nums3[i + 1] >= te_nums3[i] - 1e-9 for i in range(len(te_nums3) - 1))
+    check(
+        "测试包真实通道：化肥 +3 自适应弹簧过渡约 1.1–1.3s（实测 0.95–1.55s 窗口、多帧单调）、同阶段无 glow",
+        te_spring3 is not None and 0.95 <= te_spring3 <= 1.55 and te_n3 >= 10 and te_mono3
+        and te_gl3[-1] == "0.667" and "bloom-fx--glow" not in fx_log(page_te)
+        and stage_snap(page_te)["progressLabel"] == "养分 20 / 30" and stage_snap(page_te)["progressNow"] == "20",
+        f"spring={te_spring3}s samples={te_n3} mono={te_mono3} gLog={te_gl3[:8]}..{te_gl3[-2:]}",
+    )
+    # 化肥 20→23 跨阶段（16–22 → 23–26 文案/开瓣）：金色主颗粒 + 跨阶段 glow 保留，花瓣开始舒展
+    page_te.evaluate("() => { window.__fxLog = []; }")
+    rpc_before = rpc_count(page_te, "bloom_feed")
+    page_te.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
+    wait_rpc(page_te, "bloom_feed", rpc_before)
+    wait_state(page_te, lambda s: s["state"]["nutrients"] == 23 and s["wallet"]["fertilizer"] == 1, "测试包真实通道化肥后 23 养分")
+    cross_seen = wait_until(
+        page_te,
+        lambda: "bloom-fx--goldmain" in fx_log(page_te) and "bloom-fx--glow" in fx_log(page_te),
+        timeout_ms=2500, desc="跨阶段施肥金色主颗粒 + 花头 glow",
+    )
+    wait_stage(page_te, lambda s: s["g"] == "0.767", "测试包真实通道 g 平滑到 0.767", timeout_ms=9000)
+    m23 = page_te.evaluate(SWEEP_METRICS_JS)
+    te_st23 = stage_snap(page_te)
+    check(
+        "测试包真实通道：施肥 20→23 跨阶段保留花头 glow，金色主颗粒仍在，开瓣启动（外壳 opacity 渐隐、文案切「花瓣慢慢舒开」）",
+        cross_seen and m23 is not None and 0 < (m23["shellOpacity"] or 0) < 1
+        and te_st23["copy"] == STAGE_COPY[4]
+        and te_st23["progressLabel"] == "养分 23 / 30" and te_st23["progressNow"] == "23",
+        f"fx={fx_log(page_te)[:20]} shell={m23 and m23.get('shellOpacity')} copy={te_st23['copy']}",
+    )
+    # 赏花弹层（真实通道·保留 e2e-stable）：白名单过渡放行；「再看一次盛开」多帧重播可反复播放
+    book_te = open_book(page_te)
+    check(
+        "测试包真实通道：花谱 5 张已盛开卡（彩色盛开图 + 已盛开 + 首次盛开日期）",
+        book_te["open"] is True
+        and sum(1 for c in book_te["cards"]
+                if c["status"] == "bloomed" and c["artBloom"] is True and c["statusText"] == "已盛开"
+                and c["date"].startswith("首次盛开 ")) == 5,
+        str(book_te["cards"][:1]),
+    )
+    v_te = open_showcase(page_te, "rose")
+    te_view_css = page_te.evaluate("""() => {
+      const g = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const s = getComputedStyle(el);
+        return { prop: s.transitionProperty, dur: s.transitionDuration, anim: s.animationName };
+      };
+      return { view: g('.bloom-view'), card: g('.bloom-view__card'), back: g('.bloom-book__back'), book: g('.bloom-book') };
+    }""")
+    check(
+        "测试包真实通道：赏花弹层白名单过渡放行（.bloom-view opacity 0.2s / .bloom-view__card transform+opacity 0.28s,0.22s）；非白名单元素仍冻帧（transition none / animation none）",
+        te_view_css["view"]["prop"] == "opacity" and te_view_css["view"]["dur"] == "0.2s"
+        and te_view_css["card"]["prop"] == "transform, opacity"
+        and te_view_css["card"]["dur"] == "0.28s, 0.22s"
+        and te_view_css["book"]["prop"] == "opacity" and te_view_css["book"]["dur"] == "0.2s"
+        and te_view_css["back"]["prop"] == "none" and te_view_css["back"]["anim"] == "none",
+        str(te_view_css),
+    )
+    check(
+        "测试包真实通道：赏花弹层打开即盛开终态（玫瑰 / 花语 / 首次盛开 / 不重叠 / bv- 独立 id 无冲突）",
+        v_te["shown"] is True and v_te["species"] == "rose" and v_te["name"] == "玫瑰"
+        and v_te["lang"] == "花语 · 偏爱 · 爱" and v_te["date"].startswith("首次盛开 ")
+        and v_te["replayText"] == "再看一次盛开" and v_te["noOverlap"] is True and v_te["cardWithin"] is True
+        and v_te["open"] == "1.000" and v_te["state"] == "bloom"
+        and v_te["nonBvIdCount"] == 0 and v_te["dupIdCount"] == 0
+        and v_te["haloOpacity"] is not None and v_te["haloOpacity"] > 0.3,
+        str(v_te),
+    )
+    install_view_observer(page_te)
+    page_te.locator('[data-role="viewReplay"]').click()
+    early_v = wait_until(
+        page_te,
+        lambda: (view_snap(page_te) or {}).get("state") == "playing" and float((view_snap(page_te) or {}).get("open") or "1") < 0.5,
+        timeout_ms=1500, desc="重播回到花苞阶段",
+    )
+    mid_v = wait_view(
+        page_te,
+        lambda v: v["state"] == "playing" and 0.25 <= float(v["open"]) <= 0.98,
+        "重播半开中间帧", timeout_ms=2500,
+    )
+    wait_view(page_te, lambda v: v["state"] == "bloom" and v["open"] == "1.000", "重播回到盛开终态", timeout_ms=6000)
+    # 盛开终态后独立采样轻摆（与 open 变化解耦）
+    sway1 = view_snap(page_te)["headTransform"]
+    page_te.wait_for_timeout(220)
+    sway2 = view_snap(page_te)["headTransform"]
+    log1 = view_log(page_te)
+    play1 = [e for e in log1 if e["state"] == "playing"]
+    opens1 = [float(e["open"]) for e in play1]
+    check(
+        "测试包真实通道：赏花「再看一次盛开」多帧重播（花苞 open<0.2 → 多帧递增 → 1.000；playing → bloom；轻摆/柔光在动）",
+        early_v and len({e["open"] for e in play1}) >= 6
+        and any(v < 0.2 for v in opens1) and any(0.3 < v < 0.95 for v in opens1)
+        and log1[0]["state"] == "bloom" and "playing" in [e["state"] for e in log1]
+        and log1[-1]["state"] == "bloom" and log1[-1]["open"] == "1.000"
+        and mid_v.get("shown") is True and float(mid_v.get("open") or "1") < 1.0
+        and sway1 != sway2,
+        f"playFrames={len(play1)} opens={opens1[:6]}..{opens1[-3:]} log1={log1[:5]}..{log1[-2:]} mid={mid_v.get('open')} sway={sway1} vs {sway2}",
+    )
+    install_view_observer(page_te)
+    page_te.locator('[data-role="viewReplay"]').click()
+    early_v2 = wait_until(
+        page_te,
+        lambda: (view_snap(page_te) or {}).get("state") == "playing" and float((view_snap(page_te) or {}).get("open") or "1") < 0.5,
+        timeout_ms=1500, desc="第二次重播回到花苞阶段",
+    )
+    wait_view(page_te, lambda v: v["state"] == "bloom" and v["open"] == "1.000", "第二次重播回到盛开终态", timeout_ms=6000)
+    log2 = view_log(page_te)
+    play2 = [e for e in log2 if e["state"] == "playing"]
+    check(
+        "测试包真实通道：赏花「再看一次盛开」可反复播放（第二次仍多帧 playing → bloom → 1.000）",
+        early_v2 and len({e["open"] for e in play2}) >= 6
+        and log2[-1]["state"] == "bloom" and log2[-1]["open"] == "1.000",
+        f"playFrames={len(play2)} log2={log2[:4]}..{log2[-2:]}",
+    )
+    close_showcase(page_te)
+    close_book(page_te)
     ctx_te.close()
 
     print("== 14. 测试重置 + 养分 1→30 全量逐档（真实点击水滴 30 次，逐档核对文案/进度/顶栏/画面指标）==", flush=True)
@@ -2103,6 +2901,37 @@ with sync_playwright() as p:
         ledger_after == ledger_before and ledger_before["login"] == 1,
         f"before={ledger_before} after={ledger_after}",
     )
+    # 未盛开剪影随当前植株真实养分取形态（seed / sprout / bud；bloom 映射 bud，不提前露彩色盛开图）
+    sil_bad = []
+    for n_sil, want_form in ((1, "seed"), (8, "sprout"), (22, "bud"), (30, "bud")):
+        patch_state(nutrients=n_sil, fed=True, overflow=0)
+        refresh_bloom(page_sw)
+        target_g = f"{n_sil / 30:.3f}"
+        wait_stage(page_sw, lambda s, tg=target_g: s["g"] == tg, f"剪影前置 {n_sil} 养分")
+        b_sil = open_book(page_sw)
+        cards_sil = [c for c in b_sil["cards"] if not c["blank"]]
+        rc_sil = next((c for c in cards_sil if c["species"] == "rose"), None)
+        if not (len(cards_sil) == 1 and rc_sil is not None
+                and rc_sil["status"] == "growing" and rc_sil["statusText"] == "正在生长"
+                and rc_sil["unopened"] is True and rc_sil["bloomed"] is False
+                and rc_sil["artSilhouette"] is True and rc_sil["artBloom"] is False
+                and rc_sil["artForm"] == want_form and rc_sil["artSvgForm"] == want_form
+                and rc_sil["artSvgCount"] == 1 and "grayscale(1)" in rc_sil["artFilter"]
+                and 0 < float(rc_sil["artOpacity"] or "1") <= 0.7
+                and rc_sil["date"] == "" and rc_sil["count"] == ""
+                and rc_sil["role"] == "" and rc_sil["pick"] == ""):
+            sil_bad.append(f"n={n_sil} want={want_form} got={rc_sil}")
+        close_book(page_sw)
+    check(
+        "未盛开花谱剪影随真实养分（未入谱但已施肥）：1→seed / 8→sprout / 22→bud / 30→bud（不提前显示彩色盛开图），状态「正在生长」，不可点",
+        not sil_bad,
+        "; ".join(sil_bad),
+    )
+    # 恢复 0 养分进入逐档点击，并采集 0 养分基准画面指标
+    patch_state(nutrients=0, fed=False, overflow=0)
+    refresh_bloom(page_sw)
+    wait_stage(page_sw, lambda s: s["g"] == "0.000" and s["progressLabel"] == "养分 0 / 30" and s["water"] == "60", "剪影检查后归零")
+    m0 = page_sw.evaluate(SWEEP_METRICS_JS)
     # 真实点击水滴 30 次（60 → 30），逐档收集快照与画面指标
     sweep = []
     for n in range(1, 31):
@@ -2143,40 +2972,158 @@ with sync_playwright() as p:
         if m is None:
             visual_bad.append(f"n={n} metrics=None")
             continue
-        # 画面真实窗口（与 renderPlant 的 0.11/0.13/0.15/0.29/0.50/0.57/0.76/0.99 + 文案阈值对齐）
         if m["plantOpacity"] != 1.0:
             visual_bad.append(f"n={n} plantOpacity={m['plantOpacity']}")
-        if n <= 3:
-            if not (m["seedOpacity"] == 1.0 and m["stemOpacity"] == 0.0 and m["flowerOpacity"] == 0.0):
-                visual_bad.append(f"n={n} 埋土期 seed/stem/flower={m['seedOpacity']}/{m['stemOpacity']}/{m['flowerOpacity']}")
-        elif n == 4:
-            if not (0.0 < m["seedOpacity"] < 1.0 and m["stemOpacity"] == 0.0 and m["flowerOpacity"] == 0.0):
-                visual_bad.append(f"n=4 裂壳期 seed/stem/flower={m['seedOpacity']}/{m['stemOpacity']}/{m['flowerOpacity']}")
-        elif 5 <= n <= 7:
-            if not (0.0 < m["seedOpacity"] < 1.0 and m["stemOpacity"] == 1.0 and m["flowerOpacity"] == 0.0):
-                visual_bad.append(f"n={n} 子叶期 seed/stem/flower={m['seedOpacity']}/{m['stemOpacity']}/{m['flowerOpacity']}")
-        elif 8 <= n <= 15:
-            if not (m["seedOpacity"] == 0.0 and m["stemOpacity"] == 1.0 and m["flowerOpacity"] == 0.0):
-                visual_bad.append(f"n={n} 真叶期 seed/stem/flower={m['seedOpacity']}/{m['stemOpacity']}/{m['flowerOpacity']}")
-        elif n == 16:
-            if not (m["flowerOpacity"] is not None and 0.3 < m["flowerOpacity"] < 1.0 and (m["shellOpacity"] or 0) == 1.0):
-                visual_bad.append(f"n=16 初苞 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
-        elif n == 17:
-            if not (m["flowerOpacity"] is not None and 0.9 < m["flowerOpacity"] < 1.0 and m["shellOpacity"] == 1.0):
-                visual_bad.append(f"n=17 花苞渐显 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
-        elif 18 <= n <= 22:
-            if not (m["flowerOpacity"] == 1.0 and m["shellOpacity"] == 1.0):
-                visual_bad.append(f"n={n} 闭合花苞 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
-        elif n == 23:
-            if not (m["flowerOpacity"] == 1.0 and 0.0 < m["shellOpacity"] < 1.0):
-                visual_bad.append(f"n=23 初开 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
-        else:  # 24..30 已全开（壳消失）
-            if not (m["flowerOpacity"] == 1.0 and m["shellOpacity"] == 0.0):
-                visual_bad.append(f"n={n} 盛开 flower/shell={m['flowerOpacity']}/{m['shellOpacity']}")
+        # 种子：0–4 完整/鼓胀裂壳；5–7 随壳退场变淡；8 起隐藏
+        if n <= 4:
+            if not (m["seedDisplay"] != "none" and m["seedOpacity"] == 1.0):
+                visual_bad.append(f"n={n} 种子应可见 seed={m['seedDisplay']}/{m['seedOpacity']}")
+        elif n == 5:
+            if not (m["seedDisplay"] != "none" and m["seedOpacity"] == 1.0):
+                visual_bad.append(f"n=5 种壳应仍完整 seed={m['seedDisplay']}/{m['seedOpacity']}")
+        elif n <= 7:
+            if not (m["seedDisplay"] != "none" and m["seedOpacity"] is not None and 0.0 < m["seedOpacity"] < 1.0):
+                visual_bad.append(f"n={n} 种壳退场应半透明 seed={m['seedDisplay']}/{m['seedOpacity']}")
+        elif m["seedDisplay"] != "none":
+            visual_bad.append(f"n={n} 种子应已退场 seed={m['seedDisplay']}")
+        # 弧形裂缝 / 土屑 / 芽尖
+        if n == 0:
+            if not (m["crackDisplay"] == "none" and m["crumbsShown"] == 0 and m["tipDisplay"] == "none"):
+                visual_bad.append(f"n=0 初始不应有裂缝/土屑/芽尖 crack={m['crackDisplay']} crumbs={m['crumbsShown']} tip={m['tipDisplay']}")
+        elif n <= 4:
+            sl = m["seedLNums"] or []
+            sr = m["seedRNums"] or []
+            if not (m["crackDisplay"] != "none" and m["crumbsShown"] == 4 and m["tipDisplay"] != "none"
+                    and len(sl) >= 3 and len(sr) >= 3
+                    and sl[0] < -0.1 and sr[0] > 0.1 and sl[2] < -0.5 and sr[2] > 0.5):
+                visual_bad.append(f"n={n} 裂壳期 crack={m['crackDisplay']} crumbs={m['crumbsShown']} tip={m['tipDisplay']} seedL={sl} seedR={sr}")
+        elif n <= 8:
+            if not (m["crackDisplay"] != "none" and m["tipDisplay"] == "none"):
+                visual_bad.append(f"n={n} 合拢期 crack={m['crackDisplay']} tip={m['tipDisplay']}")
+        else:
+            if m["crackDisplay"] != "none" or m["tipDisplay"] != "none":
+                visual_bad.append(f"n={n} 裂缝/芽尖应已收起 crack={m['crackDisplay']} tip={m['tipDisplay']}")
+        if 1 <= n <= 7 and m["crumbsShown"] != 4:
+            visual_bad.append(f"n={n} 土屑应被顶起 crumbs={m['crumbsShown']}")
+        if n >= 8 and m["crumbsShown"] != 0:
+            visual_bad.append(f"n={n} 土屑应落回 crumbs={m['crumbsShown']}")
+        # 茎：3 养分起出现
+        if n <= 2:
+            if m["stemOpacity"] != 0.0:
+                visual_bad.append(f"n={n} 茎尚未抽出 stemOpacity={m['stemOpacity']}")
+        elif m["stemOpacity"] != 1.0:
+            visual_bad.append(f"n={n} 茎应可见 stemOpacity={m['stemOpacity']}")
+        # 双子叶（玫瑰）子叶：5–15 实色（opacity 恒 1），8 前绿色，9 起变黄；12–15 飘落小叶；16 起退场
+        if 5 <= n <= 15:
+            if not (m["cotylDisplay"] != "none" and m["cotylOpacity"] == 1.0):
+                visual_bad.append(f"n={n} 子叶应实色可见 cotyl={m['cotylDisplay']}/{m['cotylOpacity']}")
+            if n <= 8 and m["cotylFill"] != "#8fb37c":
+                visual_bad.append(f"n={n} 子叶应绿色 fill={m['cotylFill']}")
+            if n >= 9 and m["cotylFill"] == "#8fb37c":
+                visual_bad.append(f"n={n} 子叶应已开始变黄 fill={m['cotylFill']}")
+        elif m["cotylDisplay"] != "none":
+            visual_bad.append(f"n={n} 子叶不应显示 cotyl={m['cotylDisplay']}")
+        if 12 <= n <= 15:
+            if not (m["cotylFallDisplay"] != "none" and m["cotylFallOpacity"] == 1.0):
+                visual_bad.append(f"n={n} 飘落小叶应实色可见 fall={m['cotylFallDisplay']}/{m['cotylFallOpacity']}")
+        elif m["cotylFallDisplay"] != "none":
+            visual_bad.append(f"n={n} 飘落小叶不应显示 fall={m['cotylFallDisplay']}")
+        # 花头：16 起出现且完全不透明；16–22 紧闭壳=1，23–25 壳渐隐，26 起壳=0；柔光 16 起出现
+        if n <= 15:
+            if m["flowerOpacity"] != 0.0:
+                visual_bad.append(f"n={n} 花头不应出现 flowerOpacity={m['flowerOpacity']}")
+            if m["haloDisplay"] != "none":
+                visual_bad.append(f"n={n} 柔光不应出现 haloDisplay={m['haloDisplay']}")
+        else:
+            if m["flowerOpacity"] != 1.0:
+                visual_bad.append(f"n={n} 花头应完全可见 flowerOpacity={m['flowerOpacity']}")
+            if m["haloDisplay"] == "none" or not (m["haloOpacity"] and m["haloOpacity"] > 0):
+                visual_bad.append(f"n={n} 柔光未出现 halo={m['haloDisplay']}/{m['haloOpacity']}")
+        if 16 <= n <= 22 and m["shellOpacity"] != 1.0:
+            visual_bad.append(f"n={n} 闭合花苞壳应=1 shell={m['shellOpacity']}")
+        if 23 <= n <= 25 and not (m["shellOpacity"] is not None and 0.0 < m["shellOpacity"] < 1.0):
+            visual_bad.append(f"n={n} 初开壳应渐隐 shell={m['shellOpacity']}")
+        if n >= 26 and m["shellOpacity"] != 0.0:
+            visual_bad.append(f"n={n} 盛开壳应=0 shell={m['shellOpacity']}")
     check("1→30 逐档文案与画面一致（6 段 0/5/8/16/23/27 全部命中）", not copy_bad, "; ".join(copy_bad[:6]))
     check("1→30 逐档进度条：文本 / aria-valuenow / 填充宽度比例全部随养分变化", not prog_bad, "; ".join(prog_bad[:6]))
     check("1→30 逐档顶栏形态与阈值 5/16/27 对齐（seed/sprout/bud/bloom）", not entry_bad, "; ".join(entry_bad[:6]))
-    check("1→30 逐档画面指标：种子→茎→花苞闭合壳=1→初开壳渐隐→全开壳=0，与阶段文案真实同步", not visual_bad, "; ".join(visual_bad[:8]))
+    check("1→30 逐档画面指标：种子→裂壳弧形裂缝/土屑/芽尖→种壳退场→子叶实色→变黄→飘落→花苞闭合壳=1→初开壳渐隐→全开壳=0，与阶段文案真实同步", not visual_bad, "; ".join(visual_bad[:10]))
+
+    # === 连续性 / 分段演进（真实 DOM 指标：0 养分基准 + 1..30 sweep）===
+    M = {0: m0}
+    M.update({r["n"]: r["metrics"] for r in sweep if r["metrics"]})
+    cont_bad = []
+    sig_keys = ("seedDisplay", "seedOpacity", "seedTransform", "moundTransform", "crackDisplay",
+                "crackOpacity", "crackDash", "crumbsShown", "crumbTransform", "stemYTop",
+                "cotylDisplay", "cotylTransform", "cotylLeafTransform", "cotylFill",
+                "cotylFallDisplay", "cotylFallItemTransform", "tipDisplay", "tipTransform",
+                "leafSig", "petSig", "thornsShown", "flowerScale", "shellOpacity",
+                "petalSig", "coreScale", "haloOpacity", "haloDisplay", "moteR", "G", "sunOpacity")
+    for n in range(0, 30):
+        a, b = M.get(n), M.get(n + 1)
+        if not a or not b:
+            cont_bad.append(f"n={n} 缺指标")
+            continue
+        if all(a.get(k) == b.get(k) for k in sig_keys):
+            cont_bad.append(f"n={n}→{n + 1} 画面零变化")
+    check("0→30 全程无死区：每一对相邻整数养分的画面指标至少一项变化（真实 DOM 指标）", not cont_bad, "; ".join(cont_bad[:10]))
+
+    seg_bad = []
+    crack_dash = [M[n]["crackDash"][0] if M.get(n) and M[n]["crackDash"] else None for n in range(0, 10)]
+    if not (all(v is not None for v in crack_dash[:6]) and strict_dec(crack_dash[:6])):
+        seg_bad.append(f"弧形裂缝 0→5 应逐档生长（dashoffset 递减）{crack_dash[:6]}")
+    if not (all(v is not None for v in crack_dash[5:10]) and strict_inc(crack_dash[5:10])):
+        seg_bad.append(f"裂缝 5→9 应逐档合拢（dashoffset 递增）{crack_dash[5:10]}")
+    mound_y = [M[n]["moundNums"][1] if M[n].get("moundNums") else None for n in range(0, 9)]
+    if not (all(v is not None for v in mound_y[:6]) and strict_dec(mound_y[:6])):
+        seg_bad.append(f"土面 0→5 应逐档隆起 {mound_y[:6]}")
+    tip_k = [M[n]["tipNums"][3] if len(M[n].get("tipNums") or []) >= 4 else None for n in range(1, 5)]
+    if not (all(v is not None for v in tip_k) and strict_inc(tip_k)):
+        seg_bad.append(f"芽尖 1→4 应逐档探头变大 {tip_k}")
+    seed_op = [M[n]["seedOpacity"] for n in (5, 6, 7)]
+    if not (all(v is not None for v in seed_op) and strict_dec(seed_op)):
+        seg_bad.append(f"种壳 5→7 应逐档退场变淡 {seed_op}")
+    if not (M[5]["cotylLeafScale"] < M[6]["cotylLeafScale"]
+            and abs(M[6]["cotylLeafScale"] - 1.0) < 1e-6 and abs(M[7]["cotylLeafScale"] - 1.0) < 1e-6):
+        seg_bad.append(f"子叶 5→6 展开到满、6–7 保持实色展开 {[M[n]['cotylLeafScale'] for n in (5, 6, 7)]}")
+    cot_scale = [M[n]["cotylLeafScale"] for n in range(8, 16)]
+    if not strict_dec(cot_scale):
+        seg_bad.append(f"子叶 8→15 应逐档缩小 {cot_scale}")
+    cot_rot = [abs(M[n]["cotylLeafRot"]) for n in range(8, 16)]
+    if not strict_inc(cot_rot):
+        seg_bad.append(f"子叶 8→15 应逐档下垂（转角幅值递增）{cot_rot}")
+    stem_top = [M[n]["stemYTop"] for n in range(0, 31)]
+    if not (all(v is not None for v in stem_top) and strict_dec(stem_top)):
+        seg_bad.append("茎高 0→30 应逐档上升（stemYTop 递减）")
+    f_sc = [M[n]["flowerScale"] for n in range(16, 31)]
+    if not strict_inc(f_sc):
+        seg_bad.append(f"花头 16→30 应逐档长大 {f_sc}")
+    halo_op = [M[n]["haloOpacity"] for n in range(16, 31)]
+    if not strict_inc(halo_op):
+        seg_bad.append(f"柔光 16→30 应逐档增强 {halo_op}")
+    mote_r = [M[n]["moteR"] for n in range(0, 31)]
+    if not strict_inc(mote_r):
+        seg_bad.append(f"微尘 0→30 应逐档变大 {mote_r[:4]}..")
+    open_k = [M[n]["outerAvgK"] for n in range(23, 31)]
+    open_t = [M[n]["outerAvgTilt"] for n in range(23, 31)]
+    if not strict_inc(open_k):
+        seg_bad.append(f"外瓣 23→30 应逐档张开（scale 递增）{open_k}")
+    if not strict_inc(open_t):
+        seg_bad.append(f"外瓣 23→30 倾角应逐档外展 {open_t}")
+    core_sc = [M[n]["coreScale"] for n in range(22, 31)]
+    if not strict_inc(core_sc):
+        seg_bad.append(f"花心 22→30 应逐档饱满 {core_sc}")
+    Gs = [M[n]["G"] for n in range(0, 31)]
+    if not (strict_dec(Gs[:28]) and strict_inc(Gs[27:])):
+        seg_bad.append(f"镜头 0→27 拉远、27→30 轻推 {Gs[0]}..{Gs[27]}..{Gs[30]}")
+    if not (1.03 <= Gs[30] / Gs[27] <= 1.05):
+        seg_bad.append(f"27→30 镜头推近幅度应 3–5% 实测 {(Gs[30] / Gs[27] - 1) * 100:.2f}%")
+    check(
+        "分段演进连续：0→4 裂缝/土隆/芽尖 · 5→7 子叶实色+种壳退场 · 8→15 子叶黄垂缩落 · 16→22 花苞闭合长大 · 23→30 外瓣/花心/柔光/微尘/花头逐档增长 · 27→30 镜头推近 3–5%",
+        not seg_bad,
+        "; ".join(seg_bad),
+    )
     st30 = stage_snap(page_sw)
     check(
         "30 养分终点：满进度 30/30（100%）、文案「开得正好，就今天」、盛放提示出现、资源按钮置灰、水位 30",
@@ -2221,6 +3168,37 @@ with sync_playwright() as p:
         "顶栏入口段无 rAF / setInterval / setTimeout 调用",
         bool(entry_src) and all(re.search(pat, entry_src) is None for pat in timer_res),
         str([pat for pat in timer_res if entry_src and re.search(pat, entry_src)]),
+    )
+    with open(os.path.join(ROOT, "public", "css", "style.css"), encoding="utf-8") as f:
+        css_src = f.read()
+    check(
+        "bloom.js 花谱旧文案/旧结构已移除（无「尚未入谱」、无「盛开 ${…} 次」模板、无 bloom-book__count）",
+        "尚未入谱" not in bloom_src and "bloom-book__count" not in bloom_src
+        and re.search(r"盛开\s*\$\{[^}]*\}\s*次", bloom_src) is None
+        and "首次盛开" in bloom_src and "正在生长" in bloom_src and "再看一次盛开" in bloom_src,
+        f"oldText={'尚未入谱' in bloom_src} count={'bloom-book__count' in bloom_src}",
+    )
+    check(
+        "bloom.js 裂缝为弧形分叉路径（无旧直线 X 路径 M150,207 L142.5,203.5），导出 FOLIAGE_PROFILES 与 growthAt",
+        "M150,207 L142.5,203.5" not in bloom_src
+        and "CRACK_PATHS" in bloom_src and "M147.4,208.6 C" in bloom_src
+        and "export function growthAt" in bloom_src and "export const FOLIAGE_PROFILES" in bloom_src,
+        "crack/foliage/growthAt",
+    )
+    freeze_ok = re.search(
+        r"html\.e2e-stable\s+\.bloom-stage,\s*html\.e2e-stable\s+\.bloom-stage\s*\*,[\s\S]{0,200}?"
+        r"transition-property:\s*none\s*!important;[\s\S]{0,120}?transition-duration:\s*0s\s*!important;",
+        css_src,
+    ) is not None
+    check(
+        "style.css 守卫：保留 html.e2e-stable .bloom-stage 冻帧规则（transition-property none / duration 0s）、花谱剪影滤镜、赏花弹层与金色主颗粒/金环 keyframes、reduced-motion 静止规则",
+        freeze_ok
+        and ".bloom-book__art--silhouette svg" in css_src and "grayscale(1)" in css_src
+        and ".bloom-view__card" in css_src and "@keyframes bloom-fx-goldmain" in css_src
+        and "@keyframes bloom-fx-goldring" in css_src
+        and "html.e2e-stable .bloom-stage--motion .bloom-view" in css_src
+        and "prefers-reduced-motion: reduce" in css_src,
+        f"freeze={freeze_ok}",
     )
 
     print("\n===== 页面错误 =====", flush=True)
