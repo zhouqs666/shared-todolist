@@ -30,7 +30,11 @@ export function isTestEnv() {
   return CURRENT_ENV === 'test';
 }
 
-/** 是否为测试渠道包（主默认被改写指向测试库）；生产渠道包恒 false */
+/**
+ * 是否为测试渠道包（主默认被改写指向测试库）；生产渠道包恒 false。
+ * 仅用于区分「测试专用工具」（如花房测试重置）的渠道身份，与当前连哪个库（CURRENT_ENV）无关——
+ * 「切换环境」对所有渠道包开放。
+ */
 export function isTestChannel() {
   return IS_TEST_CHANNEL;
 }
@@ -55,7 +59,7 @@ function envLabel(env) {
  *   成功，阻塞依旧）。所以只能在页面侧把动画停掉。
  *
  * 只作用于测试环境：生产环境的动画是产品体验的一部分，不能关。
- * 判据与「测试环境」角标同源（CURRENT_ENV），所以只有连测试库的包才会生效。
+ * 判据与「测试环境」角标同源（CURRENT_ENV），所以只有当前连测试库时才会生效（不限渠道）。
  * 全项目无任何 transitionend / animationend 依赖，关动画不会打断事件链。
  */
 const STABLE_CLASS = 'e2e-stable';

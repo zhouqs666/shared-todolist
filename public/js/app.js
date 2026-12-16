@@ -100,7 +100,7 @@ import {
 // 开出卡片（抽卡式揭晓，D7 三入口之一：本端开出）：解锁完成后弹卡，惊喜集中到开出时刻
 import { playSelf as revealPlaySelf } from './reveal-card.js';
 // 双环境切换（2026-10-06）：长按头像 → 账号菜单「切换环境」+ 测试环境角标
-import { requestEnvSwitch, applyEnvBadges, isTestChannel } from './env-switch.js';
+import { requestEnvSwitch, applyEnvBadges } from './env-switch.js';
 
 let currentUser = null;
 /** @type {Object<string, string>} userId → displayName 映射（从 profiles 表拿） */
@@ -1669,11 +1669,10 @@ function renderMe() {
     img.src = avatar;
     img.alt = currentUser ? currentUser.displayName : '';
     img.onerror = () => img.remove();
-    // 头像长按 → 账号菜单（回收站 + 退出登录；仅测试渠道包多「切换环境」）；退出仍走二次确认条
+    // 头像长按 → 账号菜单（回收站 + 切换环境 + 退出登录；切换环境对所有渠道包开放）；退出仍走二次确认条
     bindLongPressLogout(img, () => showAccountMenu({
       onOpenTrash: openTrash,
-      // 生产渠道包不出现「切换环境」入口（测试专用工具；测试包保留）
-      onSwitchEnv: isTestChannel() ? requestEnvSwitch : undefined,
+      onSwitchEnv: requestEnvSwitch,
       onLogout: () => showLogoutConfirm(logout),
     }));
     meEl.appendChild(img);

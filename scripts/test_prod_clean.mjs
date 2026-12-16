@@ -2,28 +2,39 @@
 /**
  * 生产渠道纯净性守卫（进 CI Node Regression）。
  *
- * 背景（2026-12-16 上线生产前要求）：
- *   测试通道里为了让养花全链路可反复验证，加了「测试重置」按钮（bloom_test_reset RPC）、
- *   测试环境角标、e2e-stable 静帧类、账号菜单「切换环境」等测试工具。
- *   生产包必须是纯净的：只连生产库，且这些测试功能**不能出现**（不只是 CSS 隐藏）。
- *   另外旧版 supabase.js 会优先读 localStorage['app_env']，生产包若残留该标记会切去测试库。
+ * 背景（2026-12-16 上线生产前要求；2026-12-17 新契约）：
+ *   「切换环境」是通用能力（生产包与测试包都有），不再属于要移除的测试工具；
+ *   需要按渠道移除的只是「测试专用工具」——花房「测试重置」（bloom_test_reset RPC）：
+ *   生产渠道包无论当前连生产还是切到测试环境，都不渲染测试重置按钮，
+ *   db.bloomTestReset() 也在发请求前拒绝。
+ *
+ *   环境解析口径（supabase.js）：
+ *     · localStorage['app_env'] 标记优先（合法值 'test' | 'prod'）；
+ *     · 缺省跟随渠道身份：生产渠道默认 'prod'，测试渠道默认 'test'；
+ *     · 生产包默认连生产库，可经「切换环境」确认后写 app_env + reload 连测试库。
+ *   测试环境角标与 html.e2e-stable 跟随 CURRENT_ENV（当前连测试库即生效，不限渠道）。
  *
  * 本脚本同时守住「生产包」与「测试包」两侧：
- *   ① 生产渠道（主默认=生产库）：
- *        · CURRENT_ENV 恒 'prod'（即使 localStorage.app_env='test' 也忽略）
- *        · IS_TEST_CHANNEL=false / isTestEnv()=false / 无 html.e2e-stable
+ *   ① 生产渠道（主默认=生产库，无 app_env）：
+ *        · CURRENT_ENV='prod'、isTestChannel()=false、isTestEnv()=false、无测试角标、无 html.e2e-stable
+ *        · 账号菜单有「切换环境」
  *        · 花房不渲染 [data-role="testReset"]（DOM 里根本没有该元素）
  *        · db.bloomTestReset() 在发请求前直接拒绝（不出网）
- *        · 账号菜单无「切换环境」入口
- *   ② 测试渠道（模拟 release-test 把主默认改写为测试库）：
- *        · 仍保留测试工具：CURRENT_ENV='test'、e2e-stable、测试重置按钮可见
- *   ③ 静态契约：
- *        · supabase.js 主默认 == production URL 常量，生产渠道门禁标记不可删
- *        · app.js 只在 isTestChannel() 时传 onSwitchEnv
+ *   ② 生产渠道但 localStorage.app_env='test'（模拟确认切换后 reload）：
+ *        · CURRENT_ENV='test'、测试角标显示、html.e2e-stable 挂上
+ *        · 账号菜单仍有「切换环境」
+ *        · 花房仍不渲染 [data-role="testReset"]
+ *        · db.bloomTestReset() 仍拒绝且不出网
+ *   ③ 测试渠道（模拟 release-test 把主默认改写为测试库）：
+ *        · 保留「切换环境」入口与「测试重置」按钮（当前环境=test 可见），原测试能力不回归
+ *   ④ 静态契约：
+ *        · supabase.js 主默认 == production URL 常量；resolveEnv 为 app_env 优先 + 缺省跟随渠道身份
+ *        · app.js 始终注入 onSwitchEnv: requestEnvSwitch（所有渠道包均有切换环境）
  *        · bloom.js 只在 isTestChannel() 时渲染测试重置按钮
- *        · db.js 的 bloomTestReset 有渠道兜底
+ *        · db.js 的 bloomTestReset 有 IS_TEST_CHANNEL 兜底
  *        · supabase/test-only/ 里的重置 SQL 不在生产迁移契约里；apply-sql 拒绝把 test-only 写生产
- *        · release.mjs 有生产包护栏（主默认=生产库 + 渠道门禁）；verify-release.mjs 回读包内库指向
+ *        · release.mjs 有生产包护栏（主默认=生产库 + 新契约 + 测试重置仅测试渠道）；
+ *          verify-release.mjs 回读包内库指向与门禁标记
  *
  * 用法：
  *   node scripts/test_prod_clean.mjs                 # 校验仓库 public/
@@ -74,18 +85,23 @@ const lit = (src, name) => {
 const prodUrl = lit(sbSrc, 'SUPABASE_URL_PROD');
 const primaryUrl = lit(sbSrc, 'SUPABASE_URL');
 const testUrl = lit(sbSrc, 'SUPABASE_URL_TEST');
+const resolveEnvBody = (sbSrc.match(/function resolveEnv\(\) \{[\s\S]*?\n\}/) || [''])[0];
 check('supabase.js：主默认 URL == 生产 URL 常量（正式包不能指向测试库）',
   !!prodUrl && primaryUrl === prodUrl && primaryUrl !== testUrl,
   `primary=${primaryUrl} prod=${prodUrl} test=${testUrl}`);
-check('supabase.js：生产渠道门禁标记齐全（BUILD_ENV / IS_TEST_CHANNEL / resolveEnv 强制 prod）',
+check('supabase.js：渠道门禁标记齐全（BUILD_ENV / IS_TEST_CHANNEL / resolveEnv app_env 优先 + 缺省跟随渠道身份）',
   /^const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST \? 'test' : 'prod';$/m.test(sbSrc)
   && /^export const IS_TEST_CHANNEL = BUILD_ENV === 'test';$/m.test(sbSrc)
-  && sbSrc.includes("if (!IS_TEST_CHANNEL) return 'prod';"));
-check('env-switch.js：导出 isTestChannel()（渠道身份，独立于当前环境）',
+  && resolveEnvBody.includes("if (m === 'test' || m === 'prod') return m;")
+  && resolveEnvBody.includes('return BUILD_ENV;')
+  && !/if \(!IS_TEST_CHANNEL\)\s*return\s*'prod'/.test(resolveEnvBody),
+  resolveEnvBody.replace(/\s+/g, ' ').slice(0, 160));
+check('env-switch.js：导出 isTestChannel()（渠道身份，仅用于区分测试专用工具）',
   envSrc.includes('IS_TEST_CHANNEL') && /export function isTestChannel\(\)/.test(envSrc));
-check('app.js：仅测试渠道包向账号菜单注入 onSwitchEnv（生产无「切换环境」）',
-  appSrc.includes("import { requestEnvSwitch, applyEnvBadges, isTestChannel } from './env-switch.js';")
-  && appSrc.includes('onSwitchEnv: isTestChannel() ? requestEnvSwitch : undefined,'));
+check('app.js：所有渠道包都向账号菜单注入 onSwitchEnv: requestEnvSwitch（生产包也有「切换环境」）',
+  appSrc.includes("import { requestEnvSwitch, applyEnvBadges } from './env-switch.js';")
+  && appSrc.includes('onSwitchEnv: requestEnvSwitch,')
+  && !appSrc.includes('isTestChannel() ? requestEnvSwitch'));
 check('bloom.js：仅测试渠道包渲染「测试重置」按钮（生产包 DOM 无此元素）',
   bloomSrc.includes("${isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\""));
 check('db.js：bloomTestReset 有生产渠道兜底（非测试包在发请求前拒绝）',
@@ -104,16 +120,23 @@ check('db.js：bloomTestReset 有生产渠道兜底（非测试包在发请求�
   check('apply-sql.mjs：拒绝把 supabase/test-only/ 应用到 --project prod',
     applySqlSrc.includes("startsWith('test-only/')") && applySqlSrc.includes('拒绝把测试专用 SQL 应用到生产项目'));
   const releaseSrc = readFileSync(join(REPO_ROOT, 'scripts', 'release.mjs'), 'utf8');
-  check('release.mjs：上线前校验包内主默认=生产库 + 生产渠道门禁（fail-closed）',
+  check('release.mjs：上线前校验包内主默认=生产库 + 新渠道契约（app_env 优先/缺省跟随渠道 + 测试重置仅测试渠道，fail-closed）',
     releaseSrc.includes('包内主默认 URL ≠ 生产库，拒绝发布')
-    && releaseSrc.includes('缺少生产渠道纯净门禁') && releaseSrc.includes('生产渠道纯净门禁'));
+    && releaseSrc.includes('缺少生产渠道纯净门禁')
+    && releaseSrc.includes("resolveEnv app_env 标记优先")
+    && releaseSrc.includes("resolveEnv 缺省跟随渠道身份")
+    && releaseSrc.includes("bloom.js 测试重置仅测试渠道渲染")
+    && releaseSrc.includes("db.js 测试重置渠道兜底")
+    && releaseSrc.includes("app.js 账号菜单切换环境")
+    && !releaseSrc.includes("resolveEnv 生产强制"));
   const verifySrc = readFileSync(join(REPO_ROOT, 'scripts', 'verify-release.mjs'), 'utf8');
-  check('verify-release.mjs：回读校验下载包的主默认 URL == 生产库',
-    verifySrc.includes('包内主默认 URL = 生产库'));
+  check('verify-release.mjs：回读校验下载包主默认=生产库 + 新契约文案（默认生产库/可切换环境/测试重置仅测试渠道）',
+    verifySrc.includes('包内主默认 URL = 生产库')
+    && verifySrc.includes('默认连生产库（app_env 可经确认切换环境）、测试重置仅测试渠道'));
 }
 
 /* ───────────────────── ② 浏览器实测 ───────────────────── */
-console.log('=== ② 浏览器实测（生产渠道 / 测试渠道，全部非本机请求 route.abort）===');
+console.log('=== ② 浏览器实测（生产渠道默认 / 生产渠道切测试环境 / 测试渠道，全部非本机请求 route.abort）===');
 
 const MIME = {
   '.js': 'text/javascript; charset=utf-8',
@@ -127,7 +150,7 @@ const MIME = {
 const PAGE_HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>prod clean audit</title>
 <style>html,body{margin:0;height:100%;font-family:sans-serif}</style></head>
-<body><div id="app"></div></body></html>`;
+<body><div id="app"></div><span data-env-badge="测试环境" hidden></span></body></html>`;
 
 function safeStaticPath(urlPath) {
   const rel = decodeURIComponent(urlPath);
@@ -207,7 +230,82 @@ async function attachIsolation(page, options = {}) {
 
 const guard = guardReadOnly();
 
-// ===== 生产渠道（主默认=生产库，且 localStorage 残留 app_env=test 也必须被忽略）=====
+/**
+ * 页面内探针：验证环境解析、角标/stability、花房测试重置、db.bloomTestReset 兜底与账号菜单。
+ * 账号菜单注入方式与 app.js 同构（onSwitchEnv 始终为 requestEnvSwitch）。
+ */
+async function probePage(page) {
+  return page.evaluate(async () => {
+    const sb = await import('/js/supabase.js');
+    const env = await import('/js/env-switch.js');
+    env.applyEnvBadges();
+    const dbMod = await import('/js/db.js');
+    let resetErr = '';
+    try { await dbMod.db.bloomTestReset(); } catch (e) { resetErr = (e && e.message) || String(e); }
+    const bloom = await import('/js/bloom.js');
+    bloom.openBloomStage('rose');
+    await new Promise((res) => setTimeout(res, 80));
+    const resetEl = document.querySelector('[data-role="testReset"]');
+    const badgeEl = document.querySelector('[data-env-badge]');
+    const out = {
+      isTestChannel: sb.IS_TEST_CHANNEL,
+      currentEnv: sb.CURRENT_ENV,
+      storedMarker: localStorage.getItem('app_env'),
+      envIsTest: env.isTestEnv(),
+      envIsTestChannel: env.isTestChannel(),
+      envGet: env.getEnv(),
+      badgeHidden: badgeEl ? badgeEl.hidden : null,
+      stableClass: document.documentElement.classList.contains('e2e-stable'),
+      stageOpened: !!document.querySelector('.bloom-stage'),
+      hasTestReset: !!resetEl,
+      testResetVisible: !!resetEl && resetEl.hidden === false,
+      resetErr,
+    };
+    if (bloom.isBloomStageOpen()) bloom.closeBloomStage();
+    const sheet = await import('/js/action-sheet.js');
+    // 与 app.js 同构：所有渠道包都注入 onSwitchEnv
+    sheet.showAccountMenu({
+      onOpenTrash() {},
+      onSwitchEnv: env.requestEnvSwitch,
+      onLogout() {},
+    });
+    const menu = document.querySelector('[role="menu"]');
+    out.menuLabels = menu ? [...menu.querySelectorAll('.account-menu__label')].map((x) => x.textContent) : [];
+    out.hasSwitchEnv = !!document.querySelector('[data-testid="switch-env"]');
+    sheet.closeAccountMenu();
+    return out;
+  });
+}
+
+// ===== ① 生产渠道默认（无 app_env）：默认生产库、无测试角标/无 e2e-stable、有切换环境、无测试重置 =====
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  guard.attach(page);
+  await attachIsolation(page);
+  await page.goto(`${origin}/__prod_clean.html`, { waitUntil: 'domcontentloaded' });
+  const detachedBefore = detachedRequests.length;
+  const r = await probePage(page);
+  const resetReqs = detachedRequests.slice(detachedBefore).filter((u) => u.includes('bloom_test_reset'));
+
+  check('生产渠道默认：IS_TEST_CHANNEL=false / CURRENT_ENV=prod / isTestEnv=false / app_env 缺省',
+    r.isTestChannel === false && r.currentEnv === 'prod' && r.envGet === 'prod'
+    && r.envIsTest === false && r.envIsTestChannel === false && r.storedMarker === null,
+    JSON.stringify(r));
+  check('生产渠道默认：无测试角标 / 无 html.e2e-stable',
+    r.badgeHidden === true && r.stableClass === false, JSON.stringify({ badgeHidden: r.badgeHidden, stableClass: r.stableClass }));
+  check('生产渠道默认：花房不渲染「测试重置」按钮（DOM 中不存在 data-role=testReset）',
+    r.stageOpened === true && r.hasTestReset === false);
+  check('生产渠道默认：db.bloomTestReset() 在发请求前被拒绝且不出网',
+    typeof r.resetErr === 'string' && r.resetErr.includes('测试重置仅在测试通道可用') && resetReqs.length === 0,
+    `${r.resetErr} resetReqs=${resetReqs.length}`);
+  check('生产渠道默认：账号菜单含回收站 / 切换环境 / 退出登录',
+    r.hasSwitchEnv === true && r.menuLabels.includes('回收站') && r.menuLabels.includes('切换环境')
+    && r.menuLabels.includes('退出登录'), JSON.stringify(r.menuLabels));
+  await ctx.close();
+}
+
+// ===== ② 生产渠道 + localStorage.app_env=test（模拟确认切换后 reload 连测试库）：可切环境但不能有测试重置 =====
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.addInitScript(() => {
@@ -217,93 +315,38 @@ const guard = guardReadOnly();
   guard.attach(page);
   await attachIsolation(page);
   await page.goto(`${origin}/__prod_clean.html`, { waitUntil: 'domcontentloaded' });
+  const detachedBefore = detachedRequests.length;
+  const r = await probePage(page);
+  const resetReqs = detachedRequests.slice(detachedBefore).filter((u) => u.includes('bloom_test_reset'));
 
-  const r = await page.evaluate(async () => {
-    const sb = await import('/js/supabase.js');
-    const env = await import('/js/env-switch.js');
-    const dbMod = await import('/js/db.js');
-    let resetErr = '';
-    try { await dbMod.db.bloomTestReset(); } catch (e) { resetErr = (e && e.message) || String(e); }
-    const bloom = await import('/js/bloom.js');
-    bloom.openBloomStage('rose');
-    await new Promise((res) => setTimeout(res, 80));
-    const out = {
-      isTestChannel: sb.IS_TEST_CHANNEL,
-      currentEnv: sb.CURRENT_ENV,
-      storedMarker: localStorage.getItem('app_env'),
-      envIsTest: env.isTestEnv(),
-      envIsTestChannel: env.isTestChannel(),
-      envGet: env.getEnv(),
-      stableClass: document.documentElement.classList.contains('e2e-stable'),
-      stageOpened: !!document.querySelector('.bloom-stage'),
-      hasTestReset: !!document.querySelector('[data-role="testReset"]'),
-      resetErr,
-    };
-    if (bloom.isBloomStageOpen()) bloom.closeBloomStage();
-    const sheet = await import('/js/action-sheet.js');
-    sheet.showAccountMenu({ onOpenTrash() {}, onLogout() {} });
-    const menu = document.querySelector('[role="menu"]');
-    out.menuLabels = menu ? [...menu.querySelectorAll('.account-menu__label')].map((x) => x.textContent) : [];
-    out.hasSwitchEnv = !!document.querySelector('[data-testid="switch-env"]');
-    sheet.closeAccountMenu();
-    return out;
-  });
-
-  check('生产渠道：localStorage 残留 app_env=test 时仍强制 CURRENT_ENV=prod',
-    r.isTestChannel === false && r.currentEnv === 'prod' && r.envGet === 'prod' && r.storedMarker === 'test',
+  check('生产渠道切测试环境：app_env=test 生效 → CURRENT_ENV=test / isTestEnv=true，但 isTestChannel=false',
+    r.storedMarker === 'test' && r.currentEnv === 'test' && r.envGet === 'test'
+    && r.envIsTest === true && r.envIsTestChannel === false && r.isTestChannel === false,
     JSON.stringify(r));
-  check('生产渠道：isTestEnv=false / isTestChannel=false / 无 html.e2e-stable',
-    r.envIsTest === false && r.envIsTestChannel === false && r.stableClass === false);
-  check('生产渠道：花房不渲染「测试重置」按钮（DOM 中不存在 data-role=testReset）',
+  check('生产渠道切测试环境：测试角标显示 / html.e2e-stable 按当前环境生效',
+    r.badgeHidden === false && r.stableClass === true, JSON.stringify({ badgeHidden: r.badgeHidden, stableClass: r.stableClass }));
+  check('生产渠道切测试环境：账号菜单仍有「切换环境」入口',
+    r.hasSwitchEnv === true && r.menuLabels.includes('切换环境'), JSON.stringify(r.menuLabels));
+  check('生产渠道切测试环境：花房仍不渲染「测试重置」按钮（DOM 中不存在 data-role=testReset）',
     r.stageOpened === true && r.hasTestReset === false);
-  check('生产渠道：db.bloomTestReset() 在发请求前被拒绝',
-    typeof r.resetErr === 'string' && r.resetErr.includes('测试重置仅在测试通道可用'), r.resetErr);
-  check('生产渠道：账号菜单仅回收站/退出登录，无「切换环境」入口',
-    r.hasSwitchEnv === false && r.menuLabels.includes('回收站') && r.menuLabels.includes('退出登录')
-    && !r.menuLabels.includes('切换环境'), JSON.stringify(r.menuLabels));
+  check('生产渠道切测试环境：db.bloomTestReset() 仍拒绝且不出网',
+    typeof r.resetErr === 'string' && r.resetErr.includes('测试重置仅在测试通道可用') && resetReqs.length === 0,
+    `${r.resetErr} resetReqs=${resetReqs.length}`);
   await ctx.close();
 }
 
-// ===== 测试渠道（模拟 release-test 改写主默认指向测试库）：测试工具必须保留 =====
+// ===== ③ 测试渠道（模拟 release-test 改写主默认指向测试库）：测试工具必须保留 =====
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
   guard.attach(page);
   const iso = await attachIsolation(page, { testChannel: true });
   await page.goto(`${origin}/__prod_clean.html`, { waitUntil: 'domcontentloaded' });
+  const r = await probePage(page);
 
-  const r = await page.evaluate(async () => {
-    const sb = await import('/js/supabase.js');
-    const env = await import('/js/env-switch.js');
-    const bloom = await import('/js/bloom.js');
-    bloom.openBloomStage('rose');
-    await new Promise((res) => setTimeout(res, 80));
-    const resetEl = document.querySelector('[data-role="testReset"]');
-    const out = {
-      isTestChannel: sb.IS_TEST_CHANNEL,
-      currentEnv: sb.CURRENT_ENV,
-      envIsTest: env.isTestEnv(),
-      envIsTestChannel: env.isTestChannel(),
-      stableClass: document.documentElement.classList.contains('e2e-stable'),
-      stageOpened: !!document.querySelector('.bloom-stage'),
-      hasTestReset: !!resetEl,
-      testResetVisible: !!resetEl && resetEl.hidden === false,
-    };
-    if (bloom.isBloomStageOpen()) bloom.closeBloomStage();
-    const sheet = await import('/js/action-sheet.js');
-    // 与 app.js 同构：只有 isTestChannel() 才注入 onSwitchEnv
-    sheet.showAccountMenu({
-      onOpenTrash() {},
-      onSwitchEnv: env.isTestChannel() ? () => {} : undefined,
-      onLogout() {},
-    });
-    out.hasSwitchEnv = !!document.querySelector('[data-testid="switch-env"]');
-    sheet.closeAccountMenu();
-    return out;
-  });
-  check('测试渠道：主默认=测试库时 IS_TEST_CHANNEL=true / CURRENT_ENV=test / 挂 e2e-stable',
+  check('测试渠道：主默认=测试库 → IS_TEST_CHANNEL=true / CURRENT_ENV=test / 挂 e2e-stable 且角标显示',
     r.isTestChannel === true && r.currentEnv === 'test' && r.envIsTest === true
-    && r.envIsTestChannel === true && r.stableClass === true, JSON.stringify(r));
+    && r.envIsTestChannel === true && r.stableClass === true && r.badgeHidden === false, JSON.stringify(r));
   check('测试渠道：花房保留「测试重置」按钮且可见（真实测试能力不回归）',
     r.stageOpened === true && r.hasTestReset === true && r.testResetVisible === true, JSON.stringify(r));
   check('测试渠道：账号菜单保留「切换环境」入口', r.hasSwitchEnv === true);
@@ -323,4 +366,4 @@ if (failed > 0) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log('全部通过：生产渠道纯净门禁 + 测试渠道测试工具保留 OK');
+console.log('全部通过：生产渠道默认生产库 + 所有渠道可切换环境 + 测试重置仅测试渠道 + 测试渠道测试工具保留 OK');

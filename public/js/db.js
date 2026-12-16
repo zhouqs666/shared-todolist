@@ -704,7 +704,8 @@ export const db = {
 
   /**
    * 测试环境专用：重置养花进度并补满测试资源（初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60）。
-   * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；生产不会有此函数，按钮也隐藏。
+   * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；测试重置仅测试渠道包可用：
+   * 生产渠道包即便切到测试环境，也在发请求前被 IS_TEST_CHANNEL 兜底拒绝。
    */
   async bloomTestReset() {
     // 生产渠道包兜底：即便从控制台直接调用也不出网（生产库也没有该函数）

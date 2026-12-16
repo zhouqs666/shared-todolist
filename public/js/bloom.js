@@ -133,7 +133,8 @@
  *       newUnlock, lockedCount }
  *   测试渠道包的测试环境另有 bloomTestReset（supabase/test-only/bloom-test-reset.sql，仅测试库）：
  *   重置为初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60，返回同构快照。
- *   生产渠道包（主默认=生产库）不渲染测试重置按钮、不挂 e2e-stable、恒只连生产库。
+ *   测试重置属于测试专用工具：生产渠道包（主默认=生产库）不渲染测试重置按钮，
+ *   即使经「切换环境」连到测试库也不出现；测试环境角标与 e2e-stable 跟随 CURRENT_ENV（不限渠道）。
  *   Realtime 订阅 bloom_wallet / bloom_state / bloom_book 三表，收到变更即刷新快照；
  *   回前台（visibilitychange）也会补拉一次 —— 双账号共享数据实时/刷新后一致。
  *
@@ -145,6 +146,7 @@ import { isFxEnabled } from './theme.js';
 import { isTestEnv, isTestChannel } from './env-switch.js';
 import { db } from './db.js';
 import { supabase } from './supabase.js';
+import { track } from './track.js';
 import {
   foliage as blossomFoliage, leafShapes as blossomLeafShapes, flowers as blossomFlowers,
   species as blossomSpecies, showcaseCam as blossomCam,
@@ -2571,6 +2573,7 @@ function buildStage(speciesId) {
     bagPosKey: '',
     bookOpen: false, bookOpenCount: 0, bookBlankIdx: 0,
     view: null,
+    openedAt: 0,
     progressShown: -1,
     timers: new Set(),
     ui: {
@@ -2620,7 +2623,7 @@ function buildStage(speciesId) {
   el.classList.toggle('bloom-stage--motion', motion);
   el.dataset.archiveState = 'idle';
   el.dataset.seedbagDraw = 'idle';
-  // 测试环境专属重置入口：生产渠道包不渲染按钮；测试渠道包连生产库时（当前环境=prod）也隐藏
+  // 测试重置仅测试渠道包渲染；按钮显隐跟随当前环境（测试渠道包连生产库时也隐藏）
   if (s.ui.testReset) s.ui.testReset.hidden = !isTestEnv();
   return s;
 }
@@ -3269,6 +3272,7 @@ async function triggerArchive() {
   if (s.busy || s.archiveState !== 'idle') return;
   if (st.phase !== 'planted' || (Number(st.nutrients) || 0) < NUTRIENT_MAX) return;
   const sp = SPECIES[st.species] || SPECIES.rose;
+  const archivedSpecies = sp.id; // await 前先捕获，避免异步期间状态变化影响埋点
   const dateStr = fmtDate(new Date());
   s.busy = true;
   if (s.motion) lockGardenHeight(s);
@@ -3278,6 +3282,7 @@ async function triggerArchive() {
   if (!s.motion) {
     try {
       const data = await db.bloomArchive();
+      if (data && data.ok) track('bloom_archived', { species: archivedSpecies });
       if (stage !== s) return;
       s.busy = false;
       if (!data) { syncStage(); return; }
@@ -3310,6 +3315,7 @@ async function triggerArchive() {
   let data = null;
   try {
     data = await db.bloomArchive();
+    if (data && data.ok) track('bloom_archived', { species: archivedSpecies });
   } catch (e) {
     console.warn('[bloom] 入谱失败（已忽略）:', e && e.message);
     if (stage === s) {
@@ -3472,6 +3478,7 @@ function openShowcase(speciesId) {
   const row = (snap.book || []).find((r) => r.species === speciesId);
   if (!sp || !row || (row.status || 'waiting') !== 'bloomed') return;
   if (s.view) closeShowcase();
+  track('bloom_showcase_viewed', { species: sp.id });
   const art = buildShowcaseArt(sp);
   s.ui.viewArt.innerHTML = '';
   s.ui.viewArt.appendChild(art.svg);
@@ -3531,6 +3538,8 @@ function onViewReplay() {
   const s = stage;
   if (!s || !s.view) return;
   const v = s.view;
+  // 重播：降级/reduced-motion 路径也记一次（分支前记录，不重复）
+  track('bloom_showcase_replayed', { species: v.speciesId });
   if (!s.motion) {
     v.openVal = 1;
     v.playing = false;
@@ -3612,6 +3621,7 @@ function openBook() {
   s.ui.bookOverlay.hidden = false;
   s.ui.bookOverlay.classList.add('bloom-book--show');
   renderBook();
+  track('bloom_book_opened', { count: Array.isArray(snap && snap.book) ? snap.book.length : 0 });
   // 告知服务端已看（清掉书本金点）；失败静默
   db.bloomMarkBookSeen()
     .then((data) => { if (data) applySnapshot(data); })
@@ -3639,6 +3649,7 @@ async function onChooseSpecies(speciesId) {
   try {
     const data = await db.bloomChooseSpecies(speciesId);
     if (!data) return;
+    if (data.ok) track('bloom_species_chosen', { species: speciesId });
     applySnapshot(data);
     if (stage === s && data.ok) {
       closeBook();
@@ -3883,6 +3894,7 @@ async function onSeedbagOpen() {
   if (!s.motion) {
     try {
       const data = await db.bloomOpenSeedbag();
+      if (data && data.ok && data.drawn) track('bloom_seedbag_opened', { species: data.drawn });
       if (stage !== s) return;
       s.busy = false;
       if (!data) { syncStage(); return; }
@@ -3909,6 +3921,7 @@ async function onSeedbagOpen() {
   if ((Number(snap.lockedCount) || 0) <= 0) {
     try {
       const data = await db.bloomOpenSeedbag();
+      if (data && data.ok && data.drawn) track('bloom_seedbag_opened', { species: data.drawn });
       if (stage !== s) return;
       s.busy = false;
       if (!data) { syncStage(); return; }
@@ -3955,6 +3968,7 @@ async function onSeedbagOpen() {
     }
     return;
   }
+  if (data && data.ok && data.drawn) track('bloom_seedbag_opened', { species: data.drawn });
   if (stage !== s) return;
   if (!data) {
     clearSeedbagShow(s);
@@ -4024,6 +4038,7 @@ async function onFeedClick(kind) {
       }
       return;
     }
+    track('bloom_fed', { type: kind, grew });
     if (s.motion) {
       // 有没有跨阶段都播浇灌/施肥轻特效；跨阶段额外叠花头柔光
       playFeedFx(s, kind, grew);
@@ -4097,6 +4112,11 @@ export function openBloomStage(speciesId = 'rose') {
   const fallback = snap && snap.state && SPECIES[snap.state.species] ? snap.state.species : (SPECIES[speciesId] ? speciesId : 'rose');
   stage = buildStage(fallback);
   const s = stage;
+  s.openedAt = Date.now();
+  const stNow = (snap && snap.state) || {};
+  const openPhase = (stNow.phase === 'planted' || stNow.phase === 'seedbag' || stNow.phase === 'choosing')
+    ? stNow.phase : 'planted';
+  track('bloom_opened', { phase: openPhase, species: SPECIES[stNow.species] ? stNow.species : 'rose' });
   const view = snap ? entryViewOf(snap) : { species: fallback, g: 0 };
   s.g = view.g;
   s.gTarget = view.g;
@@ -4164,6 +4184,7 @@ export function closeBloomStage() {
   if (!stage) return;
   const s = stage;
   const el = s.el;
+  track('bloom_closed', { dwell_ms: Math.max(0, Math.round(Date.now() - (s.openedAt || Date.now()))) });
   if (s.raf) cancelAnimationFrame(s.raf);
   if (s.view && s.view.raf) cancelAnimationFrame(s.view.raf);
   if (s.view) s.view.open = false;

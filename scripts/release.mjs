@@ -223,11 +223,15 @@ async function main() {
       META_RE, `<meta name="app-version" content="${VERSION}" />`
     ), 'utf8');
 
-    // 1b.【fail-closed】生产包纯净护栏（2026-12-16 上线前加固）：
+    // 1b.【fail-closed】生产包纯净护栏（2026-12-16 上线前加固；2026-12-17 新契约）：
     //   · 包内主默认 URL 必须 == 生产库（绝不能把指向测试库的包发到生产通道）；
-    //   · 正常发布（非 --from-git 回退）必须带生产渠道门禁：生产包强制只连生产库、
-    //     测试入口（测试重置/切换环境/测试角标/e2e-stable）不出现。
-    //   回退包可能来自旧 ref（没有新门禁），只做库指向校验，避免紧急回滚被卡死。
+    //   · 正常发布（非 --from-git 回退）必须带生产渠道契约：
+    //       - supabase.js：resolveEnv 以 localStorage['app_env'] 标记优先（'test' | 'prod'），
+    //         缺省跟随渠道身份（生产渠道默认 prod）；「切换环境」对所有渠道包可用；
+    //       - bloom.js：测试重置按钮仍在 isTestChannel() 条件内渲染（生产包 DOM 无此元素）；
+    //       - db.js：bloomTestReset() 以 IS_TEST_CHANNEL 在发请求前拒绝（生产渠道包恒拒绝）；
+    //       - app.js：账号菜单始终注入 onSwitchEnv（所有渠道包均可切换环境）。
+    //   回退包可能来自旧 ref（没有新契约），只做库指向校验，避免紧急回滚被卡死。
     const stagedSupabasePath = join(STAGE_DIR, 'js', 'supabase.js');
     let stagedSupabase;
     try {
@@ -248,14 +252,27 @@ async function main() {
       const purityMissing = [];
       if (!/^const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST \? 'test' : 'prod';$/m.test(stagedSupabase)) purityMissing.push('BUILD_ENV');
       if (!/^export const IS_TEST_CHANNEL = BUILD_ENV === 'test';$/m.test(stagedSupabase)) purityMissing.push('IS_TEST_CHANNEL');
-      if (!stagedSupabase.includes("if (!IS_TEST_CHANNEL) return 'prod';")) purityMissing.push('resolveEnv 生产强制');
+      const resolveEnvBody = (stagedSupabase.match(/function resolveEnv\(\) \{[\s\S]*?\n\}/) || [''])[0];
+      if (!resolveEnvBody.includes("if (m === 'test' || m === 'prod') return m;")) purityMissing.push('resolveEnv app_env 标记优先');
+      if (!resolveEnvBody.includes('return BUILD_ENV;')) purityMissing.push('resolveEnv 缺省跟随渠道身份');
+      if (/if \(!IS_TEST_CHANNEL\)\s*return\s*'prod'/.test(resolveEnvBody)) purityMissing.push('resolveEnv 不得强制 prod');
+      const stagedMarkers = [
+        ['js/bloom.js', '${isTestChannel() ? \'<button class="bloom-stage__testreset" data-role="testReset"', 'bloom.js 测试重置仅测试渠道渲染'],
+        ['js/db.js', "if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');", 'db.js 测试重置渠道兜底'],
+        ['js/app.js', 'onSwitchEnv: requestEnvSwitch,', 'app.js 账号菜单切换环境'],
+      ];
+      for (const [rel, marker, label] of stagedMarkers) {
+        let src = '';
+        try { src = await readFile(join(STAGE_DIR, rel), 'utf8'); } catch (_) { /* 缺文件按缺失处理 */ }
+        if (!src.includes(marker)) purityMissing.push(label);
+      }
       if (purityMissing.length) {
         console.error(`✗ 生产包护栏失败：缺少生产渠道纯净门禁（${purityMissing.join(' / ')}），拒绝发布。`);
-        console.error('  → 生产包必须强制只连生产库、测试入口只在测试通道出现（见 supabase.js / test_prod_clean.mjs）。');
+        console.error('  → 生产包默认生产库（app_env 可经确认切换环境）、测试重置仅测试渠道可用（见 supabase.js / test_prod_clean.mjs）。');
         process.exit(1);
       }
     }
-    console.log(`  ✓ 生产包护栏：主默认=生产库${fromGit ? '（回退包）' : ' + 生产渠道纯净门禁'}`);
+    console.log(`  ✓ 生产包护栏：主默认=生产库${fromGit ? '（回退包）' : ' + 生产渠道纯净门禁（app_env 优先/缺省跟随渠道，测试重置仅测试渠道）'}`);
 
     // 2. 打包：在暂存目录内执行 zip，通配 * 让 zip 根目录直接是 web 内容
     //    （@capgo/capacitor-updater 要求 zip 解压后根目录即 index.html，不能有外层目录）

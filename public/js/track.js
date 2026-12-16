@@ -55,6 +55,10 @@ const PROP_WHITELIST = new Set([
   // 「同一待办重复设提醒只计一次」没有它就只能按事件数算，改一次期就多计一次。
   // UUID 是标识符不是用户内容，与 whitelist 的脱敏底线不冲突。
   'todo_id',
+  // species / phase / grew：养花玩法事件的固定枚举/布尔属性。
+  // species 只收 SPECIES 注册表的品种 id（固定 30 个英文 id，不放任何用户文本）；
+  // phase 只收 planted/seedbag/choosing；grew 为布尔（是否跨生长阶段）。
+  'species', 'phase', 'grew',
 ]);
 
 /** 事件名规范：对象_动作，全小写蛇形（只加不改 —— 改名字 = 历史数据断层） */

@@ -89,18 +89,27 @@ node scripts/release.mjs <版本号> --notes "<说明>"
 - 3.8.1 之前发布的历史版本行**没有** checksum：它们在 ≤8.51 的壳上正常，在 ≥8.52 的壳上装不上
   （壳内置版本不受影响，因为不需要下载）。
 
-### 生产包纯净护栏（2026-12-16 起，fail-closed）
+### 生产包纯净护栏（2026-12-16 起，2026-12-17 新口径，fail-closed）
 
-- 生产渠道包（`public/js/supabase.js` 主默认=生产库）恒只连生产库：`IS_TEST_CHANNEL=false` 时
-  `resolveEnv()` 直接返回 `prod`，**忽略** `localStorage['app_env']` 残留；测试入口只在测试渠道包出现
-  （花房「测试重置」按钮不渲染、账号菜单无「切换环境」、测试角标隐藏、不挂 `html.e2e-stable`、
-  `db.bloomTestReset()` 发请求前拒绝）。
-- `release.mjs` 打包前强制校验暂存包：主默认 URL == 生产库，且（非 `--from-git` 回退时）带生产渠道
-  门禁标记；不满足直接中止。`verify-release.mjs` 回读下载包，核对包内 `js/supabase.js` 主默认=生产库。
+- 渠道身份由 `public/js/supabase.js` 主默认 URL 决定（`IS_TEST_CHANNEL`），只用于区分「测试专用工具」；
+  环境解析为 `localStorage['app_env']` 标记优先（合法值 `test` / `prod`），缺省跟随渠道身份
+  （生产包默认生产库、测试包默认测试库）。**所有渠道包（包括生产包）** 都保留账号菜单「切换环境」
+  （确认条 → 写 `app_env` → reload）：生产包默认连生产库，也可经确认切换到测试库。
+- 测试环境角标与 `html.e2e-stable` 跟随 `CURRENT_ENV`（当前连测试库即生效，不限渠道）。
+- 唯一按渠道保留的差异：**测试重置仅测试渠道**——花房「测试重置」按钮只在 `isTestChannel()` 时渲染，
+  生产渠道包即便切到测试环境 DOM 里也没有该元素；`db.bloomTestReset()` 凭 `IS_TEST_CHANNEL` 在发请求前
+  拒绝（生产库也没有该 RPC）。
+- `release.mjs` 打包前强制校验暂存包：主默认 URL == 生产库；非 `--from-git` 回退时校验新契约标记
+  （supabase.js：`app_env` 标记优先 + 缺省跟随渠道身份；bloom.js：测试重置仅 `isTestChannel()` 渲染；
+  db.js：`IS_TEST_CHANNEL` 拒绝；app.js：账号菜单始终注入切换环境），不满足直接中止。
+  `verify-release.mjs` 回读下载包，核对包内 `js/supabase.js` 主默认=生产库与新门禁标记
+  （默认生产库、可经确认切换环境、测试重置仅测试渠道；历史版本/回退包仅警告不判红）。
 - `apply-sql.mjs` 拒绝把 `supabase/test-only/*.sql` 应用到 `--project prod`
   （如 `bloom_test_reset.sql`），测试专用 SQL 只能进测试项目。
-- CI：`scripts/test_prod_clean.mjs` 同时实测生产渠道（无测试入口/强制 prod）与测试渠道（测试工具保留），
-  所有外部请求在浏览器层 abort；也可传解压后的发布目录校验实际产物。
+- CI：`scripts/test_prod_clean.mjs` 实测三种形态——① 生产渠道默认（无 `app_env`：默认 prod、无角标/
+  无 `e2e-stable`、账号菜单有「切换环境」、花房无测试重置且 `bloomTestReset()` 拒绝不出网）；
+  ② 生产渠道 `app_env=test`（连测试库、角标/`e2e-stable` 生效、仍无测试重置且拒绝）；③ 测试渠道
+  （保留「切换环境」与「测试重置」）。所有外部请求在浏览器层 abort；也可传解压后的发布目录校验实际产物。
 
 ### 执行环境二选一（同一套脚本，不是两条通道）
 

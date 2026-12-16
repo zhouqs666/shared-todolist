@@ -114,6 +114,8 @@ check(zipBuf.length > 0, '对象可下载且非空', `${(zipBuf.length / 1024).t
 const tmpDir = mkdtempSync(join(tmpdir(), 'verify-release-'));
 let innerHtml = '';
 let innerSupabase = '';
+let innerBloom = '';
+let innerDb = '';
 try {
   const tmpZip = join(tmpDir, `${row.version}.zip`);
   writeFileSync(tmpZip, zipBuf);
@@ -132,6 +134,16 @@ try {
   } catch (e) {
     check(false, '包内 js/supabase.js 可解出', `unzip 失败：${e.message}`);
   }
+  try {
+    innerBloom = execFileSync('unzip', ['-p', tmpZip, 'js/bloom.js'], {
+      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (_) { /* 历史包可能没有该文件；只影响下方纯净门禁提示 */ }
+  try {
+    innerDb = execFileSync('unzip', ['-p', tmpZip, 'js/db.js'], {
+      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (_) { /* 同上 */ }
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }
@@ -153,12 +165,18 @@ if (innerSupabase) {
     check(primaryMatch[1] === url, '包内主默认 URL = 生产库',
       primaryMatch[1] === url ? url : `实际=${primaryMatch[1]}，生产=${url}（客户端会连错库）`);
   }
-  // 生产渠道纯净门禁（2026-12-16 起的新版本必须带；历史版本/回退包只提示不判红）
-  const hasPurityGate = /^const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST \? 'test' : 'prod';$/m.test(innerSupabase)
+  // 生产渠道纯净门禁（2026-12-16 起的新版本必须带；2026-12-17 新契约：
+  // 默认生产库、app_env 可经确认切换环境、测试重置仅测试渠道；历史版本/回退包只提示不判红）
+  const resolveEnvBody = (innerSupabase.match(/function resolveEnv\(\) \{[\s\S]*?\n\}/) || [''])[0];
+  const hasEnvContract = /^const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST \? 'test' : 'prod';$/m.test(innerSupabase)
     && /^export const IS_TEST_CHANNEL = BUILD_ENV === 'test';$/m.test(innerSupabase)
-    && innerSupabase.includes("if (!IS_TEST_CHANNEL) return 'prod';");
-  if (hasPurityGate) {
-    check(true, '生产渠道纯净门禁：强制连生产库（忽略残留 app_env），测试入口仅测试包可用');
+    && resolveEnvBody.includes("if (m === 'test' || m === 'prod') return m;")
+    && resolveEnvBody.includes('return BUILD_ENV;')
+    && !/if \(!IS_TEST_CHANNEL\)\s*return\s*'prod'/.test(resolveEnvBody);
+  const hasTestResetGate = innerBloom.includes("${isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\"")
+    && innerDb.includes("if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');");
+  if (hasEnvContract && hasTestResetGate) {
+    check(true, '生产渠道纯净门禁：默认连生产库（app_env 可经确认切换环境）、测试重置仅测试渠道');
   } else {
     console.log('  ⚠ 包内无生产渠道纯净门禁标记（历史版本或 --from-git 回退包，仅提示）');
   }
