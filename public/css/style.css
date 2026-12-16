@@ -6102,7 +6102,7 @@ html.e2e-stable .bloom-stage *::after {
 }
 
 /* ============================================================================
- * 你们的花（bloom.js，2026-12-15 测试通道验证版）
+ * 你们的花（bloom.js，2026-12-16 测试通道 3.10.15 版）
  *
  * 配色刻意**不引用** semantic token：界面是樱粉，花也是樱粉会糊在一起。
  * 这里用中性米白底 + 香槟金强调，让粉花成为画面里唯一的暖色。
@@ -6330,7 +6330,7 @@ html.e2e-stable .bloom-entry * {
 }
 
 /* ============================================================================
- * 你们的花 · 真实养花玩法 + 花谱（2026-12-15 测试通道 3.10.13 / 3.10.14）
+ * 你们的花 · 真实养花玩法 + 花谱（2026-12-16 测试通道 3.10.15）
  *
  * 新增元素：资源按钮 / 下一株余粮 / 浇花进度 / 种子袋 / 选种引导 / 盛放提示 /
  * 入谱卡片 / 花谱（已解锁卡片 + 留白卡）/ 小花房特效 / 独立轻提示 / 测试重置。
@@ -6760,6 +6760,123 @@ html.e2e-stable .bloom-entry * {
   letter-spacing: 0.08em;
   color: #b3a79c;
 }
+/* 未盛开卡：当前生长形态的淡色剪影（不提前展示颜色与花形） */
+.bloom-book__card--unopened {
+  background: #fbf9f4;
+  box-shadow: none;
+}
+.bloom-book__art--silhouette svg {
+  filter: grayscale(1) brightness(0) invert(0.82) sepia(0.18);
+  opacity: 0.62;
+  transform: scale(1.12);
+}
+/* 已盛开卡：彩色 mini 盛开图，整卡可点开赏花 */
+.bloom-book__card--bloomed {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease;
+}
+.bloom-book__card--bloomed:active { transform: scale(0.985); }
+.bloom-book__card--bloomed:focus-visible {
+  outline: 2px solid rgba(201, 149, 63, 0.65);
+  outline-offset: 2px;
+}
+.bloom-book__date { display: inline-block; }
+
+/* --- 赏花弹层：已盛开卡片点开的大卡片（大号盛开图 / 花名 / 花语 / 首次盛开 / 再看一次盛开）--- */
+.bloom-view {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px calc(24px + var(--safe-bottom));
+  background: rgba(42, 35, 32, 0.42);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.bloom-view--show { opacity: 1; }
+.bloom-view__card {
+  position: relative;
+  width: min(320px, calc(100vw - 40px));
+  max-height: calc(100% - 8px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 30px 20px 24px;
+  border: 1px solid rgba(201, 149, 63, 0.26);
+  border-radius: 22px;
+  background: linear-gradient(180deg, #fffdf8 0%, #f8f2e7 100%);
+  text-align: center;
+  box-shadow: 0 22px 54px rgba(70, 52, 36, 0.32);
+  transform: translateY(12px) scale(0.96);
+  opacity: 0.6;
+  transition: transform 0.28s cubic-bezier(0.22, 0.9, 0.35, 1.04), opacity 0.22s ease;
+}
+.bloom-view--show .bloom-view__card { transform: translateY(0) scale(1); opacity: 1; }
+.bloom-view__close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #b3abae;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-view__close:active { background: rgba(0, 0, 0, 0.05); }
+.bloom-view__art {
+  width: 100%;
+  height: 236px;
+  max-height: 34vh;
+}
+.bloom-view__svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.bloom-view__name {
+  margin-top: 2px;
+  font-family: var(--font-cn);
+  font-size: 25px;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  color: #4b4347;
+}
+.bloom-view__lang {
+  margin-top: 7px;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  color: #b08a3a;
+}
+.bloom-view__date {
+  margin-top: 5px;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: #a79ea2;
+}
+.bloom-view__replay {
+  display: inline-block;
+  margin-top: 18px;
+  padding: 10px 24px;
+  border: 1px solid rgba(201, 149, 63, 0.55);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f8e6bd, #ecd09a);
+  color: #6b5326;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  letter-spacing: 0.1em;
+  text-indent: 0.1em;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(190, 150, 80, 0.24);
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-view__replay:active { transform: scale(0.97); }
 
 /* --- 小花房特效（仅 motionAllowed 时由 JS 创建；降级时不出现）---
  * 位置由 --fx-x / --fx-y 锚定真实土壤或花头（JS 算相对 garden 的 px）；
@@ -6799,15 +6916,35 @@ html.e2e-stable .bloom-entry * {
   border: 1.5px solid rgba(156, 203, 232, 0.85);
   border-radius: 50%;
 }
+.bloom-fx--goldmain {
+  --fx-name: bloom-fx-goldmain;
+  --fx-dur: 700ms;
+  --fx-ease: cubic-bezier(0.35, 0, 0.65, 1);
+  --fx-w: 15px;
+  --fx-h: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #fff8dc, #f3c85c 52%, #d9a23c 88%);
+  box-shadow: 0 0 10px rgba(246, 206, 110, 0.9), 0 0 22px rgba(246, 200, 105, 0.55);
+}
 .bloom-fx--grain {
   --fx-name: bloom-fx-grain;
-  --fx-dur: 760ms;
-  --fx-ease: ease-out;
+  --fx-dur: 780ms;
+  --fx-ease: cubic-bezier(0.35, 0.1, 0.65, 0.9);
   --fx-w: 6px;
   --fx-h: 6px;
   border-radius: 50%;
   background: #e8bd58;
   box-shadow: 0 0 0 1px rgba(176, 138, 58, 0.25);
+}
+.bloom-fx--goldring {
+  --fx-name: bloom-fx-goldring;
+  --fx-dur: 680ms;
+  --fx-ease: ease-out;
+  --fx-w: 64px;
+  --fx-h: 18px;
+  border: 1.6px solid rgba(240, 200, 105, 0.85);
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(240, 200, 105, 0.45);
 }
 .bloom-fx--spark {
   --fx-name: bloom-fx-spark;
@@ -6857,11 +6994,24 @@ html.e2e-stable .bloom-entry * {
   0% { transform: scale(0.35); opacity: 0.9; }
   100% { transform: scale(1.65); opacity: 0; }
 }
-@keyframes bloom-fx-grain {
-  0% { transform: translate(0, -36px) scale(0.7); opacity: 0; }
+@keyframes bloom-fx-goldmain {
+  0% { transform: translate(0, -122px) scale(0.7); opacity: 0; }
   16% { opacity: 1; }
-  72% { transform: translate(var(--fx-dx, 0px), -2px) scale(1); opacity: 1; }
-  100% { transform: translate(var(--fx-dx, 0px), 2px) scale(0.45); opacity: 0; }
+  76% { transform: translate(0, -3px) scale(1.12); opacity: 1; }
+  88% { transform: translate(0, 1px) scale(0.95); opacity: 0.85; }
+  100% { transform: translate(0, 3px) scale(0.35); opacity: 0; }
+}
+@keyframes bloom-fx-grain {
+  0% { transform: translate(var(--fx-sx, 0px), var(--fx-sy, -40px)) scale(0.65); opacity: 0; }
+  14% { opacity: 1; }
+  52% { transform: translate(var(--fx-mx, 0px), var(--fx-my, -16px)) scale(1); opacity: 1; }
+  84% { transform: translate(0px, -1px) scale(0.92); opacity: 1; }
+  100% { transform: translate(0px, 2px) scale(0.4); opacity: 0; }
+}
+@keyframes bloom-fx-goldring {
+  0% { transform: scale(0.35); opacity: 0.9; }
+  55% { opacity: 0.55; }
+  100% { transform: scale(1.65); opacity: 0; }
 }
 @keyframes bloom-fx-spark {
   0% { transform: translate(0, 0) scale(0.45); opacity: 0; }
@@ -6939,6 +7089,18 @@ html.e2e-stable .bloom-stage--motion .bloom-book {
   transition-property: opacity !important;
   transition-duration: 0.2s !important;
   transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-view {
+  transition-property: opacity !important;
+  transition-duration: 0.2s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-view__card {
+  transition-property: transform, opacity !important;
+  transition-duration: 0.28s, 0.22s !important;
+  transition-timing-function: cubic-bezier(0.22, 0.9, 0.35, 1.04), ease !important;
   transition-delay: 0s !important;
 }
 html.e2e-stable .bloom-stage--motion .bloom-fx {
