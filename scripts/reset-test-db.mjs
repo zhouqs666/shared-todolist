@@ -73,27 +73,8 @@ console.log(`  生产库：${prodUrl}  ← 绝不触碰`);
 console.log(`  模式：${DRY_RUN ? 'DRY-RUN（只报告不删）' : '实际执行'}\n`);
 
 // ===== 1. 收集待删对象（显式 id）=====
-const { data: allTodos, error: e1 } = await sb
-  .from('todos')
-  .select('id, text, deleted_at');
-if (e1) abort(`读取 todos 失败：${e1.message}`);
-
-const targets = allTodos.filter(isWebE2E);
-const appData = allTodos.filter(isAppE2E);
-const others = allTodos.filter((t) => !isWebE2E(t) && !isAppE2E(t));
-
-const { data: allStickers, error: e2 } = await sb.from('stickers').select('id, sticker_key, unlocked_at');
-if (e2) abort(`读取 stickers 失败：${e2.message}`);
-
-// daily_notes（心里话）全清：阅后即焚数据在测试库纯属残留，且**残留会改变被测行为**——
-// 2026-10-02 实证：库里多一条未读，「长按珍藏」就变成「下一条」翻页，珍藏仪式根本测不到。
-const { data: allNotes, error: e3 } = await sb.from('daily_notes').select('id, content, deleted_at');
-if (e3) abort(`读取 daily_notes 失败：${e3.message}`);
-
-// 待办留言（todo_comments）全清：与心里话同理 —— 残留会改变被测行为。
-// 实证场景：库里已有留言 → 卡片上气泡已亮、未读圆点已消、留言板非空态，
-// 于是「首次留言 / 未读提示 / 空态」这三条路径根本测不到（和贴纸一个道理）。
-// 关联 comment_likes 由 comment_id 的 ON DELETE CASCADE 处理。
+// 读阶段全部彼此独立：并发发出（测试库 RTT 高时 12 次串行要 ~10s，并发 ~1.8s），
+// 错误判定与告警文案保持逐表原样（哪个表失败就报哪个表）。
 //
 // 表可能尚未在测试库建（迁移刚合入、还没应用的窗口期）：此时**跳过并警告**，
 // 不能让"没有这张表"把整套 E2E 卡死 —— schema 漂移的判据是 check-test-schema.mjs
@@ -114,21 +95,6 @@ async function readTable(table, select) {
   return data || [];
 }
 
-const allComments = (await readTable('todo_comments', 'id, todo_id, content, parent_id, deleted_at')) || [];
-
-// 行为埋点事件（2026-12-07 阶段 0）：全清。
-// 理由同贴纸/留言 —— 残留会让「这一轮跑出了哪些事件」的统计口径不可信，
-// 而且事件表只增不删（铁律九的只增语义），不主动清就会无限堆积。
-// 它只装埋点，不含任何用户内容，删掉没有信息损失。
-const allEvents = (await readTable('events', 'id, name, client_ts')) || [];
-
-// 成就（2026-12-14，F-21）：账本与高水位全清，profiles 打开计数归零。
-// 理由：成就行是**只增**的，残留会让「首次解锁 / 首次全屏卡」永远测不到；
-// total_open_count 又会在反复冷启动中越过 5/50 阈值，让「常来看看」的门槛不可验证。
-// 只动测试库（本文件有铁律一硬闸），生产库的只增语义不受影响。
-const allAchievements = (await readTable('achievements', 'id, key')) || [];
-const allAchievementProgress = (await readTable('achievement_progress', 'id, achievement_key')) || [];
-
 /** 读 profiles 的成就相关列；列不存在（迁移未应用）→ 跳过归零并警告 */
 async function readAchievementProfiles() {
   const { data, error } = await sb.from('profiles').select('id, total_open_count, equipped_title');
@@ -141,20 +107,65 @@ async function readAchievementProfiles() {
   }
   return data || [];
 }
-const achievementProfiles = await readAchievementProfiles();
-const needsProfileReset = achievementProfiles.some(
-  (p) => (p.total_open_count || 0) > 0 || Boolean(p.equipped_title)
-);
 
+// daily_notes（心里话）全清：阅后即焚数据在测试库纯属残留，且**残留会改变被测行为**——
+// 2026-10-02 实证：库里多一条未读，「长按珍藏」就变成「下一条」翻页，珍藏仪式根本测不到。
+//
+// 待办留言（todo_comments）全清：与心里话同理 —— 残留会改变被测行为。
+// 实证场景：库里已有留言 → 卡片上气泡已亮、未读圆点已消、留言板非空态，
+// 于是「首次留言 / 未读提示 / 空态」这三条路径根本测不到（和贴纸一个道理）。
+// 关联 comment_likes 由 comment_id 的 ON DELETE CASCADE 处理。
+//
+// 行为埋点事件（2026-12-07 阶段 0）：全清。
+// 理由同贴纸/留言 —— 残留会让「这一轮跑出了哪些事件」的统计口径不可信，
+// 而且事件表只增不删（铁律九的只增语义），不主动清就会无限堆积。
+// 它只装埋点，不含任何用户内容，删掉没有信息损失。
+//
+// 成就（2026-12-14，F-21）：账本与高水位全清，profiles 打开计数归零。
+// 理由：成就行是**只增**的，残留会让「首次解锁 / 首次全屏卡」永远测不到；
+// total_open_count 又会在反复冷启动中越过 5/50 阈值，让「常来看看」的门槛不可验证。
+// 只动测试库（本文件有铁律一硬闸），生产库的只增语义不受影响。
+//
 // 你们的花（2026-12-15，测试通道 3.10.13）：共享钱包 / 植株状态 / 花谱 / 入账账本归零。
 // 理由与贴纸同理：入账账本按「每账号每天登录一次 / 每个待办入账一次」幂等，
 // 残留会让「首次登录入账 / 取消再完成不重复 / 每日上限 3 个」测不出来；
 // 花谱与植株残留会让「首次盛放 / 入谱 / 种子袋抽奖 / 留白卡轮换」不可测。
 // 保留 bloom_species 目录（静态 5 行种子：玫瑰/郁金香/百合/向日葵/桔梗）。
-const bloomLedger = await readTable('bloom_ledger', 'id, reason, day_key');
-const bloomBook = await readTable('bloom_book', 'species, unlocked_at, first_bloom_at, last_bloom_at, bloom_count');
-const bloomState = await readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed');
-const bloomWallet = await readTable('bloom_wallet', 'id, water, fertilizer, book_seen_at');
+const [
+  rTodos, rStickers, rNotes,
+  allCommentsRaw, allEventsRaw, allAchievementsRaw, allAchievementProgressRaw, achievementProfiles,
+  bloomLedger, bloomBook, bloomState, bloomWallet,
+] = await Promise.all([
+  sb.from('todos').select('id, text, deleted_at'),
+  sb.from('stickers').select('id, sticker_key, unlocked_at'),
+  sb.from('daily_notes').select('id, content, deleted_at'),
+  readTable('todo_comments', 'id, todo_id, content, parent_id, deleted_at'),
+  readTable('events', 'id, name, client_ts'),
+  readTable('achievements', 'id, key'),
+  readTable('achievement_progress', 'id, achievement_key'),
+  readAchievementProfiles(),
+  readTable('bloom_ledger', 'id, reason, day_key'),
+  readTable('bloom_book', 'species, unlocked_at, first_bloom_at, last_bloom_at, bloom_count'),
+  readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed'),
+  readTable('bloom_wallet', 'id, water, fertilizer, book_seen_at'),
+]);
+
+if (rTodos.error) abort(`读取 todos 失败：${rTodos.error.message}`);
+if (rStickers.error) abort(`读取 stickers 失败：${rStickers.error.message}`);
+if (rNotes.error) abort(`读取 daily_notes 失败：${rNotes.error.message}`);
+const allTodos = rTodos.data;
+const allStickers = rStickers.data;
+const allNotes = rNotes.data;
+const targets = allTodos.filter(isWebE2E);
+const appData = allTodos.filter(isAppE2E);
+const others = allTodos.filter((t) => !isWebE2E(t) && !isAppE2E(t));
+const allComments = allCommentsRaw || [];
+const allEvents = allEventsRaw || [];
+const allAchievements = allAchievementsRaw || [];
+const allAchievementProgress = allAchievementProgressRaw || [];
+const needsProfileReset = achievementProfiles.some(
+  (p) => (p.total_open_count || 0) > 0 || Boolean(p.equipped_title)
+);
 const bloomTablesPresent = bloomLedger !== null && bloomBook !== null && bloomState !== null && bloomWallet !== null;
 const bloomLedgerRows = bloomLedger || [];
 const bloomBookRows = bloomBook || [];
@@ -230,107 +241,148 @@ if (DRY_RUN) {
 }
 
 // ===== 2. 按显式 id 删除 =====
+// 彼此独立的分组并发执行（测试库 RTT 高时，串行 7+ 次删除会白白多花数秒）；
+// 有父子级联关系的保持严格顺序：留言 → 待办、成就 → 成就计数。
+// 每一条仍然只按**显式 id 列表**删（铁律一），日志在全部完成后按固定顺序输出。
 const todoIds = targets.map((t) => t.id);
 const stickerIds = allStickers.map((s) => s.id);
 const noteIds = allNotes.map((n) => n.id);
 const commentIds = allComments.map((c) => c.id);
 const eventIds = allEvents.map((e) => e.id);
 
-if (stickerIds.length) {
-  const { error } = await sb.from('stickers').delete().in('id', stickerIds);
-  if (error) abort(`删除贴纸失败：${error.message}`);
-  console.log(`\n✓ 已删除贴纸 ${stickerIds.length} 张`);
-}
-
-if (noteIds.length) {
-  const { error } = await sb.from('daily_notes').delete().in('id', noteIds);
-  if (error) abort(`删除心里话失败：${error.message}`);
-  console.log(`✓ 已删除心里话 ${noteIds.length} 条`);
-}
-
-if (commentIds.length) {
-  // 关联 comment_likes 由 comment_id 的 ON DELETE CASCADE 处理
-  const { data: deleted, error } = await sb.from('todo_comments').delete().in('id', commentIds).select('id');
-  if (error) abort(`删除留言失败：${error.message}`);
-  console.log(`✓ 已删除留言 ${deleted.length} 条`);
-}
-
-if (todoIds.length) {
-  // 关联 reactions 由 ON DELETE CASCADE 处理
-  const { data: deleted, error } = await sb.from('todos').delete().in('id', todoIds).select('id');
-  if (error) abort(`删除待办失败：${error.message}`);
-  console.log(`✓ 已删除待办 ${deleted.length} 条`);
-}
-
-if (eventIds.length) {
-  // events 表只给 service_role 读，删除同样走 service_role（显式 id，不按谓词一把梭）
-  const { data: deleted, error } = await sb.from('events').delete().in('id', eventIds).select('id');
-  if (error) abort(`删除埋点事件失败：${error.message}`);
-  console.log(`✓ 已删除埋点事件 ${deleted.length} 条`);
-}
-
-if (allAchievements.length) {
-  const { data: deleted, error } = await sb.from('achievements').delete().in('id', allAchievements.map((a) => a.id)).select('id');
-  if (error) abort(`删除成就失败：${error.message}`);
-  console.log(`✓ 已删除成就 ${deleted.length} 条`);
-}
-
-if (allAchievementProgress.length) {
-  const { data: deleted, error } = await sb.from('achievement_progress').delete().in('id', allAchievementProgress.map((p) => p.id)).select('id');
-  if (error) abort(`删除成就计数失败：${error.message}`);
-  console.log(`✓ 已删除成就计数 ${deleted.length} 条`);
-}
-
-if (needsProfileReset) {
-  // 刻意打破"只增不减"：这是测试库的初始态重置，不是业务回退
-  const { error } = await sb.from('profiles').update({ total_open_count: 0, equipped_title: null }).not('id', 'is', null);
-  if (error) abort(`归零打开计数失败：${error.message}`);
-  console.log('✓ 打开计数已归零（total_open_count / equipped_title）');
-}
-
-if (needsBloomReset) {
-  if (bloomLedgerRows.length) {
-    const ids = bloomLedgerRows.map((r) => r.id);
-    const { data: deleted, error } = await sb.from('bloom_ledger').delete().in('id', ids).select('id');
-    if (error) abort(`清空养花入账账本失败：${error.message}`);
-    console.log(`✓ 已清空养花入账账本 ${deleted.length} 条`);
-  }
-  if (bloomBookToDelete.length) {
-    const species = bloomBookToDelete.map((b) => b.species);
-    const { data: deleted, error } = await sb.from('bloom_book').delete().in('species', species).select('species');
-    if (error) abort(`清空养花花谱失败：${error.message}`);
-    console.log(`✓ 已清空花谱 ${deleted.length} 种（初始玫瑰行保留；缺失时下次读取按 wallet.book_seen_at 懒重建，不亮金点）`);
-  }
-  if (!bloomStateDefault) {
-    const { error } = await sb.from('bloom_state').upsert(
-      { id: 1, phase: 'planted', species: 'rose', nutrients: 0, overflow: 0, fed: false },
-      { onConflict: 'id' }
-    );
-    if (error) abort(`归位养花植株状态失败：${error.message}`);
-    console.log('✓ 养花植株状态已归位（planted / rose / nutrients=0 / overflow=0 / fed=false）');
-  }
-  if (!bloomWalletDefault || bloomBookToDelete.length) {
-    const { error } = await sb.from('bloom_wallet').upsert(
-      { id: 1, water: 0, fertilizer: 0, book_seen_at: new Date().toISOString() },
-      { onConflict: 'id' }
-    );
-    if (error) abort(`归零养花钱包失败：${error.message}`);
-    console.log('✓ 养花钱包已归零（water=0 / fertilizer=0 / book_seen_at=now）');
-  }
-}
+const deleteLogs = await Promise.all([
+  (async () => {
+    if (!stickerIds.length) return [];
+    const { error } = await sb.from('stickers').delete().in('id', stickerIds);
+    if (error) abort(`删除贴纸失败：${error.message}`);
+    return [`\n✓ 已删除贴纸 ${stickerIds.length} 张`];
+  })(),
+  (async () => {
+    if (!noteIds.length) return [];
+    const { error } = await sb.from('daily_notes').delete().in('id', noteIds);
+    if (error) abort(`删除心里话失败：${error.message}`);
+    return [`✓ 已删除心里话 ${noteIds.length} 条`];
+  })(),
+  (async () => {
+    const out = [];
+    if (commentIds.length) {
+      // 关联 comment_likes 由 comment_id 的 ON DELETE CASCADE 处理
+      const { data: deleted, error } = await sb.from('todo_comments').delete().in('id', commentIds).select('id');
+      if (error) abort(`删除留言失败：${error.message}`);
+      out.push(`✓ 已删除留言 ${deleted.length} 条`);
+    }
+    if (todoIds.length) {
+      // 关联 reactions 由 ON DELETE CASCADE 处理
+      const { data: deleted, error } = await sb.from('todos').delete().in('id', todoIds).select('id');
+      if (error) abort(`删除待办失败：${error.message}`);
+      out.push(`✓ 已删除待办 ${deleted.length} 条`);
+    }
+    return out;
+  })(),
+  (async () => {
+    if (!eventIds.length) return [];
+    // events 表只给 service_role 读，删除同样走 service_role（显式 id，不按谓词一把梭）
+    const { data: deleted, error } = await sb.from('events').delete().in('id', eventIds).select('id');
+    if (error) abort(`删除埋点事件失败：${error.message}`);
+    return [`✓ 已删除埋点事件 ${deleted.length} 条`];
+  })(),
+  (async () => {
+    const out = [];
+    if (allAchievements.length) {
+      const { data: deleted, error } = await sb.from('achievements').delete().in('id', allAchievements.map((a) => a.id)).select('id');
+      if (error) abort(`删除成就失败：${error.message}`);
+      out.push(`✓ 已删除成就 ${deleted.length} 条`);
+    }
+    if (allAchievementProgress.length) {
+      const { data: deleted, error } = await sb.from('achievement_progress').delete().in('id', allAchievementProgress.map((p) => p.id)).select('id');
+      if (error) abort(`删除成就计数失败：${error.message}`);
+      out.push(`✓ 已删除成就计数 ${deleted.length} 条`);
+    }
+    return out;
+  })(),
+  (async () => {
+    if (!needsProfileReset) return [];
+    // 刻意打破"只增不减"：这是测试库的初始态重置，不是业务回退
+    const { error } = await sb.from('profiles').update({ total_open_count: 0, equipped_title: null }).not('id', 'is', null);
+    if (error) abort(`归零打开计数失败：${error.message}`);
+    return ['✓ 打开计数已归零（total_open_count / equipped_title）'];
+  })(),
+  (async () => {
+    if (!needsBloomReset) return [];
+    // 四张表各自独立：账本按 id、花谱按 species、植株/钱包按 id=1 upsert，互不依赖
+    const [rLedger, rBook, rState, rWallet] = await Promise.all([
+      bloomLedgerRows.length
+        ? sb.from('bloom_ledger').delete().in('id', bloomLedgerRows.map((r) => r.id)).select('id')
+        : Promise.resolve(null),
+      bloomBookToDelete.length
+        ? sb.from('bloom_book').delete().in('species', bloomBookToDelete.map((b) => b.species)).select('species')
+        : Promise.resolve(null),
+      !bloomStateDefault
+        ? sb.from('bloom_state').upsert(
+          { id: 1, phase: 'planted', species: 'rose', nutrients: 0, overflow: 0, fed: false },
+          { onConflict: 'id' }
+        )
+        : Promise.resolve(null),
+      (!bloomWalletDefault || bloomBookToDelete.length)
+        ? sb.from('bloom_wallet').upsert(
+          { id: 1, water: 0, fertilizer: 0, book_seen_at: new Date().toISOString() },
+          { onConflict: 'id' }
+        )
+        : Promise.resolve(null),
+    ]);
+    // 按原顺序逐项报错/记日志（错误文案保持与串行版一致）
+    const out = [];
+    if (rLedger) {
+      if (rLedger.error) abort(`清空养花入账账本失败：${rLedger.error.message}`);
+      out.push(`✓ 已清空养花入账账本 ${rLedger.data.length} 条`);
+    }
+    if (rBook) {
+      if (rBook.error) abort(`清空养花花谱失败：${rBook.error.message}`);
+      out.push(`✓ 已清空花谱 ${rBook.data.length} 种（初始玫瑰行保留；缺失时下次读取按 wallet.book_seen_at 懒重建，不亮金点）`);
+    }
+    if (rState) {
+      if (rState.error) abort(`归位养花植株状态失败：${rState.error.message}`);
+      out.push('✓ 养花植株状态已归位（planted / rose / nutrients=0 / overflow=0 / fed=false）');
+    }
+    if (rWallet) {
+      if (rWallet.error) abort(`归零养花钱包失败：${rWallet.error.message}`);
+      out.push('✓ 养花钱包已归零（water=0 / fertilizer=0 / book_seen_at=now）');
+    }
+    return out;
+  })(),
+]);
+for (const line of deleteLogs.flat()) console.log(line);
 
 // ===== 3. 验证 =====
-const { data: leftTodos } = await sb.from('todos').select('id, text');
-const { data: leftStickers } = await sb.from('stickers').select('id');
-const { data: leftNotes } = await sb.from('daily_notes').select('id');
-const leftComments = (await readTable('todo_comments', 'id')) || [];
-const leftEvents = (await readTable('events', 'id')) || [];
-const leftAchievements = (await readTable('achievements', 'id')) || [];
-const leftAchievementProgress = (await readTable('achievement_progress', 'id')) || [];
-const leftBloomLedger = (await readTable('bloom_ledger', 'id')) || [];
-const leftBloomBook = (await readTable('bloom_book', 'species, unlocked_at, first_bloom_at, last_bloom_at, bloom_count')) || [];
-const leftBloomState = await readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed');
-const leftBloomWallet = await readTable('bloom_wallet', 'id, water, fertilizer, book_seen_at');
+// 验证读取同样彼此独立 → 并发一次取齐（结果字段与逐条 await 完全一致）
+const [
+  vTodos, vStickers, vNotes,
+  vComments, vEvents, vAchievements, vAchievementProgress,
+  vBloomLedger, vBloomBook, vBloomState, vBloomWallet,
+] = await Promise.all([
+  sb.from('todos').select('id, text'),
+  sb.from('stickers').select('id'),
+  sb.from('daily_notes').select('id'),
+  readTable('todo_comments', 'id'),
+  readTable('events', 'id'),
+  readTable('achievements', 'id'),
+  readTable('achievement_progress', 'id'),
+  readTable('bloom_ledger', 'id'),
+  readTable('bloom_book', 'species, unlocked_at, first_bloom_at, last_bloom_at, bloom_count'),
+  readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed'),
+  readTable('bloom_wallet', 'id, water, fertilizer, book_seen_at'),
+]);
+const leftTodos = vTodos.data;
+const leftStickers = vStickers.data;
+const leftNotes = vNotes.data;
+const leftComments = vComments || [];
+const leftEvents = vEvents || [];
+const leftAchievements = vAchievements || [];
+const leftAchievementProgress = vAchievementProgress || [];
+const leftBloomLedger = vBloomLedger || [];
+const leftBloomBook = vBloomBook || [];
+const leftBloomState = vBloomState;
+const leftBloomWallet = vBloomWallet;
 const bloomMissingNow = leftBloomState === null || leftBloomWallet === null;
 const leftBloomBookClean = leftBloomBook.length === 0 || (
   leftBloomBook.length === 1 && leftBloomBook[0].species === 'rose'

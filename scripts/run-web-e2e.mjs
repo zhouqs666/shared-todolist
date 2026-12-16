@@ -172,7 +172,10 @@ function runOnce(file) {
   const r = spawnSync(PYTHON, [join(SCRIPTS, `${file}.py`)], {
     encoding: 'utf8',
     env: { ...process.env, E2E_BASE: BASE, ...(KEEP_DATA ? { E2E_KEEP_DATA: '1' } : {}) },
-    timeout: 300000,
+    // 单用例硬超时 420s：全链路用例（如 test_bloom_stage：花房视觉/动效/入谱/种子袋/降级/FX/
+    // reduced-motion/30 次逐档真实点击）在高 RTT 网络（单次 ~0.5s）下实测 250–313s，300s 只剩
+    // 极窄余量，一次网络抖动就会把「断言全过」误杀成超时；CI 快网下其它用例远早于此完成。
+    timeout: 420000,
   });
   const seconds = (Date.now() - started) / 1000;
   const output = `${r.stdout || ''}${r.stderr || ''}`;
