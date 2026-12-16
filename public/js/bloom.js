@@ -1,5 +1,22 @@
 /**
- * 你们的花 —— 真实养花玩法 + 花谱（2026-12-16，测试通道 3.10.15 版）
+ * 你们的花 —— 真实养花玩法 + 花谱（2026-12-16，测试通道 3.10.16 版）
+ *
+ * 3.10.16 视觉收尾（六项）：
+ *   · 裂缝贴土堆表面并加土堆 clipPath；土屑改为「顶破土面」一次性的实色短弧特效
+ *     （升 10–16px → 落回土面 → 沉入缩到 0 隐藏；降级通道不显示、加载/重绘不重复触发）；
+ *     种壳两瓣 5–8 下落全程实色（不下调 opacity），沉入土堆被遮挡后再 display:none。
+ *   · 光尘只出现在花期末段（n 22.5→30，23 起可见、27–30 渐强），9 粒围绕花头一圈（半径约 35–48），
+ *     早/中期零可见光尘；降级/静帧模式固定风时间下确定性可复现。
+ *   · 双子叶子叶永久保留为茎基两片小绿叶（嫩绿→成熟绿、不黄不落、随生长缩到约 65% 并向茎基靠拢）；
+ *     删除飘落小叶 DOM 与渲染；单子叶（郁金香/百合）仍无子叶。
+ *   · 叶片去掉 gloss 高光描边与多段侧脉：改为 outline/base/lo/light/midrib 五层——
+ *     light 为无描边的柔和白渐变提亮上半叶（静态 shading），midrib 为极淡主脉（实色低对比）。
+ *   · 实体部件（叶/叶柄/刺/花托/花/花苞壳/花萼/花瓣/花蕊/种壳/子叶/裂缝/土屑）任何一帧
+ *     只允许完整实色可见或 display:none，不做 opacity 0↔1 的淡入淡出；透明度只留给光效
+ *     （halo / 光尘 / 环境光 / 浇灌施肥 FX / UI 弹层）与静态明暗渐变。
+ *   · 茎身顶端逐渐收窄到中下部约 52% 并以贝塞尔圆头封口（无平切横线，高光不出圆顶）；
+ *     实色顶芽/卷叶尖从出苗后一直贴在茎顶（n 5→15），花苞出现即实体交接（顶芽直接隐藏）。
+ *   3.10.15 既有：生长 0–30 关键帧连续映射、自适应弹簧与施肥新特效、花谱剪影卡与赏花重播。
  *
  * 一、玩法（由真实待办数据驱动，双人共享一个花房钱包 + 同一株花）
  *   · 每株花需 30 点养分：水滴 1 滴 = +1，化肥 1 份 = +3；g = min(1, 养分 / 30)
@@ -123,7 +140,7 @@ export function entryStageOfG(g) {
  * 花房阶段文案：**按画面真实变化节点划分**（单位 = 养分点，1 点 = g 1/30）
  *  0–4   埋在土里（画面：土里只有种子）
  *  5–7   子叶破土（画面：细茎顶出两片圆子叶）
- *  8–15  真叶舒展、子叶变黄下垂缩小脱落（画面：复叶长成，子叶黄垂飘落）
+ *  8–15  真叶舒展、子叶守在茎基（画面：复叶长成，两片子叶保留为茎基小绿叶）
  *  16–22 结出花苞、紧闭（画面：花苞出现并长大，花瓣尚未展开）
  *  23–26 花瓣慢慢舒开（画面：花瓣从合拢到接近全开）
  *  27–30 开得正好（画面：完全盛开并继续舒展：花头 94%→100%、外瓣再张、镜头轻推 3–5%）
@@ -133,7 +150,7 @@ export function entryStageOfG(g) {
 const STAGES = [
   { min: 0, copy: '埋在土里，还没醒' },
   { min: 5, copy: '顶出土了，先伸出两片子叶探探' },
-  { min: 8, copy: '真叶一片片舒开，子叶慢慢退场' },
+  { min: 8, copy: '真叶一片片舒开，子叶守在茎基' },
   { min: 16, copy: '枝头结出小花苞，还紧紧地合着' },
   { min: 23, copy: '花瓣慢慢舒开，就快开好了' },
   { min: 27, copy: '开得正好，就今天' },
@@ -207,20 +224,23 @@ function keyed(n, pts) {
 const GROW_KEYS = {
   stem: [[0, 0, 'lin'], [5, 0.12, 'in3'], [8, 0.30, 'smooth'], [16, 0.62, 'smooth'], [23, 0.86, 'smooth'], [27, 0.955, 'smooth'], [30, 1.0, 'smooth']],
   leaf: [[0, 0, 'lin'], [5, 0.14, 'smooth'], [8, 0.34, 'smooth'], [16, 0.64, 'smooth'], [23, 0.88, 'smooth'], [27, 0.96, 'smooth'], [30, 1.0, 'smooth']],
-  headScale: [[0, 0, 'lin'], [5, 0, 'lin'], [8, 0, 'smooth'], [16, 0.45, 'smooth'], [23, 0.82, 'smooth'], [27, 0.94, 'smooth'], [30, 1.0, 'smooth']],
+  // 花苞/花头：n≤15 完全不存在（display:none，不做透明度淡入），15→16 以实色小芽长大到 0.45
+  headScale: [[0, 0, 'lin'], [15, 0, 'lin'], [16, 0.45, 'smooth'], [23, 0.82, 'smooth'], [27, 0.94, 'smooth'], [30, 1.0, 'smooth']],
   open: [[0, 0, 'lin'], [5, 0, 'lin'], [8, 0, 'lin'], [22, 0, 'lin'], [23, 0.10, 'smooth'], [27, 0.78, 'smooth'], [30, 1.0, 'smooth']],
   tension: [[0, 0.25, 'lin'], [5, 0.30, 'smooth'], [8, 0.38, 'smooth'], [16, 0.46, 'smooth'], [23, 0.62, 'smooth'], [27, 0.86, 'smooth'], [30, 1.0, 'smooth']],
   coreFull: [[0, 0.5, 'lin'], [5, 0.5, 'smooth'], [8, 0.55, 'smooth'], [16, 0.60, 'smooth'], [23, 0.68, 'smooth'], [27, 0.75, 'smooth'], [30, 1.0, 'smooth']],
   cam: [[0, 0, 'lin'], [5, 0.13, 'smooth'], [8, 0.26, 'smooth'], [16, 0.54, 'smooth'], [23, 0.80, 'smooth'], [27, 0.955, 'smooth'], [30, 0.918, 'smooth']],
   light: [[0, 0.25, 'lin'], [5, 0.36, 'smooth'], [8, 0.46, 'smooth'], [16, 0.60, 'smooth'], [23, 0.76, 'smooth'], [27, 0.86, 'smooth'], [30, 1.0, 'smooth']],
-  motes: [[0, 0.35, 'lin'], [5, 0.44, 'smooth'], [8, 0.54, 'smooth'], [16, 0.68, 'smooth'], [23, 0.80, 'smooth'], [27, 0.86, 'smooth'], [30, 1.0, 'smooth']],
+  // 光尘：只在花期末段出现（22.5 前恒 0，23 起可见，27–30 渐强到 1）
+  motes: [[0, 0, 'lin'], [22.5, 0, 'lin'], [23, 0.45, 'smooth'], [27, 0.80, 'smooth'], [30, 1.0, 'smooth']],
   glow: [[0, 0, 'lin'], [5, 0, 'smooth'], [8, 0.02, 'smooth'], [16, 0.10, 'smooth'], [23, 0.30, 'smooth'], [27, 0.55, 'smooth'], [30, 0.95, 'smooth']],
   seedSplit: [[0, 0, 'lin'], [4.4, 1, 'smooth'], [30, 1, 'lin']],
   seedDrop: [[0, 0, 'lin'], [5, 0, 'lin'], [8, 1, 'out'], [30, 1, 'lin']],
   mound: [[0, 0, 'lin'], [5, 1, 'out'], [8, 0.35, 'smooth'], [16, 0.25, 'smooth'], [23, 0.20, 'smooth'], [27, 0.18, 'smooth'], [30, 0.15, 'smooth']],
   crackGrow: [[0, 0, 'lin'], [4.6, 1, 'smooth'], [30, 1, 'lin']],
   crackClose: [[0, 0, 'lin'], [5, 0, 'lin'], [8.2, 1, 'smooth'], [30, 1, 'lin']],
-  cotyl: [[0, 0, 'lin'], [8, 0, 'lin'], [15.6, 1, 'smooth'], [30, 1, 'lin']],
+  // 子叶成熟度：8→27 从 0 到 1（只驱动变绿/缩小/靠拢茎基，不再变黄、下垂、脱落）
+  cotylMature: [[0, 0, 'lin'], [8, 0, 'lin'], [27, 1, 'smooth'], [30, 1, 'lin']],
 };
 
 /**
@@ -228,10 +248,11 @@ const GROW_KEYS = {
  * 关键帧 0 / 5 / 8 / 16 / 23 / 27 / 30 对应养分整数点：
  *   0–4  种子鼓胀、土面微隆、种壳裂开、芽尖探头
  *   5–7  子叶/尖芽出土并展开（子叶实色，无透明度渐隐）
- *   8–15 真叶舒展、子叶变黄下垂缩小脱落
- *   16–22 花苞出现并长大、紧闭
- *   23–26 花瓣慢慢舒开（花苞壳退场）
- *   27–30 继续舒展：花头 94%→100%、外瓣再张、花心更饱满、柔光/微尘渐强、镜头轻推约 4%
+ *   8–15 真叶舒展、子叶守在茎基（嫩绿→成熟绿、缩到约 65%、靠拢茎基）
+ *   16–22 花苞出现并长大、紧闭（n≤15 不存在 → 16 起实色）
+ *   23–26 花瓣慢慢舒开（花苞壳/花萼实体隐藏或保留实色）
+ *   27–30 继续舒展：花头 94%→100%、外瓣再张、花心更饱满、柔光/光尘渐强、镜头轻推约 4%
+ * 光尘只在 22.5→30 出现（23 起可见）；子叶成熟度 cotylMature 8→27 递增到 1。
  * 纯函数（导出供 E2E 直接验证曲线单调性 / 无饱和 / 无跳变）。
  */
 export function growthAt(g) {
@@ -254,16 +275,14 @@ export function growthAt(g) {
   const crackGrow = keyed(n, K.crackGrow);
   const crackClose = keyed(n, K.crackClose);
   const cotylEmerge = smooth01(seg(n, 4.2, 5.2));
-  const cotylDroop = keyed(n, K.cotyl);
-  const cotylYellow = cotylDroop;
-  const flowerAppear = smooth01(seg(n, 15.0, 16.0));
+  const cotylMature = keyed(n, K.cotylMature);
   const late = smooth01(seg(n, 27, 30));
   const G = 3.30 - 1.75 * cam;
   const BY = 408 + 60 * cam;
   return {
     g: gc, n, stem, leaf, headScale, budScale: headScale, open, tension, coreFull,
     cam, G, BY, light, motes, glow, seedSplit, seedDrop, mound, crackGrow, crackClose,
-    cotylEmerge, cotylYellow, cotylDroop, flowerAppear, late,
+    cotylEmerge, cotylMature, late,
   };
 }
 
@@ -334,30 +353,62 @@ function stone(parent, cx, cy, rx, ry) {
   stroke(parent, `M${cx - rx * 0.5},${cy - ry * 0.42} C${cx - rx * 0.15},${cy - ry * 0.76} ${cx + rx * 0.25},${cy - ry * 0.72} ${cx + rx * 0.45},${cy - ry * 0.42}`, STONE_HI, 1.6);
 }
 
-/** 弧形裂纹：从种子两侧沿土面延伸 + 分叉（不再用直线拼 X） */
+/** 土堆轮廓（裂缝 clipPath 与土堆共用同一条 d：裂缝永远只画在土堆表面上） */
+const MOUND_D = 'M101,231 C100,224 107,217 118,212.5 C127,209 137,206.5 150,206.5 C163,206.5 173,209.5 181,213.5 C192,219 200,224.5 199,231 C198.5,234 196,235 192,235 L108,235 C104,235 101.5,234 101,231 Z';
+
+/** 弧形裂纹：从种子两侧沿土面延伸 + 分叉（坐标全部落在土堆顶部弧线以内，叠加土堆 clipPath 防缩放溢出） */
 const CRACK_PATHS = [
-  { d: 'M147.4,208.6 C141,206.1 133.5,205.2 125.6,206.4 C118,207.6 111,210.8 105.2,215.6', w: 1.8, main: true },
-  { d: 'M127.2,206.5 C122.6,208.8 118.8,212.0 116.4,216.2', w: 1.3, main: false },
-  { d: 'M152.6,208.6 C159,206.1 166.5,205.2 174.4,206.4 C182,207.6 189,210.8 194.8,215.6', w: 1.8, main: true },
-  { d: 'M172.8,206.5 C177.4,208.8 181.2,212.0 183.6,216.2', w: 1.3, main: false },
+  { d: 'M145.5,211.6 C140,212.4 134.6,214.1 129.4,216.6 C124.6,218.9 120.2,221.4 116.2,224.2', w: 1.8, main: true },
+  { d: 'M131.2,215.8 C127.6,217.4 124.2,219.6 121.4,222.2', w: 1.3, main: false },
+  { d: 'M154.5,211.6 C160,212.4 165.4,214.1 170.6,216.6 C175.4,218.9 179.8,221.4 183.8,224.2', w: 1.8, main: true },
+  { d: 'M168.8,215.8 C172.4,217.4 175.8,219.6 178.6,222.2', w: 1.3, main: false },
 ];
-/** 裂缝边缘被顶起的小土屑（初始隐藏，随裂缝生长被顶起/旋转） */
-const SOIL_CRUMBS = [
-  { x: 139.5, y: 206.4, r: -3, dx: -4.6, dy: -4.4, rot: -70, d: 'M-2.2,0.9 L0.4,-1.8 L2.4,-0.5 L1.6,1.5 L-1.1,1.7 Z' },
-  { x: 160.5, y: 206.5, r: 4, dx: 4.2, dy: -5.0, rot: 78, d: 'M-2.0,0.8 L0.2,-1.9 L2.5,-0.6 L1.7,1.4 L-1.0,1.8 Z' },
-  { x: 122.0, y: 208.6, r: -7, dx: -5.4, dy: -3.1, rot: -46, d: 'M-1.7,0.7 L0.3,-1.5 L1.9,-0.4 L1.2,1.2 L-0.8,1.4 Z' },
-  { x: 178.0, y: 208.7, r: 6, dx: 5.2, dy: -3.4, rot: 52, d: 'M-1.8,0.6 L0.2,-1.6 L2.0,-0.4 L1.3,1.3 L-0.9,1.4 Z' },
+
+/**
+ * 土屑一次性特效（顶破土面那一次才播放）：4 块实色土屑从土面位置被顶起 →
+ * 短弧线升约 12–15px（画面像素；小角度旋转 ≤45°，全程实色）→ 受重力落回土堆表面 →
+ * 贴土面沉入并缩到 0 后隐藏。动画状态由 stage 的 crumbStart 时间戳驱动（见 renderPlant），
+ * 任何静止/降级/重绘状态 crumbs 都是 display:none，绝不留下停在空中的土屑。
+ */
+const CRUMB_TRIGGER_N = 4.4;
+const CRUMB_FX_DUR = 1.42;
+// 土屑位于 baseFront（随 plantWrap 缩放 ≈3.1 倍）：局部 4.0–4.8 在世界画面里约 12–15px
+const CRUMB_G = 42;
+const CRUMB_SINK = 0.32;
+const CRUMB_SPECS = [
+  { x: 120.5, y: 213.0, r: -10, dx: -5.2, apex: 4.2, rot: -32, delay: 0.00, d: 'M-2.2,0.9 L0.4,-1.8 L2.4,-0.5 L1.6,1.5 L-1.1,1.7 Z' },
+  { x: 134.0, y: 209.0, r: 6, dx: -3.4, apex: 4.8, rot: 28, delay: 0.05, d: 'M-2.0,0.8 L0.2,-1.9 L2.5,-0.6 L1.7,1.4 L-1.0,1.8 Z' },
+  { x: 166.0, y: 209.0, r: -7, dx: 3.6, apex: 4.5, rot: -26, delay: 0.03, d: 'M-1.7,0.7 L0.3,-1.5 L1.9,-0.4 L1.2,1.2 L-0.8,1.4 Z' },
+  { x: 179.5, y: 213.8, r: 12, dx: 5.0, apex: 4.0, rot: 34, delay: 0.08, d: 'M-1.8,0.6 L0.2,-1.6 L2.0,-0.4 L1.3,1.3 L-0.9,1.4 Z' },
 ];
 
 /** 一小堆松土（三块明暗 + 碎土粒），前面压一颗小石子 */
 function buildBase(front) {
-  toon(front, 'M101,231 C100,224 107,217 118,212.5 C127,209 137,206.5 150,206.5 C163,206.5 173,209.5 181,213.5 C192,219 200,224.5 199,231 C198.5,234 196,235 192,235 L108,235 C104,235 101.5,234 101,231 Z', EARTH, EARTH_LINE, 2.6);
+  // 土屑画在土堆填充之下：飞行时在土面之上可见，落回/沉入后被土堆轮廓自然遮挡
+  const crumbsG = mk('g', { id: 'bl-crumbs' });
+  front.appendChild(crumbsG);
+  const crumbs = CRUMB_SPECS.map((c, i) => {
+    const v0 = Math.sqrt(2 * CRUMB_G * c.apex);
+    const T = 2 * v0 / CRUMB_G;
+    const g = mk('g', { class: 'bl-crumb', 'data-crumb': String(i), display: 'none' });
+    g.appendChild(mk('path', {
+      d: c.d, fill: CRUMB, stroke: '#3a241d', 'stroke-width': 1, 'stroke-linejoin': 'round',
+      'vector-effect': 'non-scaling-stroke',
+    }));
+    crumbsG.appendChild(g);
+    return { g, x: c.x, y: c.y, r: c.r, dx: c.dx, rotDelta: c.rot, delay: c.delay, v0, T };
+  });
+
+  toon(front, MOUND_D, EARTH, EARTH_LINE, 2.6);
   front.appendChild(mk('path', { d: 'M108,227 C110,220 119,214.5 130,211.5 C138,209.5 145,208.5 151,208.5 C143,213 137,220 135,229 C126,231 115,231 108,227 Z', fill: EARTH_HI }));
   front.appendChild(mk('path', { d: 'M153,208.5 C163,208.8 173,210.5 181,214 C191,219.5 198,225 197.5,231 C197,233.5 195,234.5 192,234.5 L166,234.5 C170,227 165,215 153,208.5 Z', fill: EARTH_LO }));
   dots(front, [[122, 222, 1.5], [134, 216, 1.2], [146, 214, 1.4], [161, 217, 1.3], [174, 223, 1.5], [186, 229, 1.2], [141, 226, 1.1], [158, 228, 1.2]], CRUMB);
   dots(front, [[128, 219, 1.0], [150, 220, 1.0], [169, 220, 1.0]], EARTH_HI);
-  // 发芽时土面裂开的弧形缝（pathLength=1 ⇒ 用 stroke-dashoffset 控制生长/合拢）
-  const crack = mk('g', { id: 'bl-crack', fill: 'none', stroke: '#3a241d', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: '0' });
+  // 发芽时土面裂开的弧形缝（pathLength=1 ⇒ 用 stroke-dashoffset 控制生长/合拢；clip 在土堆轮廓内）
+  const crack = mk('g', {
+    id: 'bl-crack', fill: 'none', stroke: '#3a241d', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    'clip-path': 'url(#bl-moundClip)', display: 'none',
+  });
   const crackPaths = CRACK_PATHS.map((c) => {
     const el = mk('path', {
       d: c.d, 'stroke-width': c.w, 'vector-effect': 'non-scaling-stroke',
@@ -377,19 +428,6 @@ function buildBase(front) {
     return { el, main: c.main, len: 1 };
   });
   front.appendChild(crack);
-  const crumbsG = mk('g', {});
-  const crumbs = SOIL_CRUMBS.map((c) => {
-    const g = mk('g', { display: 'none' });
-    const inner = mk('g', { class: 'bl-crumb', transform: `translate(${c.x},${c.y}) rotate(${c.r})` });
-    inner.appendChild(mk('path', {
-      d: c.d, fill: CRUMB, stroke: '#3a241d', 'stroke-width': 1, 'stroke-linejoin': 'round',
-      'vector-effect': 'non-scaling-stroke',
-    }));
-    g.appendChild(inner);
-    crumbsG.appendChild(g);
-    return { g, inner, ...c };
-  });
-  front.appendChild(crumbsG);
   stone(front, 112, 236.5, 7.5, 5);
   dots(front, [[92, 238, 1.1], [99, 240.5, 0.8], [204, 238.5, 1.2], [211, 241, 0.8], [126, 240, 0.9], [178, 240.5, 1.0]], CRUMB);
   return { crack, crackPaths, crumbs };
@@ -468,7 +506,9 @@ function leafProfileD(L, W, opts = {}) {
     lo += catmullOpen(lowerRev);
   }
   lo += ' Z';
-  return { d, lo };
+  // 主脉只有一条：叶基 → 叶尖的极淡弧线（不再有侧脉多段线）
+  const mid = `M${(L * 0.06).toFixed(2)},0 Q${(L * 0.52).toFixed(2)},${(-W * 0.035).toFixed(2)} ${(L * 0.93).toFixed(2)},0`;
+  return { d, lo, mid };
 }
 
 const LEAF_SHAPES = {
@@ -505,8 +545,6 @@ const FOLIAGE = {
     base: ['#3f7a4a', '#5d9a5f'],
     lo: ['#2e6040', '#447a4a'],
     hi: ['#a8d8a0', '#c9ebba'],
-    gloss: 'M8,-6.8 C15,-9.6 24,-9.2 31,-5.0',
-    veins: 'M2.5,0 L35,0 M9,-1 C11.2,-4.2 13.4,-7.2 15.5,-9.2 M18,-1 C20.2,-4.4 22.4,-6.8 24.6,-8.8 M12,0 C13.3,3.2 15.3,6.2 17.4,8.2 M23,0 C24.3,2.6 25.8,4.8 27.4,6.6',
   },
   tulip: {
     id: 'tulip', budType: 'monocot', kind: 'strap',
@@ -527,8 +565,6 @@ const FOLIAGE = {
     base: ['#5d9684', '#7fb3a0'],
     lo: ['#467d70', '#649a8c'],
     hi: ['#c8e8da', '#e0f5ec'],
-    gloss: 'M7,-2.2 C16,-4.4 29,-3.9 40,-1.4',
-    veins: 'M3,0 L45,0 M5,-2 C16,-3.6 30,-2.9 43,-0.6 M5,2 C16,3.6 30,2.9 43,0.6',
   },
   lily: {
     id: 'lily', budType: 'monocot', kind: 'spiral',
@@ -553,8 +589,6 @@ const FOLIAGE = {
     base: ['#4f8f56', '#6fa968'],
     lo: ['#3c7649', '#55905c'],
     hi: ['#c9e9b8', '#e2f5d3'],
-    gloss: 'M5,-1.4 C9,-2.6 15,-2.7 20,-1.5',
-    veins: 'M2,0 L28,0 M4,-1.3 C10,-2.2 17,-2.2 25,-1.0 M4,1.3 C10,2.2 17,2.2 25,1.0',
   },
   sunflower: {
     id: 'sunflower', budType: 'dicot', kind: 'alternate',
@@ -576,8 +610,6 @@ const FOLIAGE = {
     base: ['#4a8a4b', '#68a85e'],
     lo: ['#3a7244', '#4f8854'],
     hi: ['#b6dd9a', '#d0edb8'],
-    gloss: 'M6,-5.4 C12,-10.6 21,-11.2 27,-6.6',
-    veins: 'M2,0 L28,0 M6,-1 C8,-4.6 10,-8 11.5,-10.6 M13,-1 C15,-5 17,-8.6 18.5,-11.4 M6,1 C8,4.6 10,8 11.5,10.6 M13,1 C15,5 17,8.6 18.5,11.4',
   },
   bellflower: {
     id: 'bellflower', budType: 'dicot', kind: 'opposite',
@@ -601,8 +633,6 @@ const FOLIAGE = {
     base: ['#568b77', '#70a68f'],
     lo: ['#447869', '#588d7c'],
     hi: ['#bfe4d6', '#d5f1e6'],
-    gloss: 'M5,-3.0 C9,-5.6 15,-5.8 19,-3.6',
-    veins: 'M2,0 L22,0 M7,-1 C9,-3.8 11,-6 12.4,-7.8 M7,1 C9,3.8 11,6 12.4,7.8 M13,-1 C15,-3.4 16.8,-5.2 18,-6.6 M13,1 C15,3.4 16.8,5.2 18,6.6',
   },
 };
 /** 导出供 E2E 断言 5 种叶形配置各不相同（只读） */
@@ -636,6 +666,14 @@ const SVG_MARKUP = `
       <stop offset="1" stop-color="#fff0f4" stop-opacity=".58"/>
     </radialGradient>
     <clipPath id="bl-fc"></clipPath>
+    <clipPath id="bl-moundClip"><path d="${MOUND_D}"/></clipPath>
+    <!-- 叶片柔和提亮（上半叶由亮到透，无描边；静态明暗渐变允许低透明度） -->
+    <linearGradient id="bl-leafHiG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".36"/>
+      <stop offset=".42" stop-color="#ffffff" stop-opacity=".10"/>
+      <stop offset=".58" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
     <radialGradient id="bl-haloG" cx=".5" cy=".5" r=".5">
       <stop offset="0" stop-color="#ffe9c4" stop-opacity=".78"/>
       <stop offset=".52" stop-color="#ffe2b8" stop-opacity=".34"/>
@@ -648,8 +686,6 @@ const SVG_MARKUP = `
       <path d="M172,198 L150,198 L150,210.5 L151.7,213.4 L149.1,216.2 L151.3,219.2 L148.7,222.2 L150.5,225.2 L150,229 L150,242 L172,242 Z"/>
     </clipPath>
   </defs>
-
-  <g id="bl-motes"></g>
 
   <g id="bl-plantWrap">
     <ellipse cx="150" cy="238" rx="108" ry="13" fill="url(#bl-gndG)"/>
@@ -687,6 +723,9 @@ const SVG_MARKUP = `
 
     <g id="bl-baseFront"></g>
   </g>
+
+  <!-- 光尘（光效）：画在植株之上，围绕花头一小圈清晰可见；早/中期全部隐藏 -->
+  <g id="bl-motes"></g>
 </svg>`;
 
 /* ───────────────────────── 环境光（独立合成层） ───────────────────────── */
@@ -840,16 +879,19 @@ const FLOWER_BUILDERS = {
       P.under.setAttribute('transform', `scale(${(0.55 + 0.45 * oc).toFixed(3)})`);
       P.back.setAttribute('transform', `scale(${(0.55 + 0.45 * oc).toFixed(3)})`);
       P.core.setAttribute('transform', `scale(${((0.4 + 0.6 * oc) * (0.82 + 0.18 * coreFull) * (1 + 0.08 * late)).toFixed(3)})`);
-      P.shell.setAttribute('opacity', (1 - seg(open, 0.04, 0.46)).toFixed(3));
-      P.shell.setAttribute('transform', `scale(${(0.86 + 0.14 * oc).toFixed(3)},${(1 - 0.12 * oc).toFixed(3)})`);
-      P.shellHi.setAttribute('opacity', (1 - seg(open, 0.04, 0.40)).toFixed(3));
+      // 花苞壳：闭合期实色；开瓣一开始直接实体隐藏（不做 opacity 淡出，不留浅色残影）
+      const shellShow = open <= 0.0001;
+      P.shell.setAttribute('display', shellShow ? 'inline' : 'none');
+      P.shellHi.setAttribute('display', shellShow ? 'inline' : 'none');
+      if (shellShow) {
+        P.shell.setAttribute('transform', `scale(${(0.86 + 0.14 * oc).toFixed(3)},${(1 - 0.12 * oc).toFixed(3)})`);
+      }
+      // 花萼：全程实色，开瓣时适度缩小（不再透明度淡出）
       P.sepals.forEach(({ g: sg2, a }) => {
         sg2.setAttribute('transform', `rotate(${a}) translate(0,-2) scale(${(1 - 0.25 * oc).toFixed(3)})`);
-        sg2.setAttribute('opacity', (1 - 0.80 * oc).toFixed(2));
       });
       P.toonLight.setAttribute('gradientTransform', `translate(${((lx - 4) * 0.9 / G).toFixed(2)},0)`);
-      P.lightRect.setAttribute('opacity', (0.72 + 0.28 * lum).toFixed(3));
-      P.rimRect.setAttribute('opacity', (0.80 + 0.20 * lum).toFixed(3));
+      // 明暗提亮层只由静态渐变（bl-toonLight / bl-toonRim 的 stop-opacity）提供，元素本身恒实色
     },
   },
 
@@ -948,14 +990,16 @@ const FLOWER_BUILDERS = {
         const tr = `rotate(${(p.a * e).toFixed(2)}) translate(0,${(-5 * e - 2.5 * late).toFixed(2)}) rotate(${(tilt + fl).toFixed(2)}) scale(${(k * (p.outer ? 1.05 : 0.94)).toFixed(3)},${k.toFixed(3)})`;
         p.g.setAttribute('transform', tr);
       });
+      // 花蕊/雌蕊：实色缩放生长（so>0 才出现，无透明度淡入）
       const so = seg(e, 0.4, 0.9);
-      const sk = (0.5 + 0.5 * so) * (1 + 0.06 * late);
+      const stShow = so > 0.0005;
+      const sk = (0.30 + 0.70 * so) * (1 + 0.06 * late);
       P.stamens.forEach((st) => {
-        st.g.setAttribute('transform', `rotate(${(st.a * e).toFixed(2)}) scale(${sk.toFixed(3)})`);
-        st.g.setAttribute('opacity', so.toFixed(3));
+        st.g.setAttribute('display', stShow ? 'inline' : 'none');
+        if (stShow) st.g.setAttribute('transform', `rotate(${(st.a * e).toFixed(2)}) scale(${sk.toFixed(3)})`);
       });
-      P.pistil.setAttribute('transform', `scale(${sk.toFixed(3)})`);
-      P.pistil.setAttribute('opacity', so.toFixed(3));
+      P.pistil.setAttribute('display', stShow ? 'inline' : 'none');
+      if (stShow) P.pistil.setAttribute('transform', `scale(${sk.toFixed(3)})`);
     },
   },
 
@@ -1011,7 +1055,7 @@ const FLOWER_BUILDERS = {
           const a = (i / cnt) * TAU + ring * 0.3;
           disc.appendChild(mk('circle', {
             cx: (Math.cos(a) * rad).toFixed(2), cy: (Math.sin(a) * rad).toFixed(2),
-            r: ring === 0 ? 1.15 : 0.95, fill: ring === 1 ? '#3f2717' : '#8a5a33', opacity: '.9',
+            r: ring === 0 ? 1.15 : 0.95, fill: ring === 1 ? '#442a19' : '#875832',
           }));
         }
       });
@@ -1029,13 +1073,18 @@ const FLOWER_BUILDERS = {
       };
       P.ray1.forEach((p, i) => place(p, i, 0));
       P.ray2.forEach((p, i) => place(p, i, 0.08));
-      const shellOp = 1 - seg(e, 0.10, 0.50);
-      P.shell.setAttribute('opacity', shellOp.toFixed(3));
-      P.shell.setAttribute('transform', `scale(${(0.9 + 0.1 * e).toFixed(3)})`);
-      const discOp = seg(e, 0.22, 0.75);
-      P.disc.setAttribute('opacity', discOp.toFixed(3));
-      const dk = (0.35 + 0.65 * discOp) * (0.88 + 0.12 * coreFull) * (1 + 0.05 * late);
-      P.disc.setAttribute('transform', `scale(${dk.toFixed(3)})`);
+      // 花苞壳：闭合期实色；一旦开始开瓣直接实体隐藏（绝不以 opacity<1 叠在花瓣/背景上）
+      const shellShow = open <= 0.0001;
+      P.shell.setAttribute('display', shellShow ? 'inline' : 'none');
+      if (shellShow) P.shell.setAttribute('transform', `scale(${(0.9 + 0.1 * e).toFixed(3)})`);
+      // 花盘：无透明度淡入 —— 开瓣到阈值后实色小盘缩放长大
+      const discK = seg(e, 0.22, 0.75);
+      const discShow = discK > 0.0005;
+      P.disc.setAttribute('display', discShow ? 'inline' : 'none');
+      if (discShow) {
+        const dk = (0.35 + 0.65 * discK) * (0.88 + 0.12 * coreFull) * (1 + 0.05 * late);
+        P.disc.setAttribute('transform', `scale(${dk.toFixed(3)})`);
+      }
     },
   },
 
@@ -1083,17 +1132,23 @@ const FLOWER_BUILDERS = {
     render(P, env) {
       const { t, amp, open, late = 0, coreFull = 0.75 } = env;
       const e = ease(clamp01(open));
-      P.balloon.setAttribute('opacity', (1 - seg(e, 0.10, 0.45)).toFixed(3));
-      P.balloon.setAttribute('transform', `scale(${(0.92 + 0.08 * e).toFixed(3)})`);
+      // 气球状花苞：闭合期实色；开始开瓣直接实体隐藏（无透明度淡出）
+      const balloonShow = open <= 0.0001;
+      P.balloon.setAttribute('display', balloonShow ? 'inline' : 'none');
+      if (balloonShow) P.balloon.setAttribute('transform', `scale(${(0.92 + 0.08 * e).toFixed(3)})`);
       P.petals.forEach((p, i) => {
         const tp = t - 0.05 - i * 0.015;
         const fl = (W(tp, p.ph) * 1.1 + FLUT(tp, p.ph * 1.2) * 0.6) * amp * e;
         const k = 0.62 + 0.38 * e + 0.02 * late;
         p.g.setAttribute('transform', `rotate(${(p.a * e + fl).toFixed(2)}) translate(0,${(-4 * e - 2 * late).toFixed(2)}) scale(${k.toFixed(3)},${k.toFixed(3)})`);
       });
+      // 花心：实色缩放出现（无透明度淡入）
       const co = seg(e, 0.35, 0.85);
-      P.core.setAttribute('opacity', co.toFixed(3));
-      P.core.setAttribute('transform', `scale(${((0.4 + 0.6 * co) * (0.85 + 0.15 * coreFull) * (1 + 0.04 * late)).toFixed(3)})`);
+      const coreShow = co > 0.0005;
+      P.core.setAttribute('display', coreShow ? 'inline' : 'none');
+      if (coreShow) {
+        P.core.setAttribute('transform', `scale(${((0.25 + 0.75 * co) * (0.85 + 0.15 * coreFull) * (1 + 0.04 * late)).toFixed(3)})`);
+      }
     },
   },
 };
@@ -1111,17 +1166,39 @@ function assemble(host, species) {
   const prof = FOLIAGE[species.id] || FOLIAGE.rose;
   const shape = LEAF_SHAPES[prof.id] || LEAF_SHAPES.rose;
 
-  // 浮尘（只在光里可见，阵风时被吹动）
+  // 光尘（光效，允许透明度）：9 粒围绕花头周围一小圈（半径约 35–48，世界坐标见 renderPlant），
+  // 早/中期全部 display:none；相位避开 0/1 让降级静帧（t=0）在末段也有确定性可见点
   const motesG = $('bl-motes');
-  const motes = Array.from({ length: 18 }, (_, i) => {
+  const MOTE_N = 9;
+  const motes = Array.from({ length: MOTE_N }, (_, i) => {
     const m = {
-      x: 40 + ((i * 61) % 310), y0: 110 + ((i * 43) % 330),
-      r: 0.9 + ((i * 7) % 5) * 0.36, ph: (i * 0.37) % 1, drift: 12 + ((i * 11) % 18),
+      angle: (i * TAU) / MOTE_N + 0.35,
+      rad: 35 + ((i * 11 + 3) % 8) * 1.85,
+      r: 0.95 + ((i * 7) % 5) * 0.26,
+      ph: 0.18 + ((i * 0.173) % 0.64),
     };
-    m.el = mk('circle', { r: m.r, fill: '#fff' });
+    m.el = mk('circle', { r: m.r, fill: '#fff', display: 'none', opacity: '0', 'data-mote': String(i) });
     motesG.appendChild(m.el);
     return m;
   });
+
+  // 叶片分层装配（无描边高光、无多段侧脉）：
+  // outline（深色外轮廓）→ base（底色）→ lo（下半叶暗部）→ light（无描边柔和渐变提亮上半叶）
+  // → midrib（极淡单条主脉，实色低对比）
+  const addLeafLayers = (host, prof, shape, baseC, loC, sw) => {
+    host.appendChild(mk('path', {
+      class: 'bl-leaf__outline', 'data-layer': 'outline', d: shape.d, fill: prof.line, stroke: prof.line,
+      'stroke-width': sw, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
+    }));
+    host.appendChild(mk('path', { class: 'bl-leaf__base', 'data-layer': 'base', d: shape.d, fill: baseC }));
+    host.appendChild(mk('path', { class: 'bl-leaf__lo', 'data-layer': 'lo', d: shape.lo, fill: loC }));
+    host.appendChild(mk('path', { class: 'bl-leaf__light', 'data-layer': 'light', d: shape.d, fill: 'url(#bl-leafHiG)' }));
+    host.appendChild(mk('path', {
+      class: 'bl-leaf__midrib', 'data-layer': 'midrib', d: shape.mid, fill: 'none',
+      stroke: mix(baseC, prof.vein, 0.35), 'stroke-width': 0.75, 'stroke-linecap': 'round',
+      'vector-effect': 'non-scaling-stroke',
+    }));
+  };
 
   // 叶：叶柄单独一层（所有叶柄都在所有叶片之下），叶片一层
   const petG = $('bl-petioles');
@@ -1140,17 +1217,12 @@ function assemble(host, species) {
 
     const baseC = mix(prof.base[0], prof.base[1], nd.frac);
     const loC = mix(prof.lo[0], prof.lo[1], nd.frac);
-    const hiC = mix(prof.hi[0], prof.hi[1], nd.frac);
     const fg = mk('g', {});
     let parts;
     if (prof.leaflet) {
       const mkLeaflet = () => {
         const wrap = mk('g', { class: 'bl-leaflet bl-leaflet--' + prof.id });
-        wrap.appendChild(mk('path', { d: shape.d, fill: prof.line, stroke: prof.line, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
-        wrap.appendChild(mk('path', { d: shape.d, fill: baseC }));
-        wrap.appendChild(mk('path', { d: shape.lo, fill: loC }));
-        wrap.appendChild(mk('path', { d: prof.veins, fill: 'none', stroke: prof.vein, 'stroke-width': 0.85, 'stroke-opacity': '.42', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
-        wrap.appendChild(mk('path', { d: prof.gloss, fill: 'none', stroke: hiC, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-opacity': '.85', 'vector-effect': 'non-scaling-stroke' }));
+        addLeafLayers(wrap, prof, shape, baseC, loC, 2.2);
         return wrap;
       };
       const term = mkLeaflet();
@@ -1162,11 +1234,7 @@ function assemble(host, species) {
       parts = { term, l1, l2 };
     } else {
       const leaf = mk('g', { class: 'bl-leaf bl-leaf--' + prof.id });
-      leaf.appendChild(mk('path', { d: shape.d, fill: prof.line, stroke: prof.line, 'stroke-width': 2.1, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
-      leaf.appendChild(mk('path', { d: shape.d, fill: baseC }));
-      leaf.appendChild(mk('path', { d: shape.lo, fill: loC }));
-      leaf.appendChild(mk('path', { d: prof.veins, fill: 'none', stroke: prof.vein, 'stroke-width': 0.9, 'stroke-opacity': '.4', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
-      leaf.appendChild(mk('path', { d: prof.gloss, fill: 'none', stroke: hiC, 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-opacity': '.8', 'vector-effect': 'non-scaling-stroke' }));
+      addLeafLayers(leaf, prof, shape, baseC, loC, 2.1);
       if (prof.sheath) {
         // 单子叶基生叶抱茎的小鞘
         leaf.appendChild(mk('path', {
@@ -1201,11 +1269,9 @@ function assemble(host, species) {
   receptacle.appendChild(mk('path', { d: 'M0,-6 C4,-4 5,2 0,6 C-5,2 -4,-4 0,-6 Z', fill: '#6f9e66', stroke: LEAF_LINE, 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
   leavesG.appendChild(receptacle);
 
-  // 子叶（双子叶）或卷叶尖（单子叶）
+  // 子叶（双子叶，永久保留在茎基的两片小绿叶）或卷叶尖（单子叶）
   let cotyl = null;
   let cotyls = [];
-  let cotylFall = null;
-  let cotylFallItems = [];
   let tip = null;
   let spear = null;
   if (prof.budType === 'dicot') {
@@ -1215,27 +1281,15 @@ function assemble(host, species) {
       const outline = mk('ellipse', { class: 'bl-cotyl__outline', cx: 0, cy: -9, rx: 5.4, ry: 9, fill: LEAF_LINE, stroke: LEAF_LINE, 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' });
       const fillEl = mk('ellipse', { class: 'bl-cotyl__fill', cx: 0, cy: -9, rx: 5.4, ry: 9, fill: '#8fb37c' });
       const stemLine = mk('path', { class: 'bl-cotyl__stem', d: 'M0,-2 L0,-15', stroke: '#6f9e66', 'stroke-width': '.9', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' });
-      const gloss = mk('path', { class: 'bl-cotyl__gloss', d: 'M-2.2,-12 C-2.6,-9 -2.2,-6 -1.2,-3.5', fill: 'none', stroke: '#c3e0ae', 'stroke-width': 1.2, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' });
+      const hiLine = mk('path', { class: 'bl-cotyl__hi', d: 'M-2.2,-12 C-2.6,-9 -2.2,-6 -1.2,-3.5', fill: 'none', stroke: '#c3e0ae', 'stroke-width': 1.2, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' });
       g.appendChild(outline);
       g.appendChild(fillEl);
       g.appendChild(stemLine);
-      g.appendChild(gloss);
+      g.appendChild(hiLine);
       cotyl.appendChild(g);
-      return { g, a, outline, fillEl, stemLine, gloss };
+      return { g, a, outline, fillEl, stemLine, hiLine };
     });
     leavesG.appendChild(cotyl);
-    // 子叶脱落时飘下的小叶（实色，不靠透明度渐隐）
-    cotylFall = mk('g', { id: 'bl-cotylFall', class: 'bl-cotyl-fall', display: 'none' });
-    cotylFallItems = [-1, 1].map((side) => {
-      const g = mk('g', { class: 'bl-cotyl-fall__item' });
-      const outline = mk('ellipse', { cx: 0, cy: 0, rx: 4.6, ry: 7.2, fill: '#6b5a34', stroke: '#6b5a34', 'stroke-width': 1.8, 'vector-effect': 'non-scaling-stroke' });
-      const fillEl = mk('ellipse', { cx: 0, cy: 0, rx: 4.6, ry: 7.2, fill: '#c7b462' });
-      g.appendChild(outline);
-      g.appendChild(fillEl);
-      cotylFall.appendChild(g);
-      return { g, side, fillEl, outline };
-    });
-    leavesG.appendChild(cotylFall);
 
     tip = mk('g', { id: 'bl-tip', class: 'bl-tip', display: 'none' });
     const tipD = 'M0,1 C-3.0,-3.0 -2.6,-9.4 0,-14.8 C2.6,-9.4 3.0,-3.0 0,1 Z';
@@ -1248,7 +1302,7 @@ function assemble(host, species) {
     const spearD = 'M0,1 C-3.2,-2.4 -3.5,-8.8 -0.6,-15.2 C-0.2,-10.2 1.4,-7.6 2.8,-4.6 C4.0,-2.0 3.2,0.3 0,1 Z';
     spear.appendChild(mk('path', { d: spearD, fill: prof.line, stroke: prof.line, 'stroke-width': 1.9, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
     spear.appendChild(mk('path', { d: spearD, fill: mix(prof.base[0], prof.hi[0], 0.22) }));
-    spear.appendChild(mk('path', { d: 'M-0.6,-13.2 C-1.6,-8.8 -1.2,-4.6 -0.4,-1.4', fill: 'none', stroke: prof.hi[1], 'stroke-width': 1.15, 'stroke-linecap': 'round', 'stroke-opacity': '.9', 'vector-effect': 'non-scaling-stroke' }));
+    spear.appendChild(mk('path', { d: 'M-0.6,-13.2 C-1.6,-8.8 -1.2,-4.6 -0.4,-1.4', fill: 'none', stroke: mix(prof.hi[1], prof.base[0], 0.25), 'stroke-width': 1.15, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
     leavesG.appendChild(spear);
   }
 
@@ -1262,7 +1316,7 @@ function assemble(host, species) {
     svg: svgEl,
     profile: prof,
     crack: base.crack, crackPaths: base.crackPaths, crumbs: base.crumbs,
-    motes, nodes, receptacle, thorns, cotyl, cotyls, cotylFall, cotylFallItems, tip, spear,
+    motes, nodes, receptacle, thorns, cotyl, cotyls, tip, spear,
     stemHull: $('bl-stemHull'), stemFill: $('bl-stemFill'), stemHi: $('bl-stemHi'),
     flower: flowerEl, plant: $('bl-plant'), halo: $('bl-halo'),
     flowerDraw: (env) => fb.render(flowerParts, env),
@@ -1273,27 +1327,51 @@ function assemble(host, species) {
   };
 }
 
-/** 茎的轮廓：按当前高度采样成左右两条边，返回填充路径与高光路径 */
+/**
+ * 茎的轮廓：按当前高度采样成左右两条边；顶端逐渐收窄到中下部约 52%，
+ * 再用三次贝塞尔圆头封口（顶部不再有平切横线）；高光沿茎身偏左、止于圆顶之下，
+ * 不会穿出圆顶。返回顶芽/花头的贴合锚点（圆顶顶点 topX/topY）与顶端/中下部半宽。
+ */
 function stemGeom(t, hFrac) {
   const L = [];
   const R = [];
   const HI = [];
   const N = 24;
+  const TAPER = 0.48;
+  let wTop = 0;
+  let wMid = 0;
   for (let i = 0; i <= N; i++) {
-    const h = i / N * hFrac;
+    const u = i / N;
+    const h = u * hFrac;
     const [x, y] = stemPoint(h, t);
     const a = stemAngle(h, t) * Math.PI / 180;
     const nx = Math.cos(a);
     const ny = Math.sin(a);
-    const w = (3.0 - 1.5 * h) * (0.42 + 0.58 * hFrac);
+    const w = (3.0 * (0.42 + 0.58 * hFrac)) * (1 - TAPER * Math.pow(u, 1.7));
+    if (i === N) wTop = w;
+    if (i === Math.round(N * 0.3)) wMid = w;
     L.push([x - nx * w, y - ny * w]);
     R.push([x + nx * w, y + ny * w]);
-    HI.push([x - nx * (w - 1.3), y - ny * (w - 1.3)]);
+    if (i >= 1 && i < N) HI.push([x - nx * w * 0.55, y - ny * w * 0.55]);
   }
+  const [tx, ty] = stemPoint(hFrac, t);
+  const aTop = stemAngle(hFrac, t) * Math.PI / 180;
+  const ux = Math.sin(aTop);
+  const uy = -Math.cos(aTop);
+  const capK = 1.2 * wTop;
+  const c1 = [L[N][0] + ux * capK, L[N][1] + uy * capK];
+  const c2 = [R[N][0] + ux * capK, R[N][1] + uy * capK];
   const f = (p) => p[0].toFixed(2) + ',' + p[1].toFixed(2);
   return {
-    d: 'M' + L.map(f).join('L') + 'L' + R.reverse().map(f).join('L') + 'Z',
-    hi: 'M' + HI.slice(1, N).map(f).join('L'),
+    d: 'M' + L.map(f).join('L')
+      + `C${f(c1)} ${f(c2)} ${f(R[N])}`
+      + 'L' + R.slice(0, N).reverse().map(f).join('L')
+      + 'Z',
+    hi: 'M' + HI.map(f).join('L'),
+    topX: tx + ux * 0.9 * wTop,
+    topY: ty + uy * 0.9 * wTop,
+    wTop,
+    wMid,
   };
 }
 
@@ -1307,8 +1385,9 @@ function stemGeom(t, hFrac) {
  * @param {number} t 风时间（秒），内部按 LOOP 取模
  * @param {number} sp 弹性位移（点击/浇灌回弹），-1.4~1.4
  * @param {boolean} empty 无植株状态（等待开种子袋 / 选下一株）：隐藏种子与植株，只留土堆
+ * @param {number} crumbAge 土屑一次性特效已进行的秒数（-1 = 不在播放；降级/静帧恒为 -1）
  */
-function renderPlant(P, g, t, sp, empty, lift = 0) {
+function renderPlant(P, g, t, sp, empty, lift = 0, crumbAge = -1) {
   const E = GUST(t);
   const M = growthAt(g);
   const hFrac = M.stem;
@@ -1330,23 +1409,26 @@ function renderPlant(P, g, t, sp, empty, lift = 0) {
   /* 镜头：随生长从微距拉远回近景；27→30 轻推约 4% */
   const G = M.G;
   const BY = M.BY;
+  const s = clampN(sp, -1.4, 1.4);
+  const sx = G * (1 + 0.045 * s);
+  const sy = G * (1 - 0.045 * s);
 
-  /* 无植株（种子袋 / 选种）：只保留土堆 */
-  P.plant.setAttribute('opacity', empty ? '0' : '1');
+  /* 无植株（种子袋 / 选种）：只保留土堆（display:none，不改 opacity） */
+  P.plant.setAttribute('display', empty ? 'none' : 'inline');
 
-  /* 种子：0–4 鼓胀 + 裂成两瓣；5–8 两瓣向两侧退场落下 */
+  /* 种子：0–4 鼓胀 + 裂成两瓣；5–8 两瓣实色下落（opacity 恒 1）——
+   * 增大下落深度让种壳沉入土堆后方被土堆遮挡后再 display:none，绝不出现半透明种壳 */
   const ss = empty ? 0 : M.seedSplit;
   const sd = empty ? 1 : M.seedDrop;
   const seedVisible = !empty && sd < 0.999;
   P.seed.setAttribute('display', seedVisible ? 'inline' : 'none');
   if (seedVisible) {
-    P.seed.setAttribute('opacity', (1 - sd).toFixed(3));
     const sw = 1 + 0.10 * ss;
     const sh = 1 + 0.065 * ss;
     P.seed.setAttribute('transform',
       `translate(0,${(-1.5 * M.mound).toFixed(2)}) translate(150,227.5) scale(${sw.toFixed(3)},${sh.toFixed(3)}) translate(-150,-227.5)`);
     const gap = 2.5 * ss + 2.3 * sd;
-    const dropY = 7.2 * sd;
+    const dropY = 16.5 * sd;
     const rot = 17 * ss + 15 * sd;
     P.seedL.setAttribute('transform', `translate(${(-gap).toFixed(2)},${(0.7 * ss + dropY).toFixed(2)}) rotate(${(-rot).toFixed(2)} 150 219)`);
     P.seedR.setAttribute('transform', `translate(${gap.toFixed(2)},${(0.7 * ss + dropY).toFixed(2)}) rotate(${rot.toFixed(2)} 150 219)`);
@@ -1357,114 +1439,108 @@ function renderPlant(P, g, t, sp, empty, lift = 0) {
   P.baseFront.setAttribute('transform',
     `translate(0,${(-2.0 * mo).toFixed(2)}) translate(150,235) scale(${(1 + 0.025 * mo).toFixed(4)},${(1 + 0.05 * mo).toFixed(4)}) translate(-150,-235)`);
 
-  /* 弧形裂缝：0–5 生长（分叉稍晚），5–8 合拢淡出；土屑被顶起 */
+  /* 弧形裂缝：只用 stroke-dashoffset 生长/合拢，收起完成直接 display:none（无 opacity 淡出） */
   const cg = empty ? 0 : M.crackGrow;
   const cc = empty ? 1 : M.crackClose;
-  const cOp = cg > 0 ? Math.max(0, 1 - cc) : 0;
-  P.crack.setAttribute('display', cOp > 0.002 ? 'inline' : 'none');
-  P.crack.setAttribute('opacity', cOp.toFixed(3));
+  const crackVisible = !empty && cg > 0 && cc < 0.999;
+  P.crack.setAttribute('display', crackVisible ? 'inline' : 'none');
   P.crackPaths.forEach(({ el, main, len }) => {
     const draw = main ? cg : clamp01((cg - 0.25) / 0.75);
     el.setAttribute('stroke-dashoffset', (len * clamp01(1 - draw + cc)).toFixed(3));
   });
-  const crK = empty ? 0 : clamp01(cg * (1 - cc));
+
+  /* 土屑：只在「顶破土面」那一次动画里一次性出现（crumbAge≥0 才画）——
+   * 实色短弧上升 → 重力落回土面 → 沉入并缩到 0 后隐藏；其余时刻一律 display:none */
   P.crumbs.forEach((c) => {
-    const vis = crK > 0.015;
-    c.g.setAttribute('display', vis ? 'inline' : 'none');
-    if (vis) {
-      c.g.setAttribute('opacity', Math.min(1, crK * 1.45).toFixed(3));
-      c.inner.setAttribute('transform',
-        `translate(${(c.dx * crK).toFixed(2)},${(c.dy * crK).toFixed(2)}) translate(${c.x},${c.y}) rotate(${(c.r + c.rot * crK).toFixed(1)})`);
+    let show = false;
+    if (!empty && crumbAge >= 0) {
+      const tau = crumbAge - c.delay;
+      if (tau >= 0 && tau < c.T + CRUMB_SINK) {
+        let x, y, rot, sc;
+        if (tau <= c.T) {
+          const u = tau / c.T;
+          x = c.x + c.dx * u;
+          y = c.y - c.v0 * tau + 0.5 * CRUMB_G * tau * tau;
+          rot = c.r + c.rotDelta * u;
+          sc = 1;
+        } else {
+          const us = smooth01((tau - c.T) / CRUMB_SINK);
+          x = c.x + c.dx;
+          y = c.y + 2.4 * us;
+          rot = c.r + c.rotDelta;
+          sc = 1 - us;
+        }
+        if (sc >= 0.02) {
+          show = true;
+          c.g.setAttribute('transform', `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${rot.toFixed(1)}) scale(${sc.toFixed(3)})`);
+        }
+      }
     }
+    c.g.setAttribute('display', show ? 'inline' : 'none');
   });
 
-  /* 茎：连续抽高，中间每一帧都成立 */
+  /* 茎：连续抽高 + 圆头封口；显示/隐藏只用 display，不做 opacity 渐显 */
   const sg = stemGeom(t, hFrac);
   P.stemHull.setAttribute('d', sg.d);
   P.stemFill.setAttribute('d', sg.d);
   P.stemHi.setAttribute('d', sg.hi);
-  const stemOp = len > 1.5 ? 1 : 0;
-  P.stemHull.setAttribute('opacity', stemOp);
-  P.stemFill.setAttribute('opacity', stemOp);
-  P.stemHi.setAttribute('opacity', stemOp);
+  const stemShow = len > 1.5;
+  P.stemHull.setAttribute('display', stemShow ? 'inline' : 'none');
+  P.stemFill.setAttribute('display', stemShow ? 'inline' : 'none');
+  P.stemHi.setAttribute('display', stemShow ? 'inline' : 'none');
 
   const [ax, ay] = stemPoint(hFrac, t);
 
-  /* 子叶（双子叶）：4.2–5.2 出土即实色展开（绝不 opacity 渐隐）；8–16 变黄/下垂/缩小/脱落 */
+  /* 子叶（双子叶）：4.2–5.2 出土即实色展开并永久保留为茎基两片小绿叶（n 到 30 都在）：
+   * 颜色始终嫩绿→成熟绿（不再变黄/褐）、不向两侧分开、不脱落；随生长缩到约 65% 并向茎基靠拢。 */
   if (P.cotyl) {
     const em = M.cotylEmerge;
-    const dr = M.cotylDroop;
-    const show = !empty && em > 0.001 && dr < 0.999;
+    const mature = M.cotylMature;
+    const show = !empty && em > 0.001;
     P.cotyl.setAttribute('display', show ? 'inline' : 'none');
     if (show) {
-      const cotAbs = Math.min(0.13, hFrac);
+      const cotAbs = Math.max(0.02, Math.min(0.13, hFrac) - 0.045 * mature);
       const [cx, cy] = stemPoint(cotAbs, t);
-      P.cotyl.setAttribute('opacity', '1');
-      P.cotyl.setAttribute('transform', `translate(${cx.toFixed(2)},${(cy + 2 - 5.5 * Math.pow(dr, 1.4)).toFixed(2)})`);
-      const yGreen = clamp01(dr * 1.55);
-      const yBrown = clamp01((dr - 0.52) / 0.48);
-      const cFill = mix(mix('#8fb37c', '#d8cb6c', yGreen), '#b08f55', yBrown);
-      const cLine = mix(mix('#34533a', '#6f6a38', yGreen), '#6b5a34', yBrown);
-      const cGloss = mix(mix('#c3e0ae', '#efe4a4', yGreen), '#c9b586', yBrown);
-      const cStem = mix(mix('#6f9e66', '#a99c5c', yGreen), '#917a4f', yBrown);
-      const k = (0.30 + 0.70 * em) * (1 - 0.92 * dr);
+      P.cotyl.setAttribute('transform', `translate(${cx.toFixed(2)},${(cy + 2 - 0.8 * mature).toFixed(2)})`);
+      const cFill = mix('#8fb37c', '#6f9e66', mature);
+      const cLine = mix('#34533a', '#2e5638', mature);
+      const cGloss = mix('#c3e0ae', '#a6cf95', mature);
+      const cStem = mix('#6f9e66', '#5f9158', mature);
+      const k = (0.30 + 0.70 * em) * (1 - 0.35 * mature);
       P.cotyls.forEach((c) => {
-        const ang = c.a * (0.26 + 0.74 * em) * (1 + 0.9 * dr);
+        const ang = c.a * (0.26 + 0.74 * em) * (1 - 0.28 * mature);
         c.g.setAttribute('transform', `rotate(${ang.toFixed(2)}) scale(${k.toFixed(3)})`);
         c.fillEl.setAttribute('fill', cFill);
         c.outline.setAttribute('fill', cLine);
         c.outline.setAttribute('stroke', cLine);
-        c.gloss.setAttribute('stroke', cGloss);
+        c.hiLine.setAttribute('stroke', cGloss);
         c.stemLine.setAttribute('stroke', cStem);
       });
     }
-    // 飘落的小叶（dr 0.52→1）：实色下落，结束隐藏
-    const fall = smooth01(seg(dr, 0.52, 1.0));
-    const fallShow = !empty && dr >= 0.52 && dr < 0.999 && fall > 0.001;
-    P.cotylFall.setAttribute('display', fallShow ? 'inline' : 'none');
-    if (fallShow) {
-      const cotAbs = Math.min(0.13, hFrac);
-      const [fx0, fy0] = stemPoint(cotAbs, t);
-      P.cotylFall.setAttribute('opacity', '1');
-      P.cotylFall.setAttribute('transform', `translate(${fx0.toFixed(2)},${(fy0 + 1).toFixed(2)})`);
-      const cFill = mix('#c9b96a', '#b08f55', clamp01((dr - 0.62) / 0.38));
-      const cLine = mix('#6f6a38', '#6b5a34', clamp01((dr - 0.62) / 0.38));
-      P.cotylFallItems.forEach((it, idx) => {
-        const side = it.side;
-        const x = side * (9 + 16 * fall) + Math.sin(fall * 5 + idx * 1.7) * 1.5;
-        const y = 2 + fall * (7.5 + idx * 1.5);
-        const rot = side * (18 + 120 * fall);
-        const kf = 1 - 0.30 * fall;
-        it.g.setAttribute('transform', `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${rot.toFixed(1)}) scale(${kf.toFixed(3)})`);
-        it.fillEl.setAttribute('fill', cFill);
-        it.outline.setAttribute('fill', cLine);
-        it.outline.setAttribute('stroke', cLine);
-      });
-    }
   }
-  // 单子叶：尖芽/卷叶尖（无子叶），从土里探出 → 真叶展开后收掉
+  /* 顶芽 / 卷叶尖：实色贴合圆顶（锚点为圆顶顶点下移 0.7px，芽基再向下 1px ⇒ 与茎顶重叠约 1.7px）；
+   * 出苗后一直留在茎顶到花苞接管前（n 5→15），花苞出现（budScale>0）即直接实体隐藏完成交接。 */
+  const budScale = M.headScale;
+  const budOn = budScale > 0.0005;
   if (P.spear) {
     const inK = smooth01(seg(n, 0.3, 4.4));
-    const outK = 1 - smooth01(seg(n, 7.0, 10.2));
-    const show = !empty && inK > 0.001 && outK > 0.001;
+    const show = !empty && inK > 0.001 && !budOn;
     P.spear.setAttribute('display', show ? 'inline' : 'none');
     if (show) {
       const ang = stemAngle(hFrac, t) * 0.72;
-      const k = (0.22 + 0.78 * inK) * (0.42 + 0.58 * outK);
+      const k = (0.22 + 0.78 * inK) * (0.80 + 0.38 * M.stem);
       P.spear.setAttribute('transform',
-        `translate(${ax.toFixed(2)},${(ay + 1.5).toFixed(2)}) rotate(${ang.toFixed(2)}) scale(${k.toFixed(3)})`);
+        `translate(${sg.topX.toFixed(2)},${(sg.topY + 0.7).toFixed(2)}) rotate(${ang.toFixed(2)}) scale(${k.toFixed(3)})`);
     }
   }
-  // 双子叶的芽尖（0–5 探头，子叶展开时收尖）
   if (P.tip) {
     const tIn = smooth01(seg(n, 0.5, 3.6));
-    const tOut = 1 - smooth01(seg(n, 4.3, 5.0));
-    const show = !empty && tIn > 0.001 && tOut > 0.001;
+    const show = !empty && tIn > 0.001 && !budOn;
     P.tip.setAttribute('display', show ? 'inline' : 'none');
     if (show) {
       const ang = stemAngle(hFrac, t) * 0.8;
-      const k = (0.32 + 0.68 * tIn) * tOut;
-      P.tip.setAttribute('transform', `translate(${ax.toFixed(2)},${(ay + 1.2).toFixed(2)}) rotate(${ang.toFixed(2)}) scale(${k.toFixed(3)})`);
+      const k = (0.32 + 0.68 * tIn) * (0.80 + 0.38 * M.stem);
+      P.tip.setAttribute('transform', `translate(${sg.topX.toFixed(2)},${(sg.topY + 0.7).toFixed(2)}) rotate(${ang.toFixed(2)}) scale(${k.toFixed(3)})`);
     }
   }
 
@@ -1477,7 +1553,12 @@ function renderPlant(P, g, t, sp, empty, lift = 0) {
     const tt = t - hAbs * WAVE;
     const oPet = ease(seg(hFrac, hAbs, hAbs + 0.08));
     const oLeaf = ease(seg(hFrac, hAbs + 0.02, hAbs + 0.14));
-    const op = ease(seg(hFrac, hAbs, hAbs + 0.035));
+    // 实体显示规则：茎长到该叶节才 display:inline（不做 opacity 淡入）；
+    // 出现后用实色几何生长：叶柄由短到长、叶片由很小缩放到 1
+    const shown = !empty && hFrac > hAbs + 0.0005;
+    pg.setAttribute('display', shown ? 'inline' : 'none');
+    fg.setAttribute('display', shown ? 'inline' : 'none');
+    if (!shown) return;
 
     const elev = prof.elev(hAbs);
     const sway = (W(tt, nd.ph) * 2.2 + FLUT(tt, nd.ph) * 0.7) * amp * (0.35 + 0.65 * hAbs);
@@ -1487,8 +1568,8 @@ function renderPlant(P, g, t, sp, empty, lift = 0) {
     const sz = nd.size * (0.50 + 0.50 * M.leaf);
     const ox = (3.0 - 1.5 * hAbs) * (0.42 + 0.58 * hFrac) * 0.9 / sz;
     const petLen = prof.petiole.len;
-    const L = petLen * (0.42 + 0.58 * oPet) - ox;
-    const arc = petLen > 0 ? petioleArc(Math.max(2, L), bendRad) : { p2x: 0, p2y: 0, qx: 0 };
+    const L = petLen * (0.10 + 0.90 * oPet) - ox;
+    const arc = petLen > 0 ? petioleArc(Math.max(0.8, L), bendRad) : { p2x: 0, p2y: 0, qx: 0 };
     if (petOut) {
       const dStr = `M${ox.toFixed(2)},0 Q${(ox + arc.qx).toFixed(2)},0 ${(ox + arc.p2x).toFixed(2)},${arc.p2y.toFixed(2)}`;
       petOut.setAttribute('d', dStr);
@@ -1498,14 +1579,12 @@ function renderPlant(P, g, t, sp, empty, lift = 0) {
     const outT = `translate(${x.toFixed(2)},${y.toFixed(2)}) rotate(${baseDeg.toFixed(2)}) scale(${(nd.side * sz).toFixed(3)},${sz.toFixed(3)})`;
     pg.setAttribute('transform', outT);
     fg.setAttribute('transform', outT);
-    pg.setAttribute('opacity', op.toFixed(3));
-    fg.setAttribute('opacity', op.toFixed(3));
 
     const bendDeg = bendRad * 180 / Math.PI;
     const midDeg = Math.atan2(arc.p2y, arc.p2x) * 180 / Math.PI;
     const mx = ox + 0.5 * arc.qx + 0.25 * arc.p2x;
     const my = 0.25 * arc.p2y;
-    const kB = 0.32 + 0.68 * oLeaf;
+    const kB = 0.06 + 0.94 * oLeaf;
     const liftDeg = lift * 5.5;
     const f = (k, dly) => (W(tt - dly, nd.ph + k) * 1.7 + FLUT(tt - dly, nd.ph + k * 2.3) * 1.1) * amp * (0.35 + 0.65 * hAbs);
     if (prof.leaflet) {
@@ -1527,40 +1606,45 @@ function renderPlant(P, g, t, sp, empty, lift = 0) {
     }
   });
 
-  /* 茎上的小刺（玫瑰）：随茎长到该高度才出现 */
+  /* 茎上的小刺（玫瑰）：茎长到该高度才出现，出现后实色长大（不做 opacity 淡入） */
   P.thorns.forEach((th) => {
-    const op = empty ? 0 : ease(seg(hFrac, th.frac, th.frac + 0.04));
-    th.g.setAttribute('display', op > 0.01 ? 'inline' : 'none');
-    if (op > 0.01) {
+    const shown = !empty && hFrac > th.frac;
+    th.g.setAttribute('display', shown ? 'inline' : 'none');
+    if (shown) {
       const [x, y] = stemPoint(th.frac, t);
       const ang = stemAngle(th.frac, t);
-      const sz = 0.85 + 0.25 * M.leaf;
-      th.g.setAttribute('opacity', op.toFixed(3));
+      const grow = 0.55 + 0.45 * ease(seg(hFrac, th.frac, th.frac + 0.06));
+      const sz = (0.85 + 0.25 * M.leaf) * grow;
       th.g.setAttribute('transform',
         `translate(${(x + th.side * 1.7).toFixed(2)},${y.toFixed(2)}) rotate(${(ang - th.side * 30).toFixed(2)}) scale(${(th.side * sz).toFixed(3)},${sz.toFixed(3)})`);
     }
   });
 
-  /* 花：花托 → 花苞 → 逐层开瓣（各花种自己的画法由 flowerDraw 负责） */
-  const budScale = M.headScale;
+  /* 花：花托 → 花苞 → 逐层开瓣（各花种自己的画法由 flowerDraw 负责）。
+   * 花与花托都是实体部件：n≤15 不存在（display:none），16 起完整实色可见（无透明度淡入）。 */
   const open = M.open;
-  P.receptacle.setAttribute('transform', `translate(${ax.toFixed(2)},${(ay + 7).toFixed(2)}) scale(${(0.4 + 0.6 * budScale).toFixed(3)})`);
-  P.receptacle.setAttribute('opacity', smooth01(seg(n, 14.8, 15.8)).toFixed(3));
+  const flowerShow = !empty && budOn;
+  P.receptacle.setAttribute('display', flowerShow ? 'inline' : 'none');
+  if (flowerShow) {
+    P.receptacle.setAttribute('transform', `translate(${ax.toFixed(2)},${(ay + 7).toFixed(2)}) scale(${(0.4 + 0.6 * budScale).toFixed(3)})`);
+  }
 
   const headLag = 0.10;
   const headAng = stemAngle(hFrac, t - headLag) * 0.82
     + (W(t - headLag, 1.4) * 1.1 + FLUT(t - headLag, 1.4) * 0.25) * amp + sp * 5;
-  P.flower.setAttribute('transform',
-    `translate(${ax.toFixed(2)},${ay.toFixed(2)}) rotate(${headAng.toFixed(2)}) scale(${(1.04 * budScale).toFixed(3)},${(1.04 * budScale * 0.88).toFixed(3)})`);
-  P.flower.setAttribute('opacity', empty ? '0' : M.flowerAppear.toFixed(3));
-  P.flowerDraw({
-    g, n, t, amp, open, budScale, headScale: budScale, late: M.late, tension: M.tension,
-    coreFull: M.coreFull, glow: M.glow, ax, ay, headAng, lx, lum, sp, G,
-  });
+  P.flower.setAttribute('display', flowerShow ? 'inline' : 'none');
+  if (flowerShow) {
+    P.flower.setAttribute('transform',
+      `translate(${ax.toFixed(2)},${ay.toFixed(2)}) rotate(${headAng.toFixed(2)}) scale(${(1.04 * budScale).toFixed(3)},${(1.04 * budScale * 0.88).toFixed(3)})`);
+    P.flowerDraw({
+      g, n, t, amp, open, budScale, headScale: budScale, late: M.late, tension: M.tension,
+      coreFull: M.coreFull, glow: M.glow, ax, ay, headAng, lx, lum, sp, G,
+    });
+  }
 
-  /* 花头柔光（27→30 渐强） */
+  /* 花头柔光（光效，允许 opacity；27→30 渐强） */
   if (P.halo) {
-    const hOp = empty ? 0 : clamp01(M.glow * M.flowerAppear * (0.86 + 0.14 * lum));
+    const hOp = flowerShow ? clamp01(M.glow * (0.86 + 0.14 * lum)) : 0;
     P.halo.setAttribute('opacity', hOp.toFixed(3));
     if (hOp > 0.002) {
       P.halo.setAttribute('display', 'inline');
@@ -1571,20 +1655,32 @@ function renderPlant(P, g, t, sp, empty, lift = 0) {
     }
   }
 
-  /* 浮尘：27→30 更密更亮 */
-  P.motes.forEach((m) => {
+  /* 光尘（光效，允许 opacity）：只在花期末段（n 22.5→30）围绕花头一小圈出现（半径约 35–48，
+   * 世界坐标已叠加 plantWrap 的平移/缩放/弹性挤压）；早/中期全部隐藏（0 个可见白点） */
+  const moteWorldX = BX + sx * (ax - 150);
+  const moteWorldY = BY + sy * (ay - SOIL);
+  const moteStrength = empty ? 0 : M.motes;
+  const moteVis = moteStrength > 0.0005 ? Math.min(P.motes.length, Math.ceil(moteStrength * P.motes.length - 1e-9)) : 0;
+  P.motes.forEach((m, i) => {
+    if (i >= moteVis) {
+      m.el.setAttribute('display', 'none');
+      m.el.setAttribute('opacity', '0');
+      m.el.setAttribute('r', m.r.toFixed(3));
+      return;
+    }
     const u = (t / LOOP + m.ph) % 1;
-    const gx = E * 20 * Math.sin(TAU * 0.2 * t + m.ph * 5);
-    m.el.setAttribute('cx', (m.x + Math.sin(TAU * u + m.ph * 9) * m.drift * 0.5 + gx).toFixed(2));
-    m.el.setAttribute('cy', (m.y0 - u * 52).toFixed(2));
-    m.el.setAttribute('r', (m.r * (0.80 + 0.40 * M.motes)).toFixed(3));
-    m.el.setAttribute('opacity', clamp01(Math.sin(Math.PI * u) * (0.45 + 0.45 * lum) * (0.42 + 0.78 * M.motes)).toFixed(3));
+    const orbit = m.angle + 0.14 * Math.sin(TAU * u + i * 1.3);
+    const rad = m.rad + 2.4 * u;
+    m.el.setAttribute('display', 'inline');
+    m.el.setAttribute('cx', (moteWorldX + Math.cos(orbit) * rad).toFixed(2));
+    m.el.setAttribute('cy', (moteWorldY + Math.sin(orbit) * rad - 5.0 * u).toFixed(2));
+    m.el.setAttribute('r', (m.r * (0.72 + 0.42 * moteStrength)).toFixed(3));
+    m.el.setAttribute('opacity', clamp01(Math.pow(Math.sin(Math.PI * u), 0.8) * (0.55 + 0.35 * lum) * (0.45 + 0.55 * moteStrength)).toFixed(3));
   });
 
   /* 整体：镜头 + 弹性（挤压拉伸） */
-  const s = Math.max(-1.4, Math.min(1.4, sp));
   P.plantWrap.setAttribute('transform',
-    `translate(${BX},${BY.toFixed(2)}) scale(${(G * (1 + 0.045 * s)).toFixed(4)},${(G * (1 - 0.045 * s)).toFixed(4)}) translate(-150,${-SOIL})`);
+    `translate(${BX},${BY.toFixed(2)}) scale(${sx.toFixed(4)},${sy.toFixed(4)}) translate(-150,${-SOIL})`);
   P.ground.setAttribute('cx', (150 + (ax - 150) * 0.12).toFixed(2));
 }
 
@@ -2115,6 +2211,7 @@ function buildStage(speciesId) {
     species: sp.id,
     g: 0, gTarget: 0, gv: 0, sp: 0, sv: 0, lastNow: 0, lastStage: -1, lastEntryStage: null,
     springW: 7, lift: 0, lv: 0,
+    crumbArmed: false, crumbStart: 0,
     copyFlip: false, copyText: STAGES[0].copy, raf: 0,
     nutrients: 0,
     motion,
@@ -2222,6 +2319,8 @@ function rebuildPlant(s, speciesId) {
   s.springW = 7;
   s.lift = 0;
   s.lv = 0;
+  s.crumbArmed = false;
+  s.crumbStart = 0;
   s.lastStage = -1;
   s.lastEntryStage = null;
   bindSvgPointer(s);
@@ -2245,8 +2344,18 @@ function paintStage() {
   const s = stage;
   // 动效关闭（reduced-motion / 特效关）时固定风时间：
   // 否则 Realtime 回声等后续重画会用新的 performance.now() 让静帧「漂移」，降级通道不再静止。
-  const t = s.motion ? (((performance.now() / 1000) % LOOP + LOOP) % LOOP) : 0;
-  renderPlant(s.P, s.g, t, s.sp, s.renderedEmpty, s.lift);
+  const now = s.motion ? performance.now() : 0;
+  const t = s.motion ? (((now / 1000) % LOOP + LOOP) % LOOP) : 0;
+  // 土屑一次性特效：只有动效通道、且帧循环里确实跨过破土阈值才置位 crumbStart；降级/静帧恒 -1
+  let crumbAge = -1;
+  if (s.motion && s.crumbStart > 0) {
+    crumbAge = (now - s.crumbStart) / 1000;
+    if (crumbAge >= CRUMB_FX_DUR) {
+      s.crumbStart = 0;
+      crumbAge = -1;
+    }
+  }
+  renderPlant(s.P, s.g, t, s.sp, s.renderedEmpty, s.lift, crumbAge);
 
   const gStr = s.g.toFixed(3);
   if (s.el.dataset.g !== gStr) s.el.dataset.g = gStr;
@@ -2286,6 +2395,11 @@ function frame(now) {
   if (Math.abs(s.gTarget - s.g) < 0.0005 && Math.abs(s.gv) < 0.004 && Math.abs(s.lv) < 0.02) {
     s.g = s.gTarget;
     s.gv = 0;
+  }
+  // 顶破土面那一次：弹簧长势真正跨过破土阈值（≈n 4.4）时启动一次土屑特效
+  if (s.crumbArmed && s.crumbStart === 0 && s.g * NUTRIENT_MAX >= CRUMB_TRIGGER_N) {
+    s.crumbArmed = false;
+    s.crumbStart = now;
   }
   // 叶片轻抬：独立的欠阻尼弹簧（施肥时给一个脉冲，缓缓回落）
   if (s.lift !== 0 || s.lv !== 0) {
@@ -2447,19 +2561,31 @@ function syncStage() {
   const nutrients = Number(st.nutrients) || 0;
   const targetG = empty ? 0 : Math.min(1, nutrients / NUTRIENT_MAX);
 
-  if (speciesId !== s.species) rebuildPlant(s, speciesId);
+  const rebuilt = speciesId !== s.species;
+  if (rebuilt) rebuildPlant(s, speciesId);
   s.renderedEmpty = empty;
   s.el.dataset.phase = phase;
 
   if (empty) {
     s.gTarget = 0;
     s.gv = 0;
+    s.crumbArmed = false;
+    s.crumbStart = 0;
     if (!s.motion) s.g = 0;
   } else {
     const prevTarget = s.gTarget;
     const dn = Math.round(Math.abs(targetG - prevTarget) * NUTRIENT_MAX);
     if (dn > 0) s.springW = 7 - clampN((dn - 1) / 2, 0, 1) * 1.0;
     s.gTarget = targetG;
+    // 土屑仅在「目标养分从阈值下跨到阈值上」时武装；打开花房/重建植株/重绘/Realtime 回声/已达高养分都不武装
+    if (s.motion && !rebuilt && targetG > prevTarget + 1e-9) {
+      if (prevTarget * NUTRIENT_MAX < CRUMB_TRIGGER_N && targetG * NUTRIENT_MAX >= CRUMB_TRIGGER_N) {
+        s.crumbArmed = true;
+      }
+    } else if (targetG < prevTarget - 1e-9) {
+      s.crumbArmed = false;
+      s.crumbStart = 0;
+    }
     if (!s.motion) {
       s.g = targetG;
       s.gv = 0;
