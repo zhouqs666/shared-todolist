@@ -593,3 +593,15 @@
     （31 通过 / 0 失败，65.9s / 68.6s / 46.5s）；`python3 -m py_compile`、`eslint public/js/app.js` 通过。
   · 未验证（硬限制）：本 PR 的 required checks（Node Regression / Admin E2E / CodeQL 等）合并前以 CI 为准；
     `test_pin` 全量回归的下一次夜间/手动全量运行结果待观察。
+
+[2026-12-17] 合并 #228 后回读 Dependabot 告警并同步安全文档：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：纯文档更新，无代码/依赖/凭据变更；回读 `state=open` 告警确认已从
+    23 条（17 high / 6 medium）降至 **5 条（0 high / 5 medium）**，均为 app-e2e 工具链 devDependency。
+  · 维度 B（正确性）：#228 将 `@capacitor/cli` 8.5.2→8.7.1，lockfile 实测 `tar` 7.5.24→8.1.8，
+    根 `package-lock.json` 的 18 条 tar 告警消失；剩余 5 条（css-what 1 / glob 2 / minimatch 2）不变。
+  · 维度 C（安全）：无新增风险；文档仍明确所有开放告警均为 `scope=development`，不随产品分发。
+  · 维度 D（可维护性）：`SECURITY.md`、`docs/security-alerts.md`、`docs/reference/tech-stack.md` 与
+    `docs/cicd-audit.md` 同步新快照与历史口径，避免旧的「23 条 / tar 未修」误导后续复核。
+  · 维度 E（性能）：无运行时影响。
+  · 维度 F（测试）：`check-doc-drift --strict`、`check-credentials.mjs`（345 文件 0 违规）、
+    `check-instructions-budget.mjs` 通过。

@@ -31,11 +31,11 @@
 ### 1. 依赖告警集中在开发工具链（`scope=development`）
 
 Dependabot 的告警里，**没有任何一条属于随产品分发或生产运行的代码**。
-**2026-12-17 复核**：开放告警 **23 条（17 high / 6 medium）**，明细、父依赖路径与复核触发见
+**2026-12-17 复核（合并 #228 后）**：开放告警 **5 条（0 high / 5 medium）**，明细、父依赖路径与复核触发见
 [docs/security-alerts.md](docs/security-alerts.md)。摘要：
 
-- 根 `package-lock.json`：`@capacitor/cli`（devDependency）→ `tar@7.5.24`，**17 high + 1 medium**。
-  只在本机/CI 跑 `cap sync` 时使用，不随 APK/热更新分发；修复需随 Capacitor 9 原生迁移一起做。
+- 根 `package-lock.json`：**0 条**。#228 将 `@capacitor/cli` 从 8.5.2 升到 8.7.1，传递依赖
+  `tar` 从 `7.5.24` 升到 `8.1.8`，原有的 17 high + 1 medium `tar` 告警已全部消除（不随 APK/热更新分发）。
 - `app-e2e/package-lock.json`：`css-what@6.2.2`（1 medium）、`glob@13.0.7`（2 medium）、
   `minimatch@10.2.6`（2 medium）。`app-e2e` 是已移出 CI 的 Appium/WebdriverIO 测试工程，
   修复受上游 `mocha` / `archiver` / `cheerio` 版本范围限制。

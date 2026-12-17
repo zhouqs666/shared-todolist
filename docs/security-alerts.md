@@ -1,4 +1,4 @@
-# 依赖安全告警跟踪（2026-12-17 快照）
+# 依赖安全告警跟踪（2026-12-17 复核快照）
 
 > 口径：GitHub Dependabot alerts（`state=open`）。只读查询命令：
 > `gh api 'repos/zhouqs666/shared-todolist/dependabot/alerts?state=open&per_page=100'`
@@ -6,34 +6,25 @@
 
 ## 结论
 
-截至 **2026-12-17**，开放告警 **23 条（17 high / 6 medium）**，全部集中在**开发/测试工具链**
-（`scope=development`），没有任何一条进入 `public/` 或 `android/` 分发物，也不在生产运行时执行。
+截至 **2026-12-17 合并 #228 后复核**，开放告警 **5 条（0 high / 5 medium）**，全部集中在
+**`app-e2e/` 自动化测试工具链**（`scope=development`），没有任何一条进入 `public/` 或
+`android/` 分发物，也不在生产运行时执行。
+
+> 同日合并 #228（`@capacitor/*` 8.5.2→8.7.1 等 7 项）前为 23 条（17 high / 6 medium）：
+> 其中根 `package-lock.json` 的 **18 条 `tar` 告警（17 high + 1 medium）已全部消除**——
+> `@capacitor/cli@8.7.1` 将传递依赖 `tar` 从 `7.5.24` 升到 `8.1.8`（满足 `tar >= 8.0.2`）。
 
 | 严重度 | 包 | 条数 | manifest | 引入路径（实测 `npm ls` / lockfile） | 修复版本 | 处置 |
 |---|---|---|---|---|---|---|
-| high | `tar` | 17 | `package-lock.json` | `@capacitor/cli@8.5.2`（devDependency）→ `tar@7.5.24` | 8.0.0 / 8.0.2 | 接受并跟踪（见下） |
-| medium | `tar` | 1 | `package-lock.json` | 同上（`tar >=7.0.0,<8.0.0`） | 8.0.0 | 接受并跟踪 |
-| medium | `css-what` | 1 | `app-e2e/package-lock.json` | `webdriverio@10.2.0` → `cheerio@1.2.0` → `cheerio-select@2.1.0` → `css-select@5.2.2` → `css-what@6.2.2` | 8.1.0 | 接受并跟踪 |
+| medium | `css-what` | 1 | `app-e2e/package-lock.json` | `webdriverio@10.2.0` → `cheerio@1.2.0` → `cheerio-select@2.1.0` → `css-select@5.2.2` → `css-what@6.2.2` | 8.1.0 | 接受并跟踪（见下） |
 | medium | `glob` | 2 | `app-e2e/package-lock.json` | `@wdio/mocha-framework@10.2.0` → `mocha@12.0.3` → `glob@13.0.7` | 14.0.6 | 接受并跟踪 |
 | medium | `minimatch` | 2 | `app-e2e/package-lock.json` | `mocha@12.0.3` → `minimatch@10.2.6`；`webdriverio` → `archiver@8.0.0` → `readdir-glob@3.0.0` → `minimatch@10.2.6` | 11.0.1 / 11.0.8 | 接受并跟踪 |
 
-（`tar` 17 条 high 全部命中 `tar < 8.0.0`，其中 1 条要求 `< 8.0.2`；medium 1 条也要求 `< 8.0.0`。
-具体 GHSA 列表可在上方 API 输出中复核。）
+具体 GHSA 列表可在上方 API 输出中复核。
 
 ## 为什么暂不修（可达性评估）
 
-### 1. 根 `package-lock.json` 的 `tar`（18 条）
-
-- `tar@7.5.24` 只由 **devDependency** `@capacitor/cli@8.5.2`（`tar: ^7.5.3`）间接引入。
-- 可达路径仅限**本机/CI 执行 `cap sync` 等 Capacitor CLI 构建命令**；`public/js/vendor/supabase-js.esm.js`
-  与 `android/` 产物不会打进 `tar`，不随 APK/热更新分发。
-- 修复版本 `tar 8.x` 超出 `@capacitor/cli` 的 `^7.5.3` 兼容范围；需要升级到 Capacitor 9
-  （与 `@capacitor/*` 运行时插件成套，属原生层改动 ⇒ 走通道 B 重打 APK + 真机验证）。
-- 与 React 19 一样，已明确**暂缓大版本**（PR #207–#210 已关闭，并在 `.github/dependabot.yml`
-  给 `@capacitor/*`、`@capgo/*` 加 `ignore: version-update:semver-major`）。
-- 重新评估触发：做 Capacitor 9 原生迁移时一并处理；或告警进入 `scope=runtime` 时立即评估。
-
-### 2. `app-e2e/package-lock.json` 的工具链传递依赖（5 条）
+### `app-e2e/package-lock.json` 的工具链传递依赖（5 条）
 
 - `app-e2e/` 是 Appium/WebdriverIO 自动化工程，**自 2026-09-17 起已移出 CI**，
   仅在需要时本地/手动运行（见 `.github/dependabot.yml` 第 4 节与 `app-e2e/README.md`）。

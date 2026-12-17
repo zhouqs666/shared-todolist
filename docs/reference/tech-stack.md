@@ -102,7 +102,8 @@
   main required checks 共 4 项：`ci.yml` 三个 job + CodeQL `Analyze (javascript-typescript)`；
   Dependabot auto-merge 仅覆盖纯开发工具 minor/patch（`scripts/_lib-dependabot-automerge.mjs` fail-closed，
   排除 `@supabase/*`/`@capacitor/*`/`@capgo/*` 与运行时依赖），已暂缓大版本（React 19 / Capacitor 9 / Capgo 9）
-  写入 `ignore: version-update:semver-major`；开放依赖告警 23 条跟踪见 [docs/security-alerts.md](../security-alerts.md)；
+  写入 `ignore: version-update:semver-major`；开放依赖告警 5 条（合并 #228 后，0 high / 5 medium）跟踪见
+  [docs/security-alerts.md](../security-alerts.md)；
   gitleaks 评估后暂缓（已有 secret scanning + push protection + `check-credentials.mjs`）。
   ⚠️ `dependabot-auto-merge.yml` 使用 `pull_request_target`，公开仓库默认 Actions 策略会阻止该事件
   （run `startup_failure`、0 job）；仓库已建 scoped Actions event policy（id 34948，仅该工作流，
