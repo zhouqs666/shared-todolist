@@ -157,6 +157,12 @@ with sync_playwright() as p:
     b.wait_for_selector("body[data-app-ready='1']", timeout=20000)
     check("阅后即焚：重载后铃铛熄灭（留言已从库中焚毁）",
           wait_until(b, lambda: b.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
+    # 关键同步点（2026-12-17 修 flaky）：B 刚 reload，Realtime 虽很快 SUBSCRIBED，但项目已记录
+    # 「SUBSCRIBED 后仍需 ~2-3 秒才真正开始推送」（realtime.js 头部注释；onSubscribed 的
+    # firstTime 补拉只能盖住窗口之前落库的留言）。若此刻立刻连发两条，第一条落进补拉之后、
+    # 推送就绪之前的空窗 → B 只收到后一条，后续「两条未读/下一条/翻页」连锁失败（12-13 夜跑
+    # 两次尝试均复现：B 实际只有 1 条）。这里等同 test_pin/test_reminder 的订阅生效窗口。
+    b.wait_for_timeout(4500)
 
     print("\n" + "=" * 60)
     print("4. 多条翻页：逐条即焚（P1-12 实测点）")

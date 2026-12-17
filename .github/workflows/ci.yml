@@ -173,7 +173,10 @@ jobs:
             scripts/test_purge_todo_migration.mjs \
             scripts/test_purge_todo_guard_migration.mjs \
             scripts/test_minimax_hook.mjs \
-            scripts/test_rpc_allowlist.mjs; do
+            scripts/test_rpc_allowlist.mjs \
+            scripts/test_quarantine_guard.mjs \
+            scripts/test_nightly_watchdog.mjs \
+            scripts/test_nightly_stats.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"

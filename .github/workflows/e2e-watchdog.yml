@@ -1,0 +1,51 @@
+name: Nightly Regression Watchdog
+
+# ============================================================================
+# 为什么需要这个工作流（CI/CD P0-3，2026-12-17）
+# ----------------------------------------------------------------------------
+# e2e-web-full.yml 自己会在失败时开 issue，但那只覆盖「跑了且失败」。
+# 若 cron 被改坏 / 工作流被删或 YAML 解析失败 / 仓库 60 天无活动被 GitHub 停用
+# schedule，则完全不会产生任何失败通知 —— 红灯变成彻底没有信号。
+# 本工作流每天（北京 20:45，夜间回归 20:12 启动之后）只读查询 e2e-web-full 的
+# schedule 运行记录：连续 2 个自然日（UTC）没有 schedule 触发 → 用仓库自带
+# GITHUB_TOKEN 创建或追加 issue。
+# 不引入外部 Webhook 或第三方凭据（业主 2026-12-17 决策 D）。
+# 判定逻辑与文案在 scripts/nightly-watchdog.mjs（有单测 test_nightly_watchdog.mjs）。
+# ============================================================================
+
+on:
+  schedule:
+    # 每天 12:45 UTC = 北京时间 20:45（非整点；在夜间回归 12:12 UTC 启动之后检查）
+    - cron: '45 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: e2e-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watchdog:
+    name: 检查夜间回归是否连续 2 天未运行
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Run nightly watchdog
+        # 只用仓库自带 GITHUB_TOKEN：actions: read 查运行记录，issues: write 开/追加 issue。
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+        run: node scripts/nightly-watchdog.mjs

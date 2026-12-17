@@ -34,6 +34,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateQuarantine } from './_lib-quarantine.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = join(ROOT, 'scripts');
@@ -53,9 +54,15 @@ const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin
  * 自动跳过会把真 bug 藏起来，所以这里由人改、由 PR 评审，不在 CI 里自动写入。
  *
  * 被隔离的用例：不跑、在汇总表与 JUnit 里显式记为 QUARANTINE（**绝不计为 PASS**），
- * 也不影响退出码。理由写在 reason 里，隔离多久、什么时候放出来，看的是那行字。
+ * 也不影响退出码。每条必须写清四个字段（校验见 _lib-quarantine.mjs，过期仍留在名单里会
+ * 直接 exit 2 逼一次显式复核）：
+ *   - reason      为什么隔离（现象与根因线索）
+ *   - owner       谁负责跟进
+ *   - expires     复核截止日（YYYY-MM-DD，过了这天校验失败）
+ *   - reintroduce 什么条件放回（如「改为按通知 id 断言后连续 3 晚通过」）
  *
- * 例：{ file: 'test_reminder', reason: '对账时序竞态，2026-12-10 起隔离，待改轮询后放回' }
+ * 例：{ file: 'test_reminder', reason: '对账时序竞态', owner: 'zhouqs666',
+ *       expires: '2026-12-31', reintroduce: '改为按通知 id 断言且连续 3 晚通过后放回' }
  */
 const QUARANTINE = [
 ];
@@ -88,23 +95,12 @@ if (unknown.length) {
   process.exit(2);
 }
 
-// 隔离名单里的文件名也必须是已知用例：拼错的话它会静默失效（该跑的照跑、该跳的没跳），
-// 而「以为隔离了其实没隔离」正是长期红的成因 —— 所以拼错直接拦下。
-const badQuarantine = QUARANTINE.filter((q) => !ALL_FILES.includes(q.file));
-if (badQuarantine.length) {
-  console.error(`✗ QUARANTINE 名单里有未知用例：${badQuarantine.map((q) => q.file).join(', ')}`);
-  console.error(`  可用：${ALL_FILES.join(', ')}`);
-  process.exit(2);
-}
-const quarantineDup = QUARANTINE.map((q) => q.file).filter((f, i, arr) => arr.indexOf(f) !== i);
-if (quarantineDup.length) {
-  console.error(`✗ QUARANTINE 名单里重复出现：${[...new Set(quarantineDup)].join(', ')}`);
-  process.exit(2);
-}
-// 理由必填：没有理由的隔离等于「永久不跑且没人知道为什么」，报告里会显示 undefined
-const noReason = QUARANTINE.filter((q) => !q.reason || !String(q.reason).trim());
-if (noReason.length) {
-  console.error(`✗ QUARANTINE 条目缺少 reason：${noReason.map((q) => q.file).join(', ')}`);
+// 隔离名单校验（文件名必须是已知用例 / 不重复 / reason+owner+expires+reintroduce 齐全 /
+// 未过期）：拼错会静默失效，漏字段会让隔离变成「永久不跑且没人负责」—— 一律 fail-closed（exit 2）。
+const quarantineErrors = validateQuarantine(QUARANTINE, ALL_FILES);
+if (quarantineErrors.length) {
+  console.error('✗ QUARANTINE 名单校验失败：');
+  for (const e of quarantineErrors) console.error(`   - ${e}`);
   process.exit(2);
 }
 
