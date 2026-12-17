@@ -270,6 +270,38 @@ BEGIN
   END IF;
 END $$;
 
+-- ===== 6b. 回收站永久删除 RPC（migration-purge-todo-rpc.sql，铁律九 · W5 阶段①）=====
+-- 遗漏后果：新版 App 在回收站点「彻底删除」调用 /rpc/purge_todo → 404，永久删除失效。
+-- 与 supabase/migration-purge-todo-rpc.sql 逐字一致（test_purge_todo_migration.mjs 校验）。
+CREATE OR REPLACE FUNCTION public.purge_todo(p_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  deleted_count INT;
+BEGIN
+  IF p_id IS NULL THEN
+    RAISE EXCEPTION 'PURGE_TODO_INVALID_ID' USING ERRCODE = '22004';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.todos WHERE id = p_id AND deleted_at IS NULL) THEN
+    RAISE EXCEPTION 'TODO_NOT_SOFT_DELETED' USING ERRCODE = 'P0001';
+  END IF;
+
+  PERFORM set_config('app.allow_todo_purge', 'on', true);
+  DELETE FROM public.todos WHERE id = p_id AND deleted_at IS NOT NULL;
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  PERFORM set_config('app.allow_todo_purge', '', true);
+
+  RETURN deleted_count > 0;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.purge_todo(UUID) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.purge_todo(UUID) TO authenticated, service_role;
+
 -- ===== 7. 验证 =====
 -- SELECT column_name, data_type FROM information_schema.columns
 --   WHERE table_name = 'todos'

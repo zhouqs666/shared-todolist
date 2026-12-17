@@ -161,8 +161,9 @@ export const db = {
   },
 
   /**
-   * 永久删除一条 todo（物理 DELETE，并清理其图片 Storage 文件）。
+   * 永久删除一条 todo（经 purge_todo RPC 单行物理删除，并清理其图片 Storage 文件）。
    * 仅回收站里的「永久删除」按钮调用；普通删除仍走软删除。
+   * 铁律九（W5 阶段①）：RPC 只允许删已软删（deleted_at 非空）的单条；活跃待办会被拒。
    */
   async forceDeleteTodo(id) {
     // 物理删除前先取出图片路径，删除成功后据此清理 Storage 孤儿文件
@@ -182,7 +183,7 @@ export const db = {
     } catch (e) {
       console.warn('[db] 读取待删除图片路径失败（继续物理删除）:', e.message);
     }
-    const { error } = await supabase.from('todos').delete().eq('id', id);
+    const { error } = await supabase.rpc('purge_todo', { p_id: id });
     if (error) throw wrapError(error);
     // 物理删后清理 Storage 文件（失败静默：孤儿文件无害，免费层空间足够）
     if (objectPaths.length) {
