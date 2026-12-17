@@ -32,8 +32,11 @@ permissions:
   contents: write
   pull-requests: write
 
+# ⚠️ 手动触发参数必须写 github.event.inputs.pr，不能写 inputs.pr：
+# 后者在 pull_request_target 事件下会在启动期触发表达式校验失败（startup_failure）；
+# github.event 上下文对所有事件都合法（实测 2026-12-17）。
 concurrency:
-  group: dependabot-automerge-${{ github.event.pull_request.number || inputs.pr }}
+  group: dependabot-automerge-${{ github.event.pull_request.number || github.event.inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -59,7 +62,7 @@ jobs:
         id: classify
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr }}
         run: |
           set -euo pipefail
           node scripts/dependabot-automerge.mjs "$PR_NUMBER"
@@ -68,7 +71,7 @@ jobs:
         if: ${{ steps.classify.outputs.enabled == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr }}
         run: |
           set -euo pipefail
           for _ in $(seq 1 60); do
