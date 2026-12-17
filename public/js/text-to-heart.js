@@ -295,14 +295,13 @@ export function textToHeart({ textEl, stageEl, heartEl, onStageArrive, onModalFa
   const stageLayer = document.createElement('div');
   stageLayer.className = 'cherish-stage';
   document.body.appendChild(stageLayer);
-  let stageRemoveTimer = null;
   let stageEnded = false;
   function endStage() {
     if (stageEnded) return;
     stageEnded = true;
     stageLayer.style.opacity = '0';
     document.body.classList.remove('cherish-stage-on');
-    stageRemoveTimer = setTimeout(() => stageLayer.remove(), 750);
+    setTimeout(() => stageLayer.remove(), 750);
   }
 
   /* --- 光效 sprite（'lighter' 加色：光晕层 + 热核层 + 聚焦光晕） --- */

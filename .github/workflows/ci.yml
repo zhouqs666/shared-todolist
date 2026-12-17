@@ -63,16 +63,6 @@ jobs:
         # 规则见 scripts/check-actions-pinned.mjs 头部注释。
         run: node scripts/check-actions-pinned.mjs
 
-      - name: Check undefined references in public/js
-        # 第四例（2026-10-29 事故）：「删了一个定义，却忘了还有调用点」。
-        # F-04 重构删掉了 closeNotePanel()，同一文件里的编辑待办面板仍在调用它 →
-        # 点保存抛 ReferenceError，且抛在 try 之外 → db.updateTodoText 根本没执行，
-        # 而页面因乐观更新仍显示新文案 —— 表现成「编辑待办无法保存」，线上跑了 6 天。
-        # 人眼在几千行里看不出「这个函数名从没被定义过」，机器判定是秒级零漏报的。
-        # 本脚本查两类：① 被调用但全项目未定义；② import 了目标模块没导出的名字
-        # （删了 export 忘了删 import —— 那种错会让整页模块加载失败，更致命）。
-        run: node scripts/check-undefined-refs.mjs
-
       - name: Check icon assets consistency
         # 第五例（2026-12-04 换图标）：图标源是 scripts/icon-source/*.svg，产物是三十几个
         # PNG + favicon.svg，靠 `node scripts/generate-icon-assets.mjs` 手动连接 —— 人只会记得
@@ -113,6 +103,19 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Lint public/js (ESLint flat config)
+        # 第四例（2026-10-29 事故）：「删了一个定义，却忘了还有调用点」。
+        # 2026-12-17（P1-4）起由 ESLint flat config 替代原 scripts/check-undefined-refs.mjs：
+        #   no-undef（被调用但未定义）+ import-x/named/default（删 export 忘删 import /
+        #   default import 目标无默认导出）+ import-x/no-unresolved（路径错）+ no-unused-vars。
+        # 守卫本身有单测 scripts/test_eslint_guard.mjs（虚拟文件验证每条规则真的会红）。
+        run: npm run lint
+
+      - name: Type check core modules (JSDoc / checkJs)
+        # P1-4 逐步引入：当前纳入 tsconfig.typecheck.json 列出的核心纯逻辑模块（已清零）；
+        # 全量 public/js 仍有历史报错，按模块逐步扩大 include，不阻塞本次落地。
+        run: npm run typecheck
 
       - name: Install Playwright Chromium
         # playwright 浏览器约 150MB，系统依赖约 300MB，第一次慢，CI 缓存后续会快
@@ -176,7 +179,8 @@ jobs:
             scripts/test_rpc_allowlist.mjs \
             scripts/test_quarantine_guard.mjs \
             scripts/test_nightly_watchdog.mjs \
-            scripts/test_nightly_stats.mjs; do
+            scripts/test_nightly_stats.mjs \
+            scripts/test_eslint_guard.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"

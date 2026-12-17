@@ -84,7 +84,7 @@ function cmpCompletedDesc(a, b) {
  * 把已完成待办切成时光章节。
  *
  * @param {Array<Object>} todos 待办列表（全量，含未完成；未完成的会被跳过）
- * @param {Date|string|number} [now] 「今天」的基准时刻（默认当前时间；测试注入用）
+ * @param {Date|string|number} [now] 今天 的基准时刻（默认当前时间；测试注入用）
  * @returns {Array<{key:string,label:string,subtitle:string,todos:Array<Object>}>}
  *          按时间倒序的章节；每章内 todos 也按完成时间倒序。
  *          没有已完成项时返回 `[]`。
@@ -211,7 +211,7 @@ const pinnedNote = (n) => (n > 0 ? `（${n} 件在置顶）` : '');
  * （未完成在前 → 创建时间倒序），排序语义留在 state.js 一处。
  *
  * @param {Array<Object>} todos 全量待办（含未完成）
- * @param {Date|string|number} [now] 「今天」的基准时刻（测试注入用）
+ * @param {Date|string|number} [now] 今天 的基准时刻（测试注入用）
  * @returns {Array<{key:string,label:string,subtitle:string,modifier?:string,todos:Array<Object>}>}
  */
 export function buildTodoLayout(todos, now) {

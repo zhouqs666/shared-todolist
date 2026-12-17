@@ -32,11 +32,12 @@ import { db } from './db.js';
 import {
   ACHIEVEMENTS, ACHIEVEMENT_BY_KEY, ACHIEVEMENT_KEYS,
   evaluateAchievements, resolvePerson, momentText, formatMonthDayTime, shanghaiParts,
-  flowerOf, fertilizerCount, FLOWER_STAGES,
+  flowerOf, fertilizerCount,
 } from './achievement-rules.js';
 import { isFxEnabled } from './theme.js';
 import { supabase } from './supabase.js';
 import { FALLBACK_AVATAR } from './avatars.js';
+import { showToast } from './toast.js';
 
 /** 成就视图容器的 id（index.html 里静态存在，初始 hidden；显隐由 sticker-book.js 管） */
 export const ACHIEVEMENTS_VIEW_ID = 'achievementView';
@@ -332,7 +333,7 @@ export function syncAchievements(opts = {}) {
     if (opts.celebrate !== false) celebrateQueued = true;
     return syncing;
   }
-  const { celebrate = true, reason = 'manual', force = false } = opts;
+  const { celebrate = true, force = false } = opts;
   if (!force && Date.now() - lastSyncAt < SYNC_MIN_INTERVAL_MS) return Promise.resolve(snapshot);
 
   const startedAt = Date.now();
@@ -901,146 +902,6 @@ function buildStat(data) {
     stat.appendChild(entry);
   }
   return stat;
-}
-
-// ===== 顶栏的花（§4.2，2026-12-14 从成就页顶部搬来）=====
-// 位置：图鉴图标左侧。只画**当前阶段的真实形态**（种子就是种子，开花就是开花），
-// 带极轻的自走微动效；点开看大图 + 阶段名 + 一句提示。
-// 论点：花原本占着列表顶部 80px，每次打开都挡第一条；它是"一直在那儿"的东西，属于顶栏。
-
-let bloomPop = null;
-
-/** 把当前阶段画到顶栏（每次对账后刷一次；没有对账结果不显示，避免闪一个空盆） */
-function renderBloomEntry() {
-  const btn = document.getElementById('bloomEntry');
-  const art = document.getElementById('bloomEntryArt');
-  if (!btn || !art || !snapshot) return;
-  const f = snapshot.flower || flowerOf(0);
-  if (btn.dataset.stage !== String(f.stage)) {
-    art.innerHTML = flowerSvg(f.stage);
-    // 阶段变了才换图：换图会重启 CSS 动效，每轮对账都换会一直抖
-    btn.dataset.stage = String(f.stage);
-  }
-  btn.setAttribute('aria-label', `你们的花 · ${f.stageName}`);
-  btn.hidden = false;
-  if (bloomPop && bloomPop.isConnected) fillBloomPop(bloomPop, f);
-}
-
-function fillBloomPop(pop, f) {
-  const art = pop.querySelector('.bloom-pop__art');
-  if (art) art.innerHTML = flowerSvg(f.stage);
-  const name = pop.querySelector('.bloom-pop__name');
-  if (name) name.textContent = f.stageName;
-  const hint = pop.querySelector('.bloom-pop__hint');
-  if (hint) hint.textContent = f.hint;
-}
-
-function onBloomPopOutside(e) {
-  if (!bloomPop) return;
-  if (bloomPop.contains(e.target)) return;
-  if (e.target.closest && e.target.closest('#bloomEntry')) return;
-  closeBloomPop();
-}
-
-function onBloomPopKey(e) {
-  if (e.key === 'Escape') closeBloomPop();
-}
-
-function closeBloomPop() {
-  if (!bloomPop) return;
-  const el = bloomPop;
-  bloomPop = null;
-  el.classList.remove('bloom-pop--show');
-  document.removeEventListener('click', onBloomPopOutside, true);
-  document.removeEventListener('keydown', onBloomPopKey, true);
-  setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 180);
-}
-
-function toggleBloomPop() {
-  if (bloomPop) { closeBloomPop(); return; }
-  const btn = document.getElementById('bloomEntry');
-  if (!btn || !snapshot) return;
-  const f = snapshot.flower || flowerOf(0);
-  const pop = document.createElement('div');
-  pop.className = 'bloom-pop';
-  pop.dataset.testid = 'bloom-pop';
-  pop.setAttribute('role', 'dialog');
-  pop.setAttribute('aria-label', `你们的花 · ${f.stageName}`);
-  const art = document.createElement('div');
-  art.className = 'bloom-pop__art';
-  const name = document.createElement('div');
-  name.className = 'bloom-pop__name';
-  const hint = document.createElement('div');
-  hint.className = 'bloom-pop__hint';
-  pop.appendChild(art);
-  pop.appendChild(name);
-  pop.appendChild(hint);
-  fillBloomPop(pop, f);
-  document.body.appendChild(pop);
-  // 贴着按钮下沿、右对齐（按钮在顶栏右侧，不写死坐标）
-  const rect = btn.getBoundingClientRect();
-  pop.style.top = `${Math.round(rect.bottom + 8)}px`;
-  pop.style.right = `${Math.max(12, Math.round(window.innerWidth - rect.right))}px`;
-  bloomPop = pop;
-  requestAnimationFrame(() => pop.classList.add('bloom-pop--show'));
-  // 延到下一拍再挂"点外面关闭"：按钮自身的 click 不能立刻把刚开的面板判成外面
-  setTimeout(() => {
-    document.addEventListener('click', onBloomPopOutside, true);
-    document.addEventListener('keydown', onBloomPopKey, true);
-  }, 0);
-}
-
-/** 5 个阶段的花（静态 SVG，无动画；颜色取 rose / gold primitive）
- *  2026-12-14：整组重画 —— 原版内容只占 64px 画布底部一条，种子像两粒金点，
- *  在一张 80px 的卡里视觉重量接近零。现在土堆占满宽度、种子/芽/叶/花按阶段长起来。 */
-function flowerSvg(stage) {
-  const s = Math.max(0, Math.min(FLOWER_STAGES.length - 1, Number(stage) || 0));
-  const stemH = [0, 12, 20, 28, 32][s];
-  const headY = 57 - stemH;
-  const base = [];
-  const head = [];
-  // 土：椭圆底 + 土丘（一直都在，横跨画布）
-  base.push('<ellipse cx="32" cy="57.5" rx="25" ry="6" fill="#f6e3eb" stroke="none"/>');
-  base.push('<path d="M7 57.5C12 48 21 44 32 44s20 4 25 13.5" fill="#fbeada" stroke="none"/>');
-  if (s === 0) {
-    // 种子：两粒落在土面上（一大一小），还没发芽 —— 一切开始的样子
-    base.push('<ellipse cx="27" cy="50" rx="9" ry="6.8" fill="#e8c8a5" stroke="#c9a077" stroke-width="1.2"/>');
-    base.push('<path d="M23.6 47.4c1.8 1.4 2.9 2.9 3.3 4.9" stroke="#b98e63" stroke-width="1.2" fill="none" stroke-linecap="round"/>');
-    base.push('<circle cx="23.4" cy="47.6" r="1.1" fill="#fbeeda" stroke="none"/>');
-    base.push('<ellipse cx="41" cy="53" rx="5.2" ry="4.2" fill="#f0d7b8" stroke="#cfa87f" stroke-width="1"/>');
-    base.push('<circle cx="33.5" cy="55.6" r=".9" fill="#dfc0a0" stroke="none"/>');
-    base.push('<circle cx="19" cy="55.8" r=".8" fill="#dfc0a0" stroke="none"/>');
-  }
-  if (s >= 1) {
-    base.push(`<path d="M32 57V${headY}" stroke="#8fbf8a" stroke-width="2.6" stroke-linecap="round"/>`);
-    // 左叶：位置随茎高上移，永远不会飘出画布
-    base.push(`<path d="M32 ${57 - Math.min(8, stemH * 0.55)}c-7-.8-10.6-3.8-11.8-8.4 6-.3 10 2.8 11.8 8.4z" fill="#bcdcb2" stroke="none"/>`);
-  }
-  if (s >= 2) {
-    // 右叶（比左叶高一点，长成对的叶子）
-    base.push(`<path d="M32 ${57 - Math.min(14, stemH * 0.78)}c7-.8 10.6-3.8 11.8-8.4-6-.3-10 2.8-11.8 8.4z" fill="#d3e9c8" stroke="none"/>`);
-  }
-  if (s >= 3) {
-    // 花头：5 枚花瓣（盛放更大、颜色更深一档）
-    const r = s >= 4 ? 8.2 : 6.8;
-    const ry = s >= 4 ? 5.6 : 4.6;
-    const fill = s >= 4 ? '#f8bcd2' : '#fbd9e6';
-    for (let i = 0; i < 5; i++) {
-      head.push(`<ellipse cx="0" cy="${-r}" rx="${ry * 0.74}" ry="${ry}" transform="rotate(${i * 72})"`
-        + ` fill="${fill}" stroke="#f0b6cd" stroke-width="0.9"/>`);
-    }
-    head.push(`<circle cx="0" cy="0" r="${s >= 4 ? 3.6 : 3}" fill="#f4b73f" stroke="none"/>`);
-  }
-  const sparkle = s >= 4
-    // 盛放：两点花粉（固定坐标，不闪烁）
-    ? '<circle cx="15.5" cy="16" r="1.6" fill="#fcd34d" stroke="none"/>'
-      + '<circle cx="48.5" cy="13.5" r="1.3" fill="#fcd34d" stroke="none"/>'
-    : '';
-  return '<svg viewBox="0 0 64 64" width="64" height="64" fill="none" aria-hidden="true">'
-    + base.join('')
-    + (head.length ? `<g transform="translate(32 ${headY})">${head.join('')}</g>` : '')
-    + sparkle
-    + '</svg>';
 }
 
 function renderState(root, { kind, text }) {

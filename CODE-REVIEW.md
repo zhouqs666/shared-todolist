@@ -192,9 +192,10 @@
   「编辑待办」面板仍在调用它 → 点保存抛 `ReferenceError`，且**抛在 try 之外** →
   写库根本没执行，页面却因乐观更新显示新文案 → 表现成「编辑待办无法保存」，线上跑了 6 天。
   ⇒ 做法：删任何函数前先 `grep -rn "\b函数名\b" public/js/`；改完跑
-  `node scripts/check-undefined-refs.mjs`（机器判定「引用了不存在的东西」，秒级零漏报，进 CI）。
+  `npm run lint`（ESLint flat config：`no-undef` 判定「引用了不存在的东西」，2026-12-17 P1-4
+  起取代原 `scripts/check-undefined-refs.mjs`；秒级零漏报，进 CI）与 `npm run typecheck`。
   同一条纪律也适用于**导出**：删掉一个 `export` 却忘了删引用它的 `import` —— 那种错更致命，
-  模块加载就报错，整页功能一起挂（同一个守卫也会查这一层）。
+  模块加载就报错，整页功能一起挂（`import-x/named` / `import-x/default` 也会查这一层）。
 - 🔴 **表现层的异常会不会挡住数据层的动作？**（2026-10-29 加）
   凡是「先做 A（UI 收尾）再做 B（写库）」的顺序，B 必须在 A 的异常之外 ——
   否则 UI 层一个未定义引用就能让整次保存静默消失（且用户看不到任何报错）。

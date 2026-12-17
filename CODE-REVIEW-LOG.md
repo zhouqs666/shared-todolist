@@ -361,4 +361,31 @@
     目标 ≥90%）；有 JUnit 的 4 次里 flaky 9/48 = 18.8%（目标 <5%）；缺 JUnit 22 次（JUnit 上线前
     与预检失败）。历史 Issue #190 已评论并关闭（12-17 手动 run `50008436615`：12 直接通过 / 0 flaky / 0 失败）。
   · 未验证（硬限制，明示）：watchdog 的 schedule 真实触发需合并后观察；合并后手动 dispatch 验证一次并记录。
+  · 合并后 watchdog 手动验证（2026-12-17，main `7b9fa3f`）：run `50013108008` success，
+    日志「✓ watchdog 正常：最近一次 schedule 运行在 2026-12-16T20:57:56Z（距检查日 1 天），在正常窗口内」。
+
+[2026-12-17] CI/CD P1-4 ESLint/类型检查取代 check-undefined-refs：🔴1（ESLint 取代过程中发现真实缺陷）🟡1 → 通过
+  · ESLint flat config（`eslint.config.js`）：ESLint 10 + `eslint-plugin-import-x` + `globals`，
+    范围 public/js（排除 vendor）；规则 no-undef / no-unused-vars / import-x no-unresolved /
+    named / default。新增 `scripts/test_eslint_guard.mjs`（6 用例：干净样例零报错 + 5 条规则
+    反例真的会红）。原 `scripts/check-undefined-refs.mjs` 删除，ci.yml 改跑 `npm run lint`
+    与 `npm run typecheck`，文档/复盘/审查清单同步。
+  · 维度 B（正确性）：`no-undef` 在 `public/js/achievements.js` 抓到 `showToast` 未导入
+    （原 `showFeedbackToast` 内 `try { showToast(text) } catch {}` 永远吞掉 ReferenceError，
+    装饰切换轻提示一直静默失效）→ 补 `import { showToast } from './toast.js'`；同时清理
+    achievements.js 已死的顶栏花渲染残留块（bloom.js 已接管）、未使用导入/变量（21 处 → 0）。
+    `supabase.js` 的 `SUPABASE_ANON_KEY` 是 serve-test/build-test-apk/release-test 的改写
+    目标行，保留并加 `eslint-disable-next-line no-unused-vars` 说明（行内注释已核对）。
+  · 类型检查（逐步引入）：`tsconfig.typecheck.json`（allowJs + checkJs + strict:false + noEmit），
+    先纳入 10 个零报错核心纯逻辑模块（storage-utils / sticker-series-story / reveal-card-data /
+    transforms / theme / reminder-logic / utils / timeline / comment-logic / state）；
+    `offline-queue.js` 因 import supabase.js→vendor 会拉入压缩产物暂不纳入（已在注释说明）。
+    修复 utils.js 的 webkitAudioContext 类型、timeline.js 两处 JSDoc 全角引号触发 TS1127。
+  · 维度 A/C/D/F：无凭据；凭据卫生/actionlint/actions pinned/doc-drift/指令预算与合规全绿；
+    本地回归 test_prod_clean、test_bloom_entry_icons、test_timeline_grouping、test_reveal_card_data、
+    test_comments_logic、test_state_dedupe、test_reminder_logic、test_sticker_key、test_eslint_guard 全通过。
+  · 🟡1（已记未修）：public/js 全量 checkJs 仍有约 378 个历史报错（strict:false 口径），
+    按模块逐步扩大 tsconfig.typecheck.json 的 include；admin/src（JSX）暂未纳入 ESLint。
+  · 未验证（硬限制，明示）：改动了 public/js（删除死代码/未使用导入、补 showToast 导入、类型注释），
+    行为等价性由静态检查 + 受影响的 Node 回归 + 现有 E2E 全量（下一夜跑）覆盖；本轮未做真实发布。
 
