@@ -316,7 +316,8 @@
   自问：这一步有没有**验证产出确实存在**？
 - 🔴 **设为 required check 的 job，是否每次 PR 都必然运行？** 带 `paths` 过滤或仅 `workflow_dispatch`
   的 workflow，在不匹配的 PR 上**永远不会运行** → check 停在 "Expected" → **PR 永久无法合并**。
-  本项目只把 `ci.yml` 的三个 job 设为 required（它无路径过滤）。
+  本项目 required check = `ci.yml` 三个 job + `codeql.yml` 的 `Analyze (javascript-typescript)`
+  （均无 `paths` 过滤；2026-12-17 起 CodeQL 升为 required，查询集固定为稳定 0 告警的 default 档）。
 - 🔴 **CD 类改动是否守住了「写生产必须有人工门」？** 见铁律三；`workflow_dispatch` + `confirm` 逐字确认
   + 版本守卫 + 环境评审人，任何一条都不要为了「自动化得更彻底」而拆掉。
 - 🟡 上传制品路径含隐藏目录（点开头）时，是否显式 `include-hidden-files: true`？
@@ -436,6 +437,8 @@
   不是"通过与失败"。在还没逐条定级之前就设成 required check，团队的第一反应会是给所有告警
   打 "won't fix" —— **门禁由此变成一张白纸**。正确路径与 `test_sticker_wiggle.mjs` 同构：
   观察若干周 → 统计真实告警/误报率 → 再谈能否当门禁。
+  （2026-12-17 已按此路径把 default 查询集的 `Analyze (javascript-typescript)` 设为 required；
+  当前 0 告警，扩查询集前须先逐条定级。）
 
 ---
 

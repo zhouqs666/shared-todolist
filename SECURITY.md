@@ -31,32 +31,17 @@
 ### 1. 依赖告警集中在开发工具链（`scope=development`）
 
 Dependabot 的告警里，**没有任何一条属于随产品分发或生产运行的代码**。
-2026-09-15 复核时的存量是 10 条（5 high / 5 moderate）；
-**2026-09-16 做了一轮 triage**（合并 11 项版本更新、暂缓 5 个大版本，见本节末尾与 §3），
-复核后存量 **9 条（4 high / 5 medium）**，分布如下：
+**2026-12-17 复核**：开放告警 **23 条（17 high / 6 medium）**，明细、父依赖路径与复核触发见
+[docs/security-alerts.md](docs/security-alerts.md)。摘要：
 
-| 包 | 条数 | 位置 | 补丁 | 可达性（这条最关键） |
-|---|---|---|---|---|
-| `vite` | 3 | `admin/package-lock.json` | 6.4.2 / 6.4.3 | **可达**，但是 major（现为 `^5.4.11`）⇒ 走 major PR 由 CI 验证（见 §3：已暂缓，与 React 19 成套升） |
-| `extract-zip` | 2 | `app-e2e/package-lock.json` | **无** | ❌ **无补丁可打**：`@wdio/cli` → `@wdio/utils` → `@puppeteer/browsers` 传递依赖，上游尚无修复版本 |
-| `serialize-javascript` | 2 | `app-e2e/package-lock.json` | 7.0.3 / 7.0.5 | ❌ **不可达**：`@wdio/mocha-framework` → `mocha@11.8.0` 把范围钉在 `^6.0.2`，7.x 装不进去 |
-| `uuid` | 1 | `package-lock.json` | 11.1.1 | ❌ **不可达**（2026-09-16 新增）：路径是 `@capacitor/cli` → `xcode@^3.0.1` → `uuid@^7.0.3`，**只在本机/CI 跑 `cap sync` 时用到**，不随产品分发（已核：`public/js/vendor/supabase-js.esm.js` 里 uuid 出现 0 次），且构建输入是仓库内确定内容。升级路径被父依赖钉住（`xcode` 要 `^7.0.3`，11.x 不满足）⇒ 与 `serialize-javascript` 同型，等上游放开 |
-| `esbuild` | 1 | `admin/package-lock.json` | 0.25.0 | 可达但需随 admin 工具链成套升（§3）。⚠️ root 的那条已随 #29 修掉 |
+- 根 `package-lock.json`：`@capacitor/cli`（devDependency）→ `tar@7.5.24`，**17 high + 1 medium**。
+  只在本机/CI 跑 `cap sync` 时使用，不随 APK/热更新分发；修复需随 Capacitor 9 原生迁移一起做。
+- `app-e2e/package-lock.json`：`css-what@6.2.2`（1 medium）、`glob@13.0.7`（2 medium）、
+  `minimatch@10.2.6`（2 medium）。`app-e2e` 是已移出 CI 的 Appium/WebdriverIO 测试工程，
+  修复受上游 `mocha` / `archiver` / `cheerio` 版本范围限制。
 
-**2026-09-16 triage 的战果**：`glob`（#31）与 root 的 `esbuild`（#29）已修掉；
-另有 9 个 CI-only / 工具链版本更新合并（actions checkout/cache/setup-java/setup-python、
-codeql init+analyze 同版本升 v4、root minor-patch 组、playwright、allure-playwright、admin dotenv）。
-
-**关于 `serialize-javascript`：Dependabot 的 job 会周期性报红，这是预期行为，不是配置错误。**
-它的判定是 `security_update_not_possible` —— 补丁存在（7.0.5）但**升级路径被父依赖堵死**
-（`latest-resolvable-version: 6.0.2` vs `lowest-non-vulnerable-version: 7.0.5`，`fix_available: false`）。
-硬装的办法是 npm `overrides` 强制 7.x，但那等于绕过 mocha 声明的兼容范围 —— 对一个**只在本地/CI 跑的
-E2E 工具链**来说，收益（威胁模型里几乎没有真实攻击面）远小于风险（把 E2E 环境搞成非受支持组合，
-而 E2E 正是用来验证别的东西的）。**结论：接受，等上游放开范围**。
-（看到这条红不要"顺手修"，先读这段。）
-
-处置方式：可达的那 6 条交给 `.github/dependabot.yml` 的每周版本更新 PR 逐个评估（major 单独开、由 CI 验证）。
-不可达的 4 条在此登记为**已接受**。
+处置方式：全部登记为**已接受并持续跟踪**（不是忽略）。告警进入 `scope=runtime`、随产品分发，
+或出现可实际利用的高危时立即评估处理。每周随 Dependabot PR 顺带复核。
 
 ### 2. `sharp` 是未被引用的遗留 devDependency（已无告警）
 
@@ -67,25 +52,27 @@ E2E 工具链**来说，收益（威胁模型里几乎没有真实攻击面）�
 **留着不影响安全**（dev-only 且从不执行），移除它纯属清理，留待后续：
 修掉告警的正规路径是让 Dependabot 升版本，而不是顺手改 `package.json`（那会污染依赖 PR 的可读性）。
 
-### 3. 有意**暂不升级**的 5 个大版本（2026-09-16 triage，别重复上报）
+### 3. 有意**暂不升级**的大版本（2026-12-17 复核，别重复上报）
 
-当天 Dependabot 堆了 16 个版本更新 PR。逐个评估后的处置：**11 项已合并**（10 个 Dependabot PR
-+ 1 个手工 PR 取代那个只升一半的 CodeQL PR）、5 个**有意暂缓**。
-下面这 5 个不是"没人管"，是**评估过、且 CI 已经给出结论：直接升会坏**。
-所以升它们属于「功能工作」（要连代码一起改 + 专门的验证条件），不属于依赖维护。
+下面 6 个 PR 不是"没人管"，是**评估过、且 CI 已给出结论：直接升会坏**。
+升它们属于「功能工作」（要连代码一起改 + 专门的验证条件），不属于依赖维护。
+**2026-12-17 已全部关闭**，并在 `.github/dependabot.yml` 中加入 `ignore: version-update:semver-major`
+（`react` / `react-dom`、`@capacitor/*`、`@capgo/*`），防止每周重复开出同一批红灯 PR。
 
 | PR | 包 | 从 → 到 | 暂缓的理由 | 何时重做 |
 |---|---|---|---|---|
-| #23 | `@capgo/capacitor-updater` | 8.51.3 → 10.0.0 | **原生插件**大版本；CI 的 **Node 回归直接红** ⇒ 升了必须改代码。而且它只在**新壳**里生效 | 下次发壳版本时一起做（前置：先解决"通道 B 从未真实发布过"这件事） |
-| #21 / #20 | `react` / `react-dom`（admin） | 18.3.1 → 19.3.0 | admin 是内部 E2E 面板，React 19 有 breaking change；CI 的 **Admin E2E 红** | 与 #19 / #32 合成一次「admin 工具链升级」 |
-| #19 | `@vitejs/plugin-react`（admin） | 4.7.0 → 6.1.1 | 与 React 大版本**耦合**（插件必须跟着 React 走）；CI 红 | 同上 |
-| #32 | `esbuild` + `vite`（admin） | 大版本 | 同上（vite 大版本 + 它依赖的 esbuild） | 同上 |
+| #204 / #206 | `react` / `react-dom`（admin） | 18.3.1 → 19.3.1 | admin 是内部 E2E 面板，React 19 有 breaking change；CI 的 **Admin E2E 红** | 与 vite / `@vitejs/plugin-react` 成套做「admin 工具链升级」并改 harness |
+| #207 | `@capgo/capacitor-updater` | 8.52.1 → 9.1.x | **热更新原生插件**大版本；调用契约可能变化，需核对 checksum 调用 + 通道 B 重打 APK 真机验证 | 下次 Capacitor 原生迁移窗口 |
+| #208 | `@capacitor/core` | 8.5.2 → 9.1.x | Capacitor 9 原生层大版本；**Node 回归因 peer 冲突失败**，需插件成套升级 | 同上 |
+| #209 | `@capacitor/local-notifications` | 8.3.1 → 9.0.0 | 同上（原生插件大版本） | 同上 |
+| #210 | `@capacitor/android` | 8.5.2 → 9.1.x | 同上（Android 壳工程依赖） | 同上 |
 
-**判据（可复核）**：这 5 个 PR 关闭时，三个 required check 里至少有一个是红的
-（`#23` 挂在 `Node Regression`，`#21/#20/#19/#32` 挂在 `Admin E2E`）。
-反过来说：**其余 11 个 PR 是三个 required check 全绿之后才合的**（不是"看着像小版本就合"）。
+**判据（可复核）**：这 6 个 PR 关闭时 required check 是红的
+（#204/#206 挂在 `Admin E2E`；#207–#210 挂在 `Node Regression`）。
+其余纯开发工具依赖的 minor/patch PR（#200/#202/#203/#205）由 Dependabot auto-merge 在 required
+全绿后合并；auto-merge 分类器 fail-closed，**不会**碰上述大版本与 `@supabase/*`、`@capacitor/*`、`@capgo/*`。
 
-⚠️ 与之相对：`admin/` 下那 4 个（react/react-dom/plugin-react/vite）是**耦合的一组**，
+⚠️ 与之相对：`admin/` 下 react/react-dom/vite/plugin-react 是**耦合的一组**，
 单独升任何一个都会让内部面板跑不起来 —— 别一个一个试，要一次性成套升级并改 harness 代码。
 
 ## 已知的安全设计（先看这里，避免重复上报）
@@ -94,8 +81,17 @@ E2E 工具链**来说，收益（威胁模型里几乎没有真实攻击面）�
   它是「匿名身份」而非凭据；真正的边界是数据库的 RLS 策略与 `service_role` key。
 - **`service_role` key 从不进前端代码**，只存在于本地 `.env*`（已 gitignore）与 GitHub Secrets（仅发布链路使用）。
 - **仓库已开启**：secret scanning + push protection（阻止误提交密钥）、Dependabot alerts / security updates、
-  CodeQL 静态扫描、Actions 必须固定到完整 commit SHA。配置见 `.github/workflows/codeql.yml`、
+  CodeQL 静态扫描（`Analyze (javascript-typescript)` 已列 main required check）、
+  Actions 必须固定到完整 commit SHA。配置见 `.github/workflows/codeql.yml`、
   `.github/dependabot.yml`、`scripts/check-actions-pinned.mjs`。
+- **Dependabot auto-merge 只给纯开发工具依赖的 minor/patch**：分类器
+  `scripts/_lib-dependabot-automerge.mjs`（fail-closed）只放行 GitHub Actions、requirements-e2e（playwright）、
+  root/admin/app-e2e 的 base `devDependencies` 更新，且排除 `@supabase/*`、`@capacitor/*`、`@capgo/*`；
+  major 与运行时依赖不会自动合并。工作流 `.github/workflows/dependabot-auto-merge.yml` 用
+  `pull_request_target` 仅执行 base 分支上的受信脚本（不检出 PR 代码），开启时带 `--match-head-commit`。
+- **gitleaks 暂缓（2026-12-17 评估）**：仓库已开 secret scanning + push protection，并有
+  `scripts/check-credentials.mjs` 覆盖本项目特有规则（凭据赋值字面量、`@todo.local` 账号标识、令牌指纹）。
+  引入 gitleaks 的增量收益主要是通用熵检测，与现有能力重叠且会增加第三方 action/误报维护成本，暂不引入。
 
 ## 如果你在报告「凭据泄露」
 

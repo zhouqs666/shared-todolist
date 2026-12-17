@@ -8,8 +8,9 @@
 [![Web E2E Full](https://github.com/zhouqs666/shared-todolist/actions/workflows/e2e-web-full.yml/badge.svg)](https://github.com/zhouqs666/shared-todolist/actions/workflows/e2e-web-full.yml)
 [![CodeQL](https://github.com/zhouqs666/shared-todolist/actions/workflows/codeql.yml/badge.svg)](https://github.com/zhouqs666/shared-todolist/actions/workflows/codeql.yml)
 
-> 分层触发（有意为之，别改坏）：PR 门禁只跑 `ci.yml`（**快而稳**，required check）；
-> 4 个双账号 Web E2E 走 `e2e-web-full.yml`（**慢而全**，每晚 02:00 北京定时 + 可手动触发）。
+> 分层触发（有意为之，别改坏）：PR 门禁 = `ci.yml`（3 job）+ CodeQL `Analyze (javascript-typescript)`，
+> 共 4 项 required check（**快而稳**）；12 个双账号 Web E2E 走 `e2e-web-full.yml`
+> （**慢而全**，每晚 20:12 北京定时 + 可手动触发）。
 > 定时那份**刻意不设 required check** —— 它不在 PR 上运行，设了会让 check 永远停在 "Expected" 卡死 PR。
 
 ### 两条交付通道（形态完全不同，别混）

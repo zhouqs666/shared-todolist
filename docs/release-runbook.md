@@ -24,7 +24,9 @@
 
 `node scripts/preflight-release.mjs <版本号> [--channel web|apk] [--apk <路径>]`
 
-编排铁律三 7 步中的 ①②③⑤⑦：main + 工作区干净、版本号检查、CI required checks 全绿、
+编排铁律三 7 步中的 ①②③⑤⑦：main + 工作区干净、版本号检查、CI required checks 全绿
+（4 项：Node Regression + Version Check、Workflow Lint (actionlint)、Admin E2E (Playwright + Allure)、
+CodeQL `Analyze (javascript-typescript)`）、
 通道 B 的 apksigner/入包校验（web 标 N/A）、回读脚本就绪并打印发布后命令；
 同时打印 ④ SQL 交付提醒与 ⑥ 设备侧人工冒烟待办。只读、不发布、不改任何文件；有缺失项退出码 1。
 版本号检查按通道分表（2026-12-17 修复）：通道 A 比 `app_versions` 历史最高；

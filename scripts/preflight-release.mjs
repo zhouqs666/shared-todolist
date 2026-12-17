@@ -12,8 +12,9 @@
  *      · 通道 A：与 app_versions「历史最高版本」比（含已下线，与 release.mjs 一致）
  *      · 通道 B：与 app_native_versions「历史最高壳版本」比，并校验 build.gradle 的
  *        versionName == 版本号、versionCode 严格大于历史最大 versionCode（含已下线行）。
- *   ③ `gh api` 只读查 HEAD 的 check-runs：三个常驻 required check（Node Regression + Version Check /
- *     Workflow Lint (actionlint) / Admin E2E (Playwright + Allure)）必须 completed 且结论绿。
+ *   ③ `gh api` 只读查 HEAD 的 check-runs：四个常驻 required check（Node Regression + Version Check /
+ *     Workflow Lint (actionlint) / Admin E2E (Playwright + Allure) / Analyze (javascript-typescript)）
+ *     必须 completed 且结论绿（success/neutral/skipped）。
  *   ⑤ 通道 A（web）标 N/A；通道 B（apk）检查 apksigner 可用、APK 文件存在并经 apksigner verify，
  *     且 unzip 确认 assets/public/index.html 与 js/supabase.js 入包、包内 shell-version == 版本号。
  *   ⑦ 确认对应的 verify-*.mjs 回读脚本存在并打印发布后要执行的命令（本脚本不执行发布/回读）。
@@ -34,6 +35,7 @@ const REQUIRED_CHECKS = [
   'Node Regression + Version Check',
   'Workflow Lint (actionlint)',
   'Admin E2E (Playwright + Allure)',
+  'Analyze (javascript-typescript)',
 ];
 
 function usage(exitCode = 2) {
@@ -211,7 +213,7 @@ function checkCi() {
     if (nonGreen) bad.push(`${name}（${nonGreen.conclusion || '无结论'}）`);
   }
   if (bad.length) return { ok: false, detail: `required checks 未全绿：${bad.join('、')}` };
-  return { ok: true, detail: `3 个 required checks 全绿（${sha.slice(0, 8)}）` };
+  return { ok: true, detail: `${REQUIRED_CHECKS.length} 个 required checks 全绿（${sha.slice(0, 8)}）` };
 }
 
 // ── ⑤ APK 校验（仅通道 B）───────────────────────────────────
