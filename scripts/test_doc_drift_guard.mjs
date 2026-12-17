@@ -19,7 +19,7 @@
  * 用法：node scripts/test_doc_drift_guard.mjs
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,7 +72,7 @@ function write(rel, content) {
 }
 function append(rel, extra) {
   const abs = join(SANDBOX, rel);
-  const old = execFileSync('cat', [abs], { encoding: 'utf8' });
+  const old = readFileSync(abs, 'utf8');
   write(rel, old + extra);
 }
 

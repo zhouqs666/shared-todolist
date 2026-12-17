@@ -206,7 +206,14 @@ function collectAddedLines(root, compareCommit, untracked) {
 }
 
 function cleanMarkerReason(raw) {
-  return raw.replace(/(?:\s*(?:-->|\*\/|--|\|)\s*)+$/, '').trim();
+  // 不用带嵌套量词的正则（CodeQL：js/polynomial-redos），逐次剥离注释/表格结尾
+  let s = String(raw).trim();
+  for (;;) {
+    const before = s;
+    s = s.replace(/(?:-->|\*\/|--|\|)\s*$/, '').trim();
+    if (s === before) break;
+  }
+  return s;
 }
 
 function isMigrationFile(rel) {
