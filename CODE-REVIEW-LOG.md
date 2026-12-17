@@ -435,3 +435,13 @@
     Python playwright 1.66（#200）不在 PR 门禁运行，需夜间/手动 E2E 验证；Dependabot PR 的
     Admin E2E 按设计跳过（合并后 main dispatch 补跑）。
 
+[2026-12-17] P1-6 修复：Dependabot auto-merge 工作流 pull_request_target startup_failure：🔴0 🟡0 → 通过
+  · 根因：`pull_request_target` 事件下，工作流在启动期因引用 `inputs.pr` 上下文校验失败
+    （#200/#202/#203 等 4 个 Dependabot PR 触发 run 均 `startup_failure`、无 job/日志；
+    同文件 `workflow_dispatch` 实跑正常并成功开启 #200 的 auto-merge）。
+  · 修复：顶层 `concurrency` 与两步 `env` 全部改用
+    `github.event.pull_request.number || github.event.inputs.pr`（`github.event` 上下文跨事件合法）；
+    `actionlint`、`check-actions-pinned` 通过。
+  · 未验证（合并后补验）：合并后在 Dependabot PR synchronize 事件上确认 `pull_request_target`
+    正常启动、分类、auto-merge 与合并后 main CI dispatch。
+
