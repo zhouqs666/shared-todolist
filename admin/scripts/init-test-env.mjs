@@ -74,7 +74,10 @@ if (prodUrl && prodUrl === URL) {
   console.error(`✗ 测试库 URL 与生产库相同：${URL}（铁律一）`);
   process.exit(1);
 }
-const { results, problems } = await probeRls({ url: URL, anonKey: ANON_KEY });
+// 必须传 serviceKey：RPC 暴露面白名单核对要读 PostgREST OpenAPI（anon 会 401）。
+// 2026-12-17 之前漏传导致 PR 门禁里的「多出未登记 RPC」检查一直被静默跳过 ——
+// 夜间预检 check-rls 反而能发现，正是两者行为不一致的根因。
+const { results, problems } = await probeRls({ url: URL, anonKey: ANON_KEY, serviceKey: SERVICE_ROLE_KEY });
 if (!reportRls(results, problems)) {
   console.error('✗ RLS 自检未通过 —— 修复后再跑 E2E（未登录可读写业务数据 = 严重）');
   process.exit(1);

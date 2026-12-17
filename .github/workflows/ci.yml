@@ -172,7 +172,8 @@ jobs:
             scripts/test_instruction_compliance.mjs \
             scripts/test_purge_todo_migration.mjs \
             scripts/test_purge_todo_guard_migration.mjs \
-            scripts/test_minimax_hook.mjs; do
+            scripts/test_minimax_hook.mjs \
+            scripts/test_rpc_allowlist.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"
@@ -231,6 +232,12 @@ jobs:
     name: Admin E2E (Playwright + Allure)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 与夜间 e2e-web-full.yml 共用同一个 Supabase 测试库（admin 前缀 E2E- / web 前缀 E2E-测试-）。
+    # 挂同一个仓库级并发组（同名即互斥）且不可取消：避免两边同时归零/写数据互相干扰。
+    # timeout-minutes 必须保留（上方 20 分钟）：共享组是「谁持有谁独占」，挂死会堵住夜间回归。
+    concurrency:
+      group: e2e-test-db
+      cancel-in-progress: false
     # E2E 跑在 admin/ 子项目（被测对象），依赖「独立 Supabase 测试项目」凭据（GitHub Secrets）
     defaults:
       run:
@@ -271,9 +278,15 @@ jobs:
           E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
           E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
         run: |
-          if [ -z "$E2E_SUPABASE_URL" ] || [ -z "$E2E_SUPABASE_SERVICE_ROLE_KEY" ]; then
-            echo "::warning::E2E secrets 未配置，跳过 E2E 测试（配好 GitHub Secrets 后自动启用）"
-            exit 0
+          # fail-closed（2026-12-17）：此前缺 secrets 时 exit 0，PR 门禁的 Admin E2E
+          # 会静默「变绿但没跑」—— 门禁不能靠 warn 放行。缺失即红并列出缺哪些键。
+          missing=()
+          for v in SUPABASE_URL E2E_SUPABASE_URL E2E_SUPABASE_ANON_KEY E2E_SUPABASE_SERVICE_ROLE_KEY E2E_TEST_EMAIL E2E_TEST_PASSWORD; do
+            if [ -z "${!v}" ]; then missing+=("$v"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::缺少 E2E GitHub Secrets：${missing[*]}（PR 门禁 fail-closed，不允许静默跳过）"
+            exit 1
           fi
           npm run init:test-env
           npm run test:e2e
