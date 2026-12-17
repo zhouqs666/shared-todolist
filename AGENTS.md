@@ -171,6 +171,10 @@ E2E 默认降级通道 ⇒ 这类缺陷零覆盖；**模拟器与桌面都天然
 **✅ 必须做：**
 - 新增/修改数据库表字段 → `PRODUCT-SPEC.md`「数据模型」；产品功能 → 「功能规格」
 - 新增/修改发布通道、原生插件、构建机制 → 本文「铁律三」与「附二：技术栈速查」
+- **机器判定（本地 + CI）**：`node scripts/check-doc-drift.mjs` —— 改 `supabase/migration-*.sql` 必须同步
+  `PRODUCT-SPEC.md`「数据模型」章节；改 `scripts/release*.mjs` / `capacitor.config.json` /
+  `AndroidManifest.xml` 必须同步 `docs/release-runbook.md`、`AGENTS.md` 或 `docs/reference/tech-stack.md`
+  之一；确无文档变化时在 diff 新增行写 `doc-drift-exempt: <原因≥10字>`
 - 事故/疑难 bug 复盘 → `docs/lessons/`（发生了什么/根因/修复与防回归/关联规则）+ 更新其 README 索引；
   AGENTS.md 只留规则 + 一行教训要点
 - 每个批次/阶段收尾 → 判断与踩坑追加到「本机素材库」（四段结构：是什么/常见问法/我的实证/怎么讲清楚）。
