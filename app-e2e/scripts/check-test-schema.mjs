@@ -178,6 +178,31 @@ const missingFunctions = [];
   }
 }
 
+// ---------- 3c. 你们的花：目录种子数据 ----------
+// bloom_species 是种子袋抽奖池的数据源（RPC 按目录动态计算未解锁品种，不写死数量）。
+// 目录缺行不会让查询报错，但会让种子袋抽不到 / 花谱少一种 ⇒ E2E 才暴露；这里提前判红。
+const EXPECTED_BLOOM_SPECIES = [
+  // 现有 5 种（sort_order 1..5）
+  'rose', 'tulip', 'lily', 'sunflower', 'bellflower',
+  // 扩充 25 种（sort_order 6..30，supabase/migration-bloom-species-expand.sql）
+  'cherry_blossom', 'peony', 'hydrangea', 'carnation', 'daisy',
+  'lavender', 'lily_of_the_valley', 'hyacinth', 'iris', 'calla_lily',
+  'camellia', 'gardenia', 'jasmine', 'peach_blossom', 'plum_blossom',
+  'osmanthus', 'kapok', 'poppy', 'cosmos', 'dahlia',
+  'pansy', 'forget_me_not', 'baby_breath', 'hibiscus', 'violet',
+];
+const missingBloomSpecies = [];
+{
+  const { data, error } = await client.from('bloom_species').select('species_key');
+  // error（表不存在）已由上面的缺表检查覆盖，这里不重复报
+  if (!error) {
+    const keys = new Set((data || []).map((r) => r.species_key));
+    for (const key of EXPECTED_BLOOM_SPECIES) {
+      if (!keys.has(key)) missingBloomSpecies.push(key);
+    }
+  }
+}
+
 // ---------- 4. 安全断言：启用中的测试发版包（只查最新一条——设备只拿最新） ----------
 // 双环境切换（2026-10-06）后的语义：包内含两套 anon 配置是设计，隔离载体 =
 // 「app_env 标记 + 双发版通道分离」。数据安全的硬判据是：
@@ -234,7 +259,8 @@ const safetyProblems = [];
 }
 
 // ---------- 5. 输出结果 ----------
-if (missingTables.length === 0 && missingColumns.length === 0 && missingFunctions.length === 0 && safetyProblems.length === 0) {
+if (missingTables.length === 0 && missingColumns.length === 0 && missingFunctions.length === 0
+  && missingBloomSpecies.length === 0 && safetyProblems.length === 0) {
   console.log('✅ 测试库 schema 与迁移一致，无漂移');
   process.exit(0);
 }
@@ -244,7 +270,8 @@ if (safetyProblems.length > 0) {
   for (const p of safetyProblems) console.error(`  ${p}`);
 }
 
-if (missingTables.length > 0 || missingColumns.length > 0 || missingFunctions.length > 0) {
+if (missingTables.length > 0 || missingColumns.length > 0 || missingFunctions.length > 0
+  || missingBloomSpecies.length > 0) {
   console.error('\n❌ 测试库 schema 落后于迁移（会导致 App 查询静默失败、E2E 假失败）\n');
 
   for (const { table, col, file } of missingColumns) {
@@ -256,6 +283,9 @@ if (missingTables.length > 0 || missingColumns.length > 0 || missingFunctions.le
   for (const { fn, file } of missingFunctions) {
     console.error(`  缺函数：${fn}()   （请执行 supabase/${file}）`);
   }
+  for (const key of missingBloomSpecies) {
+    console.error(`  缺花种目录行：bloom_species.${key}   （请执行 supabase/migration-bloom-gameplay.sql 与 supabase/migration-bloom-species-expand.sql）`);
+  }
 
   const fixSql = [
     '-- 测试库 schema 补齐（幂等，可重复执行）',
@@ -265,6 +295,7 @@ if (missingTables.length > 0 || missingColumns.length > 0 || missingFunctions.le
     ),
     ...missingTables.map((m) => `-- 缺表 ${m.table}：请执行仓库内 supabase/${m.file}`),
     ...missingFunctions.map((m) => `-- 缺函数 ${m.fn}()：请执行仓库内 supabase/${m.file}`),
+    ...missingBloomSpecies.map((key) => `-- 缺花种 ${key}：请执行仓库内 supabase/migration-bloom-gameplay.sql`),
     '',
     '-- 完整版（含带注释的 RPC 定义）存档在 supabase/test-db-schema-sync.sql',
   ];

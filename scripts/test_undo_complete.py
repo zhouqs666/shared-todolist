@@ -169,9 +169,11 @@ with sync_playwright() as p:
         if toast_ok:
             toast_text = page.locator('.toast').inner_text()
             check(f"{label} 完成toast包含撤销按钮", '撤销' in toast_text, f"toast内容: {toast_text}")
-            # 【D1，2026-10-05】完成不再区分稀有度：隐藏款完成回归普通路径（随机鼓励文案），
-            # 撤销条统一单行（旧的隐藏款「图鉴 N/12」双行形态已随 D1 删除）
-            check_toast_geometry(page, f"{label} 完成toast", max_lines=1)
+            # 【D1，2026-10-05】完成不再区分稀有度：隐藏款完成回归普通路径。
+            # 【F-21 S6，2026-12-14】称号进了完成文案：「{称号} 完成了「{正文}」」——
+            # 首个成就解锁后就会自动佩戴，390px 上这条带称号的文案**有意**占两行
+            # （正文截断到 20 字）。判据仍是「不被压缩到 3 行以上 / 不超宽度上限 / 不压 FAB / 对比度达标」。
+            check_toast_geometry(page, f"{label} 完成toast", max_lines=2)
         else:
             dump_dom_state(page, errors, tag=f"{label} 无撤销 toast")
             check(f"{label} 完成toast包含撤销按钮", False, "未出现撤销按钮（现场见上）")

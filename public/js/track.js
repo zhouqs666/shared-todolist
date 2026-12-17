@@ -51,6 +51,14 @@ const PROP_WHITELIST = new Set([
   // scope：提醒范围（both/self/partner）。三个固定枚举、来自代码常量，
   // 不含任何用户输入 —— 加它是因为「谁在提醒谁」是提醒功能唯一有信息量的属性。
   'scope',
+  // todo_id：待办 UUID（不是正文）。仅用于成就「替 ta 记着」按待办去重：
+  // 「同一待办重复设提醒只计一次」没有它就只能按事件数算，改一次期就多计一次。
+  // UUID 是标识符不是用户内容，与 whitelist 的脱敏底线不冲突。
+  'todo_id',
+  // species / phase / grew：养花玩法事件的固定枚举/布尔属性。
+  // species 只收 SPECIES 注册表的品种 id（固定 30 个英文 id，不放任何用户文本）；
+  // phase 只收 planted/seedbag/choosing；grew 为布尔（是否跨生长阶段）。
+  'species', 'phase', 'grew',
 ]);
 
 /** 事件名规范：对象_动作，全小写蛇形（只加不改 —— 改名字 = 历史数据断层） */
@@ -214,7 +222,13 @@ function sanitizeProps(props) {
 function readLocalQueue() {
   try {
     const arr = JSON.parse(localStorage.getItem(localQueueKey()) || '[]');
-    return Array.isArray(arr) ? arr : [];
+    if (!Array.isArray(arr)) return [];
+    // 按 id 去重：旧版本对同一批重复失败时会追加重复项（同 id 重投必撞 events 主键 409）
+    const byId = new Map();
+    for (const r of arr) {
+      if (r && r.id) byId.set(r.id, r);
+    }
+    return [...byId.values()];
   } catch (e) {
     console.warn('[track] 读取本地队列失败（已重置）:', e.message);
     return [];
@@ -230,14 +244,34 @@ function writeLocalQueue(list) {
   }
 }
 
-/** 发送失败时把这一批落本地（下次启动补发） */
+/** 发送失败时把这一批落本地（下次启动补发）；按 id 合并，重复失败不会追加同一条 */
 function persistLocally(batch, userId) {
-  const existing = readLocalQueue();
-  const stamped = batch.map((r) => ({
-    ...r,
-    user_id: r.user_id || userId || null,
-  }));
-  writeLocalQueue(existing.concat(stamped));
+  const byId = new Map(readLocalQueue().map((r) => [r.id, r]));
+  for (const r of batch) {
+    if (!r || !r.id) continue;
+    byId.set(r.id, {
+      ...r,
+      user_id: r.user_id || userId || null,
+    });
+  }
+  writeLocalQueue([...byId.values()]);
+}
+
+/**
+ * 已确认落库（整批成功或逐行补投已存在）后，从本地兜底队列移除对应事件。
+ * 不清的话下次冷启动会把同一批 id 再投一遍 → PostgREST 409（主键冲突），
+ * 既污染「无页面报错」断言，也白耗网络（2026-12-16 test_offline / test_pin 实测）。
+ */
+function removeFromLocalQueue(ids) {
+  if (!ids || !ids.length) return;
+  try {
+    const drop = new Set(ids);
+    const existing = readLocalQueue();
+    const next = existing.filter((r) => !drop.has(r.id));
+    if (next.length !== existing.length) writeLocalQueue(next);
+  } catch (e) {
+    console.warn('[track] 清理本地队列失败（已忽略）:', e && e.message);
+  }
 }
 
 /**
@@ -300,8 +334,11 @@ async function flush() {
     }
     // 只发属于当前账号的行：换过账号的历史事件直接丢弃（不能把 A 的事件记到 B 头上）
     const mine = batch.filter((r) => !r.user_id || r.user_id === userId);
-    const dropped = batch.length - mine.length;
-    if (dropped) console.warn(`[track] 丢弃 ${dropped} 条非当前账号的历史事件`);
+    const droppedRows = batch.filter((r) => r.user_id && r.user_id !== userId);
+    if (droppedRows.length) {
+      console.warn(`[track] 丢弃 ${droppedRows.length} 条非当前账号的历史事件`);
+      removeFromLocalQueue(droppedRows.map((r) => r.id));
+    }
     if (mine.length) {
       const payload = mine.map((r) => ({
         id: r.id,
@@ -333,11 +370,17 @@ async function flush() {
           throw error;
         }
       }
+      // 这一批已确认落库（含 23505 逐行补投确认已存在）→ 清掉本地兜底里的同 id 事件
+      removeFromLocalQueue(mine.map((r) => r.id));
       hasSentOnce = true;   // 首批发成功 → 之后走 5 秒批
     }
   } catch (e) {
     console.warn('[track] 上报失败，已暂存本地队列:', e && e.message);
-    persistLocally(batch, userId);
+    // 已判定属于其它账号的事件不再落本地（落了下个会话仍会被丢弃）
+    const keep = userId
+      ? batch.filter((r) => !r.user_id || r.user_id === userId)
+      : batch;
+    persistLocally(keep, userId);
   } finally {
     flushing = false;
     if (queue.length) scheduleFlush(FLUSH_INTERVAL_MS);

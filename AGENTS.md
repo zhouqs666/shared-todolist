@@ -457,8 +457,9 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   `.github/dependabot.yml` 驱动）、
   `SECURITY.md` 私密上报；Dependabot **刻意不含 gradle**（`android/` 是生成工程，CVE 已由 alerts 覆盖）；
   取 SHA：`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`（`type=tag` 再解一层）
-- **双环境切换（2026-10-06）**：一个包测试/生产可切（`env-switch.js`，长按头像 → 账号菜单
-  「切换环境」→ 确认 → 写 `app_env` + reload）；测试环境角标在登录页与顶栏；`supabase.js`
+- **双环境切换（2026-10-06；2026-12-17 所有渠道包均保留）**：一个包测试/生产可切（`env-switch.js`，
+  所有渠道包长按头像 → 账号菜单「切换环境」→ 确认 → 写 `app_env` + reload；`resolveEnv` 标记优先、
+  缺省跟随渠道身份；测试重置等测试专用工具仅测试渠道包可用）；测试环境角标在登录页与顶栏；`supabase.js`
   内含两套 anon 配置（主默认 + 显式对）——渠道身份决定无标记设备的默认环境；离线队列
   `@test` 分键、切环境取消提醒（铁律一例外段有完整护栏清单）
 - **本地服务**：`serve.mjs`（端口 3000，生产库，仅手动自测）／`serve-test.mjs`（端口 3100，测试库，跑 E2E 必用）
@@ -482,8 +483,8 @@ cron 无人值守形态要格外小心（先只报告不删一段，真删时告
   纯计算由 `test_dora_metrics.mjs` 用合成夹具钉住（无凭据、进 CI），6 列表结构见 `supabase/migration-dora-metrics.sql`
 - **埋点状态**：✅ **阶段 0 + 阶段 1 已上线**（2026-12-07）：`events` 表（`supabase/migration-analytics-events.sql`，
   RLS：只写自己 / 只给 `service_role` 与 `app_metadata.role='admin'` 的看板账号读 / 无 update-delete 策略）
-  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **25 个事件**（含 `ui_click`，7 个关键入口）
-  + admin「使用分析」页（Top 20 环比 / 两人功能分布 / 按版本 / 零事件清单，表格按事件属性拆行 ——
+  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **34 个事件**（含 `ui_click`，6 个关键入口；含 9 个养花主动事件：打开/关闭花房、浇灌施肥、收进花谱、开种子袋、选种、打开花谱、赏花、重播盛开）
+  + admin「使用分析」页（Top 20 环比 / 两人功能分布（固定 profiles 两人列）/ 按人按天使用频率（最近 7 天，可筛选事件）/ 按版本 / 零事件清单，表格按事件属性拆行 ——
   否则 `ui_click` 会聚成一行「点击入口 N」，看不出是加待办还是开图鉴）。事件口径与手动触发步骤见
   `docs/analytics-events.md`；看板账号用 `admin/scripts/init-admin-user.mjs` 创建（**别给现有两个账号加 claim**——
   那等于让其中一个人能看另一个人的行为数据）。

@@ -10,10 +10,12 @@
  *   前端: id, text, completed, createdBy,  createdAt,  completedBy,  completedAt
  */
 
-import { supabase } from './supabase.js';
+import { supabase, IS_TEST_CHANNEL } from './supabase.js';
 import { avatarForUsername } from './avatars.js';
 import { toExternal, toNote, toSticker, toTodoComment, toCommentLike } from './transforms.js';
 import { storagePathFromUrl } from './storage-utils.js';
+// 【成就 F-21 · 2026-12-15 暂停接入】成就起点常量 import 注释保留。
+// import { ACHIEVEMENTS_START_AT } from './achievement-rules.js';
 
 // toExternal 已抽到 ./transforms.js（消除与 realtime.js 的双份维护，技术优化清单第6条）
 // storagePathFromUrl 已抽到 ./storage-utils.js（消除与 image-utils.js 的双份维护，2026-09-07 基线审查）
@@ -314,13 +316,14 @@ export const db = {
    * 拉取所有 profiles（用于构建 userId → displayName / avatar / lastSeenAt 映射）。
    * 容错：若 last_seen_at 列不存在（SQL 迁移未执行），降级为不带该字段重查，
    *      避免加字段导致整个 profiles 加载失败 → 待办不显示创建者。
+   * 【2026-12-14】不再读 equipped_title：称号功能已删除（列保留不用）。
    */
   async listProfiles() {
     let { data, error } = await supabase
       .from('profiles')
       .select('id, username, display_name, last_seen_at');
     if (error) {
-      // 列不存在的错误（Postgrest 错误码 42703），降级为不带 last_seen_at
+      // 列不存在的错误（Postgrest 错误码 42703 / PGRST204），降级为不带 last_seen_at
       // 保守起见：任何错误都尝试一次降级查询，失败才真正抛出
       const fallback = await supabase
         .from('profiles')
@@ -636,6 +639,270 @@ export const db = {
       .eq('id', id);
     if (error) console.warn('[db] markRaritySeen 失败（已忽略）:', error.message);
   },
+
+  // ===== 你们的花（共享养花 + 花谱，2026-12-15 真实玩法）=====
+  // 写操作全部走服务端原子 RPC（supabase/migration-bloom-gameplay.sql）：
+  // 入账幂等 + 每日上限 + 扣减/入谱/抽奖全在数据库事务里保证，不靠前端自觉。
+  // 每个方法返回最新状态快照（jsonb：wallet / state / book / newUnlock / lockedCount）。
+  // 失败抛 wrapError，由 bloom.js 的调用方静默降级（绝不打断待办主流程）。
+
+  /** 读取养花完整状态快照 */
+  async bloomGetState() {
+    const { data, error } = await supabase.rpc('bloom_get_state');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 每日登录入账（+1 水滴，每账号每天一次幂等）→ 快照 + granted */
+  async bloomDailyLogin() {
+    const { data, error } = await supabase.rpc('bloom_daily_login');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 待办入账：kind='create'（+1 花肥）| 'complete'（+2 花肥）→ 快照 + ok/reason/reward */
+  async bloomTodoReward(todoId, kind) {
+    const { data, error } = await supabase.rpc('bloom_todo_reward', { p_todo_id: todoId, p_kind: kind });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 手动浇灌：kind='water'（-1 水滴 / +1 养分）| 'fertilizer'（-1 花肥 / +3 养分） */
+  async bloomFeed(kind) {
+    const { data, error } = await supabase.rpc('bloom_feed', { p_kind: kind });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 入谱：养分满 30 的植株收进花谱（首次写日期、次数 +1、决定种子袋/自选） */
+  async bloomArchive() {
+    const { data, error } = await supabase.rpc('bloom_archive');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 开种子袋：从尚未解锁品种随机抽 1 种并直接落土 */
+  async bloomOpenSeedbag() {
+    const { data, error } = await supabase.rpc('bloom_open_seedbag');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 全部解锁后自选下一株（只能选已解锁品种）并直接落土 */
+  async bloomChooseSpecies(species) {
+    const { data, error } = await supabase.rpc('bloom_choose_species', { p_species: species });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /** 标记花谱已看（清掉左上角书本按钮的金点） */
+  async bloomMarkBookSeen() {
+    const { data, error } = await supabase.rpc('bloom_mark_book_seen');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /**
+   * 测试环境专用：重置养花进度并补满测试资源（初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60）。
+   * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；测试重置仅测试渠道包可用：
+   * 生产渠道包即便切到测试环境，也在发请求前被 IS_TEST_CHANNEL 兜底拒绝。
+   */
+  async bloomTestReset() {
+    // 生产渠道包兜底：即便从控制台直接调用也不出网（生产库也没有该函数）
+    if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');
+    const { data, error } = await supabase.rpc('bloom_test_reset');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  // 【成就 F-21 · 2026-12-15 暂停接入】以下成就读写方法整体注释保留（测试环境不加载）。
+  // 恢复时解开本段与文件顶部的 ACHIEVEMENTS_START_AT import，并同步解开 app.js / sticker-book.js /
+  // index.html 里的同名标记。
+  //   // ===== 成就（F-21，判定见 achievement-rules.js）=====
+  //   // 语义：全表只有一份账本（两人共用），任一方触发即解锁；
+  //   // 计数类写入失败一律静默（成就不能阻断待办主流程），解锁类可冷启动补齐。
+  //
+  //   /**
+  //    * 拉取成就账本（含"只计了数、还没解锁"的行）。
+  //    * @returns {Promise<Array<{key:string, stage:number, triggeredBy:string|null,
+  //    *   unlockedAt:string|null, upgradedAt:string|null, mergedAt:string|null,
+  //    *   lastCountedAt:string|null, progress:Object}>>>}
+  //    */
+  //   async listAchievements() {
+  //     const { data, error } = await supabase
+  //       .from('achievements')
+  //       .select('key, stage, triggered_by, unlocked_at, upgraded_at, merged_at, last_counted_at, progress');
+  //     if (error) {
+  //       console.warn('[db] listAchievements 失败（成就视图降级为空）:', error.message);
+  //       return [];
+  //     }
+  //     return (data || []).map((a) => ({
+  //       key: a.key,
+  //       stage: a.stage || 0,
+  //       triggeredBy: a.triggered_by || null,
+  //       unlockedAt: a.unlocked_at || null,
+  //       upgradedAt: a.upgraded_at || null,
+  //       mergedAt: a.merged_at || null,
+  //       lastCountedAt: a.last_counted_at || null,
+  //       progress: a.progress || {},
+  //     }));
+  //   },
+  //
+  //   /**
+  //    * 计数高水位 → `{ [achievementKey]: number }`（按 key 取两人中的最大值）。
+  //    * 直接作为 `evaluateAchievements({ progress })` 的入参：
+  //    *   · 一件一件的高水位存的就是"两人合计已完成数"，所以取 max 而不是 sum（sum 会双计）
+  //    *   · 心有灵犀 / 替 ta 记着 / 十封信是全局次数，同理取 max
+  //    */
+  //   async listAchievementProgress() {
+  //     const { data, error } = await supabase
+  //       .from('achievement_progress')
+  //       .select('achievement_key, user_id, value');
+  //     if (error) {
+  //       console.warn('[db] listAchievementProgress 失败（按 0 处理）:', error.message);
+  //       return {};
+  //     }
+  //     const map = {};
+  //     for (const row of data || []) {
+  //       const key = row.achievement_key;
+  //       const value = Number(row.value) || 0;
+  //       map[key] = Math.max(map[key] || 0, value);
+  //     }
+  //     return map;
+  //   },
+  //
+  //   /**
+  //    * 打开计数：自己的 total_open_count +1，返回**两人合计**（常来看看用合计口径）。
+  //    * 与 incrementLoginCount 的区别：那个是"对方还没看到"的未读式计数（会被清零），
+  //    * 这个只增不减，且**绝不复用 login_count_for_partner**（US-05 AC4）。
+  //    * 失败静默返回 null（冷启动不能被成就拖住）。
+  //    * @returns {Promise<number|null>} 两人合计打开次数
+  //    */
+  //   async incrementTotalOpenCount() {
+  //     const { data, error } = await supabase.rpc('increment_total_open_count');
+  //     if (error) {
+  //       console.warn('[db] incrementTotalOpenCount 失败（已忽略）:', error.message);
+  //       return null;
+  //     }
+  //     return typeof data === 'number' ? data : Number(data) || 0;
+  //   },
+  //
+  //   /**
+  //    * 幂等解锁 / 升阶（服务端取最大档位；双端同时触发只留一条记录）。
+  //    * @param {string} key 成就键
+  //    * @param {number} stage 目标档位（1..4）
+  //    * @param {string|null} moment 达成时刻（ISO；默认服务端 now）
+  //    * @param {Object} progress 附加数据（如合体/计数）
+  //    * @returns {Promise<Object|null>} 服务端结果行；失败 null
+  //    */
+  //   async unlockAchievement(key, stage, moment, progress) {
+  //     const { data, error } = await supabase.rpc('unlock_achievement', {
+  //       p_key: key,
+  //       p_stage: stage,
+  //       p_moment: moment || new Date().toISOString(),
+  //       p_progress: progress || {},
+  //     });
+  //     if (error) {
+  //       console.warn('[db] unlockAchievement 失败（下次对账补齐）:', error.message);
+  //       return null;
+  //     }
+  //     const row = Array.isArray(data) ? data[0] : data;
+  //     return row || null;
+  //   },
+  //
+  //   /** 合体达成（主成就的升级态；只记录第一次）。失败静默返回 null。 */
+  //   async mergeAchievement(key, moment) {
+  //     const { data, error } = await supabase.rpc('merge_achievement', {
+  //       p_key: key,
+  //       p_moment: moment || new Date().toISOString(),
+  //     });
+  //     if (error) {
+  //       console.warn('[db] mergeAchievement 失败（下次对账补齐）:', error.message);
+  //       return null;
+  //     }
+  //     const row = Array.isArray(data) ? data[0] : data;
+  //     return row || null;
+  //   },
+  //
+  //   /**
+  //    * 高水位计数（只增不减）：撤销完成 / 取消提醒 / 阅后即焚都不允许回退。
+  //    * @returns {Promise<number|null>} 写入后的值；失败 null
+  //    */
+  //   async setAchievementProgress(key, value, userId) {
+  //     const { data, error } = await supabase.rpc('set_achievement_progress', {
+  //       p_key: key,
+  //       p_value: Math.max(0, Math.floor(Number(value) || 0)),
+  //       p_user_id: userId || null,
+  //     });
+  //     if (error) {
+  //       console.warn('[db] setAchievementProgress 失败（已忽略）:', error.message);
+  //       return null;
+  //     }
+  //     return typeof data === 'number' ? data : Number(data) || 0;
+  //   },
+  //
+  //   /**
+  //    * 计数类原子计数（心有灵犀）：服务端比较 last_counted_at，不足最小间隔不重复计。
+  //    * 双端同时判定只有一端能 +1（US-09 AC11）。
+  //    * @returns {Promise<{count:number, counted:boolean}|null>}
+  //    */
+  //   async recordAchievementCount(key, minIntervalSeconds, triggeredBy) {
+  //     const { data, error } = await supabase.rpc('record_achievement_count', {
+  //       p_key: key,
+  //       p_min_interval_seconds: minIntervalSeconds || 0,
+  //       p_triggered_by: triggeredBy || null,
+  //       p_moment: new Date().toISOString(),
+  //     });
+  //     if (error) {
+  //       console.warn('[db] recordAchievementCount 失败（已忽略）:', error.message);
+  //       return null;
+  //     }
+  //     const row = Array.isArray(data) ? data[0] : data;
+  //     if (!row) return null;
+  //     return { count: Number(row.new_count) || 0, counted: Boolean(row.counted) };
+  //   },
+  //
+  //   /**
+  //    * 拉取心里话**全部行（含已焚毁）**：十封信要数历史。
+  //    * listNotes 过滤 deleted_at 是给聊天视图用的 —— 用它数成就，一定会显示 4/10。
+  //    */
+  //   async listNotesForAchievements() {
+  //     const { data, error } = await supabase
+  //       .from('daily_notes')
+  //       .select('id, author_id, read_by, created_at, deleted_at')
+  //       .order('created_at', { ascending: true });
+  //     if (error) {
+  //       console.warn('[db] listNotesForAchievements 失败（按空处理）:', error.message);
+  //       return [];
+  //     }
+  //     return (data || []).map((n) => ({
+  //       id: n.id,
+  //       authorId: n.author_id,
+  //       readBy: n.read_by || null,
+  //       createdAt: n.created_at,
+  //       deletedAt: n.deleted_at || null,
+  //     }));
+  //   },
+  //
+  //   /**
+  //    * 我为对方设过多少次提醒（替 ta 记着）。
+  //    * events 表只给 service_role 读（两人互不可见），所以走 SECURITY DEFINER 的聚合 RPC：
+  //    * 只回一个数字，不泄露任何对方的原始行为。按 todo_id 去重，同一待办重复设只计一次。
+  //    * `p_since` 卡起算时刻：其余 9 条成就只统计 achievements_start_at 之后（G-04.2）。
+  //    * @returns {Promise<number>} 失败按 0（成就静默降级）
+  //    */
+  //   async countPartnerReminderSet() {
+  //     const { data, error } = await supabase.rpc('count_achievement_events', {
+  //       p_name: 'reminder_set',
+  //       p_scopes: ['both', 'partner'],
+  //       p_since: ACHIEVEMENTS_START_AT,
+  //     });
+  //     if (error) {
+  //       console.warn('[db] countPartnerReminderSet 失败（按 0 处理）:', error.message);
+  //       return 0;
+  //     }
+  //     return Number(data) || 0;
+  //   },
 
 };
 

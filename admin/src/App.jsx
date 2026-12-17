@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from './auth/AuthContext.jsx';
 import LoginPage from './components/LoginPage.jsx';
 import Dashboard from './components/Dashboard.jsx';
@@ -13,7 +13,17 @@ import Header from './components/Header.jsx';
  */
 export default function App() {
   const { user, loading } = useAuth();
-  const [view, setView] = useState('todos');
+  // 登录后默认视图（2026-12-17）：看板账号（app_metadata.role = 'admin'）默认进「使用分析」，
+  // 普通账号默认进「待办」—— 否则普通账号一登录就看到 events 无权限提示。
+  const defaultView = user?.app_metadata?.role === 'admin' ? 'analytics' : 'todos';
+  // null = 用户还没手动切换过视图，跟随 defaultView
+  const [view, setView] = useState(null);
+  const activeView = view || defaultView;
+
+  // 换账号登录（logout 后再登录）时清掉上一个账号手动选的视图，重新按角色给默认页
+  useEffect(() => {
+    setView(null);
+  }, [user?.id]);
 
   if (loading) {
     return (
@@ -27,9 +37,9 @@ export default function App() {
 
   return (
     <div className="dashboard">
-      <Header user={user} view={view} onViewChange={setView} />
+      <Header user={user} view={activeView} onViewChange={setView} />
       <main className="dashboard-body">
-        {view === 'analytics' ? <Analytics /> : <Dashboard user={user} />}
+        {activeView === 'analytics' ? <Analytics /> : <Dashboard user={user} />}
       </main>
     </div>
   );

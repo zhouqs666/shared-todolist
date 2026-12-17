@@ -40,8 +40,10 @@ const SCRIPTS = join(ROOT, 'scripts');
 const BASE = process.env.E2E_BASE || 'http://localhost:3100';
 const PYTHON = process.env.PYTHON || 'python3';
 
-/** 全量清单（顺序刻意稳定：先不写库的完成撤销，再回收站，再离线，再置顶章节，再盲盒，再提醒，图片/相机，留言板，编辑待办，最后心里话仪式、环境切换、成就骨架） */
-const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin', 'test_blindbox', 'test_reminder', 'test_camera_image', 'test_todo_comments', 'test_edit_todo', 'test_note_ceremony', 'test_env_switch', 'test_achievements'];
+/** 全量清单（顺序刻意稳定：先不写库的完成撤销，再回收站，再离线，再置顶章节，再盲盒，再提醒，图片/相机，留言板，编辑待办，最后心里话仪式、环境切换、成就骨架）
+ *  【成就 F-21 · 2026-12-15 暂停接入】test_achievements 注释保留：成就入口已从测试包摘除，
+ *  这个用例跑起来必然红。恢复成就时把它加回清单末尾。 */
+const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin', 'test_blindbox', 'test_reminder', 'test_camera_image', 'test_todo_comments', 'test_edit_todo', 'test_bloom_stage', 'test_note_ceremony', 'test_env_switch' /* , 'test_achievements' */];
 
 /**
  * 隔离名单（quarantine）：长期红、且已确认「短期内修不掉」的用例放这里。
@@ -170,7 +172,12 @@ function runOnce(file) {
   const r = spawnSync(PYTHON, [join(SCRIPTS, `${file}.py`)], {
     encoding: 'utf8',
     env: { ...process.env, E2E_BASE: BASE, ...(KEEP_DATA ? { E2E_KEEP_DATA: '1' } : {}) },
-    timeout: 300000,
+    // 单用例硬超时 600s：全链路用例（如 test_bloom_stage：花房视觉/动效/入谱/种子袋/降级/FX/
+    // reduced-motion/30 次逐档真实点击）在高 RTT 网络（单次 ~0.5s）下实测 250–313s，300s 只剩
+    // 极窄余量，一次网络抖动就会把「断言全过」误杀成超时；2026-12-16 扩到 30 种花后本机实测
+    // 343–401s（新增 25 种 probe 全帧 + 真实舞台 390/360 测量），420s 余量不足一分钟，调到 600s；
+    // CI 快网下其它用例远早于此完成。
+    timeout: 600000,
   });
   const seconds = (Date.now() - started) / 1000;
   const output = `${r.stdout || ''}${r.stderr || ''}`;

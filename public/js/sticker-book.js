@@ -50,8 +50,10 @@ import { setStickers } from './state.js';
 import * as revealCard from './reveal-card.js';
 // TEMPORARY 2026-11-26：全息层诊断（图鉴标题长按 1.5s），真机确认后删除
 import { initHoloDiag } from './holo-diag.js';
-// 成就（骨架，2026-12-04）：只提供占位视图的渲染；视图切换状态留在本模块（见文件头「成就视图」）
-import { renderAchievementsView, ACHIEVEMENTS_VIEW_ID } from './achievements.js';
+// 【成就 F-21 · 2026-12-15 暂停接入】成就视图渲染的 import 注释保留（测试环境不加载成就模块）。
+// 恢复时解开这行，并同步解开本文件 setView / openAchievementsPanel / initStickerBook 里的同名标记，
+// 以及 index.html 的「成就」页签与 achievementView 容器。
+// import { renderAchievementsView, ACHIEVEMENTS_VIEW_ID } from './achievements.js';
 
 const TOTAL_STICKERS = STICKERS_PER_RARITY * 3; // 每册 12 张
 // 图鉴展示顺序：rare → epic → legendary（由低到高）
@@ -586,15 +588,17 @@ function setView(view) {
   const modal = document.getElementById('stickerModal');
   const panel = modal ? modal.querySelector('.sticker-modal__panel') : null;
   const bookView = document.getElementById('stickerBookView');
-  const achView = document.getElementById(ACHIEVEMENTS_VIEW_ID);
   const tabBook = document.getElementById('stickerTabBook');
   const tabAch = document.getElementById('stickerTabAchievements');
 
   if (bookView) bookView.hidden = isAch;
-  if (achView) {
-    achView.hidden = !isAch;
-    if (isAch) renderAchievementsView(achView);
-  }
+  // 【成就 F-21 · 2026-12-15 暂停接入】成就视图容器与渲染调用注释保留。
+  // 恢复时解开下面这段与本文件顶部的 import（index.html 里也要解开 achievementView 容器）。
+  // const achView = document.getElementById(ACHIEVEMENTS_VIEW_ID);
+  // if (achView) {
+  //   achView.hidden = !isAch;
+  //   if (isAch) renderAchievementsView(achView);
+  // }
   if (panel) panel.classList.toggle('sticker-modal__panel--achievements', isAch);
   if (tabBook) {
     tabBook.classList.toggle('sticker-modal__tab--active', !isAch);
@@ -638,6 +642,25 @@ async function openStickerBook() {
   // 渲染（用最新数据 + 入场节奏）
   renderStickerBook({ animate: true });
 }
+
+/**
+ * 从成就提示（底部胶囊「看看」）直接打开弹层并切到成就视图。
+ * 视图状态仍归本模块（setView 是唯一出口）；打开后关闭不会标记贴纸已看 ——
+ * 用户没看图鉴，红点不该被清掉（closeStickerBook 的既有口径）。
+ *
+ * 【成就 F-21 · 2026-12-15 暂停接入】整体注释保留：入口已随成就一起摘除，
+ * 恢复时解开本段（achievements.js 的胶囊「看看」用动态 import 调它）。
+ */
+// export function openAchievementsPanel() {
+//   const modal = document.getElementById('stickerModal');
+//   if (!modal) return;
+//   if (modal.classList.contains('hidden')) {
+//     // 不 await：openStickerBook 会先同步显示弹层，再异步拉贴纸；
+//     // 等它拉完再切视图会让「看看」在慢网下显得点了没反应
+//     openStickerBook().catch(() => {});
+//   }
+//   setView(VIEW_ACHIEVEMENTS);
+// }
 
 /**
  * 关闭图鉴弹层。此刻才把**当前激活册**的贴纸标记为已看 → 清红点。
@@ -704,6 +727,7 @@ export function initStickerBook(opts = {}) {
     entryBtn.addEventListener('click', handleEntryTap);
   }
   // 视图切换（成就骨架，2026-12-04）：「收集图鉴」/「成就」并排；点非激活项才切，重复点激活项无副作用
+  // 【成就 F-21 · 2026-12-15 暂停接入】成就页签已从 index.html 注释掉，下面这行取不到元素、不会绑定。
   const tabBook = document.getElementById('stickerTabBook');
   const tabAch = document.getElementById('stickerTabAchievements');
   if (tabBook) tabBook.addEventListener('click', () => { if (activeView !== VIEW_BOOK) setView(VIEW_BOOK); });

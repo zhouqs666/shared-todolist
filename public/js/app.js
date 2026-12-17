@@ -63,6 +63,13 @@ import { track } from './track.js';
 import { showToast } from './toast.js';
 import { rollRarity, isHidden, applyRarity, celebrateRarity, onRollRarity, getStickerName, starLabel, isSelfStarEcho } from './blindbox.js';
 import { initStickerBook, handleStickerUnlocked, setPendingReveals, addPendingReveal } from './sticker-book.js';
+// 【成就 F-21 · 2026-12-15 暂停接入】整条 import 注释保留，测试环境不加载成就模块。
+// 恢复时把下面这行解开，并同步解开本文件里另外三处（initAchievements / disposeAchievements /
+// scheduleAchievementSync）以及 sticker-book.js、index.html、db.js 里的同名标记。
+// import { initAchievements, scheduleAchievementSync, disposeAchievements } from './achievements.js';
+// 你们的花（bloom.js）：顶栏迷你花 + 全屏花房。独立模块，不依赖成就。
+// 入账钩子：新建/完成待办成功且通过竞态保护后由服务端 RPC 入账（登录入账在 initBloom 内）。
+import { initBloom, bloomOnTodoCreated, bloomOnTodoCompleted } from './bloom.js';
 // 图片全屏预览（lightbox）已从本文件拆出到 ./lightbox.js（技术清单第8条：app.js 过长）
 // 通过 handlers 注入 attachImageToTodo / removeImageFromTodo，避免与 db/state 形成紧耦合
 import { openImageLightbox } from './lightbox.js';
@@ -410,7 +417,11 @@ async function reconcileRemoteState() {
       const profiles = await profilesPromise;
       userMap = {};
       profiles.forEach((p) => {
-        userMap[p.id] = { displayName: p.displayName, avatar: p.avatar, lastSeenAt: p.lastSeenAt };
+        userMap[p.id] = {
+          displayName: p.displayName,
+          avatar: p.avatar,
+          lastSeenAt: p.lastSeenAt,
+        };
       });
     } catch (err) {
       console.error('[app] 加载 profiles 失败:', err);
@@ -471,6 +482,18 @@ async function reconcileRemoteState() {
     // 通知卡/复看卡的档案铭牌人称行（D11「开出人写具体称呼」）
     displayNameOf: (userId) => displayOf(userId).name,
   });
+
+  // 【成就 F-21 · 2026-12-15 暂停接入】冷启动对账 + 打开计数 + Realtime 订阅整块注释保留。
+  // 恢复时解开下面这段，并同时解开本文件顶部的 import。
+  // initAchievements({
+  //   currentUser,
+  //   partnerId: Object.keys(userMap).find((id) => id !== currentUser.id) || null,
+  //   nameOf: (userId) => displayOf(userId).name,
+  //   avatarOf: (userId) => displayOf(userId).avatar,
+  // });
+
+  // 你们的花：只绑顶栏入口（DOM 事件，不依赖任何数据）；点开才建全屏花房。
+  initBloom();
 
   // 初始化本地通知（APP 内弹系统通知；网页降级为 no-op）
   // 必须 await：initNotify 内部加载 Capacitor 脚本并确定 isNative，
@@ -618,6 +641,8 @@ async function reconcileRemoteState() {
     try {
       if (presence && typeof presence.unsubscribe === 'function') presence.unsubscribe();
     } catch (e) { /* 同上 */ }
+    // 【成就 F-21 · 2026-12-15 暂停接入】卸载时的成就清理，注释保留。
+    // try { disposeAchievements(); } catch (e) { /* 同上 */ }
     if (heartTintTimer) clearInterval(heartTintTimer);
     if (lastSeenTimer) clearInterval(lastSeenTimer);
   });
@@ -889,6 +914,8 @@ async function addTodo() {
     // 行为埋点：待办**真的落库**了才记（离线分支不走这里 —— 那时库里还没这行，
     // 会在联网重放成功后补记，避免同一条待办被记两次）。
     track('todo_created', { from: addPanelSource });
+    // 你们的花：新建待办入账（服务端幂等 + 每日前 3 个上限；失败静默，不打断主流程）
+    bloomOnTodoCreated(todo.id);
     if (imageToUpload) {
       try {
         const url = await uploadTodoImage(todo.id, imageToUpload);
@@ -1004,6 +1031,8 @@ async function replayOfflineQueue() {
         const real = await db.createTodo(op.text, currentUser.id, null, op.rarity);
         // 行为埋点：离线补发真正落库的时刻（在线路径那次没记 —— 离线时库里无此行）
         track('todo_created', { from: 'offline_replay' });
+        // 你们的花：离线补发落地同样计入新建入账（服务端幂等，重复不会被计两次）
+        bloomOnTodoCreated(real.id);
         // 离线时开出的隐藏款：补上在线路径会做的解锁（stashOfflineTodo 分支跳过了这一步，
         // 旧实现里这些隐藏款永远不解锁贴纸 —— 开出了却白开）。
         // 走非 silent 的 Toast 路径、不弹卡片：重放是联网瞬间的无人值守动作，
@@ -1072,8 +1101,13 @@ async function toggleComplete(id, nextCompleted, via = 'card') {
     // 放在竞态保护之后：被后续点击覆盖掉的这次响应不算。
     // via 记录「从哪儿撤销的」（卡片 / toast 撤销按钮 / 长按菜单），
     // 完成方向没有 via（入口只有复选框一处）。
-    if (nextCompleted) track('todo_completed');
-    else track('todo_uncompleted', { via });
+    if (nextCompleted) {
+      track('todo_completed');
+      // 你们的花：完成待办入账（取消后再完成不重复；服务端幂等 + 每日上限）
+      bloomOnTodoCompleted(id);
+    } else {
+      track('todo_uncompleted', { via });
+    }
   } catch (err) {
     // 回滚（仅在意图未变时）
     if (latestIntent.get(id) === nextCompleted) {
@@ -1206,7 +1240,8 @@ async function saveReminderSetting(id, remindAtDate, scope) {
     syncReminders(getTodos(), currentUser && currentUser.id);
     // 行为埋点：提醒真的设好了才记（失败走 catch 回滚，不算）。
     // 记「设了几次」而不只是「响了几次」—— 后者只说明调度成功，前者才是使用意愿。
-    track('reminder_set', { scope });
+    // todo_id 只用于成就「替 ta 记着」按待办去重（改期不算新的一次）。
+    track('reminder_set', { scope, todo_id: id });
     showToast('提醒已设置');
   } catch (err) {
     const target = getTodos().find((t) => t.id === id);
@@ -1634,7 +1669,7 @@ function renderMe() {
     img.src = avatar;
     img.alt = currentUser ? currentUser.displayName : '';
     img.onerror = () => img.remove();
-    // 头像长按 → 账号菜单（回收站 + 切换环境 + 退出登录）；退出仍走二次确认条
+    // 头像长按 → 账号菜单（回收站 + 切换环境 + 退出登录；切换环境对所有渠道包开放）；退出仍走二次确认条
     bindLongPressLogout(img, () => showAccountMenu({
       onOpenTrash: openTrash,
       onSwitchEnv: requestEnvSwitch,
@@ -2016,6 +2051,10 @@ function render() {
   });
 
   todoListEl.appendChild(frag);
+
+  // 【成就 F-21 · 2026-12-15 暂停接入】对账触发槽，注释保留。
+  // 内部 1.6s 合并 + 15s 最小间隔，不会每次渲染都打网络；失败静默，不阻断列表。
+  // scheduleAchievementSync({ reason: 'render' });
 }
 
 /** 构建 meta 文本（创建者 · 时间 · 完成者完成于时间）
@@ -2302,9 +2341,10 @@ function updateItem(li, todo) {
 
 /** 根据 userId 返回 {name, avatar}（从 profiles 表查到，避免硬编码） */
 function displayOf(userId) {
-  if (!userId) return { name: '?', avatar: null };
+  if (!userId) return { name: '?', avatar: null, title: '' };
   const p = userMap[userId];
-  if (!p) return { name: '?', avatar: null };
+  if (!p) return { name: '?', avatar: null, title: '' };
+  // F-21：称号已删除（2026-12-14 减法），完成文案不再带称号前缀
   return { name: p.displayName, avatar: p.avatar };
 }
 
@@ -2353,7 +2393,8 @@ function updateOnlineUI(online) {
  */
 function handleRemoteCompleted(todo) {
   if (!todo || !todo.completed) return;
-  celebrateCompletion(todo, true);
+  // 称号用**完成者**的（对方戴什么就显示什么），不是本端佩戴的那个
+  celebrateCompletion(todo, true, null);
 }
 
 /**

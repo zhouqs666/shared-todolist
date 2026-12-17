@@ -14,8 +14,9 @@
  *   （anon 能调 ⇒ 可任意建账号），以及 App 自己的两个 SECURITY DEFINER 计数函数
  *   也对 anon 开放（⇒ 未登录能写 profiles）。三件都是「手工 SQL 会漂移」的同一根因。
  *
- * 判据（表探针：**用一个必然违反外键的 INSERT 去问数据库「策略拦不拦」**）
- *   对每张业务表发一个 payload，其中外键指向一个必定不存在的 UUID：
+ * 判据（表探针：**用一个必然违反约束的 INSERT 去问数据库「策略拦不拦」**）
+ *   对每张业务表发一个 payload，其中外键/主键/CHECK 至少一项必然冲突（指向不存在的 UUID、
+ *   撞已有单行主键、或违反范围 CHECK）—— 无论 RLS 开没开都不可能落行：
  *     · 42501 `new row violates row-level security policy` → 策略在干活 ✅
  *     · 23503 / 23505 / 23514 等**约束错误** → 请求已穿过策略层 ⇒ **RLS 没开** 🔴
  *
@@ -81,8 +82,9 @@ const GHOST_EVENT_ID = '00000000-0000-0000-0000-0000000000ef';
 
 /**
  * 每张业务表一个探针。
- * 规则：payload 必须**只**违反外键（指向 GHOST_UUID），不违反别的约束 ——
- * 这样「返回什么错」才只由「RLS 是否拦下」决定，结论唯一。
+ * 规则：payload 必须满足 NOT NULL、且**必然违反某个约束**（指向 GHOST_UUID 的外键 /
+ * 撞已有主键 / 违反范围 CHECK）—— 这样无论 RLS 开没开都不可能真的写入，
+ * 且「返回什么错」只由「RLS 是否拦下」决定，结论唯一。
  */
 export const PROBES = [
   {
@@ -116,6 +118,42 @@ export const PROBES = [
     }),
     anonReadMustBeEmpty: true,
   },
+  // 你们的花（2026-12-15，测试通道 3.10.13）：5 张表只给 authenticated SELECT，
+  // 写全部走 SECURITY DEFINER RPC。探针 payload 满足 NOT NULL，且**自带必然触发的约束冲突**
+  // 保证无论 RLS 开没开都不可能落行（零写入）：
+  //   · bloom_species 撞种子主键 'rose'（23505）—— 不能用新主键，RLS 失效时会真插进抽奖池；
+  //   · bloom_wallet/state 撞单行主键 id=1（23505）；
+  //   · bloom_book 撞 CHECK bloom_count >= 0（23514，同时撞初始 rose 行主键）；
+  //   · bloom_ledger 撞 auth.users 外键（23503）。
+  // RLS 生效时被 42501 拦下；未生效时拿到约束类错误码 ⇒ fail。
+  {
+    table: 'bloom_species',
+    row: () => ({ species_key: 'rose', display_name: 'rls-probe', sort_order: 99 }),
+    readSelect: 'species_key', // 该表没有 id 列；用真实主键列做 anon 读探针
+    anonReadMustBeEmpty: true, // 目录有 30 行种子（5 现有 + 25 扩充）；anon 读得到 = SELECT 策略漏写 TO authenticated
+  },
+  {
+    table: 'bloom_wallet',
+    row: () => ({ id: 1, water: 0, fertilizer: 0 }),
+    anonReadMustBeEmpty: true,
+  },
+  {
+    table: 'bloom_state',
+    row: () => ({ id: 1, phase: 'planted', species: 'rose', nutrients: 0, overflow: 0, fed: false }),
+    anonReadMustBeEmpty: true,
+  },
+  {
+    table: 'bloom_book',
+    // bloom_count=-1 违反 CHECK（23514）：即使初始 rose 行恰好不存在，也绝不可能真的插入
+    row: () => ({ species: 'rose', bloom_count: -1 }),
+    readSelect: 'species',
+    anonReadMustBeEmpty: true,
+  },
+  {
+    table: 'bloom_ledger',
+    row: () => ({ user_id: GHOST_UUID, day_key: '2026-01-01', reason: 'login', ref_id: 'rls-probe' }),
+    anonReadMustBeEmpty: true,
+  },
 ];
 
 /** RLS 放行时数据库会回报的「约束类」错误码 —— 见到它们就等于「策略没拦住」 */
@@ -142,6 +180,28 @@ export const RPC_PROBES = [
     args: () => ({ target_uid: GHOST_UUID }),
     why: 'SECURITY DEFINER，函数体是读并清零 profiles.login_count_for_partner',
   },
+  // 你们的花（2026-12-15）：8 个 SECURITY DEFINER RPC 全部 REVOKE PUBLIC/anon，
+  // 只授予 authenticated / service_role。anon 调用必须得到 42501（未登录不可读/不可改共享花房）。
+  // 2026-12-15 追加：测试库另有 bloom_test_reset（仅测试库 SQL），同样只授 authenticated/service_role。
+  { name: 'bloom_get_state', args: () => ({}), why: 'SECURITY DEFINER，读取共享养花状态（未登录不应可读）' },
+  { name: 'bloom_daily_login', args: () => ({}), why: 'SECURITY DEFINER，会给调用者入账每日水滴（未登录可刷）' },
+  {
+    name: 'bloom_todo_reward',
+    args: () => ({ p_todo_id: GHOST_UUID, p_kind: 'create' }),
+    why: 'SECURITY DEFINER，会写账本并加化肥（未登录可刷）',
+  },
+  { name: 'bloom_feed', args: () => ({ p_kind: 'water' }), why: 'SECURITY DEFINER，会扣共享资源并加养分（未登录可改植株）' },
+  { name: 'bloom_archive', args: () => ({}), why: 'SECURITY DEFINER，会入谱写花谱（未登录可改共享花谱）' },
+  { name: 'bloom_open_seedbag', args: () => ({}), why: 'SECURITY DEFINER，会抽品种并落土（未登录可改共享花谱/植株）' },
+  {
+    name: 'bloom_choose_species',
+    args: () => ({ p_species: 'rose' }),
+    why: 'SECURITY DEFINER，会选种落土（未登录可改共享植株）',
+  },
+  { name: 'bloom_mark_book_seen', args: () => ({}), why: 'SECURITY DEFINER，会改共享钱包的已看时间' },
+  // 仅测试库（supabase/test-only/bloom-test-reset.sql）：重置养花进度并补满测试水肥。
+  // 生产库不应出现该函数；anon 调用必须同样得到 42501。
+  { name: 'bloom_test_reset', args: () => ({}), why: '测试专用：SECURITY DEFINER，会重置养花进度并改共享钱包（未登录不可调用）' },
 ];
 
 /**
@@ -158,6 +218,24 @@ export const RPC_PROBES = [
 export const RPC_ALLOWLIST = new Map([
   ['increment_login_count', 'App 冷启动给自己的计数 +1（登录后调用，见 app.js:368）'],
   ['consume_login_count', '读并清零对方的计数，用于爱心光晕（登录后调用，见 db.js:348）'],
+  // 你们的花（2026-12-15，测试通道 3.10.13）：定义见 supabase/migration-bloom-gameplay.sql
+  ['bloom_get_state', '你们的花：读取共享养花状态快照（initBloom / refreshBloomState，见 bloom.js）'],
+  ['bloom_daily_login', '你们的花：每日登录入账 +1 水滴（每账号每天幂等，initBloom 调用）'],
+  ['bloom_todo_reward', '你们的花：新建/完成待办入账（服务端校验归属+幂等+每日上限，app.js 钩子调用）'],
+  ['bloom_feed', '你们的花：手动浇灌扣资源加养分（原子 RPC，花房资源按钮调用）'],
+  ['bloom_archive', '你们的花：盛放入谱（写花谱日期/次数，入谱卡片按钮调用）'],
+  ['bloom_open_seedbag', '你们的花：开种子袋随机抽未解锁品种并直接落土'],
+  ['bloom_choose_species', '你们的花：全部解锁后从花谱自选下一株并直接落土'],
+  ['bloom_mark_book_seen', '你们的花：标记花谱已看（清掉书本按钮金点）'],
+  ['bloom_test_reset', '你们的花：仅测试库的重置入口（supabase/test-only/bloom-test-reset.sql；花房顶部「测试重置」按钮调用，生产不建此函数）'],
+  // 成就 F-21（2026-12-15 暂停接入）：前端入口与调用已注释，但 6 个后端函数仍在 PostgREST 暴露面。
+  // 它们来自仓库合法迁移 supabase/migration-achievements.sql（不是手工粘进 SQL Editor 的调试函数）。
+  ['increment_total_open_count', '成就：冷启动打开计数 +1（supabase/migration-achievements.sql，F-21 暂停接入）'],
+  ['record_achievement_count', '成就：计数类进度累加（supabase/migration-achievements.sql，F-21 暂停接入）'],
+  ['set_achievement_progress', '成就：写入成就进度（supabase/migration-achievements.sql，F-21 暂停接入）'],
+  ['unlock_achievement', '成就：解锁成就并写账本（supabase/migration-achievements.sql，F-21 暂停接入）'],
+  ['merge_achievement', '成就：合并成就事件（supabase/migration-achievements.sql，F-21 暂停接入）'],
+  ['count_achievement_events', '成就：统计成就事件数量（supabase/migration-achievements.sql，F-21 暂停接入）'],
 ]);
 
 async function req(url, key, path, init = {}) {
@@ -232,19 +310,33 @@ export async function probeRls({ url, anonKey, serviceKey }) {
   // 附加断言：anon 直接读也不能拿到行（能读到 ⇒ 策略过宽，例如漏写 `TO authenticated`）。
   // 局限（写清楚，免得被当成万能的）：表为空时 `[]` 是**空表假通过** —— 这也是为什么
   // 主断言用 INSERT 探针（与表里有没有数据无关）。测试库的 profiles 恒有两个测试账号，
-  // 所以这一行在测试库里是真信号。
+  // bloom_species 恒有 30 行种子（5 现有 + 25 扩充），所以这两行在测试库里是真信号。
+  // 读探针必须用表上真实存在的列（没有 id 列的表用 readSelect 指定）；非 200 一律 fail-closed
+  // —— 否则 select 了不存在的列会得到 400/42703，脚本却因 rows=0 误判成 pass。
   for (const probe of PROBES.filter((p) => p.anonReadMustBeEmpty)) {
-    const { status, body } = await req(url, anonKey, `${probe.table}?select=id&limit=1`);
+    const selectCol = probe.readSelect || 'id';
+    const { status, body } = await req(url, anonKey, `${probe.table}?select=${selectCol}&limit=1`);
+    const code = body?.code || '';
     const rows = Array.isArray(body) ? body.length : 0;
-    if (status === 200 && rows > 0) {
+    if (status === 404 || code === 'PGRST205') {
+      results.push({ label: probe.table, verdict: 'skip', detail: '表不存在（schema 漂移交给 check-test-schema.mjs）' });
+    } else if (status === 200 && rows > 0) {
       results.push({
         label: probe.table,
         verdict: 'fail',
         detail: `anon 读到了 ${rows} 行（策略过宽：SELECT 缺少 TO authenticated）`,
       });
       problems.push({ label: probe.table, code: 'POLICY_TOO_BROAD', message: 'anon 可读' });
-    } else {
+    } else if (status === 200) {
       results.push({ label: probe.table, verdict: 'pass', detail: 'anon 读不到任何行' });
+    } else {
+      const message = body?.message || '';
+      results.push({
+        label: probe.table,
+        verdict: 'fail',
+        detail: `读探针无法判定（HTTP ${status} ${code} ${String(message).slice(0, 60)}）`,
+      });
+      problems.push({ label: probe.table, code: code || `HTTP ${status}`, message });
     }
   }
 
@@ -307,7 +399,7 @@ export async function probeRls({ url, anonKey, serviceKey }) {
 /** 打印报告 + 修复指引；返回是否全部通过 */
 export function reportRls(results, problems, out = console) {
   out.log('\n=== 安全自检（anon 视角）：表 RLS + 函数执行权限 ===');
-  out.log('  表　：anon + 必然违反外键的 INSERT —— 42501 = 策略拦下了；约束错误 = RLS 没开');
+  out.log('  表　：anon + 必然违反约束的 INSERT —— 42501 = 策略拦下了；约束错误 = RLS 没开');
   out.log('  函数：anon 调 RPC —— 42501 = 权限拦下了；2xx = 未登录也能执行\n');
   for (const r of results) {
     const mark = r.verdict === 'pass' ? '✓' : r.verdict === 'skip' ? '·' : '✗';

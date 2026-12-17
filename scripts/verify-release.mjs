@@ -113,6 +113,9 @@ check(zipBuf.length > 0, '对象可下载且非空', `${(zipBuf.length / 1024).t
 // 而不是「我们以为打包进去的内容」。
 const tmpDir = mkdtempSync(join(tmpdir(), 'verify-release-'));
 let innerHtml = '';
+let innerSupabase = '';
+let innerBloom = '';
+let innerDb = '';
 try {
   const tmpZip = join(tmpDir, `${row.version}.zip`);
   writeFileSync(tmpZip, zipBuf);
@@ -124,6 +127,23 @@ try {
     check(false, '包内 index.html 可解出',
       `unzip 失败：${e.message}（确认包结构与 updater 要求一致：zip 根目录即 web 内容）`);
   }
+  try {
+    innerSupabase = execFileSync('unzip', ['-p', tmpZip, 'js/supabase.js'], {
+      encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+    });
+  } catch (e) {
+    check(false, '包内 js/supabase.js 可解出', `unzip 失败：${e.message}`);
+  }
+  try {
+    innerBloom = execFileSync('unzip', ['-p', tmpZip, 'js/bloom.js'], {
+      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (_) { /* 历史包可能没有该文件；只影响下方纯净门禁提示 */ }
+  try {
+    innerDb = execFileSync('unzip', ['-p', tmpZip, 'js/db.js'], {
+      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (_) { /* 同上 */ }
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }
@@ -134,6 +154,31 @@ if (innerHtml) {
   if (metaMatch) {
     check(metaMatch[1] === row.version, '包内 meta 与版本号一致',
       metaMatch[1] === row.version ? metaMatch[1] : `meta=${metaMatch[1]}，版本行=${row.version}（App 会判定版本不一致，反复下载）`);
+  }
+}
+
+// ---------- 3b. 包内库指向（生产包必须连生产库，绝不指向测试库） ----------
+if (innerSupabase) {
+  const primaryMatch = innerSupabase.match(/const SUPABASE_URL = '([^']*)';/);
+  check(!!primaryMatch, '包内 js/supabase.js 含主默认 URL');
+  if (primaryMatch) {
+    check(primaryMatch[1] === url, '包内主默认 URL = 生产库',
+      primaryMatch[1] === url ? url : `实际=${primaryMatch[1]}，生产=${url}（客户端会连错库）`);
+  }
+  // 生产渠道纯净门禁（2026-12-16 起的新版本必须带；2026-12-17 新契约：
+  // 默认生产库、app_env 可经确认切换环境、测试重置仅测试渠道；历史版本/回退包只提示不判红）
+  const resolveEnvBody = (innerSupabase.match(/function resolveEnv\(\) \{[\s\S]*?\n\}/) || [''])[0];
+  const hasEnvContract = /^const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST \? 'test' : 'prod';$/m.test(innerSupabase)
+    && /^export const IS_TEST_CHANNEL = BUILD_ENV === 'test';$/m.test(innerSupabase)
+    && resolveEnvBody.includes("if (m === 'test' || m === 'prod') return m;")
+    && resolveEnvBody.includes('return BUILD_ENV;')
+    && !/if \(!IS_TEST_CHANNEL\)\s*return\s*'prod'/.test(resolveEnvBody);
+  const hasTestResetGate = innerBloom.includes("${isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\"")
+    && innerDb.includes("if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');");
+  if (hasEnvContract && hasTestResetGate) {
+    check(true, '生产渠道纯净门禁：默认连生产库（app_env 可经确认切换环境）、测试重置仅测试渠道');
+  } else {
+    console.log('  ⚠ 包内无生产渠道纯净门禁标记（历史版本或 --from-git 回退包，仅提示）');
   }
 }
 

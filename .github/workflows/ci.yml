@@ -130,7 +130,10 @@ jobs:
             scripts/test_sticker_key.mjs \
             scripts/test_reveal_card_data.mjs \
             scripts/test_comments_logic.mjs \
-            scripts/test_comments_migration.mjs; do
+            scripts/test_comments_migration.mjs \
+            scripts/test_state_dedupe.mjs \
+            scripts/test_bloom_entry_icons.mjs \
+            scripts/test_prod_clean.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"
