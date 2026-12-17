@@ -171,6 +171,7 @@ jobs:
             scripts/test_instructions_budget_guard.mjs \
             scripts/test_instruction_compliance.mjs \
             scripts/test_purge_todo_migration.mjs \
+            scripts/test_purge_todo_guard_migration.mjs \
             scripts/test_minimax_hook.mjs; do
             echo "================================================"
             echo "Running: $f"

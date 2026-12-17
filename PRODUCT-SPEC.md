@@ -853,6 +853,13 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 > NULL 抛 `PURGE_TODO_INVALID_ID`（22004）；删除前设置事务本地标记 `app.allow_todo_purge='on'`（供阶段②触发器放行）。
 > 回滚：`supabase/down/migration-purge-todo-rpc.sql`（先回滚客户端）。阶段①不改 RLS/触发器，旧客户端直删仍可用（expand）。
 >
+> **直删守卫触发器（铁律九 · W5 阶段②，`supabase/migration-purge-todo-guard.sql`）**：
+> 旧客户端升级完成后启用 `BEFORE DELETE`（行级，`trg_todos_guard_delete`）+ `BEFORE TRUNCATE`（语句级，`trg_todos_guard_truncate`）：
+> 默认拒绝一切对 `todos` 的直接物理删除（`authenticated` 直删、批量 SQL、SQL Editor / Dashboard），抛 `TODO_DIRECT_DELETE_BLOCKED`（P0001）。
+> 仅放行两条通道：① `purge_todo` RPC 在事务内设置的本地标记 `app.allow_todo_purge='on'`；② `current_user = 'service_role'`（测试库归零脚本 `reset-test-db.mjs` 与 E2E 夹具清理）。
+> 触发器函数 `guard_todos_delete()` 为 `SECURITY INVOKER`（若为 `SECURITY DEFINER`，`current_user` 会变成函数属主，无法区分 `service_role`）。`todos_delete_auth` RLS 策略保留不动（触发器先于策略生效）。
+> 回滚：`supabase/down/migration-purge-todo-guard.sql`（DROP TRIGGER ×2 + DROP FUNCTION）。
+>
 > **铁律九边界**：`reactions` / `comment_likes` 的取消贴表情/爱心是幂等 toggle 状态行（物理删，不属业务数据删除/回收站范围）；
 > `todos` / `daily_notes` / `todo_comments` 的业务删除均为软删（`deleted_at`）。
 
