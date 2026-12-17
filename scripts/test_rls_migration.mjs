@@ -55,7 +55,6 @@ console.log('\n=== ① 与仓库 SQL 的一致性 ===');
 
 const repoSqlFiles = [
   ...readdirSync(join(ROOT, 'supabase')).filter((f) => f.endsWith('.sql')).map((f) => join('supabase', f)),
-  'migration-app-native-versions.sql',
 ];
 const repoPolicies = new Map();
 for (const rel of repoSqlFiles) {

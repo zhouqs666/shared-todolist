@@ -214,6 +214,10 @@ def login(page, base, username, password, timeout_ms=30000):
     page.click("#submitBtn")
     page.wait_for_selector(".topbar__avatar", timeout=timeout_ms)
     page.wait_for_selector("body[data-app-ready='1']", timeout=timeout_ms)
+    # 首屏基线落地 + 启动期 Realtime 事件重放完成（app.js finally 设 data-list-ready）。
+    # 只等 app-ready 不够：它早于首屏列表拉取，登录后立刻添加的待办会被迟到的基线旧快照
+    # 整份替换掉（2026-12-17 test_pin 实测：甲刚添加就被抹掉，见 docs/nightly-regression.md §4）。
+    page.wait_for_selector("body[data-list-ready='1']", timeout=timeout_ms)
     return "login" not in page.url
 
 

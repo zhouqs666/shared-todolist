@@ -1,4 +1,5 @@
 -- ============================================================
+-- doc-drift-exempt: 仅将历史迁移文件从仓库根目录移入 supabase 目录，表结构未变化
 -- App 内 APK 更新：原生壳版本表 app_native_versions
 -- 执行位置：Supabase Dashboard → SQL Editor → 全选粘贴 → Run
 -- 幂等：可重复执行不出错（IF NOT EXISTS / DROP POLICY IF EXISTS）
