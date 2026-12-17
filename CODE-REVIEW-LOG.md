@@ -549,3 +549,23 @@
   · 未验证（硬限制，明示）：`e2e-web-full.yml` 新生成步骤需下一次夜间/手动运行以真实 Secrets 验证
     （本地已用等价 CLI 沙箱测试覆盖）；GH Actions `::warning` annotation 的实际展示需等本 PR CI 运行
     或合并后观察（单测已断言 GITHUB_ACTIONS=true 时输出格式）。
+
+[2026-12-17] 修复 test_pin.py 冷启动 flaky（乐观更新未落库即 reload + 登录后被启动基线旧快照覆盖）：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：不改数据库/凭据；本地验证只连测试库（`serve-test.mjs :3100` 隔离自证 +
+    `reset-test-db.mjs` 硬闸），未触生产库。
+  · 维度 B（正确性）：两处时序竞态根因——
+    ① `test_pin` 在置顶/取消置顶后只看乐观 UI 就 reload：`togglePin()` 先 `setTodos` 再 `await db.togglePin`，
+       PATCH 未完成即被页面卸载截断 → 冷启动断言读到未置顶。改为等待写库成功后才弹的
+       「已置顶/已取消置顶」确认 toast（步骤 3 加显式断言），再继续；
+    ② `login()` 只等 `body[data-app-ready]`（早于首屏列表拉取），登录后立刻添加的待办会被迟到的
+       启动基线旧快照整份替换（12-17 手动全量重试时甲刚添加即被抹掉）。`app.js` 在首屏
+       `applyTodoListFetch` + 启动期事件缓冲重放完成后设 `body[data-list-ready]`，`login()` 与
+       `test_pin` 冷启动 reload 都等待它。
+  · 维度 C（安全）：无凭据/依赖/action 变更；新增 `data-list-ready` 为只读 DOM 可观测标记，不改变业务行为。
+  · 维度 D（可维护性）：`docs/nightly-regression.md` §4 更新 `test_pin.py` 失败形态与处置
+    （原「保持观察」结论由 12-17 实测证据修正）；对照 `docs/cicd-audit.md` 既有 flaky 记录一致。
+  · 维度 E（性能）：仅首屏基线落地后同步写一个 dataset 属性，零额外网络/渲染开销。
+  · 维度 F（测试）：本地隔离测试库单跑 `test_pin` ×3（`--no-retry`，每次前归零）全部 PASS
+    （31 通过 / 0 失败，65.9s / 68.6s / 46.5s）；`python3 -m py_compile`、`eslint public/js/app.js` 通过。
+  · 未验证（硬限制）：本 PR 的 required checks（Node Regression / Admin E2E / CodeQL 等）合并前以 CI 为准；
+    `test_pin` 全量回归的下一次夜间/手动全量运行结果待观察。

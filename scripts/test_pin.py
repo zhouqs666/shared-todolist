@@ -117,17 +117,40 @@ def day_chapter(page):
     return next((c for c in chapters(page) if c["key"].startswith("day:")), None)
 
 
+def wait_pin_toast(page, text, timeout_ms=15000):
+    """等置顶/取消置顶**写库成功**后的确认 toast（togglePin 在 await db.togglePin 成功后才弹）。
+
+    为什么不能只看页面变化（2026-12-17 实测，docs/cicd-audit.md 记录的既有 flaky 形态）：
+      togglePin() 是乐观更新 —— 先 setTodos 让卡片立刻搬进「置顶」章，再异步 PATCH 落库。
+      旧代码在 UI 一变就 reload 做「冷启动」断言；若 PATCH 还没完成就被页面卸载截断，
+      reload 后置顶状态回退成未置顶 →「冷启动后置顶章仍在页首」失败。
+      以「落库成功才弹出的 toast」为准，才是在断言「持久化」而不是「乐观渲染」。
+    """
+    return wait_until(
+        page,
+        lambda: page.evaluate(
+            "() => { const t = document.getElementById('toast');"
+            " return t && t.classList.contains('toast--show') ? t.textContent.trim() : ''; }"
+        ) == text,
+        timeout_ms=timeout_ms,
+        desc=f"置顶状态已落库（提示「{text}」）",
+    )
+
+
 def pin(page, text):
-    """右键该卡片 → 菜单 → 置顶/取消置顶（按钮文案由 todo.pinned 决定）"""
+    """右键该卡片 → 菜单 → 置顶；等写库确认 toast 后返回是否成功。"""
     page.locator(".todo", has_text=text).first.click(button="right")
     page.wait_for_selector('.action-sheet__icon-btn[aria-label="置顶"]', timeout=5000)
     page.locator('.action-sheet__icon-btn[aria-label="置顶"]').click()
+    return wait_pin_toast(page, "已置顶")
 
 
 def unpin(page, text):
+    """右键该卡片 → 菜单 → 取消置顶；等写库确认 toast 后返回是否成功。"""
     page.locator(".todo", has_text=text).first.click(button="right")
     page.wait_for_selector('.action-sheet__icon-btn[aria-label="取消置顶"]', timeout=5000)
     page.locator('.action-sheet__icon-btn[aria-label="取消置顶"]').click()
+    return wait_pin_toast(page, "已取消置顶")
 
 
 def done_count(sum_text):
@@ -175,7 +198,7 @@ with sync_playwright() as p:
     check("此时没有置顶章（无置顶项 ⇒ 整章不渲染）", pinned_chapter(page) is None)
 
     print("== 3. 置顶「甲」⇒ 搬到页首「置顶」章 ==", flush=True)
-    pin(page, A)
+    check("置顶已落库（提示「已置顶」）", pin(page, A))
     check("页首出现「置顶」章", wait_until(
         page, lambda: (pinned_chapter(page) or {}).get("key") == "__pinned__", desc="置顶章出现",
     ))
@@ -202,6 +225,8 @@ with sync_playwright() as p:
     print("== 4. 冷启动（持久化 + 冷启动渲染）==", flush=True)
     page.reload(wait_until="domcontentloaded")
     page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
+    # 首屏基线落地后再断言：只等 app-ready 时列表可能还没拉回来，断言读到的是空列表/半成品
+    page.wait_for_selector("body[data-list-ready='1']", timeout=30000)
     check("冷启动后置顶章仍在页首", wait_until(
         page, lambda: (keys(page) or [None])[0] == "__pinned__", desc="冷启动后置顶章仍在最前",
     ))
