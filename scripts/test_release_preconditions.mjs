@@ -13,6 +13,8 @@
  *   · detached HEAD：拒（helper）
  *   · CI（GITHUB_ACTIONS=true）：跳过干净检查（release-apk.yml 会改 android/gradle.properties），
  *     分支检查仍生效
+ *   · APK 本地正式发布（非 dry-run 且非 GitHub Actions）→ exit 2；--dry-run 放行；
+ *     CI 环境（GITHUB_ACTIONS=true）正式发布放行到凭据阶段
  *   · 守卫拒绝发生在 loadEnv/网络/写入之前（输出无「找不到 .env」，沙箱无临时产物）
  *
  * 用法：node scripts/test_release_preconditions.mjs
@@ -223,6 +225,25 @@ try {
       `code=${r2.code}\n${r2.out.slice(0, 600)}`);
     g(['checkout', '-q', 'main']);
     rmSync(join(SANDBOX, 'public', 'js', 'ci-dirty.js'));
+  }
+
+  // ── 8b. 通道 B CD 收口：本地只许 dry-run；正式发布必须 GitHub Actions ──
+  {
+    const local = runScript('release-apk.mjs', ['9.9.9']);
+    check('release-apk.mjs：本地正式发布 → exit 2（只允许 GitHub Actions CD）',
+      local.code === 2 && local.out.includes('APK 正式发布只允许通过 GitHub Actions CD')
+      && !local.out.includes('找不到 .env'),
+      `code=${local.code}\n${local.out.slice(0, 700)}`);
+    const localDry = runScript('release-apk.mjs', ['9.9.9', '--dry-run']);
+    check('release-apk.mjs：本地 --dry-run 放行（随后因无凭据 exit 1）',
+      localDry.code === 1 && !localDry.out.includes('只允许通过 GitHub Actions CD')
+      && localDry.out.includes('发布前置守卫通过'),
+      `code=${localDry.code}\n${localDry.out.slice(0, 700)}`);
+    const ciFormal = runScript('release-apk.mjs', ['9.9.9'], { GITHUB_ACTIONS: 'true' });
+    check('release-apk.mjs：GitHub Actions 正式发布放行守卫（随后因无凭据 exit 1）',
+      ciFormal.code === 1 && !ciFormal.out.includes('只允许通过 GitHub Actions CD')
+      && ciFormal.out.includes('发布前置守卫通过'),
+      `code=${ciFormal.code}\n${ciFormal.out.slice(0, 700)}`);
   }
 
   // ── 9. 无副作用：拒绝路径不创建临时文件/凭据文件，工作区回到干净 ──

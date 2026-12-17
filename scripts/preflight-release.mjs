@@ -8,8 +8,10 @@
  * 各步口径：
  *   ① git 分支必须 main；不能有未提交的已跟踪改动；发布范围（web: public；apk: public+android）
  *     内不能有未提交改动（含未跟踪文件）。范围外的无关未跟踪文件不阻塞（例如本机留档目录）。
- *   ② 版本号 x.y.z；调用只读的 `scripts/query-latest-version.mjs` 线上查询，版本号必须严格大于
- *     「历史最高版本」（含已下线，口径与 release.mjs 的 assertNewerThanLatest 一致）。
+ *   ② 版本号 x.y.z；调用只读的 `scripts/query-latest-version.mjs` 线上查询：
+ *      · 通道 A：与 app_versions「历史最高版本」比（含已下线，与 release.mjs 一致）
+ *      · 通道 B：与 app_native_versions「历史最高壳版本」比，并校验 build.gradle 的
+ *        versionName == 版本号、versionCode 严格大于历史最大 versionCode（含已下线行）。
  *   ③ `gh api` 只读查 HEAD 的 check-runs：三个常驻 required check（Node Regression + Version Check /
  *     Workflow Lint (actionlint) / Admin E2E (Playwright + Allure)）必须 completed 且结论绿。
  *   ⑤ 通道 A（web）标 N/A；通道 B（apk）检查 apksigner 可用、APK 文件存在并经 apksigner verify，
@@ -112,17 +114,53 @@ function checkGit(version, channel) {
 }
 
 // ── ② 版本号 ─────────────────────────────────────────────────
-function checkVersion(version) {
+function checkVersion(version, channel) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) {
     return { ok: false, detail: `版本号格式错误：${version}（应为 x.y.z）` };
   }
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'query-latest-version.mjs')], {
+  const native = channel === 'apk';
+  const queryArgs = [path.join(ROOT, 'scripts', 'query-latest-version.mjs')];
+  if (native) queryArgs.push('--native');
+  const r = spawnSync(process.execPath, queryArgs, {
     cwd: ROOT, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (r.status !== 0) {
-    return { ok: false, detail: `查询线上版本失败（node scripts/query-latest-version.mjs 退出码 ${r.status}）：${shortErr(r)}` };
+    return { ok: false, detail: `查询线上版本失败（node scripts/query-latest-version.mjs${native ? ' --native' : ''} 退出码 ${r.status}）：${shortErr(r)}` };
   }
-  const m = String(r.stdout || '').match(/历史最高版本:\s*(\d+\.\d+\.\d+)/);
+  const out = String(r.stdout || '');
+  if (native) {
+    const mv = out.match(/历史最高壳版本:\s*(\d+\.\d+\.\d+)/);
+    const mc = out.match(/历史最大 versionCode:\s*(\d+)/);
+    if (!mv || !mc) {
+      return { ok: false, detail: '无法从 query-latest-version.mjs --native 输出解析「历史最高壳版本 / 历史最大 versionCode」' };
+    }
+    const highest = mv[1];
+    const maxCode = parseInt(mc[1], 10);
+    if (compareVersions(version, highest) <= 0) {
+      return { ok: false, detail: `壳版本 ${version} 不高于线上历史最高壳版本 ${highest}（必须严格大于，含已下线版本）` };
+    }
+    // versionCode / versionName 的权威来源是 build.gradle（真正被打进 APK 的值）
+    let gradle = '';
+    try {
+      gradle = fs.readFileSync(path.join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
+    } catch (e) {
+      return { ok: false, detail: `无法读取 android/app/build.gradle：${shortErr(e)}` };
+    }
+    const gName = gradle.match(/versionName\s+["']([^"']*)["']/)?.[1];
+    const gCodeRaw = gradle.match(/versionCode\s+(\d+)/)?.[1];
+    const gCode = gCodeRaw ? parseInt(gCodeRaw, 10) : NaN;
+    if (!gName || !Number.isInteger(gCode)) {
+      return { ok: false, detail: '无法从 android/app/build.gradle 解析 versionName / versionCode' };
+    }
+    if (gName !== version) {
+      return { ok: false, detail: `build.gradle versionName "${gName}" ≠ 本次版本 ${version}（客户端会无限重装）` };
+    }
+    if (gCode <= maxCode) {
+      return { ok: false, detail: `build.gradle versionCode ${gCode} 未严格大于历史最大 ${maxCode}（Android 不允许同码覆盖，且基准含已下线行）` };
+    }
+    return { ok: true, detail: `壳版本 ${version} > 线上历史最高壳版本 ${highest}；build.gradle versionName 一致，versionCode ${gCode} > 历史最大 ${maxCode}` };
+  }
+  const m = out.match(/历史最高版本:\s*(\d+\.\d+\.\d+)/);
   if (!m) {
     return { ok: false, detail: '无法从 query-latest-version.mjs 输出解析「历史最高版本」' };
   }
@@ -251,7 +289,11 @@ const { version, channel, apkPath } = parseArgs(process.argv.slice(2));
 
 const steps = [];
 steps.push({ id: '①', label: '分支与工作区（main + 干净）', ...checkGit(version, channel) });
-steps.push({ id: '②', label: '版本号 > 线上历史最高', ...checkVersion(version) });
+steps.push({
+  id: '②',
+  label: channel === 'apk' ? '壳版本 > 线上历史最高且 versionName/versionCode 合规' : '版本号 > 线上历史最高',
+  ...checkVersion(version, channel),
+});
 steps.push({ id: '③', label: 'CI required checks 全绿', ...checkCi() });
 steps.push({
   id: '⑤', label: channel === 'apk' ? 'APK 签名与入包校验' : 'APK 校验（通道 A 不适用）',

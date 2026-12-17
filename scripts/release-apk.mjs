@@ -96,6 +96,19 @@ for (let i = 1; i < args.length; i++) {
 // 非 main 或 public/、android/ 有未提交改动 → exit 2（--dry-run 同样拦）。
 assertReleasePreconditions({ paths: ['public', 'android'] });
 
+// ---------- CD 收口守卫：APK 正式发布只允许走 GitHub Actions（方案 A） ----------
+// 2026-12-17 业主确认：通道 B 的正式发布只能经 release-apk.yml（人工触发 + 预演 + production
+// 记录门）。本地只允许 `--dry-run` 预演；非 dry-run 且不在 GitHub Actions 环境时直接拒绝。
+// 这是机器化守卫（配 test_release_preconditions.mjs 反例），不依赖记忆或 AGENTS 文字。
+if (!dryRun && process.env.GITHUB_ACTIONS !== 'true') {
+  console.error('\n✗ APK 正式发布只允许通过 GitHub Actions CD（release-apk.yml）执行（exit 2）：');
+  console.error('  · 本地只能做预演：node scripts/release-apk.mjs <版本号> --dry-run [--build]');
+  console.error('  · 正式发布：gh workflow run release-apk.yml -f version=<版本号> -f dry_run=true');
+  console.error('             确认预演报告后，再以 dry_run=false + confirm=<版本号> 触发并等待 production 记录门。');
+  console.error('  原因：换壳产物不可逆（versionCode 只能递增），必须留 CI 构建/签名/回读记录（铁律三）。');
+  process.exit(2);
+}
+
 // ---------- 凭据（.env 或环境变量，CI 走后者） ----------
 // 2026-09-15 迁移到 _lib-env.mjs：原来是本地内联的 loadEnv（**强制要求 .env 文件存在**），
 // CI 里没有 .env、凭据只从 GitHub Secrets 注入环境变量 → 那个版本在 CI 上必然跑不起来。

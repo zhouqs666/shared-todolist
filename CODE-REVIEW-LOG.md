@@ -308,3 +308,35 @@
     Secrets 引用/DOM 读取/.env 读取）；preflight 三件套 ✓（新断言在 3.5.1 老包上
     走「警告不判红」的过渡路径，发 3.5.2 后转正）。
 
+[2026-12-17] CI/CD P0-1 PR 门禁补盲区（PR #223）：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：PR 门禁 `admin/scripts/init-test-env.mjs` 原先调 `probeRls` 未传
+    `serviceKey`，导致 CI 中 PostgREST RPC 暴露面白名单检查被静默跳过（只在本地有 .env 时真跑）；
+    改为传 `SERVICE_ROLE_KEY` 后，PR 日志实测输出「RPC 暴露面 仅 18 个已登记函数」与
+    「业务表的 RLS 与 RPC 执行权限均已生效」。只读探测，不写生产。
+  · 维度 B（正确性）：`ci.yml` 的 `e2e-admin` 加入 job 级 `concurrency`（group `e2e-test-db`，
+    `cancel-in-progress: false`），避免与夜间全量共享测试库时并发互踩；Run E2E 缺 secrets
+    由 fail-open（`exit 0`）改为 fail-closed（`exit 1`）并逐项列出缺失变量。
+    新增 `scripts/test_rpc_allowlist.mjs`：静态扫描 `supabase/` 的 `CREATE FUNCTION`
+    （跳过 trigger）断言全部登记到 `RPC_ALLOWLIST`，含反例自测，已加入 Node 回归。
+  · 维度 C~F：无凭据/敏感信息；本地 actionlint、check-actions-pinned、check-e2e-env-keys、
+    check-test-guards、check-credentials、instructions 预算/合规全绿；3 个 required + CodeQL 全绿。
+  · 未验证（硬限制，明示）：`check-test-schema.mjs` 未左移到 PR（仅读 `app-e2e/.env.test`，
+    留待 P1-5 评估）；夜间全量首轮结果见 P0-3 记录。
+
+[2026-12-17] CI/CD P0-2 CD 收口与 dry-run 演练：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：`release-apk.mjs` 新增机器守卫——非 GitHub Actions 环境且非 `--dry-run`
+    直接 `exit 2`（本地只允许预演），杜绝「本地换壳产物不可逆却无 CI 留痕」的路径；
+    反例测试钉在 `test_release_preconditions.mjs`（本地正式发布被拒 / 本地 dry-run 放行 /
+    `GITHUB_ACTIONS=true` 正式发布放行）。dry-run 不写生产。
+  · 维度 B（正确性）：修复 `preflight-release.mjs` 通道 B 用 web 最高版本（3.10.x）比较壳版本
+    （2.8.x）的跨序列误判——`query-latest-version.mjs` 新增 `--native`（只读 `app_native_versions`，
+    输出线上最新 enabled 壳 / 历史最高壳 / 历史最大 versionCode），通道 B preflight 改比壳历史最高
+    并校验 `build.gradle` 的 `versionName` 逐字等于目标版本、`versionCode` 严格大于历史最大（含下线）。
+    `test_preflight_release.mjs` 新增通道 B 正例 + 3 反例（版本不递增 / code 不递增 / name 不一致），
+    21/0；`test_release_preconditions.mjs` 30/0。
+  · 维度 C~F：无凭据；`AGENTS.md` 仅最小必要更新（通道 B 入口与 `--native`），预算 12,172 B /
+    合规 8/8；`docs/release-runbook.md` 同步通道选择与入口、单人「记录门」口径、preflight 新口径；
+    `check-doc-drift`/`check-credentials` 通过。
+  · 未验证（硬限制，明示）：dry-run 演练需合并后在 main 触发 `release-apk.yml`/`release-web.yml`
+    （`dry_run=true`），结果另记；审批门是单人「记录门」，`prevent_self_review=false` 为现状。
+
