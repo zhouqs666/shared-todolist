@@ -846,6 +846,16 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 **完整性约束**：`completed_consistent` CHECK——未完成则 `completed_by`/`completed_at` 必须为 NULL；已完成则二者必须非空。
 `remind_consistent` CHECK——提醒三件套（`remind_at`/`remind_scope`/`remind_by`）要么全空要么全非空；`remind_scope_allowed` CHECK 限定 scope 值域。迁移见 `supabase/migration-reminders.sql`。
 
+> **回收站永久删除（铁律九 · W5 阶段①，`supabase/migration-purge-todo-rpc.sql`）**：
+> `forceDeleteTodo` 不再直删 `todos`，改为调用 `SECURITY DEFINER` RPC `purge_todo(p_id UUID)`（`SET search_path = public`，
+> `REVOKE ALL FROM public, anon`，仅 `GRANT EXECUTE TO authenticated, service_role`）。RPC 只允许删除**单条且已软删**
+> （`deleted_at IS NOT NULL`）的待办：活跃待办抛 `TODO_NOT_SOFT_DELETED`（P0001），不存在返回 `false`（幂等），
+> NULL 抛 `PURGE_TODO_INVALID_ID`（22004）；删除前设置事务本地标记 `app.allow_todo_purge='on'`（供阶段②触发器放行）。
+> 回滚：`supabase/down/migration-purge-todo-rpc.sql`（先回滚客户端）。阶段①不改 RLS/触发器，旧客户端直删仍可用（expand）。
+>
+> **铁律九边界**：`reactions` / `comment_likes` 的取消贴表情/爱心是幂等 toggle 状态行（物理删，不属业务数据删除/回收站范围）；
+> `todos` / `daily_notes` / `todo_comments` 的业务删除均为软删（`deleted_at`）。
+
 ### 6.3 发布通道相关表字段
 
 两张版本表由发布脚本写入（客户端只读），供版本下发与 **DORA 指标**共用。
