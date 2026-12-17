@@ -18,6 +18,10 @@
 - 任何删除操作前**必须先备份**：`node scripts/backup-tables.mjs --reason "<原因>"`
   （只读导出到 `backups/`，与 `backups/incident-*.json` 同格式、存**完整行**、可恢复；不含 Storage 图片对象）
 - 模拟器/真机测试用独立的测试账号或测试项目，不碰真实用户数据
+- **项目级 Hook 兜底**（`.minimax/hooks.json`，`PreToolUse` matcher `bash`）：`curl` 写方法（`-X POST/PATCH/PUT/DELETE`
+  或带请求体）、`apply-sql … --project prod --apply`、`psql`、`supabase db` 会被拒绝（`exit 2`）；
+  需在 **设置 → 钩子 → 项目** 手动开启；异常一律放行（fail-open），拦截日志落 `${MINIMAX_HOOKS_DATA}`；
+  反例见 `scripts/test_minimax_hook.mjs`
 
 **❌ 禁止：**
 - 为了让列表变空而 `DELETE FROM todos`（哪怕带 WHERE）

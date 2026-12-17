@@ -161,7 +161,8 @@ jobs:
             scripts/test_credentials_guard.mjs \
             scripts/test_preflight_release.mjs \
             scripts/test_release_preconditions.mjs \
-            scripts/test_doc_drift_guard.mjs; do
+            scripts/test_doc_drift_guard.mjs \
+            scripts/test_minimax_hook.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"
