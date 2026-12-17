@@ -105,6 +105,12 @@ jobs:
         # scripts/test_doc_drift_guard.mjs。
         run: node scripts/check-doc-drift.mjs
 
+      - name: Check instruction budget
+        # 铁律四（G7 / W4 启用）：AGENTS.md 超过 32,768 B 加载预算会被静默截断；
+        # 正文引用的仓内路径必须存在（Markdown 链接 + 反引号仓内路径）。目标 ≤ 12 KB。
+        # 反例见 scripts/test_instructions_budget_guard.mjs；指令合规见 test_instruction_compliance.mjs。
+        run: node scripts/check-instructions-budget.mjs
+
       - name: Install dependencies
         run: npm ci
 
@@ -162,6 +168,8 @@ jobs:
             scripts/test_preflight_release.mjs \
             scripts/test_release_preconditions.mjs \
             scripts/test_doc_drift_guard.mjs \
+            scripts/test_instructions_budget_guard.mjs \
+            scripts/test_instruction_compliance.mjs \
             scripts/test_minimax_hook.mjs; do
             echo "================================================"
             echo "Running: $f"

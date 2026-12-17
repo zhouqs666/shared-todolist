@@ -3,7 +3,7 @@
  *
  * 为什么要自己解 PNG：图标资源的一致性检查需要**像素级**判断
  * （「这枚 Android 图标到底是不是透明底」「心心位置是不是实心」），
- * 而项目里没有图像库、也不打算为此引入依赖（AGENTS.md 附二：原生 HTML/CSS/JS，
+ * 而项目里没有图像库、也不打算为此引入依赖（docs/reference/tech-stack.md：原生 HTML/CSS/JS，
  * 脚本一律零依赖）。Chrome 只能渲染不能解码，node 自带的 zlib 够用了。
  *
  * 支持：8bit、非隔行、colorType 0(灰度)/2(RGB)/4(灰度+Alpha)/6(RGBA)。
