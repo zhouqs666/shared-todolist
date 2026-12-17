@@ -1,0 +1,133 @@
+# 技术栈速查（事实清单）
+
+> 事实清单，非行为规则；从 `AGENTS.md` 附二迁出（W4/G10）。规则本体见 [AGENTS.md](../../AGENTS.md)，发布操作见 [docs/release-runbook.md](../release-runbook.md)。
+> 校准：2026-12-17（W4 迁移 + 修正 CI 静态检查清单）。
+
+- **前端**：原生 HTML/CSS/JS（无框架），ES Module；**后端**：Supabase（PostgreSQL + Auth + Realtime），无自建服务器
+- **打包**：Capacitor → Android APK（`com.love.todo`）；**PWA**：`manifest.webmanifest` + `sw.js`
+  （仅浏览器环境生效，原生 bypass；版本号见文件内 `VERSION` 常量）
+- **发布通道**：A 热更新（`release.mjs` / `release-web.yml` 审批门）+ B APK（`release-apk.mjs` /
+  `release-apk.yml` 审批门）+ App 内自更新（`apk-update.js` + 自研 `ApkInstallerPlugin`）+
+  测试通道（`release-test.mjs` 热更 / `build-test-apk.mjs --publish` 壳更新，只发【测试项目】——
+  真机测试包自动收到，不经审批门，内容护栏强制包内 supabase.js 指向测试库；详见 release-runbook；
+  测试包另做两件事：assets JS 转译 chrome62（老 WebView 测试机）+ **仅测试包**注入
+  `webContentsDebuggingEnabled`——根 `capacitor.config.json` 不含该开关，正式包不可调试）；
+  回读校验 `verify-release.mjs` / `verify-apk-release.mjs`（只读、可当 CI 门禁）；`release-web.yml` publish 后顺带跑
+  `dora-metrics.mjs` 写进 Run Summary（`continue-on-error: true`——观测不该把已成功的发布变成红灯）
+- **Capacitor 插件（2026-10-03 核实）**：`@capacitor/app`（`App.getInfo()`）/ `LocalNotifications` /
+  `SplashScreen` / `@capgo/capacitor-updater`（热更）/ 自研 `ApkInstallerPlugin`；**状态栏无独立插件**
+  （原生 `MainActivity` 的 WindowCompat/InsetsController + `styles.xml` 直接控制）
+  ⚠️ **Capgo 版本会改变调用契约**：`@capgo/capacitor-updater` **≥8.52** 自建模式下 `download()`
+  无条件要求 `checksum`（sha256），缺了抛 `Checksum required` 且被客户端静默吞掉 ⇒ 升依赖前
+  必须核对客户端调用签名（见铁律三）
+- **图标资源（2026-12-05 第五版）**：源在 `scripts/icon-source/*.svg`（**6 个变体**：
+  `app-icon.svg` 桌面**自适应前景**（奶白手写体字标 `l♥ve`，透明底，字形抽成路径写死 ⇒ 不依赖系统字体）/
+  `app-icon-bg.svg` 桌面**自适应背景**（满幅不透明粉底 clay 渐变）/
+  `app-icon-heart.svg` 透明底柔光 3D 粉心（**启动图专用**）/
+  `app-icon-opaque.svg` 圆角方块底 / `app-icon-square.svg` 满版方形底 / `app-icon-favicon.svg` 标签页图标
+  —— **网页端三个源保持原样，仍是桃心**），
+  由 `node scripts/generate-icon-assets.mjs` 用本机 Chrome headless 派生**全部 42 个产物**
+  （41 个 PNG + `public/favicon.svg`：Android **自适应背景**各密度 + **自适应前景**各密度 +
+  legacy 图标各密度 ×2、PWA icon-192/512 + maskable-512、apple-touch-icon、启动图全套 17 变体）。
+  **改了图标源必须重跑该脚本**，否则会出现"某个密度忘了换"的漂移。
+  `node scripts/check-icon-assets.mjs` 把这条契约变成机器判定，含
+  **lock 文件**（`scripts/icon-assets.lock.json`：源与产物的 sha256 —— 像素再对也不能证明
+  "这张图是当前源生成的"）、**像素级 alpha 校验**（**桌面背景层必须满幅不透明**
+  —— 四角 alpha=255、不透明占比 ≥ 0.97，逐密度查；legacy 合成图同样必须满幅不透明，
+  否则平台给 legacy 套的**白底**会从半透明位图里透出来）、
+  **字标形状断言**（不透明占比 / 包围盒 / 边中点 / 穿心轴的最暗像素 / **字标居中** /
+  **墨迹够亮 ≥200**（奶白字 244–245，换成粉心会掉到 ~139 ⇒ 判红）/
+  **墨迹连通块 ≥3**（`l`/心/`v`/`e` 四个独立字形 ⇒ 一坨白方块判红））、
+  **自适应前景安全圆断言**（最远墨迹 ≤ 33dp / 108dp 画布 ——
+  超出就会被启动器圆形遮罩裁掉一截，肉眼在小图上发现不了）。
+  ⚠️ **桌面图标外圈的根因（2026-12-04 → 12-05 的教训，两轮）**：桌面上那层底衬**从来不是我们画的**，
+  但**它也不是"启动器给所有图标统一铺的"** —— 12-05 抽屉真机实证：其它 App（音乐/萤石/云服务…）
+  一个黑底都没有，只有我们露馅了。
+  ① **legacy 路径**：Android 8.0+ 给传统图标套**固定白底**（12-04 真机实证：白圆圈 + 白玻璃心）⇒
+     2026-12-04 那版"删掉 adaptive"反而领来了它，**别再去删 adaptive**。
+  ② **adaptive 路径**：Android 8.0 的 `AdaptiveIconDrawable.draw()` 会**先把整块画布
+     `drawColor(Color.BLACK)` 铺成不透明黑**再画背景层与前景层（[源码出处](https://stackoverflow.com/a/50293279)）
+     ⇒ 背景层写"透明色"等于**在黑底上画透明色 = 什么都没画** ⇒ 黑底原样露出、被遮罩裁成图标形状。
+     **自适应图标的背景层在原理上就不可能是透明的。**
+  ⇒ **别的 App 没黑底，是因为它们位图不透明、把自己的形状整个画出来把底衬盖住了**；
+  我们是唯一"底衬之外什么都没有"的图标。**看到别人没底衬 ≠ 平台没铺底衬。**
+  ⇒ **第五版的最终解 = 放弃"心浮在壁纸上"，改成「不透明粉底 + 奶白字标」**：
+     背景层给满幅不透明品牌粉（`@mipmap/ic_launcher_background`，逐密度查像素），
+     底色由我们自己给，启动器只裁形状；legacy 走「背景+前景合成」的满幅不透明位图，
+     取景 = 108 画布中央 72dp（与自适应可见区一致 ⇒ 两条路径字标一样大）。
+  ⇒ **守卫要断言"平台最终会画出什么"，不是"我们声明了什么"** —— "背景层必须透明"那条断言当时
+     就是错的：它把一条**会产生黑底**的规则固化成了铁律（独立审查只查了 XML 正确性，没查平台渲染）。
+  ⇒ **给业主看"真机效果"前必须用真机截图反解取景方式**，别按规范推演。
+  ⚠️ **「检查脚本全绿」是一句没有信息量的话**：判据是"把产物搞坏之后它真的会红吗"。
+  反例已固化成用例进 CI：`scripts/test_icon_guards.mjs`（**22 个反例**：改源没重跑 / 手改产物 /
+  截断产物 / 粉色实心圆 / 裸心冒充 PWA 图标 / 圆角图冒充 maskable / 注释里塞假心形路径 /
+  渲染器没产出文件 / **adaptive 定义被删** / **背景层改成透明色** / **前景超出安全圆（失败原因唯一）** /
+  **adaptive XML 注释里塞假 background** / **背景层指向提到过位图但本身透明的 drawable** /
+  **根标签被写成 vector** / **背景位图本身是透明的** / **前景是粉心** / **前景是一坨白方块** /
+  **背景位图是纯黑** / **anydpi 目录里塞同名影子资源** / **背景整体半透明** /
+  **legacy 只剩粉底** / **legacy 套了个大白环** / **背景中间一条透明缝**）
+  + `scripts/test_png_lib.mjs`（PNG 解码库单元测试）。
+  ⚠️ **背景层除了"不透明"，还必须查"是不是粉的"**（2026-12-05 独立审查实测出的假绿）：
+  只查 alpha ⇒ 一张**纯黑**背景位图 exit=0 全绿 —— 而那正是 12-05 真机事故的形状。
+  ⇒ 守卫现在逐密度断言：四角 alpha=255、**minAlpha ≥ 250**（opaqueFrac 用 alpha≥128 计数，
+  整张 alpha=200 的图会被算成"不透明"）、**平均色 R−B ≥ 25 且 R ≥ 150**（黑/灰/白/紫都判红）、
+  **legacy 合成图里奶白字标必须在（亮像素占比 0.02–0.15）**。
+  ⚠️ **anydpi 目录里的同名影子资源会顶掉我们生成的 PNG**（v26 版本限定优先于密度匹配）⇒
+  守卫禁止 `ic_launcher_background/foreground` 名下出现任何**非 PNG** 资源。
+  ⚠️ **"取第一个匹配"在注释剥离失效时会恒真**：心形路径改成**收集全部候选再比集合**，
+  否则 stripComments 一坏，"各源心形一致"就变成永远通过（实测已复现并修掉）。
+  ⚠️ **Chrome 的退出码不可信**（目录不存在/只读时它照样 exit 0 但一个字节都没写）⇒
+  生成脚本以**产物本身**（存在/非空/是 PNG/尺寸对）为判据。
+  ⚠️ **自适应前景的取景 ≠ 预览的取景**：前景画布 108dp，启动器只显示中间 72dp ⇒
+  真机上心占可见图标约 72%，比"按整幅 108dp 渲染"的预览大 1.5 倍（预览别当真机）。
+  ⚠️ **换图标必须同时 bump `public/sw.js` 的 `VERSION`**：图标被 SW 的 cache-first 策略缓存过，
+  不 bump ⇒ 浏览器一直从旧缓存返回旧图（Web 端图标永远不变）。
+  复盘见 [docs/lessons/2026-12-04-android-icon-transparent-background.md](../lessons/2026-12-04-android-icon-transparent-background.md)
+- **Storage bucket**：`todo-attachments`（图片附件，公开读）/ `app_updates`（热更 zip + APK）
+- **CI/CD（5 个 workflow）**：`ci.yml`（Node 回归 + admin Playwright E2E + actionlint + 9 个结构性检查，见下方清单）、
+  `release-web.yml`（仅手动）、`release-apk.yml`（仅手动）、`e2e-web-full.yml`（每晚 20:00 北京，
+  12 个双账号 E2E）、`codeql.yml`（静态扫描）。两个写生产的工作流共用 `production` 审批门但**各有
+  concurrency 组**（`release-web` / `release-apk`），写不同的表/对象，互不需串行。
+  ⚠️ `schedule` cron **按 UTC 解释**（本项目 `0 12 * * *` = 北京 20:00），
+  且定时任务只在**默认分支**运行
+- **供应链安全**：所有 `uses:` 固定到完整 commit SHA + `# vX.Y.Z` 注释（注释是 Dependabot 判断当前版本的
+  唯一依据，缺了 = 安全补丁静默进不来；"固定 SHA"与"Dependabot 推更新"是一对，缺一不可）；仓库已开
+  `sha_pinning_required`、secret scanning + push protection、Dependabot alerts / security updates（版本更新由
+  `.github/dependabot.yml` 驱动）、
+  `SECURITY.md` 私密上报；Dependabot **刻意不含 gradle**（`android/` 是生成工程，CVE 已由 alerts 覆盖）；
+  取 SHA：`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`（`type=tag` 再解一层）
+- **双环境切换（2026-10-06；2026-12-17 所有渠道包均保留）**：一个包测试/生产可切（`env-switch.js`，
+  所有渠道包长按头像 → 账号菜单「切换环境」→ 确认 → 写 `app_env` + reload；`resolveEnv` 标记优先、
+  缺省跟随渠道身份；测试重置等测试专用工具仅测试渠道包可用）；测试环境角标在登录页与顶栏；`supabase.js`
+  内含两套 anon 配置（主默认 + 显式对）——渠道身份决定无标记设备的默认环境；离线队列
+  `@test` 分键、切环境取消提醒（铁律一例外段有完整护栏清单）
+- **本地服务**：`serve.mjs`（端口 3000，生产库，仅手动自测）／`serve-test.mjs`（端口 3100，测试库，跑 E2E 必用）
+- **测试库维护**：`reset-test-db.mjs`（归零）/ `check-test-env.mjs`（隔离）/ `check-test-schema.mjs`（契约）/
+  `check-rls.mjs`（RLS 探针）；**App E2E 走 CDP 直连**（`app-e2e/utils/cdp.js`，mocha 直跑，
+  不走 wdio——真机 UIA2 树查询会永久阻塞；命令与证据链见 `app-e2e/README.md`）
+- **SQL 自动应用**：`apply-sql.mjs`（铁律三主通道；凭据 = 作用域受限 PAT `.env` 的 `SUPABASE_ACCESS_TOKEN`，
+  sbp_fc_ 开头——账号级资产，绝不入库/入日志，怀疑泄露即 Dashboard 撤销重发换 `.env` 一行；
+  setup 与安全设计见脚本头部注释；端点官方标注 experimental/Beta）
+- **Web E2E 跑批**：`run-web-e2e.mjs`（`--files` / `--keep-data` / `--no-retry` / `--fail-on-flaky`）；
+  依赖钉在 `scripts/requirements-e2e.txt`（CI 与本地同版本）
+- **结构性检查（CI required job 内，纯静态秒级，共 9 个）**：`check-test-guards.mjs`（只读守卫）/
+  `check-e2e-env-keys.mjs`（凭证键三方一致：代码读取/模板/两个工作流生成）/ `check-actions-pinned.mjs`（uses 固定 SHA + 版本注释）/
+  `check-undefined-refs.mjs`（public/js「被调用但未定义」的引用 —— 删定义漏删调用点的唯一防线，2026-10-29 事故新增）/
+  `check-icon-assets.mjs`（图标源 ↔ 产物契约）/ `check-thenable-plugins.mjs`（铁律八）/
+  `check-credentials.mjs`（铁律七）/ `check-doc-drift.mjs`（铁律四：改迁移 SQL 必须同步 PRODUCT-SPEC 数据模型；改发布脚本等必须同步 runbook/AGENTS/本文档）/
+  `check-instructions-budget.mjs`（铁律四：AGENTS.md ≤ 32,768 B 硬上限、≤ 12 KB 目标、引用路径必须存在）
+- **安全回归**：`test_rls_migration.mjs` / `test_rpc_migration.mjs`（PGlite 真 Postgres 跑
+  `supabase/migration-rls-hardening.sql` / `supabase/migration-rpc-execute-hardening.sql`：
+  复现洞 → 修复 → 幂等，进 CI）+
+  `check-rls.mjs`（真实测试库 anon 探针，`admin/scripts/init-test-env.mjs` 第 ④ 步也调用）
+- **DORA 四指标**：`dora-metrics.mjs`（只读）；口径唯一事实来源在 `scripts/_lib-dora.mjs` 头部，别在别处抄；
+  事故与否由人在 `rollback.mjs --incident` 标注，不标留 NULL（不计入失败率，报告单独提醒），**不猜**；
+  纯计算由 `test_dora_metrics.mjs` 用合成夹具钉住（无凭据、进 CI），6 列表结构见 `supabase/migration-dora-metrics.sql`
+- **埋点状态**：✅ **阶段 0 + 阶段 1 已上线**（2026-12-07）：`events` 表（`supabase/migration-analytics-events.sql`，
+  RLS：只写自己 / 只给 `service_role` 与 `app_metadata.role='admin'` 的看板账号读 / 无 update-delete 策略）
+  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **34 个事件**（含 `ui_click`，6 个关键入口；含 9 个养花主动事件：打开/关闭花房、浇灌施肥、收进花谱、开种子袋、选种、打开花谱、赏花、重播盛开）
+  + admin「使用分析」页（Top 20 环比 / 两人功能分布（固定 profiles 两人列）/ 按人按天使用频率（最近 7 天，可筛选事件）/ 按版本 / 零事件清单，表格按事件属性拆行 ——
+  否则 `ui_click` 会聚成一行「点击入口 N」，看不出是加待办还是开图鉴）。事件口径与手动触发步骤见
+  `docs/analytics-events.md`；看板账号用 `admin/scripts/init-admin-user.mjs` 创建（**别给现有两个账号加 claim**——
+  那等于让其中一个人能看另一个人的行为数据）。
+  props 白名单外的键一律丢弃，**待办正文/评论/图片/账号信息一律不许进 props**（北极星 = 双端同日活跃天数，在路线图 P0）

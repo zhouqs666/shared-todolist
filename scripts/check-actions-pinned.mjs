@@ -9,7 +9,7 @@
  * 报错 `##[error]The action actions/checkout@v4 is not allowed in <repo>
  * because all actions must be pinned to a full-length commit SHA.`
  * （2026-09-15 在临时 canary 分支上 A/B 实测：同一个 run 里，含 `@v4` 的 job 这样挂掉，
- *  另外两个只用固定 SHA 的 job 正常跑绿 —— 见 CODE-REVIEW.md 的审查记录。）
+ *  另外两个只用固定 SHA 的 job 正常跑绿 —— 见 CODE-REVIEW-LOG.md 的审查记录。）
  *
  * ⚠️ 我最初把这条写成了「工作流根本不启动、PR 上的 check 直接不出现」，**实测推翻了它** ——
  * 失败是响亮的、per-job 的、带明确报错的。写文档时的推断必须被实测检验，否则就是在传播错误结论。
