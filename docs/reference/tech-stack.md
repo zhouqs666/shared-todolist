@@ -84,18 +84,26 @@
   不 bump ⇒ 浏览器一直从旧缓存返回旧图（Web 端图标永远不变）。
   复盘见 [docs/lessons/2026-12-04-android-icon-transparent-background.md](../lessons/2026-12-04-android-icon-transparent-background.md)
 - **Storage bucket**：`todo-attachments`（图片附件，公开读）/ `app_updates`（热更 zip + APK）
-- **CI/CD（5 个 workflow）**：`ci.yml`（Node 回归 + admin Playwright E2E + actionlint + 9 个结构性检查，见下方清单）、
-  `release-web.yml`（仅手动）、`release-apk.yml`（仅手动）、`e2e-web-full.yml`（每晚 20:00 北京，
-  12 个双账号 E2E）、`codeql.yml`（静态扫描）。两个写生产的工作流共用 `production` 审批门但**各有
-  concurrency 组**（`release-web` / `release-apk`），写不同的表/对象，互不需串行。
-  ⚠️ `schedule` cron **按 UTC 解释**（本项目 `0 12 * * *` = 北京 20:00），
+- **CI/CD（7 个 workflow）**：`ci.yml`（Node 回归 + admin Playwright E2E + actionlint + 8 个结构性检查 +
+  ESLint + `tsc --noEmit`，见下方清单；`Analyze (javascript-typescript)` 为 CodeQL required check）、
+  `dependabot-auto-merge.yml`（Dependabot 纯开发工具 minor/patch 自动开启 auto-merge）、
+  `release-web.yml`（仅手动预演/演练，日常发版以本地 `release.mjs` 为唯一入口）、
+  `release-apk.yml`（仅手动，通道 B 强制 CD）、`e2e-web-full.yml`（每晚 20:12 北京，12 个双账号 E2E）、
+  `e2e-watchdog.yml`（每天 12:45 UTC 检查夜间是否按时运行）、`codeql.yml`（静态扫描，default 查询集）。
+  两个写生产的工作流共用 `production` 审批门但**各有 concurrency 组**（`release-web` / `release-apk`），
+  写不同的表/对象，互不需串行。
+  ⚠️ `schedule` cron **按 UTC 解释**（本项目 `12 12 * * *` = 北京 20:12；`45 12 * * *` = watchdog），
   且定时任务只在**默认分支**运行
 - **供应链安全**：所有 `uses:` 固定到完整 commit SHA + `# vX.Y.Z` 注释（注释是 Dependabot 判断当前版本的
   唯一依据，缺了 = 安全补丁静默进不来；"固定 SHA"与"Dependabot 推更新"是一对，缺一不可）；仓库已开
   `sha_pinning_required`、secret scanning + push protection、Dependabot alerts / security updates（版本更新由
-  `.github/dependabot.yml` 驱动）、
-  `SECURITY.md` 私密上报；Dependabot **刻意不含 gradle**（`android/` 是生成工程，CVE 已由 alerts 覆盖）；
-  取 SHA：`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`（`type=tag` 再解一层）
+  `.github/dependabot.yml` 驱动）、`SECURITY.md` 私密上报；Dependabot **刻意不含 gradle**（`android/` 是生成工程，
+  CVE 已由 alerts 覆盖）；取 SHA：`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`（`type=tag` 再解一层）。
+  main required checks 共 4 项：`ci.yml` 三个 job + CodeQL `Analyze (javascript-typescript)`；
+  Dependabot auto-merge 仅覆盖纯开发工具 minor/patch（`scripts/_lib-dependabot-automerge.mjs` fail-closed，
+  排除 `@supabase/*`/`@capacitor/*`/`@capgo/*` 与运行时依赖），已暂缓大版本（React 19 / Capacitor 9 / Capgo 9）
+  写入 `ignore: version-update:semver-major`；开放依赖告警 23 条跟踪见 [docs/security-alerts.md](../security-alerts.md)；
+  gitleaks 评估后暂缓（已有 secret scanning + push protection + `check-credentials.mjs`）。
 - **双环境切换（2026-10-06；2026-12-17 所有渠道包均保留）**：一个包测试/生产可切（`env-switch.js`，
   所有渠道包长按头像 → 账号菜单「切换环境」→ 确认 → 写 `app_env` + reload；`resolveEnv` 标记优先、
   缺省跟随渠道身份；测试重置等测试专用工具仅测试渠道包可用）；测试环境角标在登录页与顶栏；`supabase.js`

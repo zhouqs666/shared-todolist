@@ -46,7 +46,7 @@
 
 **❌ 禁止：** 测试脚本指向 3000（生产库，`e2e_common.py` 退出码 2）；只看"没报错"就算过；只跑降级通道就宣称特效已验证。
 
-**⚠️ 例外/边界：** `ci.yml`（快而稳，3 required job）vs `e2e-web-full.yml`（每晚 20:00 北京 + 手动，12 个双账号 E2E，**不设 required**——paths/定时 workflow 不跑会卡死 PR）；等待期内全量自己先跑。**CI 绿 ≠ 交付物可用**（发布另回读）；无法验证的硬限制交付时列明。
+**⚠️ 例外/边界：** `ci.yml`（快而稳，三 job + CodeQL 共 4 required）vs `e2e-web-full.yml`（每晚 20:12 北京 + 手动，12 个双账号 E2E，**不设 required**——paths/定时 workflow 不跑会卡死 PR）；等待期内全量自己先跑。**CI 绿 ≠ 交付物可用**（发布另回读）；无法验证的硬限制交付时列明。
 
 **教训：** [09-14](docs/lessons/2026-09-14-web-channel-isolation.md) 等（见复盘索引）。
 
@@ -95,7 +95,7 @@
 
 **❌ 禁止：** 直推 main（GH013）；裸 `git add -A`（用 `git add` 指定文件）；提交 `.workbuddy/`、探针、临时产物；带 `paths`/仅手动 workflow 的 job 设 required（不匹配 PR 永不运行，check 停 Expected 卡死）。
 
-**⚠️ 例外/边界：** required 仅 `ci.yml` 三个 job；分层耗时见 `docs/reference/tech-stack.md`。**必须停下询问：** 混入无关改动 / 敏感文件 / 测试未过或功能未完成。
+**⚠️ 例外/边界：** required 为 `ci.yml` 三 job + CodeQL Analyze 共 4 项；Dependabot 纯开发工具 minor/patch 可 auto-merge；分层耗时见 `docs/reference/tech-stack.md`。**必须停下询问：** 混入无关改动 / 敏感文件 / 测试未过或功能未完成。
 
 ## 铁律六：提交前必须走代码审查（见 CODE-REVIEW.md）
 

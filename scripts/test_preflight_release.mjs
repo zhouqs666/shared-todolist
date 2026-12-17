@@ -9,8 +9,8 @@
  *   · main 但 public/ 有未提交改动 → 报缺 ①（拒绝）
  *   · 假版本号（低于线上历史最高）→ 报缺 ②
  *   · 版本号格式错误 → 报缺 ②
- *   · CI required check 失败 → 报缺 ③
- *   · main + 干净 + 版本更高 + CI 绿 → exit 0，打印 ⑥ 待办与 ⑦ 回读命令
+ *   · CI required check 失败（Admin E2E / CodeQL）→ 报缺 ③
+ *   · main + 干净 + 版本更高 + 4 项 required 全绿 → exit 0，打印 ⑥ 待办与 ⑦ 回读命令
  *   · 通道 B：2.8.6 与壳表 2.8.5/code 38 比较通过（不会误拿 web 3.10.21 比较）
  *   · 通道 B：等于壳历史最高 → 报缺 ②；versionCode 未递增 → 报缺 ②；versionName 不一致 → 报缺 ②
  *   · 严格只读：运行前后 git status 一致、沙箱无新增文件
@@ -78,7 +78,7 @@ try {
   writeFileSync(join(SANDBOX, 'public', 'index.html'), '<!doctype html><title>sandbox</title>\n');
   writeFileSync(join(SANDBOX, 'public', 'js', 'app.js'), '// sandbox\n');
 
-  // 假 gh：输出 check-runs JSON（FAKE_GH_MODE=fail-admin 时 Admin E2E 为 failure）
+  // 假 gh：输出 check-runs JSON（FAKE_GH_MODE=fail-admin/fail-codeql 时对应 required check 为 failure）
   const gh = join(BIN, 'gh');
   writeFileSync(gh, `#!/bin/sh
 if [ "$FAKE_GH_MODE" = "fail-admin" ]; then
@@ -86,7 +86,17 @@ cat <<'JSON'
 {"check_runs":[
   {"name":"Node Regression + Version Check","status":"completed","conclusion":"success"},
   {"name":"Workflow Lint (actionlint)","status":"completed","conclusion":"success"},
-  {"name":"Admin E2E (Playwright + Allure)","status":"completed","conclusion":"failure"}
+  {"name":"Admin E2E (Playwright + Allure)","status":"completed","conclusion":"failure"},
+  {"name":"Analyze (javascript-typescript)","status":"completed","conclusion":"success"}
+]}
+JSON
+elif [ "$FAKE_GH_MODE" = "fail-codeql" ]; then
+cat <<'JSON'
+{"check_runs":[
+  {"name":"Node Regression + Version Check","status":"completed","conclusion":"success"},
+  {"name":"Workflow Lint (actionlint)","status":"completed","conclusion":"success"},
+  {"name":"Admin E2E (Playwright + Allure)","status":"completed","conclusion":"success"},
+  {"name":"Analyze (javascript-typescript)","status":"completed","conclusion":"failure"}
 ]}
 JSON
 else
@@ -94,7 +104,8 @@ cat <<'JSON'
 {"check_runs":[
   {"name":"Node Regression + Version Check","status":"completed","conclusion":"success"},
   {"name":"Workflow Lint (actionlint)","status":"completed","conclusion":"success"},
-  {"name":"Admin E2E (Playwright + Allure)","status":"completed","conclusion":"success"}
+  {"name":"Admin E2E (Playwright + Allure)","status":"completed","conclusion":"success"},
+  {"name":"Analyze (javascript-typescript)","status":"completed","conclusion":"success"}
 ]}
 JSON
 fi
@@ -112,11 +123,13 @@ fi
 
   const listSnapshot = () => execFileSync('git', ['status', '--porcelain'], { cwd: SANDBOX, encoding: 'utf8' });
 
-  // ── 1. 正常通过（main + 干净 + 3.10.22 > 3.10.21 + CI 绿）──
+  // ── 1. 正常通过（main + 干净 + 3.10.22 > 3.10.21 + 4 项 required 全绿）──
   {
     const before = listSnapshot();
     const r = runPreflight(['3.10.22']);
     check('main + 干净 + 版本更高 + CI 绿 → exit 0', r.code === 0, `code=${r.code}\n${r.out.slice(0, 800)}`);
+    check('输出确认 4 项 required checks（含 CodeQL Analyze）全绿',
+      r.out.includes('4 个 required checks 全绿'), r.out.slice(0, 600));
     check('输出包含 ⑥ 设备冒烟待办', r.out.includes('[⑥]') && r.out.includes('人工冒烟') && r.out.includes('待办'), r.out.slice(0, 600));
     check('输出包含 ⑦ 回读脚本与发布后命令', r.out.includes('[⑦]') && r.out.includes('verify-release.mjs 3.10.22'), r.out.slice(0, 600));
     check('输出包含 ④ SQL 交付提醒', r.out.includes('[④]') && r.out.includes('SQL'), r.out.slice(0, 600));
@@ -163,6 +176,13 @@ fi
     const r = runPreflight(['3.10.22'], { FAKE_GH_MODE: 'fail-admin' });
     check('CI 失败 → exit 1', r.code === 1, `code=${r.code}`);
     check('CI 失败 → 报缺 ③ 且指出失败 check', r.out.includes('缺失项：③') && r.out.includes('Admin E2E'), r.out.slice(0, 600));
+  }
+
+  // ── 6b. CodeQL required check 失败 → 报缺 ③ ──
+  {
+    const r = runPreflight(['3.10.22'], { FAKE_GH_MODE: 'fail-codeql' });
+    check('CodeQL 失败 → exit 1', r.code === 1, `code=${r.code}`);
+    check('CodeQL 失败 → 报缺 ③ 且指出 Analyze', r.out.includes('缺失项：③') && r.out.includes('Analyze (javascript-typescript)'), r.out.slice(0, 600));
   }
 
   // ── 7. 通道 B（APK）：拿壳表而非 web 表比较 ──

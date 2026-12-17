@@ -389,3 +389,49 @@
   · 未验证（硬限制，明示）：改动了 public/js（删除死代码/未使用导入、补 showToast 导入、类型注释），
     行为等价性由静态检查 + 受影响的 Node 回归 + 现有 E2E 全量（下一夜跑）覆盖；本轮未做真实发布。
 
+[2026-12-17] CI/CD P1-6 依赖/供应链/CodeQL required/auto-merge：🔴0 🟡1（无 CI 的 app-e2e major 需人工评估）→ 通过
+  · 维度 A（数据安全）：未触碰生产库/生产数据；新增脚本全只读 GitHub API；auto-merge 工作流用
+    `pull_request_target` 但**绝不检出 PR head**（只 checkout base sha/默认分支上的受信脚本，
+    `persist-credentials: false`），job 先限定 author=dependabot[bot] 且 head repo=本仓库 且
+    head ref=dependabot/*，分类器再按 base 分支 manifest 做 fail-closed 判断；开启 auto-merge 带
+    `--match-head-commit` 绑定已分类 commit。未使用任何仓库 Secrets（仅内置 GITHUB_TOKEN）。
+    安全告警 23 条只读查询留档至 `docs/security-alerts.md`，未执行任何 dismiss/写操作。
+  · 维度 B（正确性）：
+    - `ci.yml`：Dependabot 的 pull_request 事件因平台不暴露 Secrets，显式打印 notice 并跳过
+      Admin E2E（Allure 生成/上传同步跳过），普通 PR/fork PR 仍 fail-closed；Node 回归加入新单测。
+    - `dependabot-auto-merge.yml` + `_lib-dependabot-automerge.mjs` + CLI：仅允许 actions、
+      requirements-e2e（playwright）、root/admin/app-e2e 的 base devDependencies minor/patch；
+      major、0.x minor、预发布、降级、@supabase/@capacitor/@capgo、运行时依赖、非白名单文件、
+      非 modified、无法解析正文、缺 base manifest 全部拒绝；CodeQL init/analyze 强制同版本。
+      处理了 `mergeable_state=unknown` 的新建 PR 误跳过；GITHUB_TOKEN 合并不会触发 main push
+      workflow，故 workflow 在合并后用 workflow_dispatch 补发 ci.yml（含被跳过的 Admin E2E），
+      并声明 `actions: write`（仅用于 dispatch）。built-in gh 验证：`merge --auto --squash --match-head-commit`。
+    - `.github/dependabot.yml`：root 忽略 `@capacitor/*`/`@capgo/*` major、admin 忽略 react/react-dom
+      major；修正过期注释（夜间 20:12、4 项 required、全部工作流）。
+    - `preflight-release.mjs` + `test_preflight_release.mjs`：required 增加
+      `Analyze (javascript-typescript)`（4 项），新增 CodeQL 失败反例；24/0 通过。
+    - 文档同步：AGENTS（预算 12,269 B / 目标 12,288 B，合规 8/8）、README、SECURITY、
+      docs/reference/tech-stack、docs/release-runbook、CODE-REVIEW、codeql.yml / e2e-web-full.yml
+      注释；新增 `docs/security-alerts.md`（17 high tar 经 @capacitor/cli devDependency；
+      5 medium app-e2e 工具链；gitleaks 评估暂缓已记 SECURITY/tech-stack）。
+  · 维度 C（安全）：新 workflow 只固定 checkout（# v7.0.1），无第三方 action；无凭据落盘/打印；
+    `check-actions-pinned`、`check-credentials`（扫描 331 文件 0 违规）、`check-test-guards` 全绿。
+    `pull_request_target` 的写权限面已注释威胁模型（不跑 PR 代码、不读 PR 脚本）。
+  · 维度 D（可维护性）：策略与白名单集中在纯函数库；cli 与单测分离；过期注释一并修正；
+    `docs/cicd-audit.md` 为已归档历史快照不改写；`docs/cicd-map.md` 为 gitignored 本地文件不入库。
+  · 维度 E（性能）：Dependabot PR 的 Admin E2E 仍会执行 checkout/依赖/浏览器安装后再跳过（约 1 分钟，
+    周级少量 PR，可接受）；auto-merge 工作流等待合并最多 15 分钟以补发 main CI（拿不到 PAT 情况下
+    换取合并后必跑 Admin E2E 的取舍）。
+  · 维度 F（测试）：`test_dependabot_automerge.mjs` 49/0（分类器正反例 + 沙箱假 gh CLI 集成：
+    enabled 输出 / --dry-run 不合并 / 拒绝不合并 / 非法参数 exit 2）；`test_preflight_release.mjs`
+    24/0；`test_instructions_budget_guard` 12/0；actionlint 全 workflow 通过；真实 11 个开放
+    Dependabot PR 的 `--dry-run` 分类与预期一致（#200/#202/#203/#205 允许，#201 major 拒绝，
+    #204/#206–#210 拒绝）。
+  · 🟡1（已记未做）：`app-e2e` 的 dotenv 17→18（#201）属 major 且 app-e2e 无 CI 验证，
+    auto-merge 按策略拒绝，合并/关闭需人工评估；同时 app-e2e 5 条 medium 告警等上游放宽。
+  · 未验证（硬限制，明示，合并后逐项补验并记录）：仓库设置 `allow_auto_merge` false→true、
+    main required 增加 CodeQL、关闭 6 个暂缓大版本 PR、更新 #200/#202/#203/#205 分支后真实触发
+    `dependabot-auto-merge.yml`（含 pull_request_target 运行、auto-merge 合并、main CI dispatch）。
+    Python playwright 1.66（#200）不在 PR 门禁运行，需夜间/手动 E2E 验证；Dependabot PR 的
+    Admin E2E 按设计跳过（合并后 main dispatch 补跑）。
+
