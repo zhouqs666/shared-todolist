@@ -54,7 +54,7 @@
 |---|---|---|
 | `test_reminder.py` | H5「对账记录了取消」超时：清除发生在 300ms 防抖对账之前，stub 里没有待取消项；旧断言只看 `canceled` 长度、且拿 UUID 去匹配整数通知 id（H6/H8 同款假绿） | 清除前等待 `pendingIds` 出现乙的通知 id；H5/H6/H8 全部改为按 `notificationIdFor` 派生 id 精确断言 canceled/pendingIds |
 | `test_note_ceremony.py` | 第 4 节 B 端只收到两条留言中的一条 → 「两条未读 / 下一条 / 翻页」连锁失败（12-13 夜跑两次复现）：B reload 后 Realtime `SUBSCRIBED` 仍需 ~2-3 秒才真正推送，第一条落进补拉之后/推送就绪之前的空窗 | reload 后加订阅生效窗口（4500ms，与 `test_pin` / `test_reminder` 既有口径一致），再连发两条 |
-| `test_pin.py` | 早期问题（绝对计数 vs 测试库真机人工数据、Realtime 订阅窗口）已在 2026-10-06 与既有提交修复为增量断言 + 4000ms 窗口 | 本批无需改动，保持观察 |
+| `test_pin.py` | 冷启动步骤反复挂「冷启动后置顶章仍在页首 / 冷启动后甲仍在置顶章内」（审计：硬失败 2 + flaky 5）：① 置顶是乐观更新，旧代码在 UI 一变就 reload，PATCH 未落库就被页面卸载截断；② `login()` 只等 `data-app-ready`（早于首屏列表拉取），登录后立刻添加会被迟到的启动基线旧快照整份替换（2026-12-17 手动全量重试时甲刚添加即被抹掉） | 置顶/取消置顶后等「已置顶 / 已取消置顶」写库确认 toast 再继续（步骤 3 加显式断言）；`app.js` 首屏基线落地且事件重放后设 `body[data-list-ready]`，`login()` 与冷启动 reload 都等它；早期绝对计数/Realtime 窗口修复保留 |
 
 ## 5. 4 周统计口径与目标
 

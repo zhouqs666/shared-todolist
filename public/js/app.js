@@ -548,6 +548,10 @@ async function reconcileRemoteState() {
     if (realtimeCh && typeof realtimeCh.releaseTodoEventBuffer === 'function') {
       realtimeCh.releaseTodoEventBuffer();
     }
+    // E2E 可观测信号：首屏基线已落地且缓冲事件已重放（见 scripts/e2e_common.py login()）。
+    // 不加这道等待时，登录后立刻「添加待办」可能被随后到达的启动基线旧快照整份替换掉
+    // （app.js 头部记录的已知边界）—— 2026-12-17 test_pin 重试即撞上它，表现为刚加的卡片消失。
+    document.body.dataset.listReady = '1';
     // 放行订阅对账（它一直等着「首次拉取已落地 + render 已注册」这个信号）
     resolveBootReady();
   }
