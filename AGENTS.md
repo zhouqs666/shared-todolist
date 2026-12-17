@@ -129,6 +129,8 @@ E2E 默认降级通道 ⇒ 这类缺陷零覆盖；**模拟器与桌面都天然
   写生产需 `--project prod --apply --confirm <文件名>`，应用后自动幂等自证）；兜底（无 PAT / 用户主动要求）
   在回复里贴**完整可复制** SQL；SQL 必须幂等（`ADD COLUMN IF NOT EXISTS` / `ON CONFLICT DO NOTHING` /
   `DROP POLICY IF EXISTS`），附「去哪执行 / 效果 / 不执行会怎样」，保留 `.sql` 档案
+- **发布前自检编排（只读、手动）**：`node scripts/preflight-release.mjs <版本号> [--channel apk --apk <路径>]`
+  —— 自动查 ①②③⑤⑦ 并打印 ⑥ 设备冒烟待办与 ④ SQL 提醒，不改任何东西
 - **发布前自检 7 步**：① main + 工作区干净 → ② 查版本号 → ③ 回归测试 + required checks 全绿 →
   ④ SQL 按上规则交付 → ⑤ APK 改动 `apksigner verify` + unzip 确认入包 → ⑥ **设备侧人工冒烟 1 分钟**
   （真机走关键路径：壳启动 → 登录 → 加待办 → 完成 → 切后台再回；壳发布前另做 debug 壳 + CDP 启动链验证，
