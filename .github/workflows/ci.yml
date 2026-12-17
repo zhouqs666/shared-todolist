@@ -96,6 +96,15 @@ jobs:
         # scripts/test_credentials_guard.mjs（假凭据运行时拼接生成）。
         run: node scripts/check-credentials.mjs
 
+      - name: Check doc drift
+        # 铁律四（代码改动需同步更新文档）：改 supabase/migration-*.sql 必须同步
+        # PRODUCT-SPEC.md「数据模型」章节；改 scripts/release*.mjs / capacitor.config.json /
+        # AndroidManifest.xml 必须同步 docs/release-runbook.md、AGENTS.md 或
+        # docs/reference/tech-stack.md 之一。基于 git diff（base 自动取自 GITHUB_EVENT_PATH 的
+        # pull_request.base.sha / push before，浅克隆自动 fetch base）。反例见
+        # scripts/test_doc_drift_guard.mjs。
+        run: node scripts/check-doc-drift.mjs
+
       - name: Install dependencies
         run: npm ci
 
@@ -151,7 +160,8 @@ jobs:
             scripts/test_thenable_guard.mjs \
             scripts/test_credentials_guard.mjs \
             scripts/test_preflight_release.mjs \
-            scripts/test_release_preconditions.mjs; do
+            scripts/test_release_preconditions.mjs \
+            scripts/test_doc_drift_guard.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"
