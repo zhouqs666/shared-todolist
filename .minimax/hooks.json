@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "bash",
+        "hooks": [
+          {
+            "type": "command",
+            "name": "铁律一：拦截写生产数据的 bash 命令",
+            "command": "node .minimax/hooks/block-prod-write.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
