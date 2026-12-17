@@ -62,7 +62,10 @@ function check(name, cond, detail = '') {
 {
   const r = evaluateScheduleRuns([{ createdAt: '2026-12-16T12:00:00Z', url: 'https://example.invalid/x' }], NOW);
   const body = buildIssueBody(r, { repo: 'o/r', workflowUrl: 'https://github.com/o/r/actions/workflows/e2e-web-full.yml' });
-  check('Issue 正文含判定与最近运行链接', body.includes(r.reason) && body.includes('https://example.invalid/x'));
+  // 注意：不要用 body.includes(完整 URL) 断言 —— CodeQL 会把它判成
+  // js/incomplete-url-substring-sanitization（URL 子串校验）误报。这里断言 URL 尾部与时间戳。
+  check('Issue 正文含判定与最近运行链接',
+    body.includes(r.reason) && body.includes('2026-12-16T12:00:00Z') && body.includes('/x）'));
   check('Issue 正文含排查步骤与工作流链接',
     body.includes('排查顺序') && body.includes('e2e-web-full.yml'));
 }
