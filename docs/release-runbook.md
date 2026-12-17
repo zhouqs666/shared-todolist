@@ -17,6 +17,20 @@
 checks 全绿、通道 B 的 apksigner/入包校验（web 标 N/A）、回读脚本就绪并打印发布后命令；
 同时打印 ④ SQL 交付提醒与 ⑥ 设备侧人工冒烟待办。只读、不发布、不改任何文件；有缺失项退出码 1。
 
+## 发布前置守卫（`release.mjs` / `release-apk.mjs` 内置，exit 2）
+
+两个**生产**发布脚本在读取 `.env`、查线上版本、打包或写库**之前**强制检查（`--dry-run` 同样拦）：
+
+- 当前 git 分支必须是 `main`（detached HEAD 也拒）。`release.mjs --from-git <ref>` 回退模式**只豁免分支检查**
+  （包内容取自旧 ref，不是当前工作树新写的代码），发布范围干净仍须满足。
+- 发布范围无未提交改动 / 未跟踪文件：通道 A 查 `public/`；通道 B 查 `public/` + `android/`。
+  范围外的本机未跟踪文件（如 `docs/` 草稿）不阻塞。
+- 不满足 → 打印原因并 `exit 2`（版本号/凭据类错误仍是 `exit 1`）。
+- CI（`GITHUB_ACTIONS=true`）跳过干净检查：`release-apk.yml` 在调用脚本前会改
+  `android/gradle.properties`（CI 的 JAVA_HOME），runner 每次全新 checkout；分支检查仍生效，
+  workflow 另有 main 门 + 输入校验 + 环境审批门。
+- 测试通道 `release-test.mjs` **不设此门**（发的是独立测试项目，无审批门）。
+
 ## 测试发版通道（2026-10-05 新增）
 
 **受众**：`build-test-apk.mjs` 产出的测试包（指向独立测试项目）。生产包与它零交集。

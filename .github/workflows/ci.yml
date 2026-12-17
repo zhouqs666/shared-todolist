@@ -150,7 +150,8 @@ jobs:
             scripts/test_prod_clean.mjs \
             scripts/test_thenable_guard.mjs \
             scripts/test_credentials_guard.mjs \
-            scripts/test_preflight_release.mjs; do
+            scripts/test_preflight_release.mjs \
+            scripts/test_release_preconditions.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"

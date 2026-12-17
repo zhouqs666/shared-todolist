@@ -50,6 +50,7 @@ import { createHash } from 'node:crypto';
 import { assertNewerThanLatest } from './_lib-version-check.mjs';
 import { loadEnv, requireSupabaseEnv } from './_lib-env.mjs';
 import { resolveGitProvenance, upsertWithOptionalColumns } from './_lib-release-meta.mjs';
+import { assertReleasePreconditions } from './_lib-release-preconditions.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -101,6 +102,11 @@ if (fromGit === '') {
   console.error('✗ --from-git 需要跟一个 git ref（commit / tag / 分支名）');
   process.exit(1);
 }
+
+// ---------- 本地发布前置守卫（铁律三；在 loadEnv/网络/写入之前） ----------
+// 非 main 或 public/ 有未提交改动 → exit 2（--dry-run 同样拦）。
+// --from-git 回退模式仅豁免「必须在 main」检查，public/ 仍须干净（见 _lib-release-preconditions.mjs）。
+assertReleasePreconditions({ paths: ['public'], fromGit });
 
 // ---------- 加载 .env ----------
 // 解析 + 凭据校验统一在 _lib-env.mjs（另有 verify-release.mjs / query-latest-version.mjs 共用）：

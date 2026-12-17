@@ -43,6 +43,7 @@ import { createHash } from 'node:crypto';
 import { assertNewerThanLatest } from './_lib-version-check.mjs';
 import { loadEnv, requireSupabaseEnv } from './_lib-env.mjs';
 import { resolveGitProvenance, upsertWithOptionalColumns } from './_lib-release-meta.mjs';
+import { assertReleasePreconditions } from './_lib-release-preconditions.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -90,6 +91,10 @@ for (let i = 1; i < args.length; i++) {
   else if (args[i] === '--dry-run') dryRun = true;
   else if (args[i] === '--build') forceBuild = true;
 }
+
+// ---------- 本地发布前置守卫（铁律三；在 loadEnv/网络/构建/写入之前） ----------
+// 非 main 或 public/、android/ 有未提交改动 → exit 2（--dry-run 同样拦）。
+assertReleasePreconditions({ paths: ['public', 'android'] });
 
 // ---------- 凭据（.env 或环境变量，CI 走后者） ----------
 // 2026-09-15 迁移到 _lib-env.mjs：原来是本地内联的 loadEnv（**强制要求 .env 文件存在**），
