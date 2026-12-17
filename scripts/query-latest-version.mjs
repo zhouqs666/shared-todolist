@@ -1,7 +1,8 @@
 /**
  * 查询线上版本信息（发布前自检第 1 步）
- * 用法：node scripts/query-latest-version.mjs
- * 只读查询 app_versions 表，不触碰任何数据。
+ * 用法：node scripts/query-latest-version.mjs [--native]
+ * 只读查询 app_versions（默认，热更新）或 app_native_versions（--native，APK 壳）表，不触碰任何数据。
+ * 两套版本序列相互独立：通道 B 不能拿热更新的最高版本当基线（2026-12-17 修 preflight bug）。
  *
  * 输出两个口径（2026-09-16 加第二个）：
  *   · 最新 enabled 版本 —— 「用户现在装的是哪个」
@@ -18,6 +19,49 @@ loadEnv();
 const { url, key } = requireSupabaseEnv();
 
 const sb = createClient(url, key, { auth: { persistSession: false } });
+const NATIVE = process.argv.includes('--native');
+
+if (NATIVE) {
+  const { data: enabledNative, error: n1 } = await sb
+    .from('app_native_versions')
+    .select('version_name, version_code, released_at, notes')
+    .eq('enabled', true)
+    .order('released_at', { ascending: false });
+  if (n1) {
+    console.error('✗ 查询壳版本失败:', n1.message);
+    process.exit(1);
+  }
+  if (!enabledNative || enabledNative.length === 0) {
+    console.log('（线上暂无 enabled 壳版本记录）');
+  } else {
+    const latest = enabledNative[0];
+    console.log('线上最新 enabled 壳版本:', latest.version_name);
+    console.log('  版本码:', latest.version_code);
+    console.log('  发布时间:', latest.released_at);
+    if (latest.notes) console.log('  说明:', latest.notes);
+  }
+  const { data: allNative, error: n2 } = await sb
+    .from('app_native_versions')
+    .select('version_name, version_code, enabled');
+  if (n2) {
+    console.error('✗ 查询全量壳版本失败:', n2.message);
+    process.exit(1);
+  }
+  if (allNative && allNative.length > 0) {
+    let highest = allNative[0];
+    let maxCode = allNative[0];
+    for (const row of allNative) {
+      if (compareVersions(row.version_name, highest.version_name) > 0) highest = row;
+      if (Number(row.version_code) > Number(maxCode.version_code)) maxCode = row;
+    }
+    const offlineTag = highest.enabled === false ? '（已下线，但号已经用过）' : '';
+    console.log('');
+    console.log(`历史最高壳版本: ${highest.version_name}${offlineTag}`);
+    console.log(`历史最大 versionCode: ${maxCode.version_code}${maxCode.enabled === false ? '（已下线，但 code 已经用过）' : ''}`);
+    console.log('  → 壳版本号必须严格大于历史最高，versionCode 必须严格递增（release-apk.mjs 强制校验）');
+  }
+  process.exit(0);
+}
 
 const { data: enabledRows, error: e1 } = await sb
   .from('app_versions')

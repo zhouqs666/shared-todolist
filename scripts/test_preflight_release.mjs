@@ -2,7 +2,8 @@
 /**
  * 发布前自检脚本（G3 / 铁律三）的反例测试。
  *
- * 沙箱：临时 git 仓库 + 假 query-latest-version.mjs（固定历史最高 3.10.21）+ 假 gh（输出 check-runs JSON）。
+ * 沙箱：临时 git 仓库 + 假 query-latest-version.mjs（web 历史最高 3.10.21；--native 壳最高 2.8.5 / code 38）
+ *       + 假 gh（输出 check-runs JSON）+ android/app/build.gradle（versionName 2.8.6 / versionCode 39）。
  * 用例：
  *   · 非 main 分支 → 报缺 ①
  *   · main 但 public/ 有未提交改动 → 报缺 ①（拒绝）
@@ -10,6 +11,8 @@
  *   · 版本号格式错误 → 报缺 ②
  *   · CI required check 失败 → 报缺 ③
  *   · main + 干净 + 版本更高 + CI 绿 → exit 0，打印 ⑥ 待办与 ⑦ 回读命令
+ *   · 通道 B：2.8.6 与壳表 2.8.5/code 38 比较通过（不会误拿 web 3.10.21 比较）
+ *   · 通道 B：等于壳历史最高 → 报缺 ②；versionCode 未递增 → 报缺 ②；versionName 不一致 → 报缺 ②
  *   · 严格只读：运行前后 git status 一致、沙箱无新增文件
  *
  * 用法：node scripts/test_preflight_release.mjs
@@ -50,15 +53,25 @@ try {
   // ── 沙箱搭建 ──
   mkdirSync(join(SANDBOX, 'scripts'), { recursive: true });
   mkdirSync(join(SANDBOX, 'public', 'js'), { recursive: true });
+  mkdirSync(join(SANDBOX, 'android', 'app'), { recursive: true });
   mkdirSync(BIN, { recursive: true });
   cpSync(PREFLIGHT_SRC, SCRIPT);
 
-  // 假 query-latest-version.mjs：固定线上历史最高 3.10.21
+  // 假 query-latest-version.mjs：web 历史最高 3.10.21；--native 壳最高 2.8.5 / 最大 code 38
   writeFileSync(join(SANDBOX, 'scripts', 'query-latest-version.mjs'), [
+    `if (process.argv.includes('--native')) {`,
+    `  console.log('线上最新 enabled 壳版本: 2.8.5');`,
+    `  console.log('历史最高壳版本: 2.8.5');`,
+    `  console.log('历史最大 versionCode: 38');`,
+    `  process.exit(0);`,
+    `}`,
     `console.log('线上最新 enabled 版本: 3.10.21');`,
     `console.log('历史最高版本: 3.10.21');`,
     `console.log('  → 新版本号必须严格大于它');`,
   ].join('\n') + '\n');
+  // 通道 B 的 versionName / versionCode 权威来源
+  writeFileSync(join(SANDBOX, 'android', 'app', 'build.gradle'),
+    'versionCode 39\nversionName "2.8.6"\n');
   // 回读脚本占位（⑦ 只看存在性）
   writeFileSync(join(SANDBOX, 'scripts', 'verify-release.mjs'), '// stub\n');
   writeFileSync(join(SANDBOX, 'scripts', 'verify-apk-release.mjs'), '// stub\n');
@@ -150,6 +163,47 @@ fi
     const r = runPreflight(['3.10.22'], { FAKE_GH_MODE: 'fail-admin' });
     check('CI 失败 → exit 1', r.code === 1, `code=${r.code}`);
     check('CI 失败 → 报缺 ③ 且指出失败 check', r.out.includes('缺失项：③') && r.out.includes('Admin E2E'), r.out.slice(0, 600));
+  }
+
+  // ── 7. 通道 B（APK）：拿壳表而非 web 表比较 ──
+  {
+    // 2.8.6 < web 3.10.21，但 > 壳历史最高 2.8.5 且 code 39 > 38 ⇒ ② 必须通过
+    // （沙箱没有真 APK/apksigner，⑤ 会失败；关键是②不在缺失项里）
+    const r = runPreflight(['2.8.6', '--channel', 'apk']);
+    check('APK 2.8.6 不与 web 3.10.21 比较（② 通过）',
+      r.code === 1 && !r.out.includes('缺失项：②') && r.out.includes('壳版本 2.8.6 > 线上历史最高壳版本 2.8.5'),
+      `code=${r.code}\n${r.out.slice(0, 900)}`);
+    check('APK 2.8.6 校验 versionCode 39 > 38', r.out.includes('versionCode 39 > 历史最大 38'), r.out.slice(0, 900));
+  }
+
+  // ── 8. 通道 B 反例：shell 版本号不高于历史最高 → 报缺 ② ──
+  {
+    writeFileSync(join(SANDBOX, 'android', 'app', 'build.gradle'),
+      'versionCode 40\nversionName "2.8.5"\n');
+    const r = runPreflight(['2.8.5', '--channel', 'apk']);
+    check('APK 版本号等于壳历史最高 → 报缺 ②', r.code === 1 && /缺失项：[^\n]*②/.test(r.out)
+      && r.out.includes('不高于线上历史最高壳版本 2.8.5'), `code=${r.code}\n${r.out.slice(0, 900)}`);
+  }
+
+  // ── 9. 通道 B 反例：versionCode 未严格递增 → 报缺 ② ──
+  {
+    writeFileSync(join(SANDBOX, 'android', 'app', 'build.gradle'),
+      'versionCode 38\nversionName "2.8.6"\n');
+    const r = runPreflight(['2.8.6', '--channel', 'apk']);
+    check('APK versionCode 未大于历史最大 → 报缺 ②', r.code === 1 && /缺失项：[^\n]*②/.test(r.out)
+      && r.out.includes('versionCode 38 未严格大于历史最大 38'), `code=${r.code}\n${r.out.slice(0, 900)}`);
+  }
+
+  // ── 10. 通道 B 反例：build.gradle versionName ≠ 发布版本 → 报缺 ② ──
+  {
+    writeFileSync(join(SANDBOX, 'android', 'app', 'build.gradle'),
+      'versionCode 39\nversionName "2.8.5"\n');
+    const r = runPreflight(['2.8.6', '--channel', 'apk']);
+    check('APK build.gradle versionName 不一致 → 报缺 ②', r.code === 1 && /缺失项：[^\n]*②/.test(r.out)
+      && r.out.includes('build.gradle versionName "2.8.5" ≠ 本次版本 2.8.6'), `code=${r.code}\n${r.out.slice(0, 900)}`);
+    writeFileSync(join(SANDBOX, 'android', 'app', 'build.gradle'),
+      'versionCode 39\nversionName "2.8.6"\n');
+    g(['checkout', '-q', '--', 'android/app/build.gradle']);
   }
 } finally {
   rmSync(SANDBOX, { recursive: true, force: true });

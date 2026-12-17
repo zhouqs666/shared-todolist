@@ -57,8 +57,8 @@
 **✅ 必须做：**
 - **先合并 main 再发布**（本地也须 main + 干净）
 - **前置守卫**（`release.mjs`/`release-apk.mjs`）：须 main + 范围干净（A `public`；B `public`+`android`），否则 `exit 2`（含 `--dry-run`）；`--from-git` 仅免分支；`release-test.mjs` 无门
-- **通道 A（改 `public/`）**：`node scripts/release.mjs <版本> --notes "<说明>"`；**通道 B（动原生/`capacitor.config.json`/`AndroidManifest.xml`）**：`node scripts/release-apk.mjs <版本>`
-- **查版本**：`node scripts/query-latest-version.mjs`；新版须语义化大于历史最高（含下线）
+- **通道 A（改 `public/`）**：`node scripts/release.mjs <版本> --notes "<说明>"`；**通道 B（动原生/`capacitor.config.json`/`AndroidManifest.xml`）**：GitHub CD `release-apk.yml`（本地仅 `--dry-run`）
+- **查版本**：`node scripts/query-latest-version.mjs`（通道 B 加 `--native`）；新版须语义化大于历史最高（含下线）
 - **回读**：A `verify-release.mjs`；B `verify-apk-release.mjs`（含 SHA-256）。**写成功 ≠ 客户端拿得到**
 - 热更必须带 checksum（fail-closed）：`app_versions.checksum` 存 zip sha256（缺则静默失败）；`release.mjs`/`release-test.mjs` 缺列中止；迁移 `supabase/migration-app-hot-update-checksum.sql` 两库都执行
 - **通道 B 守卫**：`versionName`=发布号；`versionCode` 严格递增；`--code` 来自 `build.gradle`

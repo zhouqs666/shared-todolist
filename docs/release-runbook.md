@@ -3,19 +3,33 @@
 > 铁律三只保留规则、命令与守卫；本文是**按需细节**——发布操作进行中、或版本操作出问题时来这里查。
 > 结构：通道选择 → 通道 A（热更新）→ 下线≠回滚 → 通道 B（APK）→ APK 自更新机制。
 
-## 通道选择
+## 通道选择与入口（2026-12-17 收口口径）
 
-- 只改 `public/`（HTML/CSS/JS、图片等）→ **通道 A 热更新**
-- 动了 Capacitor 插件、`capacitor.config.json`、`AndroidManifest.xml`、原生权限等 → **通道 B APK**（热更覆盖不到）
+- 只改 `public/`（HTML/CSS/JS、图片等）→ **通道 A 热更新**：官方唯一入口 = 本地
+  `node scripts/release.mjs <版本> --notes "..."`（先合并 main + 工作区干净 + 回读校验）。
+  `release-web.yml` 保留用于 GitHub CD 预演/演练（`dry_run=true` 只读），不作日常发版入口。
+- 动了 Capacitor 插件、`capacitor.config.json`、`AndroidManifest.xml`、原生权限等 → **通道 B APK**
+  （热更覆盖不到）：**强制走 GitHub Actions CD `release-apk.yml`**，本地只能 `--dry-run` 预演
+  （`release-apk.mjs` 在非 GitHub Actions 环境且非 dry-run 时直接 exit 2，机器守卫 + 反例测试）。
 - 要让**真机测试包**收到（不经生产、不重装 APK）→ **测试通道**（见下方「测试发版通道」）
+
+### 审批门口径：单人开发现实 = 「记录门」
+
+`production` environment 的现状：审批人仅 `zhouqs666` 一人、`prevent_self_review=false`、
+`can_admins_bypass=false`。因此它不是独立制衡的「审批门」，而是**确认 + 留痕的记录门**：
+`workflow_dispatch` 手动触发 → `confirm` 逐字确认版本号 → 预演报告 → 人在 `production` 卡点点确认
+→ 写入后回读校验；每次运行在 Actions/deployments 留记录，防手滑，不防判断失误。
 
 ## 发布前自检（只读，本地手动）
 
 `node scripts/preflight-release.mjs <版本号> [--channel web|apk] [--apk <路径>]`
 
-编排铁律三 7 步中的 ①②③⑤⑦：main + 工作区干净、版本号严格大于线上历史最高、CI 三个 required
-checks 全绿、通道 B 的 apksigner/入包校验（web 标 N/A）、回读脚本就绪并打印发布后命令；
+编排铁律三 7 步中的 ①②③⑤⑦：main + 工作区干净、版本号检查、CI required checks 全绿、
+通道 B 的 apksigner/入包校验（web 标 N/A）、回读脚本就绪并打印发布后命令；
 同时打印 ④ SQL 交付提醒与 ⑥ 设备侧人工冒烟待办。只读、不发布、不改任何文件；有缺失项退出码 1。
+版本号检查按通道分表（2026-12-17 修复）：通道 A 比 `app_versions` 历史最高；
+通道 B 比 `app_native_versions` 历史最高壳版本，并校验 `build.gradle` 的 `versionName` 逐字等于版本号、
+`versionCode` 严格大于历史最大（含已下线行）。
 
 ## 发布前置守卫（`release.mjs` / `release-apk.mjs` 内置，exit 2）
 
@@ -133,13 +147,14 @@ node scripts/release.mjs <版本号> --notes "<说明>"
   ② 生产渠道 `app_env=test`（连测试库、角标/`e2e-stable` 生效、仍无测试重置且拒绝）；③ 测试渠道
   （保留「切换环境」与「测试重置」）。所有外部请求在浏览器层 abort；也可传解压后的发布目录校验实际产物。
 
-### 执行环境二选一（同一套脚本，不是两条通道）
+### 执行环境
 
-- **本地直跑**（前置：在 main 上、工作区干净）
-- **远程 CD**：GitHub Actions → `CD · Web 热更新发布` → 先 `dry_run=true` 看预演报告 → 确认后
-  `dry_run=false` + `confirm=<版本号>` → 在 `production` 环境点 Approve 才真正写生产。
-  工作流内有 dev 守卫（非 main 直接失败）。**在 feature 分支上发布** = 把没合并的代码发到线上，
-  并让 main 落后于线上（制造出「仓库 meta 与线上 bundle 不一致」的隐患）。
+- **官方唯一入口：本地直跑**（前置：在 main 上、工作区干净；脚本尾部强制回读校验）
+- `release-web.yml`（GitHub Actions → `CD · Web 热更新发布`）保留用于 **dry-run 预演与 CD 链路演练**：
+  先 `dry_run=true` 看预演报告；如确需走 CD，`dry_run=false` + `confirm=<版本号>` →
+  在 `production` 记录门点确认才写生产。工作流内有 dev 守卫（非 main 直接失败）。
+  **在 feature 分支上发布** = 把没合并的代码发到线上，并让 main 落后于线上
+  （制造出「仓库 meta 与线上 bundle 不一致」的隐患）。
 
 ### 版本真相与 meta 机制
 
@@ -220,19 +235,30 @@ node scripts/release.mjs <版本号> --notes "<说明>"
   ⚠️ 前者救不了已经装了坏包的人
 - 重新评估触发条件：出现「新壳启动即崩、旧壳可用」且热更无法覆盖的故障形态
 
-## 通道 B：APK
+## 通道 B：APK（强制 GitHub CD）
 
-### 命令与自动步骤
+### 入口与命令（机器守卫，2026-12-17 起）
+
+正式发布只能走 GitHub Actions `CD · APK 发布（原生壳）`（`release-apk.yml`）：
 
 ```bash
-node scripts/release-apk.mjs <版本号> [--notes "..."]
+gh workflow run release-apk.yml -f version=<版本号> -f dry_run=true
+# 看预演报告（真构建 + 三重守卫 + 签名校验 + 产物 artifact）后：
+gh workflow run release-apk.yml -f version=<版本号> -f dry_run=false -f confirm=<版本号>
 ```
-自动：**cap sync** → 注入 assets 版本 meta → gradle 打包 → 校验包内 meta + 签名 → 写 `app_native_versions`
-表 → 上传 APK → （本地跑时）**自动**留档到 `~/Desktop/有爱.apk`（并比对 SHA-256；CI 无桌面目录 ⇒ 跳过）。
 
-CD：GitHub Actions → `CD · APK 发布（原生壳）` → 先 `dry_run=true` 看预演报告（**真构建**，产物可从 run
-里下载安装验证）→ 确认后 `dry_run=false` + `confirm=<版本号>` → `production` 环境点 Approve。
-工序与 release-web.yml 同构。
+本地只允许预演（跳过上传与写库）：
+
+```bash
+node scripts/release-apk.mjs <版本号> --dry-run [--build]
+```
+
+`release-apk.mjs` 在**非 GitHub Actions 环境且非 `--dry-run`** 时直接 `exit 2`，
+由 `scripts/test_release_preconditions.mjs` 反例测试钉住。正式流程：**cap sync** → 注入 assets
+版本 meta → gradle 打包 → 校验包内 meta + 签名 → 上传 APK → 写 `app_native_versions` 表 →
+回读校验（CI 无桌面目录跳过留档；本地预演可验证，但本地不写生产）。
+`production` 环境是**单人「记录门」**（见上方口径）：预演通过后 `dry_run=false` + `confirm=<版本号>`，
+在 `production` 卡点确认并留下运行记录。工序与 release-web.yml 同构。
 
 ### CI 发布前置（两段式，必须先合再发）
 
@@ -261,8 +287,8 @@ SHA-256 是 APK 通道独有的关键项：`apk-update.js` 在唤起系统安装
 用户侧表现是"下载完成后毫无反应"（服务端全绿）——和热更通道的 `verify-release.mjs` 是同一个
 「写成功 ≠ 客户端拿得到」的道理。
 
-⚠️ **CI 发布不覆盖 `~/Desktop/有爱.apk`**（runner 没有你的桌面）。需要桌面留档时从 run 的 artifact 下载，
-或本地跑一次。
+⚠️ **CI 发布不覆盖 `~/Desktop/有爱.apk`**（runner 没有你的桌面）。需要桌面留档时从 run 的 artifact 下载
+（正式发布现在只走 CI，桌面文件不再是发布落点）。
 ⚠️ **2026-12-05 实测**：这条留档**原来脚本根本没做**（而 runbook 却写着"本地跑时覆盖"）⇒
 发完 2.8.5，桌面上还是 2.8.4 的包 —— 而用户装的正是桌面上那个文件。
 ⇒ 现在发布成功后会自动拷贝并**比对 SHA-256**（不一致直接报错退出），
