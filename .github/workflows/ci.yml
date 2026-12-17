@@ -89,6 +89,13 @@ jobs:
         # 反例见 scripts/test_thenable_guard.mjs。
         run: node scripts/check-thenable-plugins.mjs
 
+      - name: Check credential hygiene
+        # 铁律七（2026-09-15 真实凭据泄露一周事故）：凭据类赋值不得是硬编码字面量；
+        # 文档 / SQL / .example 不得出现具体 @todo.local 账号标识（形状占位或同行豁免 marker）；
+        # sbp_ / gh*_ / AKIA / 私钥块等令牌指纹出现即红。零依赖静态扫描，反例见
+        # scripts/test_credentials_guard.mjs（假凭据运行时拼接生成）。
+        run: node scripts/check-credentials.mjs
+
       - name: Install dependencies
         run: npm ci
 
@@ -141,7 +148,8 @@ jobs:
             scripts/test_state_dedupe.mjs \
             scripts/test_bloom_entry_icons.mjs \
             scripts/test_prod_clean.mjs \
-            scripts/test_thenable_guard.mjs; do
+            scripts/test_thenable_guard.mjs \
+            scripts/test_credentials_guard.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"
