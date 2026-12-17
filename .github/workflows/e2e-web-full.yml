@@ -203,7 +203,7 @@ jobs:
         # 而「红灯必须归因」需要能长期留存、能被趋势分析消费的结果。
         # `if: always()` 而不是 `if: failure()`：全绿也要留报告，否则趋势断档。
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-junit
           path: /tmp/web-e2e-junit.xml
