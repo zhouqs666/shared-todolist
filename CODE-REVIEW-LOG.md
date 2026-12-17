@@ -445,3 +445,34 @@
   · 未验证（合并后补验）：合并后在 Dependabot PR synchronize 事件上确认 `pull_request_target`
     正常启动、分类、auto-merge 与合并后 main CI dispatch。
 
+
+[2026-12-17] CI/CD P1-5 测试分层与数据隔离：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：未触碰生产库/生产数据；新增测试全为本地静态页 + 产品模块 import，
+    不连 Supabase、不登录；`test_toast_component.mjs` / `test_bloom_logic.mjs` 均挂 `_lib-readonly-guard`
+    （check-test-guards 7/7 通过）；测试只读 `public/` 与 `supabase/` 源码。
+  · 维度 B（正确性）：
+    - 新增 `test_toast_component.mjs`（20/0）：真实 `css/style.css` + `js/toast.js`，390px 视口断言
+      成功变体最长文案/基类长文案单行、宽度 ≤ min(80vw,380px)、不压 FAB、对比度 ≥4.5；
+      pointer-events 契约；`page.clock` 假时钟确定性覆盖 duration（999ms 不收起 / 到点切换）、
+      串行队列、带操作入口插队首、urgent 抢占并保留排队入口、350ms 淡出移除。
+    - 新增 `test_bloom_logic.mjs`（28/0）：浏览器静态页 import `bloom.js`，钉住 `growthAt` 关键帧数值
+      （0/5/8/15/16/22/23/25/27/30）、整数档单调/无死区、clamp/NaN、`entryStageOfG` 5/16/27 边界、
+      SPECIES 30 种 × 4 形态 46×46 SVG 与两个 SQL 迁移 sort_order/中文名/幂等约束的一致性。
+    - 新增 `test_e2e_layering.mjs`（8/0）：解析 `run-web-e2e.mjs` ALL_FILES（去注释）与冻结清单
+      12 条完全一致；scripts/test_*.py 仅允许冻结 12 + 显式暂停 test_achievements；12 条 E2E 全部
+      引入 resolve_base/load_test_creds/cleanup_test_data 且使用 `E2E-测试` 命名空间；
+      reset-test-db 保留生产 URL 硬闸/显式 id 删除/E2E-APP- 排除。
+    - `test_undo_complete.py` 删除已下沉的 H3（pointer-events）与 H4（最长文案形状）约 60 行，
+      保留 H1 真实完成链路的动态几何自检；py_compile 通过。
+    - `ci.yml` Node 回归加入 3 个新测试；docs/nightly-regression.md §6 固化分层与数据隔离规则，
+      tech-stack 同步；run-web-e2e.mjs 头注释标明冻结与改单要求。
+  · 维度 C（安全）：本地静态服务器仅绑 127.0.0.1 随机端口、拒绝非 GET/HEAD、路径规范化前缀校验；
+    无凭据/真实账号；check-credentials（336 文件 0 违规）通过；无新增 action 或权限。
+  · 维度 D（可维护性）：不新增守卫脚本，而是把分层规则写成 Node 回归测试 + 文档单一入口（§6）；
+    测试使用产品真实模块而非复制实现；SQL/目录一致性由预期清单钉住，改目录必须显式改测试。
+  · 维度 E（性能）：PR Node 回归新增 2 个无登录 Playwright 测试 + 1 个纯静态测试（总量秒级）；
+    夜间 `test_undo_complete.py` 减负约 60 行与两次 reload/视口切换；夜间 E2E 数量冻结在 12。
+  · 维度 F（测试）：新测试本地实跑 20/0、28/0、8/0；actionlint、check-test-guards、
+    check-actions-pinned、check-credentials、check-doc-drift、check-instructions-budget（12,269 B）全绿。
+  · 未验证（硬限制）：删除 H3/H4 后的 `test_undo_complete.py` 整链路需下一次夜间/手动 E2E 实跑
+    （本地未启动测试库）；共享测试库仍为串行独占（并发组 e2e-test-db），未改为并行跑 E2E。
