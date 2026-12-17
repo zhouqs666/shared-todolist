@@ -32,9 +32,14 @@ permissions:
   contents: write
   pull-requests: write
 
-# ⚠️ 手动触发参数必须写 github.event.inputs.pr，不能写 inputs.pr：
-# 后者在 pull_request_target 事件下会在启动期触发表达式校验失败（startup_failure）；
-# github.event 上下文对所有事件都合法（实测 2026-12-17）。
+# ⚠️ 手动触发参数统一写 github.event.inputs.pr（不要写 inputs.pr）：
+# 这不是 startup_failure 的根因 —— 实测（2026-12-17）真实根因是公开仓库默认 Actions
+# event policy 阻止 pull_request_target（自 2026-12-02 平台策略；run 启动期
+# startup_failure、0 jobs、无日志）。已通过仓库 scoped Actions policy 放行本工作流：
+#   policy id 34948（enforcement active，conditions.workflow_path.include 仅本文件，
+#   rules.restrict_action_events.allowed_events = [pull_request_target, workflow_dispatch]）。
+# 该 policy 是 allowlist：删掉本 policy 或漏列 workflow_dispatch 都会让对应事件再次被拦。
+# 保留 github.event.inputs.pr 写法是因为 github.event 上下文跨事件合法（同样支持手动补跑）。
 concurrency:
   group: dependabot-automerge-${{ github.event.pull_request.number || github.event.inputs.pr }}
   cancel-in-progress: true

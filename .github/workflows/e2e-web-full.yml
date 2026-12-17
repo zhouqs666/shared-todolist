@@ -61,8 +61,10 @@ permissions:
 # ⚠️ 进这个组就意味着**"谁持有谁独占"** —— 2026-09-16 实测过一个挂死的作业把本工作流的 run
 # 挡在外面 3h37m（表现是 pending 且 job 数为 0，很像"没跑"）。安全阀是各 job 的
 # `timeout-minutes`（下方 job 有 30 分钟），**往组里加作业时必须一并给它超时上限**。
-# （2026-09-17 起模拟器套件已移出 CI，本工作流是组里唯一的成员；组名保留，
-#   便于将来若要恢复设备测试时直接挂回来。）
+# 组内当前成员（2 个，均有 timeout-minutes 上限）：
+#   · 本工作流（夜间全量回归，30 分钟）
+#   · ci.yml 的 Admin E2E（PR 门禁，20 分钟；P0-1 #223 起加入同组）
+# 2026-09-17 起模拟器套件已移出 CI；组名保留，便于将来恢复设备测试时直接挂回来。
 concurrency:
   group: e2e-test-db
   cancel-in-progress: false
@@ -118,23 +120,23 @@ jobs:
         run: python -m playwright install --with-deps chromium
 
       - name: Generate app-e2e/.env.test
-        # 生成 .env.test：与本地手写的那份**同形**（同样的键）—— `check-e2e-env-keys.mjs`
-        # 会机器校验「代码读取 / 模板 / 本工作流生成」三方一致（三者缺一 CI 就会拿到空值）。
+        # 生成 .env.test：键位来自单一 schema（scripts/_lib-e2e-env-schema.mjs），由
+        # `generate-e2e-env.mjs --out` 写入；缺任何键 fail-closed、值不打印。
+        # `check-e2e-env-keys.mjs` 会机器校验 schema / 代码读取 / 模板 / 本工作流 env 映射一致。
         # 这个「同形」不是洁癖：本地能过、CI 却挂，最常见的原因就是环境变量少了一个
-        # （本次补的 E2E_TEST_USERNAME 正是这种情况：.py 用**用户名**登录，
+        # （2026-09-14 补的 E2E_TEST_USERNAME 正是这种情况：.py 用**用户名**登录，
         #  而此前 CI 只注入了 E2E_TEST_EMAIL，于是 python 侧拿不到登录凭证）。
-        run: |
-          printf '%s\n' \
-            "E2E_SUPABASE_URL=${{ secrets.E2E_SUPABASE_URL }}" \
-            "E2E_SUPABASE_ANON_KEY=${{ secrets.E2E_SUPABASE_ANON_KEY }}" \
-            "E2E_SUPABASE_SERVICE_ROLE_KEY=${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}" \
-            "E2E_TEST_USERNAME=${{ secrets.E2E_TEST_USERNAME }}" \
-            "E2E_TEST_EMAIL=${{ secrets.E2E_TEST_EMAIL }}" \
-            "E2E_TEST_PASSWORD=${{ secrets.E2E_TEST_PASSWORD }}" \
-            > app-e2e/.env.test
-          echo "✓ .env.test 已生成（键位通过 check-e2e-env-keys.mjs 校验）"
+        # 凭证只通过 env 映射传递，不内联进 shell 脚本。
+        env:
+          E2E_SUPABASE_URL: ${{ secrets.E2E_SUPABASE_URL }}
+          E2E_SUPABASE_ANON_KEY: ${{ secrets.E2E_SUPABASE_ANON_KEY }}
+          E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          E2E_TEST_USERNAME: ${{ secrets.E2E_TEST_USERNAME }}
+          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
+          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+        run: node scripts/generate-e2e-env.mjs --out app-e2e/.env.test
 
-      # 两个 preflight 都是「几十秒内快速失败」：与其让 5 个用例各挂一次、
+      # 三个 preflight 都是「几十秒内快速失败」：与其让 12 个用例各挂一次、
       # 再从「元素找不到」的日志里反推环境问题，不如先确认环境本身是对的。
       - name: Preflight · Web 通道隔离检查（铁律一）
         run: node scripts/check-test-env.mjs

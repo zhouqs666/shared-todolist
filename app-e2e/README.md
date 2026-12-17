@@ -126,7 +126,7 @@ WebView 上 `setValue()`（accessibility SET_TEXT）不回写 DOM——JS 读到
 ### 运行方式（2026-09-17 起：**不进 CI**）
 
 本套件**不再由 GitHub Actions 自动运行** —— 原先的 `.github/workflows/e2e-app.yml`
-已于 2026-09-17 删除。理由与替代方案见 `AGENTS.md` 的「CI 分层」一节，摘要：
+已于 2026-09-17 删除。理由与替代方案见 `docs/reference/tech-stack.md` 的 CI 分层说明，摘要：
 
 - 一次约 11 分钟（打 APK ~2 + 模拟器 ~9），却只覆盖「登录 + 待办增删改查」，
   而这些已被 **web 双账号 E2E**（`ci.yml` 必需门禁）等价覆盖；
@@ -147,5 +147,9 @@ bash scripts/app-e2e-report.sh    # Allure 报告
 
 ⚠️ 若将来要恢复 CI 自动触发：把 `push/pull_request + paths` 加回一个新工作流即可，
 `paths` 建议只留 `android/**` 与 `app-e2e/**`，**不要含 `public/**`**（那正是它当初被
-拖进每次前端改动的原因）；同时记得把路径加回 `scripts/check-e2e-env-keys.mjs` 的生成方列表。
+拖进每次前端改动的原因）；同时把新工作流路径加回 `scripts/check-e2e-env-keys.mjs` 的
+`workflows` 列表，并让生成 `.env.test` 的步骤以 env 逐键映射同名 Secrets 后调用
+`node scripts/generate-e2e-env.mjs --out app-e2e/.env.test`（缺键 fail-closed）。
+凭证键/模板的唯一事实来源是 `scripts/_lib-e2e-env-schema.mjs`；改模板请运行
+`node scripts/generate-e2e-env.mjs --example app-e2e/.env.test.example` 重新生成。
 `app-e2e/scripts/ci-run*.sh` 两个脚本就是为 CI 写的，现在不再被调用（头部已标注），可直接复用。

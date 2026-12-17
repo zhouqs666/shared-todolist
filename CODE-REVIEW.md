@@ -362,8 +362,9 @@
 - 🔴 **CI 生成的环境文件是否与本地「同形」？** 本地 `.env.test` 是手写的、什么都有；CI 那份是
   `printf` 出来的，少一个键就是「本地绿 / CI 红」。血泪（批次 C）：CI 只注入了 `E2E_TEST_EMAIL`，
   而 python 侧靠 `E2E_TEST_USERNAME` 登录 → CI 上必然拿不到凭证。
-  已有机器判定：`node scripts/check-e2e-env-keys.mjs`（代码读取 / 模板 / 两个工作流三方一致，
-  已进 CI required job）。
+  已有机器判定：`node scripts/check-e2e-env-keys.mjs`（P1-7 起收敛到单一 schema
+  `scripts/_lib-e2e-env-schema.mjs`：schema / 代码读取 / 模板 / 工作流 env 映射四方一致，
+  模板与 CI `.env.test` 均由 `scripts/generate-e2e-env.mjs` 生成/校验，已进 CI required job）。
 - 🔴 **带 `schedule` 的定时任务，cron 是否按 UTC 写的？** GitHub 的 cron **一律按 UTC** 解释
   （北京 = UTC+8：要跑 02:00 CST 就得写 `0 18 * * *`），且定时任务只在**默认分支**上运行。
   写成本地时间会得到「时间对不上」而无人报错的静默错位。

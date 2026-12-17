@@ -104,6 +104,10 @@
   排除 `@supabase/*`/`@capacitor/*`/`@capgo/*` 与运行时依赖），已暂缓大版本（React 19 / Capacitor 9 / Capgo 9）
   写入 `ignore: version-update:semver-major`；开放依赖告警 23 条跟踪见 [docs/security-alerts.md](../security-alerts.md)；
   gitleaks 评估后暂缓（已有 secret scanning + push protection + `check-credentials.mjs`）。
+  ⚠️ `dependabot-auto-merge.yml` 使用 `pull_request_target`，公开仓库默认 Actions 策略会阻止该事件
+  （run `startup_failure`、0 job）；仓库已建 scoped Actions event policy（id 34948，仅该工作流，
+  allowed_events `pull_request_target` + `workflow_dispatch`）。2026-12-17 实测 #202/#203 自动合并
+  并补发 main CI 成功；删改该 policy 会让 auto-merge 再次静默失效。
 - **双环境切换（2026-10-06；2026-12-17 所有渠道包均保留）**：一个包测试/生产可切（`env-switch.js`，
   所有渠道包长按头像 → 账号菜单「切换环境」→ 确认 → 写 `app_env` + reload；`resolveEnv` 标记优先、
   缺省跟随渠道身份；测试重置等测试专用工具仅测试渠道包可用）；测试环境角标在登录页与顶栏；`supabase.js`
@@ -128,10 +132,11 @@
   `test_eslint_guard.mjs`）；`tsc --noEmit --checkJs`（`tsconfig.typecheck.json`，`npm run typecheck`）
   先纳入核心纯逻辑模块并逐步扩大。
   `check-test-guards.mjs`（只读守卫）/
-  `check-e2e-env-keys.mjs`（凭证键三方一致：代码读取/模板/两个工作流生成）/ `check-actions-pinned.mjs`（uses 固定 SHA + 版本注释）/
+  `check-e2e-env-keys.mjs`（凭证键四方一致：单一 schema `_lib-e2e-env-schema.mjs` / 代码读取 / 模板 / 工作流 env 映射；模板与 CI `.env.test` 由 `generate-e2e-env.mjs` 生成，缺键 fail-closed）/ `check-actions-pinned.mjs`（uses 固定 SHA + 版本注释）/
   `check-icon-assets.mjs`（图标源 ↔ 产物契约）/ `check-thenable-plugins.mjs`（铁律八）/
-  `check-credentials.mjs`（铁律七）/ `check-doc-drift.mjs`（铁律四：改迁移 SQL 必须同步 PRODUCT-SPEC 数据模型；改发布脚本等必须同步 runbook/AGENTS/本文档）/
-  `check-instructions-budget.mjs`（铁律四：AGENTS.md ≤ 32,768 B 硬上限、≤ 12 KB 目标、引用路径必须存在）
+  `check-credentials.mjs`（铁律七）/ `check-doc-drift.mjs`（铁律四：改迁移 SQL 必须同步 PRODUCT-SPEC 数据模型；改发布脚本等必须同步 runbook/AGENTS/本文档；P1-7 起默认 warning 不阻断，`--strict` 违规 exit 1）/
+  `check-instructions-budget.mjs`（铁律四：AGENTS.md ≤ 32,768 B 硬上限、≤ 12 KB 目标、引用路径必须存在）/
+  自定义守卫登记表（保留理由/替代方案/复核日期）：[docs/guard-registry.md](../guard-registry.md)（`test_guard_registry.mjs` 机器校验覆盖）
 - **安全回归**：`test_rls_migration.mjs` / `test_rpc_migration.mjs`（PGlite 真 Postgres 跑
   `supabase/migration-rls-hardening.sql` / `supabase/migration-rpc-execute-hardening.sql`：
   复现洞 → 修复 → 幂等，进 CI）+

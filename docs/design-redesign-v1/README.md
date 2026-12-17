@@ -6,7 +6,7 @@
 
 **设计定位**：克制浪漫 · 暖奢呼吸感 · 双主角对称
 **主方案**：Warm Editorial 基底 + Notion 排版节奏 + Apple HIG 移动模式
-**完整设计令牌文档**：`/Users/admin/.workbuddy/有爱-app-design-tokens.md`
+**完整设计令牌文档**：`有爱-app-design-tokens.md`（外部设计素材，未入库）
 
 ---
 
@@ -125,4 +125,4 @@ design-redesign-v1/
 ---
 
 **签字**：prototype-builder · 筑原型（Zhu）· v1.0 · 2026·01
-**上游文档**：`/Users/admin/.workbuddy/有爱-app-design-tokens.md` · v1.0 · 设计系统专家「彩格调（Cai）」出品
+**上游文档**：`有爱-app-design-tokens.md`（外部设计素材，未入库）· v1.0 · 设计系统专家「彩格调（Cai）」出品
