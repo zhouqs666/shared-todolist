@@ -38,7 +38,7 @@ import { initNotify, requestPermission, isNative } from './notify.js';
 import { initReminder, syncReminders, reminderUiEnabled } from './reminder.js';
 import { QUICK_OPTIONS, quickOptionAt, formatReminderTime, isReminderExpired } from './reminder-logic.js';
 import { initMessages, refreshNotes, onNoteAdded, onNoteRemoved, onNoteUpdated } from './messages.js';
-import { initReactions, refreshReactions, renderReactions, onReactionAdded, onReactionRemoved, REACTION_EMOJIS, isMyReaction, toggleReaction, getReactionSvg, getReactionLabel } from './reactions.js';
+import { initReactions, refreshReactions, renderReactions, onReactionAdded, onReactionRemoved } from './reactions.js';
 // 待办留言板（F-04 升级：单条完成备注 → 双人平铺留言 + 回复），纯逻辑在 ./comment-logic.js（有单测）
 import {
   initComments,
@@ -1449,7 +1449,7 @@ function renderReminderBadge(li, todo) {
  *    `ReferenceError: closeNotePanel is not defined`。更糟的是这个抛出点在 try 之外：
  *    db.updateTodoText 根本没执行，而页面因为乐观更新仍显示新文案 —— 刷新即回退，
  *    表现成「编辑待办无法保存」（复盘：docs/lessons/2026-10-29-edit-todo-save.md）。
- *    三条防线：① 静态把关「被调用但未定义」（scripts/check-undefined-refs.mjs，进 CI）
+ *    三条防线：① 静态把关「被调用但未定义」（ESLint no-undef，npm run lint，进 CI）
  *    ② 关面板属表现层，异常绝不允许挡住落库（见 saveEditText）
  *    ③ scripts/test_edit_todo.py 端到端钉住「真的落库」。
  */

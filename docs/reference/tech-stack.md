@@ -110,9 +110,13 @@
   setup 与安全设计见脚本头部注释；端点官方标注 experimental/Beta）
 - **Web E2E 跑批**：`run-web-e2e.mjs`（`--files` / `--keep-data` / `--no-retry` / `--fail-on-flaky`）；
   依赖钉在 `scripts/requirements-e2e.txt`（CI 与本地同版本）
-- **结构性检查（CI required job 内，纯静态秒级，共 9 个）**：`check-test-guards.mjs`（只读守卫）/
+- **静态与环境检查（CI required job 内，纯静态秒级；另加 ESLint + tsc）**：
+  ESLint flat config（`eslint.config.js`，`npm run lint`）取代原 `scripts/check-undefined-refs.mjs`
+  （public/js 的 no-undef / import-x named/default/unresolved / no-unused-vars，守卫单测
+  `test_eslint_guard.mjs`）；`tsc --noEmit --checkJs`（`tsconfig.typecheck.json`，`npm run typecheck`）
+  先纳入核心纯逻辑模块并逐步扩大。
+  `check-test-guards.mjs`（只读守卫）/
   `check-e2e-env-keys.mjs`（凭证键三方一致：代码读取/模板/两个工作流生成）/ `check-actions-pinned.mjs`（uses 固定 SHA + 版本注释）/
-  `check-undefined-refs.mjs`（public/js「被调用但未定义」的引用 —— 删定义漏删调用点的唯一防线，2026-10-29 事故新增）/
   `check-icon-assets.mjs`（图标源 ↔ 产物契约）/ `check-thenable-plugins.mjs`（铁律八）/
   `check-credentials.mjs`（铁律七）/ `check-doc-drift.mjs`（铁律四：改迁移 SQL 必须同步 PRODUCT-SPEC 数据模型；改发布脚本等必须同步 runbook/AGENTS/本文档）/
   `check-instructions-budget.mjs`（铁律四：AGENTS.md ≤ 32,768 B 硬上限、≤ 12 KB 目标、引用路径必须存在）

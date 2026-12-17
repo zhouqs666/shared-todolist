@@ -5,7 +5,7 @@
  * 导出 foliage / leafShapes / flowers / species / showcaseCam 五组配置，由 bloom.js 按 SQL sort_order 合并。
  */
 import {
-  LEAF_LINE, simpleLeaf, alternateNodes, oppositeNodes, basalNodes,
+  simpleLeaf, oppositeNodes, basalNodes,
   spikeFlower, ringFlorets, PETAL_PATHS, buildEntryArt,
   sepalPath, ovoidShellD, shellHtml, coreDisc,
 } from './bloom-species-kit.js';

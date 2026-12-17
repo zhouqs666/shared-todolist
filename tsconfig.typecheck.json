@@ -1,0 +1,31 @@
+{
+  "// 说明": "CI/CD P1-4：逐步引入 tsc --noEmit --checkJs（JSDoc 类型检查）。当前只纳入已清零、且不传递引入 vendor/ 的核心纯逻辑模块；新增/扩大范围时同步更新 include（offline-queue.js 因 import supabase.js→vendor 会被一并检查，待 vendor 加类型声明/降级后再纳入）。全量 public/js 仍有历史报错（约 378 个，strict=false 口径），按模块逐步迁移。",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "skipLibCheck": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": []
+  },
+  "include": [
+    "public/js/storage-utils.js",
+    "public/js/sticker-series-story.js",
+    "public/js/reveal-card-data.js",
+    "public/js/transforms.js",
+    "public/js/theme.js",
+    "public/js/reminder-logic.js",
+    "public/js/utils.js",
+    "public/js/timeline.js",
+    "public/js/comment-logic.js",
+    "public/js/state.js"
+  ]
+}

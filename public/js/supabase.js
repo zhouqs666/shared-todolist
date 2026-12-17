@@ -35,6 +35,9 @@ import { createClient } from './vendor/supabase-js.esm.js';
 
 // ===== 双环境配置（改写目标：见文件头 ⚠️ 注释，格式勿动）=====
 const SUPABASE_URL = 'https://zyceucmmtstszdnugimn.supabase.co';
+// 改写目标行：serve-test / build-test-apk / release-test 的正则依赖它（见文件头说明）；
+// 实际运行时用 ACTIVE_ANON_KEY 按环境选择，所以这一行故意保留为未使用常量。
+// eslint-disable-next-line no-unused-vars
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp5Y2V1Y21tdHN0c3pkbnVnaW1uIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ1MTYzMjUsImV4cCI6MjEwMDA5MjMyNX0.FoFHr0QLUdfpn9d1rbdbXMo6YdQuUHcusdmIDd1Irlg';
 const SUPABASE_URL_TEST = 'https://fsmzgpkldwulmzlukvke.supabase.co';
 const SUPABASE_ANON_KEY_TEST = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZzbXpncGtsZHd1bG16bHVrdmtlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg5MTY0MjEsImV4cCI6MjEwNDQ5MjQyMX0.u6Q3O4_5JnjAVV4zzi6cIG0h-MreGVVa6o0gOHOZ9RE';

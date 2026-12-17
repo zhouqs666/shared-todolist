@@ -183,9 +183,6 @@ const BX = 195;
 
 /** 每株花所需养分（满 30 盛放） */
 export const NUTRIENT_MAX = 30;
-/** 单个资源：水滴 +1 养分 / 1 滴；花肥 +3 养分 / 1 份 */
-const FEED_GAIN = Object.freeze({ water: 1, fertilizer: 3 });
-
 /** 顶栏迷你图标 4 形态阈值（按真实养分节点对齐：5 子叶破土 / 16 结出花苞 / 27 完全盛开） */
 export const ENTRY_STAGE_THRESHOLDS = Object.freeze({
   sprout: 5 / NUTRIENT_MAX,
@@ -239,11 +236,6 @@ const mk = (n, at = {}) => {
 const clamp01 = (u) => (u < 0 ? 0 : u > 1 ? 1 : u);
 const seg = (t, a, b) => clamp01((t - a) / (b - a));
 const ease = (u) => 1 - Math.pow(1 - clamp01(u), 2.4);
-const backOut = (u, c = 1.15) => {
-  u = clamp01(u);
-  const v = u - 1;
-  return 1 + (c + 1) * v * v * v + c * v * v;
-};
 const ioCubic = (u) => {
   u = clamp01(u);
   return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
@@ -928,7 +920,7 @@ const FLOWER_BUILDERS = {
       };
     },
     render(P, env) {
-      const { t, amp, open, lx, lum, G, late = 0, tension = 1, coreFull = 0.75 } = env;
+      const { t, amp, open, lx, G, late = 0, tension = 1, coreFull = 0.75 } = env;
       P.petals.forEach((p) => {
         // 外层先开、内层后开：每层有独立 delay/span，连续错峰
         const lo = ease(seg(open, p.L.delay, Math.min(1, p.L.delay + p.L.span)));
