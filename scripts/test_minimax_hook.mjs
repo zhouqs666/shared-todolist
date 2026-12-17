@@ -149,7 +149,10 @@ try {
     check('日志含 decision/rule/reason/session_id', line?.decision === 'blocked' && line?.rule === 'iron-law-1'
       && typeof line?.reason === 'string' && line.reason.includes('psql') && line?.session_id === 'test-session',
       JSON.stringify(line));
-    check('日志不含命令正文（不落敏感参数）', !JSON.stringify(line || {}).includes('db.example.com'), JSON.stringify(line));
+    check('日志只含元信息字段（不落命令正文/参数）',
+      JSON.stringify(Object.keys(line || {}).sort()) === JSON.stringify(['decision', 'event', 'reason', 'rule', 'session_id', 'ts'])
+        && !JSON.stringify(line || {}).includes('psql -h'),
+      JSON.stringify(line));
     const allowR = runHook(bashPayload('curl https://api.example.com/health'), { MINIMAX_HOOKS_DATA: LOG_DIR });
     const countAfter = readFileSync(logPath, 'utf8').trim().split('\n').length;
     check('放行请求不写日志', allowR.code === 0 && countAfter === 1, `count=${countAfter}`);
