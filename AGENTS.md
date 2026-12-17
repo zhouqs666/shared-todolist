@@ -306,6 +306,8 @@ main 变更，真正的门是合并），按 `CODE-REVIEW.md` 六维度 Checklis
 
 **✅ 必须做：**
 - **只能** `await` 它的**方法调用的返回值**（如 `await LocalNotifications.schedule({...})`——那是 bridge promise）
+- 机器判定：`node scripts/check-thenable-plugins.mjs`（CI required job 内，零依赖秒级）——
+  `await` 裸插件 / async 返回插件 / `Promise.resolve/all(...)` 入参含插件都会红；反例见 `scripts/test_thenable_guard.mjs`
 - 跨模块传递插件实例用**同步函数**（见 `notify.js` 的 `getLocalNotifications`，时序由 `ensureCapacitorLoaded()`
   显式管理）；需要等待就 `await ensureCapacitorLoaded()` 再同步取
 - 壳发布前：模拟器 + debug 壳 + CDP 直连 WebView，走**产品代码的真实入口**验证；硬指标 =
