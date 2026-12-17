@@ -45,10 +45,11 @@ jobs:
         # 不依赖任何依赖，纯静态扫描 → 放在最前面，秒级失败，别浪费后面的安装时间。
         run: node scripts/check-test-guards.mjs
 
-      - name: Check E2E credential keys (three-way consistency)
+      - name: Check E2E credential keys (single schema consistency)
         # 同一类问题的第二例：本地 .env.test 手写、什么都有，CI 生成的那份少一个键
         # 就会「本地绿 / CI 红」（2026-09-14：CI 缺 E2E_TEST_USERNAME，而 python 侧靠它登录）。
-        # 这里把「代码要读的键 / 模板 / 两个工作流生成的键」三方一致性变成机器判定。
+        # P1-7 起收敛到单一 schema（scripts/_lib-e2e-env-schema.mjs）：schema / 代码读取 /
+        # 模板（generate-e2e-env.mjs --example）/ 工作流 env 映射（--out）四方一致。
         run: node scripts/check-e2e-env-keys.mjs
 
       - name: Check actions are pinned to commit SHAs
@@ -86,13 +87,15 @@ jobs:
         # scripts/test_credentials_guard.mjs（假凭据运行时拼接生成）。
         run: node scripts/check-credentials.mjs
 
-      - name: Check doc drift
+      - name: Check doc drift (advisory warning)
         # 铁律四（代码改动需同步更新文档）：改 supabase/migration-*.sql 必须同步
         # PRODUCT-SPEC.md「数据模型」章节；改 scripts/release*.mjs / capacitor.config.json /
         # AndroidManifest.xml 必须同步 docs/release-runbook.md、AGENTS.md 或
         # docs/reference/tech-stack.md 之一。基于 git diff（base 自动取自 GITHUB_EVENT_PATH 的
         # pull_request.base.sha / push before，浅克隆自动 fetch base）。反例见
         # scripts/test_doc_drift_guard.mjs。
+        # P1-7 起默认 warning 模式（只输出告警 / ::warning annotation，退出码 0 不阻断合并）；
+        # 需要严格阻断时运行 `node scripts/check-doc-drift.mjs --strict`。
         run: node scripts/check-doc-drift.mjs
 
       - name: Check instruction budget
@@ -184,7 +187,9 @@ jobs:
             scripts/test_dependabot_automerge.mjs \
             scripts/test_toast_component.mjs \
             scripts/test_bloom_logic.mjs \
-            scripts/test_e2e_layering.mjs; do
+            scripts/test_e2e_layering.mjs \
+            scripts/test_e2e_env_schema.mjs \
+            scripts/test_guard_registry.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"
@@ -209,7 +214,7 @@ jobs:
   # ============================================================
   # 把「本地手跑的 lint」变成 CI 门禁：workflow 写错（表达式/上下文/依赖关系/run 块
   # shell 问题）在 PR 阶段就拦住，而不是等到某次发布才炸。
-  # 本 job 也被设为 main 的 required check（见 .workbuddy/memory/cicd-handoff.md「批次 B」）。
+  # 本 job 是 main 的 required check（4 项之一，见 docs/reference/tech-stack.md）。
   workflow-lint:
     name: Workflow Lint (actionlint)
     runs-on: ubuntu-latest

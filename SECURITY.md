@@ -89,6 +89,10 @@ Dependabot 的告警里，**没有任何一条属于随产品分发或生产运�
   root/admin/app-e2e 的 base `devDependencies` 更新，且排除 `@supabase/*`、`@capacitor/*`、`@capgo/*`；
   major 与运行时依赖不会自动合并。工作流 `.github/workflows/dependabot-auto-merge.yml` 用
   `pull_request_target` 仅执行 base 分支上的受信脚本（不检出 PR 代码），开启时带 `--match-head-commit`。
+  仓库已配置 scoped Actions event policy（id 34948，仅作用域该工作流，允许
+  `pull_request_target` + `workflow_dispatch`）——公开仓库默认策略会阻止 `pull_request_target`
+  （run `startup_failure`、0 job）；该 policy 是 allowlist，两条事件都必须保留。
+  2026-12-17 实测 #202/#203 自动合并并在合并后 `workflow_dispatch` 补发 main CI 成功。
 - **gitleaks 暂缓（2026-12-17 评估）**：仓库已开 secret scanning + push protection，并有
   `scripts/check-credentials.mjs` 覆盖本项目特有规则（凭据赋值字面量、`@todo.local` 账号标识、令牌指纹）。
   引入 gitleaks 的增量收益主要是通用熵检测，与现有能力重叠且会增加第三方 action/误报维护成本，暂不引入。

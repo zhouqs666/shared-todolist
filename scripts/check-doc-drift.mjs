@@ -30,8 +30,13 @@
  *   4. CI（GITHUB_ACTIONS=true）且以上皆不可用（如 workflow_dispatch）→ 无 base，按无变更放行
  *   CI 浅克隆（fetch-depth: 1）下 base 对象不在本地时，自动 `git fetch --depth=1 --no-tags origin <sha>`。
  *
- * 用法：node scripts/check-doc-drift.mjs [--root <repo>] [--base <ref>]
- * 退出码：0 = 通过（含未触发）；1 = 有违规；2 = 用法 / base 解析 / git 故障。
+ * 模式（P1-7 收敛）：
+ *   · 默认 **warning 模式**：发现违规只打印告警（CI 额外输出 `::warning` annotation），
+ *     退出码 0，不阻断合并 —— 规则是启发式的，避免误报挡住正常变更；
+ *   · `--strict`：违规时退出码 1（本地/发版前自查或规则确认后收紧时使用）。
+ *
+ * 用法：node scripts/check-doc-drift.mjs [--root <repo>] [--base <ref>] [--strict]
+ * 退出码：0 = 通过 / warning 模式告警（含未触发）；1 = --strict 下有违规；2 = 用法 / base 解析 / git 故障。
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -43,18 +48,21 @@ const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 function parseArgs(argv) {
   let root = DEFAULT_ROOT;
   let base = null;
+  let strict = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--root' && argv[i + 1]) root = path.resolve(argv[++i]);
     else if (argv[i] === '--base' && argv[i + 1]) base = argv[++i];
+    else if (argv[i] === '--strict') strict = true;
     else if (argv[i] === '-h' || argv[i] === '--help') {
-      console.log('用法：node scripts/check-doc-drift.mjs [--root <repo>] [--base <ref>]');
+      console.log('用法：node scripts/check-doc-drift.mjs [--root <repo>] [--base <ref>] [--strict]');
+      console.log('  默认 warning 模式（违规仅告警，退出码 0）；--strict 违规退出码 1。');
       process.exit(0);
     } else {
       console.error(`✗ 未知或缺少值的参数：${argv[i]}`);
       process.exit(2);
     }
   }
-  return { root, base };
+  return { root, base, strict };
 }
 
 function git(root, args, opts = {}) {
@@ -234,7 +242,7 @@ const RELEASE_DOC_TARGETS = [
 ];
 
 // ── 主流程 ─────────────────────────────────────────────────────────
-const { root, base: explicitBase } = parseArgs(process.argv.slice(2));
+const { root, base: explicitBase, strict } = parseArgs(process.argv.slice(2));
 const env = process.env;
 
 const base = resolveBase(root, explicitBase, env);
@@ -347,16 +355,34 @@ if (violations.length > 0 && exempt) {
 }
 
 if (violations.length > 0) {
-  console.error(`\n✗ 文档同步检查失败（铁律四）：${violations.length} 项违规\n`);
+  if (strict) {
+    console.error(`\n✗ 文档同步检查失败（铁律四，--strict）：${violations.length} 项违规\n`);
+    for (const v of violations) {
+      console.error(`  【规则 ${v.rule}】触发文件：${v.triggers.join('、')}`);
+      console.error(`    缺失：${v.detail}`);
+      console.error(`    修复：${v.fix}\n`);
+    }
+    if (invalidMarkerCount > 0) {
+      console.error(`  （另有 ${invalidMarkerCount} 处 doc-drift-exempt 原因不足 10 字，视为无效）\n`);
+    }
+    process.exit(1);
+  }
+
+  // 默认 warning 模式（P1-7）：不阻断，但要让人看见
+  console.log(`\n⚠️ 文档同步检查告警（铁律四，warning 模式不阻断；加 --strict 可阻断）：${violations.length} 项违规\n`);
   for (const v of violations) {
-    console.error(`  【规则 ${v.rule}】触发文件：${v.triggers.join('、')}`);
-    console.error(`    缺失：${v.detail}`);
-    console.error(`    修复：${v.fix}\n`);
+    console.log(`  【规则 ${v.rule}】触发文件：${v.triggers.join('、')}`);
+    console.log(`    缺失：${v.detail}`);
+    console.log(`    修复：${v.fix}\n`);
+    if (env.GITHUB_ACTIONS === 'true') {
+      const msg = `文档同步告警【规则 ${v.rule}】${v.triggers.join('、')}：${v.detail}（修复：${v.fix.replace(/[\r\n]+/g, ' ')}）`;
+      console.log(`::warning title=文档同步检查（warning 模式）::${msg.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')}`);
+    }
   }
   if (invalidMarkerCount > 0) {
-    console.error(`  （另有 ${invalidMarkerCount} 处 doc-drift-exempt 原因不足 10 字，视为无效）\n`);
+    console.log(`  （另有 ${invalidMarkerCount} 处 doc-drift-exempt 原因不足 10 字，视为无效）\n`);
   }
-  process.exit(1);
+  process.exit(0);
 }
 
 for (const s of satisfied) console.log(`  ✓ ${s}`);

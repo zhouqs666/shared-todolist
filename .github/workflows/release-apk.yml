@@ -69,7 +69,7 @@ permissions:
   contents: read
 
 # 发布不能被新 run 打断：中断可能停在「构建完但没上传」或「已上传 Storage、未写版本表」的中间态。
-# 与 e2e-* 那两个工作流不同，这里 cancel-in-progress 必须是 false；且它不写测试库，
+# 与只读扫描类工作流（codeql.yml）不同，这里 cancel-in-progress 必须是 false；且它不写测试库，
 # 所以**不并入 e2e-test-db 并发组**（那个组是为了保护共享测试库，与本工作流无关）。
 concurrency:
   group: release-apk

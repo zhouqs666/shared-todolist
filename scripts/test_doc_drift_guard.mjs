@@ -15,6 +15,8 @@
  *   · 豁免 marker：新增行 ≥10 字有效；短原因无效仍红；未改动上下文行里的旧 marker 不算
  *   · 事件 JSON（GITHUB_EVENT_PATH 的 pull_request.base.sha）可解析 base
  *   · 显式 --base 不存在 / 未知参数 → exit 2（与违规 exit 1 区分）
+ *   · P1-7 模式：默认 warning（违规 exit 0 + 告警输出 + GITHUB_ACTIONS 下 ::warning annotation）；
+ *     --strict 仍 exit 1（上面所有违规反例都走 --strict）
  *
  * 用法：node scripts/test_doc_drift_guard.mjs
  */
@@ -55,6 +57,9 @@ const g = (args) => execFileSync('git', args, { cwd: SANDBOX, stdio: 'pipe', enc
 let BASE = '';
 
 function runCase(envExtra = {}) {
+  return runRaw(['--base', BASE, '--strict'], envExtra);
+}
+function runCaseWarn(envExtra = {}) {
   return runRaw(['--base', BASE], envExtra);
 }
 function resetBase() {
@@ -276,6 +281,28 @@ try {
     const u = runRaw(['--bogus']);
     check('未知参数 → exit 2', u.code === 2 && u.out.includes('未知或缺少值的参数'),
       `code=${u.code}\n${u.out.slice(0, 400)}`);
+  }
+
+  // ── 12. P1-7：默认 warning 模式（不阻断）vs --strict ──
+  {
+    write('supabase/migration-g6-warn.sql', 'CREATE TABLE warn_only();\n');
+    commitAll('migration only (warning mode)');
+    const w = runCaseWarn();
+    check('warning 模式：只加迁移文件 → exit 0 且输出告警与规则 A 详情',
+      w.code === 0 && w.out.includes('告警') && w.out.includes('【规则 A】') && w.out.includes('--strict'),
+      `code=${w.code}\n${w.out.slice(0, 700)}`);
+    check('warning 模式：无 GITHUB_ACTIONS 时不输出 ::warning annotation',
+      !w.out.includes('::warning'),
+      w.out.slice(0, 700));
+    const wCi = runCaseWarn({ GITHUB_ACTIONS: 'true' });
+    check('warning 模式：GITHUB_ACTIONS=true → 输出 ::warning annotation 且仍 exit 0',
+      wCi.code === 0 && wCi.out.includes('::warning title=文档同步检查（warning 模式）::'),
+      `code=${wCi.code}\n${wCi.out.slice(0, 900)}`);
+    const s = runCase();
+    check('--strict：同一变更 → exit 1 且输出「--strict」失败标题',
+      s.code === 1 && s.out.includes('--strict'),
+      `code=${s.code}\n${s.out.slice(0, 600)}`);
+    resetBase();
   }
 } finally {
   try { rmSync(EVENT_FILE, { force: true }); } catch {}

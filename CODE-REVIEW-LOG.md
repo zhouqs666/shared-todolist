@@ -484,3 +484,68 @@
     漂移 30~90ms，`fastForward(999)` 实际累计越过 1000ms 边界；本地快跑时偶发不显，属真实 flaky。
   · 修复：`openHarness` 在 `install` 后调用 `page.clock.pauseAt(FAKE_NOW)` 把假时钟钉死起点，
     duration/队列断言完全确定；本地连续 3 次 20/0。仅改测试文件，无产品代码变更。
+[2026-12-17] P1-6 根因更正与 auto-merge 真实验证（更正上条 startup_failure 结论）
+  · 更正：`pull_request_target` 的 startup_failure **真实根因不是 `inputs.pr`**，而是 GitHub
+    公开仓库自 2026-12-02 起的默认 Actions event policy 阻止 `pull_request_target`
+    （表现：run 启动期 startup_failure、0 job、无日志）。`github.event.inputs.pr` 写法保留
+    （`github.event` 上下文跨事件合法），但不是根因修复；工作流注释/SECURITY/tech-stack 已更正。
+  · 仓库设置变更（Actions event policy，scoped allowlist）：
+    - 变更前：`GET repos/zhouqs666/shared-todolist/actions/policies` →
+      `{"total_count":0,"policies":[]}`（无任何 policy）。
+    - 变更后：policy id `34948`，name `Allow pull_request_target for Dependabot Auto-Merge`，
+      enforcement `active`，conditions `workflow_path.include=[".github/workflows/dependabot-auto-merge.yml"]`、
+      `exclude=[]`，rules `restrict_action_events.allowed_events=["pull_request_target","workflow_dispatch"]`。
+    - 注意：policy 是 allowlist，必须同时保留两条事件，否则 `workflow_dispatch` 手动补跑会被拦。
+  · 真实验证（2026-12-17）：
+    - PR #202（root-minor-patch）：`PUT /pulls/202/update-branch` 触发 `pull_request_target`
+      run `50019786078` 正常启动：分类通过、开启 auto-merge（--match-head-commit）；等待合并后
+      检测到 MERGED 并 dispatch main CI；#202 于 09:28:17Z 自动合并（main `ee536e9`）。
+    - PR #203：`@dependabot recreate` + `gh workflow run dependabot-auto-merge.yml --ref main -f pr=203`
+      的 run `50019941906` classify success 并开启 auto-merge → 自动合并（main `d3fc92e`）。
+    - #203 合并后 auto-merge 工作流成功 `workflow_dispatch` 补跑 main `ci.yml`：run `50019992840`
+      success（验证「GITHUB_TOKEN 合并后补发 CI」逻辑生效）。
+    - #200 更早已自动合并（main `ff165c1`）并补发 main CI run `50018135315` success。
+
+[2026-12-17] CI/CD P1-7 文档/配置守卫收敛：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：未触碰生产库/生产数据；`e2e-web-full.yml` 生成 `.env.test` 改为
+    `env:` 逐键映射同名 Secrets 后调用 `generate-e2e-env.mjs --out`（凭证不进 shell 内联脚本），
+    缺键/空值/含换行 fail-closed 且不落盘，文件权限 0600；脚本输出只打印键名/数量，不打印凭证值
+    （测试用 canary 断言 stdout/stderr 无泄漏）；未新增 Secrets/权限/第三方 action。
+  · 维度 B（正确性）：
+    - `check-doc-drift.mjs` 默认降级为 warning：违规仍打印规则详情且 exit 0，GITHUB_ACTIONS=true
+      时额外输出 `::warning` annotation；`--strict` 保留 exit 1；`test_doc_drift_guard.mjs`
+      原有违规反例改走 `--strict`，新增 warning/annotation/strict 对照 4 例（25/0）。ci.yml 步骤
+      注明 advisory warning 与 `--strict` 用法。
+    - E2E 凭证键收敛到单一 schema `scripts/_lib-e2e-env-schema.mjs`（6 键 + 示例 + 说明）：
+      新增 `generate-e2e-env.mjs`（`--example` 生成模板、`--check` 逐字校验漂移、`--out` 从 env
+      生成 `.env.test` 并 fail-closed）；重新生成 `app-e2e/.env.test.example`（删除过期 e2e-app.yml
+      注释）；`e2e-web-full.yml` 改 env 映射 + generator；`check-e2e-env-keys.mjs` 改为校验
+      schema / 代码读取 / 模板逐字一致 / 工作流逐键 secrets 映射与 generator 调用（支持 `--root`
+      沙箱测试）。新增 `test_e2e_env_schema.mjs`（31/0：schema 结构、模板一致、手改漂移、缺文件、
+      --out 值不泄漏/0600/缺键空值换行不落盘、参数 exit 2、check 四方正反例）。
+    - 新增 `docs/guard-registry.md`：登记 21 个自定义守卫/核心守卫库/门禁的保留理由、替代方案评估、
+      复核日期（下次 2027-03-17）；新增 `test_guard_registry.mjs`（6/0：覆盖 `scripts/check-*.mjs`、
+      `app-e2e/scripts/check-*.mjs`、核心库/门禁清单、字段完整性、路径存在、过期仅警告、tech-stack 链接）。
+      两个新测试已加入 ci.yml Node 回归。
+    - 过期注释更正：`dependabot-auto-merge.yml` 的 startup_failure 错误根因（改为公开仓库默认
+      Actions policy 阻止 pull_request_target + policy id 34948 与 allowlist 说明）；`e2e-web-full.yml`
+      并发组“唯一成员”（改为 2 个成员及超时上限）+ “两个 preflight/5 个用例”（改为三个/12 个）；
+      `ci.yml` “两个工作流生成”/`.workbuddy` 路径；`dependabot.yml` 与 `app-e2e/README.md` 的
+      「AGENTS.md CI 分层」失效引用改为 tech-stack；`release-web.yml` 两处 cicd-handoff 素材路径
+      改为 docs/release-runbook.md；`release-apk.yml` 并发注释修正；设计改版 README 的两处本机绝对路径
+      改为“外部设计素材，未入库”；`SECURITY.md`/`tech-stack.md` 补记 Actions policy 与 auto-merge 实测；
+      `CODE-REVIEW-LOG.md` 追加 P1-6 真实根因更正与 #200/#202/#203/main CI 验证记录。
+  · 维度 C（安全）：`check-credentials.mjs` 扫描 339 文件 0 违规（3 处既有显式豁免）；
+    actionlint 全 workflow 通过；`check-actions-pinned` 通过；无新增依赖/action；
+    `design-redesign-v1/README.md` 去除本机绝对路径。
+  · 维度 D（可维护性）：四源维护收敛为单一 schema + generator；守卫登记表由机器校验覆盖与字段，
+    新增守卫忘记登记会直接红；doc-drift 降级 warning 避免启发式规则误报卡合并，同时保留 `--strict`。
+  · 维度 E（性能）：全部为静态/零依赖脚本与本地沙箱测试，CI 增量 < 2 秒；无额外网络安装。
+  · 维度 F（测试）：本地实跑 `test_doc_drift_guard` 25/0、`test_e2e_env_schema` 31/0、
+    `test_guard_registry` 6/0、`test_e2e_layering` 8/0、`test_toast_component` 20/0、
+    `test_bloom_logic` 28/0；`check-e2e-env-keys`、`check-test-guards`（7/7）、`check-actions-pinned`、
+    `check-credentials`、`check-instructions-budget`（12,269 B）、`test_instruction_compliance`（8/8）、
+    `check-doc-drift`（默认与 `--strict` 均通过）全绿；actionlint 全 workflow 通过。
+  · 未验证（硬限制，明示）：`e2e-web-full.yml` 新生成步骤需下一次夜间/手动运行以真实 Secrets 验证
+    （本地已用等价 CLI 沙箱测试覆盖）；GH Actions `::warning` annotation 的实际展示需等本 PR CI 运行
+    或合并后观察（单测已断言 GITHUB_ACTIONS=true 时输出格式）。

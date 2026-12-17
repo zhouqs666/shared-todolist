@@ -38,7 +38,7 @@
 #    **按 ecosystem 各算各的**（5 个 ecosystem × 5 ≈ 最多 25 条并发），所以刻意压小（3~5）：
 #    噪声预算是有限的，这些 PR 每个都要跑 required checks（ci.yml 三个 job + CodeQL Analyze
 #    共 4 项，实测约 1.5~2 分钟）。
-#    （2026-09-17 起模拟器套件已移出 CI、不再被自动触发 —— 见 AGENTS.md「CI 分层」。）
+#    （2026-09-17 起模拟器套件已移出 CI、不再被自动触发 —— 见 docs/reference/tech-stack.md 的 CI 分层说明。）
 #
 # 6. ⚠️ **`update-types: [minor, patch]` 不等于"安全升级"，对 `0.x` 依赖尤其危险**
 #    semver 里 `0.x.y` 的**中间位就是 breaking 位**（`^0.21.5` 只允许 `<0.22.0`），
