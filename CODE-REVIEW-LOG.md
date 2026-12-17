@@ -339,4 +339,26 @@
     `check-doc-drift`/`check-credentials` 通过。
   · 未验证（硬限制，明示）：dry-run 演练需合并后在 main 触发 `release-apk.yml`/`release-web.yml`
     （`dry_run=true`），结果另记；审批门是单人「记录门」，`prevent_self_review=false` 为现状。
+  · 合并后 dry-run 演练结果（2026-12-17，main `d97588a`）：
+    - Web：run `50010754693`，预演通过（版本号守卫 ✓、线上最新 3.10.22、产物 2478.2 KB），
+      正式发布作业 **skipped**（未写生产）。
+    - APK：run `50010740857`，预演通过（cap sync + gradle 真构建 + 三重守卫 ✓、apksigner 签名校验 ✓、
+      包内 meta == 2.8.6），正式发布作业 **skipped**（未写生产）。
+
+[2026-12-17] CI/CD P0-3 夜间回归告警与 flaky 治理：🔴0 🟡1（48 次已执行用例中历史 flaky 9 次，目标 <5%）→ 通过
+  · 维度 A（数据安全）：watchdog（`nightly-watchdog.mjs` + `e2e-watchdog.yml`）只读查
+    `gh run list`，写的是 GitHub Issue；只声明 `actions: read` + `issues: write`，用仓库自带
+    `GITHUB_TOKEN`，不引入外部凭据/Webhook。本地实跑修复后的两个 E2E 只在隔离测试库（3100）。
+  · 维度 B（正确性）：cron `0 12 * * *` → `12 12 * * *`（北京 20:12，非整点）；新增
+    `_lib-quarantine.mjs` 校验 `reason/owner/expires/reintroduce`，过期/缺字段 `exit 2`（17/0 单测）；
+    watchdog 判定纯函数 + 离线 CLI（13/0 单测）；`nightly-stats.mjs` 统计脚本（12/0 单测）。
+    flaky 修复：test_reminder H5/H6/H8 改按 `notificationIdFor` 派生 id 精确断言，清除前等待防抖
+    对账进入 stub；test_note_ceremony 在 B reload 后等 4.5s Realtime 订阅生效窗口（实证 12-13
+    第一条留言落进推送空窗）。本地实跑：test_reminder 39/0、test_note_ceremony 27/0。
+  · 维度 C~F：actionlint、check-actions-pinned、check-test-guards、check-credentials、doc-drift、
+    instructions 预算/合规全绿；新增 `docs/nightly-regression.md` 记录口径、基线与目标。
+  · 事实基线（2026-12-17 `nightly-stats.mjs` 最近 28 天 schedule）：运行 26 次通过 13（50.0%，
+    目标 ≥90%）；有 JUnit 的 4 次里 flaky 9/48 = 18.8%（目标 <5%）；缺 JUnit 22 次（JUnit 上线前
+    与预检失败）。历史 Issue #190 已评论并关闭（12-17 手动 run `50008436615`：12 直接通过 / 0 flaky / 0 失败）。
+  · 未验证（硬限制，明示）：watchdog 的 schedule 真实触发需合并后观察；合并后手动 dispatch 验证一次并记录。
 
