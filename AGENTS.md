@@ -109,6 +109,9 @@ E2E 默认降级通道 ⇒ 这类缺陷零覆盖；**模拟器与桌面都天然
 
 **✅ 必须做：**
 - **先合并到 main 再发布**（CD 只从 main 出包且有 dev 守卫；本地发布也在 main、工作区干净时执行）
+- **本地发布前置守卫（`release.mjs` / `release-apk.mjs` 内置）**：在 `loadEnv`/任何写入之前检查
+  「分支=main + 发布范围干净（A: `public`；B: `public`+`android`）」，不满足 `exit 2`（`--dry-run` 同样拦）；
+  `release.mjs --from-git` 回退模式仅豁免分支检查（发布范围仍须干净）；`release-test.mjs` 不设此门
 - **选对通道**：只改 `public/` → 通道 A `node scripts/release.mjs <版本号> --notes "<说明>"`；
   动了原生层（Capacitor 插件、`capacitor.config.json`、`AndroidManifest.xml` 等）→ 通道 B
   `node scripts/release-apk.mjs <版本号>`（cap sync → 打 APK → 写 `app_native_versions` → 上传）
