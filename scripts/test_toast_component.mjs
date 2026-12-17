@@ -142,10 +142,15 @@ const SVG_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const LONG_SUCCESS = '这就去掉了心头一件事。';
 const LONG_BASE = '图片上传失败，可长按待办补图';
 
+const FAKE_NOW = new Date('2026-12-17T00:00:00Z');
 async function openHarness(browser, guard) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   guard.attach(page);
-  await page.clock.install({ time: new Date('2026-12-17T00:00:00Z') });
+  await page.clock.install({ time: FAKE_NOW });
+  // ⚠️ install 之后时钟仍按真实时间走动（实测 30~90ms 漂移）：不冻结的话
+  // fastForward(999) 实际可能已越过 1000ms 边界，CI 上会随机出现「999ms 时 A 已收起」。
+  // pauseAt 把假时钟钉死在起点，让 duration/队列断言完全确定（2026-12-17 CI flake 修复）。
+  await page.clock.pauseAt(FAKE_NOW);
   await page.goto(`${BASE}/__toast_harness.html`, { waitUntil: 'domcontentloaded' });
   return page;
 }

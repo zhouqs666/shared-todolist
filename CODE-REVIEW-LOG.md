@@ -476,3 +476,11 @@
     check-actions-pinned、check-credentials、check-doc-drift、check-instructions-budget（12,269 B）全绿。
   · 未验证（硬限制）：删除 H3/H4 后的 `test_undo_complete.py` 整链路需下一次夜间/手动 E2E 实跑
     （本地未启动测试库）；共享测试库仍为串行独占（并发组 e2e-test-db），未改为并行跑 E2E。
+
+[2026-12-17] P1-5 修复：toast 组件测试假时钟漂移（PR #230 CI 红灯）：🔴0 🟡0 → 通过
+  · 现象：PR #230 更新分支后 Node Regression 失败 1 项 ——「duration 未到不收起（999ms 仍为 A）」，
+    实际 999ms 时已显示 B（`fastForward(999)` 后假时钟 now 已过 1033ms）。
+  · 根因：Playwright `page.clock.install({ time })` 后时钟仍按真实时间走动，页面加载/import 期间
+    漂移 30~90ms，`fastForward(999)` 实际累计越过 1000ms 边界；本地快跑时偶发不显，属真实 flaky。
+  · 修复：`openHarness` 在 `install` 后调用 `page.clock.pauseAt(FAKE_NOW)` 把假时钟钉死起点，
+    duration/队列断言完全确定；本地连续 3 次 20/0。仅改测试文件，无产品代码变更。
