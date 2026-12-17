@@ -729,7 +729,7 @@ spinner `#e11d48` 仍是 Tailwind rose 系；且原生开屏底色可能被
 | 使用分析页 | `admin/` 顶部导航「使用分析」；**登录后默认页（2026-12-17）**：看板账号（`app_metadata.role = 'admin'`）默认进「使用分析」，普通账号默认进「待办」。①最近 7 天事件 Top 20（带上一周期环比）②两人功能分布——两人列固定为 `profiles` 中两个账号（顺序稳定），即使某人近 7 天零事件也保留该列并显示 0 ③**按人按天的使用频率（最近 7 天）**（`data-testid="daily-frequency"`）：按 `server_ts` 自然日列出日期 × 两人的每日事件数（0 显示 0），每人显示近 7 天活跃天数/事件总数/最近一次使用时间（无则 —），带事件筛选下拉（全部 / 各已知事件，含 9 个 bloom 事件）④按 `app_version` 的事件量 ⑤零事件功能清单。数据的「两人」列**排除当前登录的看板账号自己**（分析看板只读数据、不产生事件，2026-12-17）。数据窗口按 **`server_ts`** 分桶（客户端时钟可能漂） |
 | 明确不做 | 像素热力图、A/B 实验、用户画像、第三方 SDK、任何形式的行为回放；**也不为数据好看伪造事件** |
 | 测试 | `app-e2e/scripts/check-rls.mjs` 对 `events` 有两条断言（anon 写被拦 42501 / anon 读不到任何行）；`scripts/reset-test-db.mjs` 每次归零时一并清空事件（否则统计口径不可信） |
-| 已知边界 | ①看板必须用**看板账号**登录（`admin@todo.local`），普通账号打开分析页会被 RLS 过滤成 0 行并明确提示；②`reminder_fired` 只能采集**前台**通知（后台由系统弹，JS 拿不到）；③`session_end` 依赖页面进入 hidden，直接杀进程不会有这条；④`update_applied` 依赖 bundle 间 localStorage 隔离来判定"首次"；⑤web 测试环境的 `app_version` 恒为 `0.0.0`（真实版本由发布流程注入） |
+| 已知边界 | ①看板必须用**看板账号**登录（`admin@todo.local`），普通账号打开分析页会被 RLS 过滤成 0 行并明确提示；②`reminder_fired` 只能采集**前台**通知（后台由系统弹，JS 拿不到）；③`session_end` 依赖页面进入 hidden，直接杀进程不会有这条；④`update_applied` 依赖 bundle 间 localStorage 隔离来判定"首次"；⑤web 测试环境的 `app_version` 恒为 `0.0.0`（真实版本由发布流程注入）<!-- credential-scan-exempt: 看板管理员功能账号伪域名标识，非真实凭据 --> |
 | 冷启动时延（实测，Android 模拟器） | 埋点链路本身：事件入队 → 落库 **约 1.3 秒**（含 50ms 早发窗口 + 网络往返）。但 `am start` → 落库合计 **5.0–6.9 秒**，因为 App 自身到 `appReady`（可交互）就要 **约 4.3–5 秒**（开屏 + auth + todos/profiles/stickers/comments 首屏并发拉取）。**「5 秒内」的口径在模拟器上未达标**；瓶颈在启动性能而非埋点。要知道精确的 `appReady` 占比，需要把事件触发点挪到更早（会改变 `app_opened` 的语义），属产品决策 |
 
 ### 5.23 你们的花（真实养花玩法与花谱）`F-23` ✅

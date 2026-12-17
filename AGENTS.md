@@ -254,6 +254,9 @@ main 变更，真正的门是合并），按 `CODE-REVIEW.md` 六维度 Checklis
 
 **✅ 必须做：**
 - 真值只放两处：本地 `.env*`（已 gitignore）与 **GitHub Secrets**（CI 用）
+- 机器判定：`node scripts/check-credentials.mjs`（CI required job 内，零依赖）—— 凭据类赋值字面量、
+  文档/SQL/`.example` 的 `@todo.local` 账号标识、令牌指纹都会红；豁免需同行写
+  `credential-scan-exempt: <原因≥10字>`；反例见 `scripts/test_credentials_guard.mjs`
 - 推送前跑自查命令（工作树）——**判据不是「输出为空」**（伪域名 `@todo.local` 会合法地出现在说明文字里），
   而是「逐条都能解释」；**必须自己先跑一遍、并且必须能真的变红**（否则和没有一样）：
   ```bash

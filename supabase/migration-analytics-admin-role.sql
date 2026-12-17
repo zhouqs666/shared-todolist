@@ -23,7 +23,7 @@
 --   node scripts/apply-sql.mjs supabase/migration-analytics-admin-role.sql --project test --apply
 --   （写生产需 --project prod --apply --confirm migration-analytics-admin-role.sql）
 --
--- 配套：admin/scripts/init-admin-user.mjs 创建 admin@todo.local 并写入
+-- 配套：admin/scripts/init-admin-user.mjs 创建 admin@todo.local 并写入 -- credential-scan-exempt: 看板管理员功能账号伪域名标识，非真实凭据
 --       app_metadata.role = 'admin'（没有这个账号，本策略等于没有主体）
 -- ============================================================
 
@@ -49,4 +49,4 @@ COMMENT ON POLICY "events_select_admin" ON events IS
 -- ② 用普通账号的 access_token 查（应返回 0 行，因为没有任何一条 SELECT 策略命中）：
 --    select count(*) from events;
 -- ③ 确认 app_metadata 只有服务端能写：
---    select id, email, raw_app_meta_data from auth.users where email = 'admin@todo.local';
+--    select id, email, raw_app_meta_data from auth.users where email = 'admin@todo.local'; -- credential-scan-exempt: 看板管理员功能账号伪域名标识，非真实凭据
