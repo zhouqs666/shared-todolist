@@ -39,7 +39,7 @@
     "@capacitor/android": "^8.5.2",
     "@capacitor/cli": "^8.5.2",
     "@electric-sql/pglite": "^0.6.3",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-import-x": "^4.20.3",
