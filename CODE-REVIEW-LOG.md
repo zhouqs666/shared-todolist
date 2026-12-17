@@ -550,6 +550,30 @@
     （本地已用等价 CLI 沙箱测试覆盖）；GH Actions `::warning` annotation 的实际展示需等本 PR CI 运行
     或合并后观察（单测已断言 GITHUB_ACTIONS=true 时输出格式）。
 
+[2026-12-17] 仓库清理：看板密码重设脚本入库 + 根目录历史迁移归位 + 临时产物清理：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：新入库 `admin/scripts/reset-admin-password.mjs` 不内置任何凭据
+    （`ADMIN_PASSWORD` 只读 env、PAT/项目信息只读本地 `.env` 与 `app-e2e/.env.test`），必须显式
+    `--project test|prod`，test 目标 URL 若与生产相同即拒绝；错误响应输出前对密码做脱敏；
+    本轮未执行任何写库/重置动作（铁律一）。占位账号标识按既有口径加同行 `credential-scan-exempt`。
+  · 维度 B（正确性）：脚本位置 `admin/scripts/` 与既有 `init-admin-user.mjs` / `init-test-env.mjs`
+    一致（依赖从 `admin/node_modules` 解析）；根目录错放的 `migration-app-native-versions.sql`
+    移至 `supabase/migration-app-native-versions.sql`，`test_rls_migration.mjs` 移除根目录特判
+    （`supabase/*.sql` 扫描自动纳入），SQL 头加 `doc-drift-exempt` 说明仅移动不改表结构；
+    PGlite `test_rls_migration.mjs` 全绿。
+  · 维度 C（安全）：`check-credentials.mjs` 扫描 345 文件 0 违规（5 处既有/新增显式豁免）；
+    脚本参数缺失与短密码均 fail-closed exit 2；无凭据/真实标识入库。
+    PR #233 首轮 CodeQL 报 `js/clear-text-logging`（短密码错误日志打印了 `password.length`），
+    已移除该长度输出（改为固定文案）并重新验证。
+  · 维度 D（可维护性）：清理本机临时/产物（均经可恢复回收站）：`docs/visual-checks/`（13 MB）、
+    `searched-images/`（364 KB）、`.probe/`、`.release-tmp/`（61 MB 测试发布 zip）、`.screenshots/`、
+    根 `.DS_Store`；保留 `.workbuddy/`、`.minimax/`、`backups/`、`love-todo.keystore`、`.env` 等
+    本地必需文件；根目录已无错放迁移文件。
+  · 维度 E（性能）：无产品运行时/构建产物变更。
+  · 维度 F（测试）：`test_rls_migration.mjs` 通过；`check-doc-drift --strict`（1 项由显式豁免覆盖）、
+    `check-test-guards` 7/7、`check-credentials`、`check-instructions-budget`、node --check 通过。
+  · 未验证（硬限制）：`reset-admin-password.mjs` 的实际重置流程未执行（属生产写操作，需业主在
+    需要时自行执行；本轮只验证参数/短密码 fail-closed 与语法）。
+
 [2026-12-17] 修复 test_pin.py 冷启动 flaky（乐观更新未落库即 reload + 登录后被启动基线旧快照覆盖）：🔴0 🟡0 → 通过
   · 维度 A（数据安全）：不改数据库/凭据；本地验证只连测试库（`serve-test.mjs :3100` 隔离自证 +
     `reset-test-db.mjs` 硬闸），未触生产库。
