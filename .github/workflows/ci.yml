@@ -149,7 +149,8 @@ jobs:
             scripts/test_bloom_entry_icons.mjs \
             scripts/test_prod_clean.mjs \
             scripts/test_thenable_guard.mjs \
-            scripts/test_credentials_guard.mjs; do
+            scripts/test_credentials_guard.mjs \
+            scripts/test_preflight_release.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"

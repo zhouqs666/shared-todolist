@@ -9,6 +9,14 @@
 - 动了 Capacitor 插件、`capacitor.config.json`、`AndroidManifest.xml`、原生权限等 → **通道 B APK**（热更覆盖不到）
 - 要让**真机测试包**收到（不经生产、不重装 APK）→ **测试通道**（见下方「测试发版通道」）
 
+## 发布前自检（只读，本地手动）
+
+`node scripts/preflight-release.mjs <版本号> [--channel web|apk] [--apk <路径>]`
+
+编排铁律三 7 步中的 ①②③⑤⑦：main + 工作区干净、版本号严格大于线上历史最高、CI 三个 required
+checks 全绿、通道 B 的 apksigner/入包校验（web 标 N/A）、回读脚本就绪并打印发布后命令；
+同时打印 ④ SQL 交付提醒与 ⑥ 设备侧人工冒烟待办。只读、不发布、不改任何文件；有缺失项退出码 1。
+
 ## 测试发版通道（2026-10-05 新增）
 
 **受众**：`build-test-apk.mjs` 产出的测试包（指向独立测试项目）。生产包与它零交集。
