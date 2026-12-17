@@ -76,3 +76,6 @@ __pycache__/
 # 过程性文档：仅本地留档，不进远端（2026-12-11）
 docs/cicd-audit.md
 docs/cicd-map.md
+
+# 守卫改造契约：仅本地留档，不进远端（2026-12-17）
+docs/refactor-guardrails-plan.md
