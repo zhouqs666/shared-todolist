@@ -302,6 +302,44 @@ $$;
 REVOKE ALL ON FUNCTION public.purge_todo(UUID) FROM public, anon;
 GRANT EXECUTE ON FUNCTION public.purge_todo(UUID) TO authenticated, service_role;
 
+-- ===== 6c. todos 直删守卫触发器（migration-purge-todo-guard.sql，铁律九 · W5 阶段②）=====
+-- 遗漏后果：测试库缺少直删守卫触发器，阶段②反例（直接 DELETE 被拒）在测试库失真。
+-- 与 supabase/migration-purge-todo-guard.sql 逐字一致（test_purge_todo_guard_migration.mjs 校验）。
+CREATE OR REPLACE FUNCTION public.guard_todos_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  IF current_user::text = 'service_role'
+     OR coalesce(current_setting('app.allow_todo_purge', true), '') = 'on' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  RAISE EXCEPTION 'TODO_DIRECT_DELETE_BLOCKED: 铁律九只允许软删除，物理删除仅经回收站（purge_todo RPC）'
+    USING ERRCODE = 'P0001';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_todos_guard_delete ON public.todos;
+CREATE TRIGGER trg_todos_guard_delete
+  BEFORE DELETE ON public.todos
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_todos_delete();
+
+DROP TRIGGER IF EXISTS trg_todos_guard_truncate ON public.todos;
+CREATE TRIGGER trg_todos_guard_truncate
+  BEFORE TRUNCATE ON public.todos
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION public.guard_todos_delete();
+
+COMMENT ON FUNCTION public.guard_todos_delete() IS
+  '铁律九 W5 阶段②：拦截 todos 直接 DELETE/TRUNCATE，只放行 purge_todo RPC（事务本地标记）与 service_role（测试清理）';
+
 -- ===== 7. 验证 =====
 -- SELECT column_name, data_type FROM information_schema.columns
 --   WHERE table_name = 'todos'
