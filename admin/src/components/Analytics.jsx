@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
+import { useAuth } from '../auth/AuthContext.jsx';
 
 /**
  * 使用分析（行为埋点）
@@ -18,7 +19,7 @@ import { supabase } from '../lib/supabase.js';
  *   原来所有 `ui_click` 聚成一行「点击入口 N」—— `element_id` 这个维度整个丢了，
  *   看板上分不出「加待办」还是「开图鉴」。数据其实是全的，问题只出在聚合方式。
  *   现在对枚举小、能改变判断的 props 键拆行（见 EVENT_DIMENSION），
- *   行显示成「点击入口 · 加待办」。
+ *   行显示成「点击入口 · 点击添加待办按钮（＋）」。
  */
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -129,9 +130,10 @@ const ELEMENT_LABELS = {
   'auth.submit': '登录提交',
   'sticker.entry': '开图鉴',
   'shell.avatar': '点头像',
-  'add.fab': '加待办（FAB）',
+  'add.intent': '点击添加待办按钮（＋）',
+  'add.fab': '加待办（FAB）（历史）',
   'add.attach': '添加面板配图',
-  'add.submit': '添加面板提交',
+  'add.submit': '添加面板提交（历史）',
   'todo.checkbox': '勾选待办（历史）',
   'env.entry': '切换环境',
 };
@@ -200,6 +202,7 @@ function fmtDateTime(ts) {
 }
 
 export default function Analytics() {
+  const { user } = useAuth();
   const [rows, setRows] = useState([]);
   const [profiles, setProfiles] = useState({});
   const [profileIds, setProfileIds] = useState([]);
@@ -243,9 +246,13 @@ export default function Analytics() {
         .select('id, username, display_name, created_at')
         .order('created_at', { ascending: true })
         .order('id', { ascending: true });
+      // 排除当前登录的看板账号自己（分析看板）：它只用来读埋点数据，不产生事件，
+      // 放进「两个人」的列里只会多出一列永远为 0 的干扰项（2026-12-17）。
+      const selfId = user?.id;
       const map = {};
       const ids = [];
       for (const p of ps ?? []) {
+        if (selfId && p.id === selfId) continue;
         map[p.id] = p.display_name || p.username || String(p.id).slice(0, 8);
         ids.push(p.id);
       }
@@ -253,7 +260,7 @@ export default function Analytics() {
       setProfileIds(ids);
       setLoading(false);
     })();
-  }, []);
+  }, [user?.id]);
 
   const stats = useMemo(() => {
     const now = Date.now();

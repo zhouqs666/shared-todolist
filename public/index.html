@@ -292,7 +292,7 @@
   </main>
 
   <!-- 添加待办：浮动按钮 + 展开式输入（移动端单手友好） -->
-  <button id="fabBtn" class="fab" type="button" aria-label="添加待办" data-track="add.fab">
+  <button id="fabBtn" class="fab" type="button" aria-label="添加待办" data-track="add.intent">
     <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
       <line x1="12" y1="5" x2="12" y2="19"/>
       <line x1="5" y1="12" x2="19" y2="12"/>
@@ -316,7 +316,9 @@
     <button id="attachBtn" class="add-panel__attach" type="button" aria-label="添加图片" data-track="add.attach">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
     </button>
-    <button id="addBtn" class="add-panel__btn" type="button" aria-label="添加" data-track="add.submit">
+    <!-- 埋点：对勾按钮刻意不挂 data-track（2026-12-17）——空输入/校验失败也会被全局捕获成 ui_click，
+         且「真正添加成功」已有 todo_created；意图只看右下角加号的 data-track="add.intent" -->
+    <button id="addBtn" class="add-panel__btn" type="button" aria-label="添加">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
     </button>
   </div>
