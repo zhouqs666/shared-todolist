@@ -449,6 +449,25 @@ body {
   padding: 6px 0;
 }
 
+.analytics-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.analytics-filter select {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  max-width: 360px;
+}
+
 .analytics-error {
   background: #fdecec;
   color: var(--danger);

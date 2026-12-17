@@ -31,11 +31,6 @@ function log(stage, detail = '') {
   console.info(`[apk-update] ${stage}${detail ? ': ' + detail : ''}`);
 }
 
-function formatMB(bytes) {
-  if (!bytes || bytes <= 0) return '';
-  return (bytes / 1024 / 1024).toFixed(1) + ' MB';
-}
-
 // ===== 诗意短句池（壳更新专属，8 条）=====
 
 // ===== 读本地壳版本 =====

@@ -123,6 +123,19 @@ function display(toast, msg, opts) {
     toast.appendChild(textNode);
   }
 
+  // 加粗前缀（F-21 称号：不同字重把「夜猫子」和「完成了「…」」分开）。
+  // 用 DOM 节点而不是 innerHTML —— 称号来自数据库，绝不能拼进 HTML。
+  // 插到文案最前面（图标之后），视觉上是「图标 · 夜猫子 完成了「买菜」」。
+  if (opts.strong) {
+    const strong = document.createElement('strong');
+    strong.className = 'toast__strong';
+    strong.textContent = String(opts.strong);
+    const anchor = toast.querySelector('.toast__icon');
+    if (anchor && anchor.nextSibling) toast.insertBefore(strong, anchor.nextSibling);
+    else if (anchor) toast.appendChild(strong);
+    else toast.insertBefore(strong, toast.firstChild);
+  }
+
   // action 按钮（如「撤销」）：附加到末尾，点击触发回调并立即收起
   if (opts.action && opts.action.label) {
     const btn = document.createElement('button');

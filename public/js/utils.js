@@ -39,10 +39,13 @@ export function escapeHtml(str) {
  * 播放短促"叮"声（Web Audio API 生成，无需音频文件）
  * 失败时静默（不影响功能）
  */
+/** @type {AudioContext | null} */
 let audioCtx = null;
 export function playDing() {
   try {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
+    // webkitAudioContext 是旧 Safari 前缀，DOM lib 没有它的类型声明
+    const w = /** @type {any} */ (window);
+    const Ctx = w.AudioContext || w.webkitAudioContext;
     if (!Ctx) return;
     audioCtx = audioCtx || new Ctx();
     // 浏览器自动播放策略：上下文可能被暂停，需要恢复

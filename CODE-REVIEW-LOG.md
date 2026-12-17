@@ -1,0 +1,551 @@
+# 代码审查记录
+
+> 从 `CODE-REVIEW.md` §六迁出（W4/G10，2026-12-17）。审查规范与六维度 Checklist 见 [CODE-REVIEW.md](CODE-REVIEW.md)。
+> 新增审查记录追加到本文件末尾（一行结论即可）。
+
+---
+
+[2026-09-07] forceDeleteTodo 重构：🔴0 🟡1（孤儿文件靠 cleanup-deleted 兜底）→ 通过
+  ⚠️ 事后更正（2026-09-14）：那次豁免所依赖的 `cleanup-deleted.mjs` 从未存在，"兜底"不成立 ——
+  该 🟡 实为未闭环（现状见维度 E：已接受孤儿无害 + 无清理机制）。
+[2026-09-14] 批次 A 热更新接入 CD：🔴1（.release-tmp 隐藏目录致制品静默未上传，真跑 CI 才暴露；已修）🟡2（actionlint 缺 shellcheck 静默跳过 / 抽 _lib-env 时残留 2 个脚本未迁移，已留注释豁免）→ 通过
+[2026-09-14] 批次 B actionlint 进 CI + 分支保护：🔴0 🟡0（新增 F2 工作流专项 8 条，把批次 A/B 的坑固化成检查项）→ 通过
+[2026-09-14] 铁律审计第一批（两条 🔴）：🔴2（① `test_sticker_wiggle.mjs` 缺只读守卫，实测会向生产库发 PATCH profiles + 两个 RPC 写请求；② 文档引用了从不存在的 `cleanup-deleted.mjs`）→ 已修，🟡1（该脚本长期被记为「CI flaky」，真因是竞态 + 3 处从没跑到过的测试代码 bug；已修但仍有残余时序敏感，未并入 CI，留待批次 C 治理）
+[2026-09-14] 批次 C 4 个 Web E2E 进定时全量回归 + flaky 治理：🔴0 🟡0 → 通过
+  ⚠️ 附带发现 1 个**产品缺陷（未修，用户决定「先记录在案，后续批次修」）**：
+  **隐藏款待办完成时，toast 上的「撤销」按钮会被抹掉（约 15% 命中，命中即必现）**
+  - 链路：`confetti-effects.js` 的 `celebrateCompletion()` 先 `showToast(phrase, {action:{label:'撤销'}})`，
+    紧接着调 `celebrateRarity()`；而 `blindbox.js:191` 的 `celebrateRarity()` 又 `showToast(meta.toast)`
+    → `toast.js` 的 `showToast` **复用单例 `#toast` 元素**（先 `textContent = ''` 再写）
+    → 第二次调用把第一次的内容**连同操作按钮一起清空**
+  - 影响：隐藏款（rare/epic/legendary，合计 ~15%）待办完成后 **toast 的撤销入口不可用**；
+    长按菜单的「撤销完成」不受影响（绕行路径存在，非数据安全类缺陷）
+  - 怎么发现的（方法论）：用例表现为「15% 概率超时的 flaky」。给用例加失败现场快照后拿到
+    `{cls:'todo todo--done todo--rare', toastText:'✨ 开出稀有款！', actionButtons:0}` ——
+    **随机 flaky 的根因可以是确定性的**：随机的是「命中哪种稀有度」，不是「会不会出问题」。
+    教训：**先拿现场证据（快照/截图），再谈"时序问题"**；「按经验调超时/加 sleep」会让这类缺陷永远查不出来。
+  - 当前处置：用例对该缺陷做**隔离（quarantine）**——普通款断言 toast 撤销按钮，命中隐藏款时
+    打印已知缺陷标注并改走菜单撤销路径验证状态可恢复。**隔离必须显式留痕**（不许静默跳过）：
+    只有输出了「跳过理由」才算合规，否则等于把缺陷洗成绿灯。
+[2026-09-15] 批次 D 供应链安全（actions 按 SHA 固定 + CodeQL + Dependabot 版本更新 + 最小权限）：🔴0 🟡0 → 通过
+  · 4 个既有 workflow 共 32 处 `uses:` 全部固定到完整 SHA + `# vX.Y.Z` 注释（行为等价：固定的是
+    当前 `@v4`/`@v2` 指向的那个 commit，只换不可变性，不换版本）
+  · 新增 `scripts/check-actions-pinned.mjs`（机器判定）+ 4 个负向用例（unpinned / 短 SHA / 缺注释 / 无 @ref）
+    与 1 个正向用例（含「注释掉的行不算已声明」）全部实测过
+  · 新增 `.github/workflows/codeql.yml`（advanced setup，刻意不含 Python：scripts/*.py 全是测试工具链）
+    与 `.github/dependabot.yml`（5 个 ecosystem；**刻意不启用 gradle**：android/ 是 Capacitor 生成工程，
+    AGP/Gradle 兼容区间由上游定，盲升大概率红，而"有没有 CVE"已由 alerts 覆盖 —— 原生层只要可见性，不要自动改代码）
+  · 三个只读 workflow 补显式 `permissions: contents: read`
+  · 顺带确认：`secret_scanning_non_provider_patterns` / `validity_checks` **API 不接受**（第二次实测，
+    返回 200 但值仍为 disabled）⇒ 需人工在 Settings → Code security 勾选，已列入待办
+[2026-09-16] 通道 B 下线能力 + 真实演练（`rollback.mjs --native / --restore / --dry-run`）：🔴0 🟡0 → 通过
+  · 与业主并行会话的术语对齐：`#41` 把「回滚」重定义为两层（**下线/止损** = `rollback.mjs`；
+    **真回滚/恢复** = `release.mjs --from-git`），但两者当时**都只覆盖 web**。
+    本批按该术语体系给通道 B 补上「下线」这一层，并在文档中明确「通道 B 的真回滚尚未实现」。
+  · 真实演练（写生产，两次；均为业务动作，见铁律一「适用范围」）：
+    下线 `2.1.28 --native` → **反向验证**（`verify-apk-release.mjs` 无参以「线上没有任何 enabled
+    壳版本」失败 ⇒ 效果在客户端视角可见，不是脚本自报）→ `--restore` 恢复 → 正向验证通过 →
+    **逐字段比对基线：11 个字段完全一致（含 `released_at`）** ⇒ 演练状态中性。
+  · 只读/负向用例：`--help` exit 0；**无参数 exit 1**（原脚本行为，曾被我改成 0 后自查修回 ——
+    按退出码判断成败的包装脚本会把"忘传参数"当成"下线完成"）；格式错 / 版本不存在 / 未知参数
+    全部 exit 1 且报对原因；`--dry-run` 不写生产。
+  · 顺带结清 `_lib-env.mjs` 头部挂了很久的待办：`rollback.mjs` 迁移（当初留的理由正是
+    "迁移应当配一次真实下线演练一起做"，本批配着做了）。
+[2026-09-15] 批次 D 收尾：实测证据 + 一处**文档推断被推翻**
+  · **正向**：PR #15 七个 check 全绿（含 `Analyze (javascript-typescript)` 1m6s、APP E2E 8m55s ——
+    第三方 `reactivecircus/android-emulator-runner` 固定 SHA 后照常跑通，证明固定是**行为等价**改动）；
+    开启 `sha_pinning_required` 后 dispatch `ci.yml@main` 仍正常（门没误伤正常流水线）
+  · **负向**：canary 分支把 `checkout` 改回 `@v4` → 该 job 在 **"Set up job" 阶段失败**、零 step 执行，
+    报错 `The action actions/checkout@v4 is not allowed … must be pinned to a full-length commit SHA.`；
+    **同一 run 的另外两个 job（只用固定 SHA）照常全绿** —— 单次 run 内完成 A/B 对照
+  · ⚠️ **推翻了原文推断**：我原先把 `sha_pinning_required` 的失败方式写成「工作流根本不启动、
+    check 直接不出现」，实测是「per-job、响亮、带明确报错」。已按实测更正 4 处文档
+    （本文件 F2 / AGENTS.md / ci.yml 步骤注释 / check-actions-pinned.mjs 头部）。
+    **方法论**：推断性的机制描述写进文档前必须被实测检验 —— 否则文档在传播错误结论，
+    而它看上去和正确答案一模一样地自信。
+  · **CodeQL 查询集实测对照**（同一份代码、只换一个参数）：default → 87 规则 / 0 告警；
+    security-extended → 103 规则 / **6 告警**（1 条可证伪的 XSS 误报 + 3 条 release 脚本的 TOCTOU
+    + 2 条 check-test-schema 按设计的"读凭据发请求"）。**逐条定级结论与升级步骤已写进
+    `codeql.yml` 的注释**；本次刻意不翻档：dismiss 掉发布链路里的 TOCTOU 属 owner 判断（铁律三）。
+  · **Dependabot 存量**：22 条告警（15 high / 7 medium）→ 合并 #12/#13 后 **10 条**
+    （全部 dev-scope，无一条随产品分发）。顺带发现 `sharp` 是**声明了但全仓库无人 import** 的
+    遗留 devDependency —— 记在 SECURITY.md，是否移除留给后续。
+[2026-09-17] 置顶改为页首「置顶」章节（v2.7.72）：🔴0 🟡2（均已修/已记）→ 通过
+  · **起点是一次只读排查，不是"顺手重构"**：线上 2 条置顶**都是已完成项、且都是带图的资料**
+    （「迪士尼计划」6 图 /「拉臭恐惧消除计划」2 图 + 备注），按旧实现分别排在页面第 **7**、第 **16** 行
+    —— 置顶**根本没生效**（分章会给章内重排，`sortTodos` 的 pinned 优先级被整条丢掉），
+    而不是"效果变弱"。业主的诉求是"随手翻得到"，不是"排第一"，故改成页首独立章节。
+  · 🔴0：无生产写入、无 schema/RLS 改动、无删除动作；E2E 全在测试库（三个 preflight 先过）。
+  · 🟡1（已修，本次最有价值的一条）：新单测第一版用**位置断言**取章（`l2[3].todos`）。
+    变异实验（把置顶项整段丢掉）证明：实现"少一章"时位置断言抛 TypeError ⇒ **文件后面的 21 条用例
+    （含"每条待办恰好出现一次"这条最要命的不变量）全部不跑**，报告只显示 5 条红 —— 属于维度 F
+    的"测试写了却抓不到 bug"同类坑，且比它更隐蔽：**是断言的取章方式让不变量被跳过**。
+    已改成按 key 取章 + 不变量提到最前 + 对**每份夹具**都跑；三处变异现在都被抓到
+    （一条重复出现 / 一条凭空消失 / 差额提示永不显示）。
+  · 🟡2（已记入文件头）：`test_pin.py` 有断言依赖"页面上只有我造的这两条"，与另一个 E2E 并发跑
+    同一测试库时会串台（实测踩到：后台全量回归 + 手工单跑同时进行，报告像布局 bug、实为环境串台）。
+    走 `run-web-e2e.mjs`（串行 + 每例前归零）不存在该问题；已在文件头写明这条限制。
+  · **顺带更正一处「文档与代码不符」**：PRODUCT-SPEC 原写"对已完成的卡片置顶，它落在该章**内**第一位"
+    （v2.7.71 的实测记录）—— 用仓库里的 `state.js` + `timeline.js` 复现不出：一条置顶、但完成时间
+    最早的项，章内位置是 **2/4**。已按事实改写（并记下"为什么当时不做、现在为什么做"的翻案理由）。
+  · **零覆盖问题闭环**：置顶此前**一条测试都没有**（这正是它在 v2.7.68「纸与光」、v2.7.70「时光章节」
+    两次改版里静默失效而没人发现的原因）。本次补两层：纯函数不变量（`test_timeline_grouping.mjs`
+    第 11 组，进 CI required job）+ 双账号 E2E（`test_pin.py`，含**对端 Realtime** 同步与冷启动，
+    进夜间全量回归）。全套 5 用例：5 直接通过 / 0 flaky / 248.1s。
+
+[2026-09-16] 第二批 第 2 步 · 时光章节（已完成按完成时间分章，v2.7.70）：🔴0 🟡2 💭1 → 通过
+  · 数据安全（维度 A）：**零写操作** —— 纯前端渲染 + 新增一个纯函数模块，无 SQL、无迁移、
+    不碰生产数据。新增的纯计算单测不 import playwright / supabase-js，按 `check-test-guards.mjs`
+    的判据不需要只读守卫（该判据已由 CI 结构性检查兜住，不是靠自觉）。
+  · 正确性（维度 B）—— 本次两个坑都在这里，处理方式与证据：
+    ① **时区日界**：`completed_at` 是 timestamptz，分组必须按设备本地年月日。
+       验证不是"跑绿了"，是**变异测试**：把实现改成 `toISOString().slice(0,10)` → 测试红；
+       改成按创建时间排 → 测试红。两个变异体都被抓住。
+       ⚠️ 过程中发现一个**绿着的假测试**：时区断言只在非 UTC 主机有区分力，而 **CI runner 是 UTC**。
+       对策：同一组夹具放进 `TZ` 固定的子进程再跑（UTC / 上海 / 纽约 / 基里巴斯 / 加尔各答）。
+       （已沉淀到本机素材库 #39）
+    ② **章节顺序**：分章按完成时间 ⇒ 组内也必须按完成时间，否则会切出乱序章节
+       （`completed_at ≥ created_at` 但两者序不单调）。跨月（9/1 看 8/31）与跨年（1/1 看 12/31）
+       由既有"章节按章内最新一条排序"自然处理，**没有写特判** —— 并补用例把"不加特判也成立"钉住。
+       （已沉淀到本机素材库 #40）
+    ③ 渲染重排：章节头与卡片进**同一个** fragment（PLAN 的头号实现坑）。用改前/改后 DOM 逐节点对照
+       验证，并**专门断言"第二次 render 之后"**的位置 —— 不是看代码推。
+       （已沉淀到本机素材库 #41）
+  · 🟡 **1｜「置顶且已完成」的位置变了 —— PLAN 未覆盖，是我审查时自己挖出来的**
+    根因：`sortTodos` 第一优先级是 `pinned`，所以旧实现里「置顶且已完成」排**列表第 1 位**（在所有未完成之前）；
+    分章后它随完成时间进入章节，不再占顶部。⚠️ 这是本次**唯一一处超出"纯排序"的行为变化**，必须上报业主。
+    实测取证（临时探针，跑完已删）：置顶 B → 完成后落在「今天」章内（第 5 位）；对已完成的卡片置顶 →
+    落在该章内第一位；卡片仍带 `todo--pinned`（📌 照旧）；**撤销完成立刻回到列表顶部**。
+    定级理由：不是缺陷（新结构下"上面是要做的事、下面是走过的日子"，把已划掉的卡片摆在「要做的」之上
+    会破坏整页读法，而 pinned 的本意"别淹没在待办里"对未完成项完全保留），但**属未闭环的产品判断** ——
+    已写进 `PRODUCT-SPEC.md`（含"若将来要保留，应新开『置顶』章节而不是塞回未完成区"）。
+  · 🟡 **2｜`completed_at` 由客户端写入 ⇒ 设备时钟不一致会影响归属**
+    `db.js setCompleted` 用 `new Date().toISOString()`，对方设备时钟偏快时完成时间可能落在未来。
+    后果**只是归属/位置偏差**（轻微未来 → 落「更早 · 本月」；跨月未来 → 自成一章并排最前），
+    **不丢数据、不影响计数**（不变量用例守着）。要修必须先决定"以谁的时钟为准"，属产品决策 →
+    本次**不擅自兜底**，只如实写进 `timeline.js` 头部注释与 PLAN 的"硬限制"清单。
+    附：这不是本方案引入的 —— 旧实现按 `created_at` 排，而 `created_at` 同样是客户端写的，暴露面等价。
+  · 💭｜`takeChapter` 回写复用池（防同一 key 被取两次时静默出现两个同名章节头）；首次创建时
+    `createChapter` + `updateChapter` 有一次冗余写入（可读性换一次无谓的 textContent 比较，保留）。
+  · 测试（维度 F，全绿，且**最后一版代码重跑过**）：
+    三个 preflight ✅ ／ `run-web-e2e.mjs` 4 用例 ✅（0 flaky；改完最后一处代码后**重跑**，
+    190.3s）／ 新增 `test_timeline_grouping.mjs` 45 项 ✅（进 CI 显式列表）／
+    `check-test-guards` + `check-e2e-env-keys` + `check-actions-pinned` ✅ ／
+    其余 Node 回归 ✅（compress / pinch / sakura_colors / rls_migration / rpc_migration / dora×2 / update_count）
+  · 改前/改后 DOM 逐节点对照（临时探针，跑完已删）27 项 ✅，含：未完成段与改前**逐字一致**、
+    已完成段从"创建序"变成"完成序"（本次目的被钉住）、隐藏款（`todo--done todo--legendary`）
+    计算样式仍是 `linear-gradient(155deg,…)`（CSS 级联陷阱未被触发）。
+    ⚠️ 该探针第一遍曾误报"卡片重复渲染" —— 真因是探针自己跑了第二遍、测试库里有两份同名数据。
+    教训：**调试探针必须自带归零**，否则会把自身的脏数据读成产品缺陷。
+  · 遗留（明示不做，非遗漏）：`.todo--rare.todo--done` 的 `saturate(0.7)`、其余 9 处悬空 CSS 变量
+    （会改顶栏/空状态观感，另开小 PR）。
+[2026-09-16] 修 Appium 用例跟上 v2.7.69 契约（取消完成改走「撤销」Toast）：🔴0 🟡1 💭0 → 通过（**由 CI 验证**）
+  · 背景：v2.7.69（#59）有意移除「再点已完成卡的复选框取消完成」入口，但
+    `app-e2e/tests/todo.spec.js:84` 仍在断言旧契约 ⇒ 该作业**在 main 上连红 3 个 commit**
+    （#58 是设备抖动、#59/#60 是这同一条用例，两次重试同一处失败：
+    `elementClick` 返回成功、库里 `completed` 回不到 false）。
+    危险的不只是红，而是它**不是 required check** —— 一条被工作流自己判为「按真回归处理」的信号
+    静静挂了 3 个 commit 没人处理。
+  · 修法：改为点击**完成瞬间那条「撤销」Toast**（v2.7.69 起取消完成的两个可达入口之一），
+    并补 UI 侧同验（`isTodoMarkedDone`：读复选框无障碍标签）。
+  · 🟡 **1｜本地验证没跑通，如实记录**：我最初按"最贴近用户路径"选了长按卡片菜单，
+    但长按手势在模拟器上弹不出菜单，连跑 6 轮（每轮 2–5 分钟）仍分不清是手势写法错还是菜单没出来。
+    ⇒ 换成同套件**已跑通**的元素点击原语，断言语义不变。**验证手段本身必须先被证明可靠**，
+    否则无法归因（已验证手段本身改坏了东西？还是被测对象真的坏了？）。
+    最终结论：**由 CI 的 `APP E2E (Appium)` 判定** —— 结果 ✅ 一次通过（3 passing，未触发重试）。
+  · **附：一个未查清的产品级疑点（本次调查的主要产出，业主已知情）**
+    v2.7.69 用 `opacity:0 + pointer-events:none` 堵「点右上角静默取消完成」。取证结论**互相矛盾**：
+    - 桌面 Chromium：**有效**。`elementFromPoint(复选框中心)` 返回 `.todo__headline`；
+      `page.mouse.click` 真实坐标点击**不翻转**状态；正对照（`page.mouse.click` 点 FAB 能开面板）
+      证明点击确实送达 ⇒ 浏览器侧 `pointer-events:none` 成立。
+    - Android 模拟器：**矛盾**。`adb shell input tap` 打在该坐标上 `completed` 确实翻了；
+      但同一坐标**快速点未完成卡片**的复选框又完全没有反应（而同一次 adb tap 点 FAB 能开面板，
+      说明坐标与注入都正常）。
+    ⇒ 机制没查清之前：**不写断言**（写了就是替未验证的结论背书）、**不擅自改产品代码**。
+    已建议的下一步：开 WebView 调试（`setWebContentsDebuggingEnabled`）后在设备内直接读
+    `getComputedStyle` 与 `elementFromPoint`——本次 Appium 只暴露 `NATIVE_APP` 上下文，
+    拿不到页内取证能力。
+  · 安全（维度 A）：两个文件都是**测试代码**，不进发布包（`release.mjs` 只打 `public/`）；
+    模拟器跑测期间 `build-test-apk.mjs` 按设计先指向测试库、跑完自动还原为生产库配置（已回读核对）。
+    本地用过的临时探针（`app-e2e/tests/_probe*.spec.js`、`scripts/_debug-*.mjs`）**已全部删除**。
+
+[2026-09-17] 去掉「置顶」章头左侧那枚图钉（v2.7.74）：🔴0 🟡1 💭0 → 通过
+  · 业主诉求原文：「去掉待办页面，时光章节-置顶左侧的置顶图标」。
+    ⚠️ 这句话有两处可指（章头的装饰图钉 / 卡片左端那枚 📌），执行前先按字面定位：
+    "置顶**左侧**" = 挂在「置顶」二字左边的那个元素 —— 即 v2.7.72 给章头加的那枚
+    `.tl-chap__pin`（`createChapter` 里只为 `tl-chap--pinned` 建的分支）。卡片那枚保留。
+  · 改动（两处，纯删除）：`app.js` 删掉建图钉的分支（章头回到"文案 + 小计 + 分隔线"）；
+    `style.css` 删掉 `.tl-chap--pinned .tl-chap__pin` 两条规则。**没有留下悬空 CSS**
+    （`tl-chap__pin` 全仓 0 处引用，已 grep 核对）。卡片上那枚 `📌` 与长按菜单里的图钉**不动** ——
+    章头说"这堆东西的位置"，卡片说"我这条被钉住了"，两者分工不同，删章头那枚才是去掉重复。
+  · 回归断言（新）：`test_pin.py` 页内探针加 `icons`（章头这一行里除文案/小计/分隔线之外的
+    图形成员数，只数直接子元素），断言**每个章头都是纯文字行**（置顶 / 要做的 / 时光章一致）。
+    变异实验（`git stash` 回退 `app.js` + `style.css` 后跑同一份用例）：__pinned__ = 1 ⇒ 两条断言
+    都红（28 通过 / 2 失败），恢复后 30/30 全绿 —— 断言确实咬得住，不是摆设。
+  · 测试：三个 preflight ✅ ／ `run-web-e2e.mjs` 5 用例全绿（213.2s，0 flaky）／
+    9 个 Node 回归 ✅（compress / pinch / sakura_colors / rls_migration / rpc_migration /
+    dora×2 / update_count / timeline_grouping）三项结构性检查 ✅ ／
+    目检截图（420×860@2x，测试库造数据后归零）：章头读作「置顶 · 1」，左侧无图标；卡片仍有 📌。
+  · 🟡 **1｜测试库里一条 APP 通道残留会让本用例**假红**（本次实测踩到，与本次改动无关）**
+    首次跑全量时 `test_pin.py` 连红两次：`keys(page) == ["__pinned__"]` 实得
+    `["__pinned__", "__open__"]`。根因是测试库里躺着一条 `E2E-APP-标记完成-目标待办`
+    （APP 通道残留，`reset-test-db.mjs` **刻意不删**它，以免动别的通道的数据），它未完成
+    ⇒ 页面上多一个「要做的」章。**归因靠复现不靠推理**：把本次改动整体 stash 回退后，
+    同一条断言照样红 ⇒ 与本次改动无关；该残留行随后已不在库里（何时被谁删的没查清，
+    属测试环境噪声）。这正是本文件头部已写明的限制（"断言依赖页面上只有我造的这两条"）。
+    **决定不放宽断言**：把它改成"包含 __pinned__ 即可"会连带放过"页面上凭空多出内容"这类真问题
+    —— 宁可承受偶发假红并在报告里说明，也不牺牲这条不变量。
+
+[2026-09-17] 已集齐的档位退出开奖抽选池（业主报的盲盒 bug）：🔴0 🟡2 → 通过
+  · 业主报的现象原文：「查某一个类型的图鉴集齐了，添加待办依然继续开出同类型图鉴的 bug」。
+    根因：`rollRarity()` 只看概率（15% 命中 + 6:3:1 分档），**从不看图鉴进度** —— 某一档 4 张
+    集齐后仍会被开出：卡片显示该稀有度、撒花照放、对方端也收到揭晓，却一张贴纸都解锁不了。
+    **"开出了"与"有东西可给"是两件事，旧实现只保证了前者。**
+  · 数据安全（维度 A）：只读改动，零写操作 —— 修的是"少写"（白开的开奖本来就在空耗
+    `unlockSticker` 的尝试）。E2E 全在测试库（三个 preflight 先过）。
+  · 正确性（维度 B）—— 两个决定，各自的理由与代价：
+    ① **档位判定用本地图鉴状态**（`availableRarities()`），不在开奖前查一次库：开奖在 `addTodo`
+       的同步路径上，加一次网络往返等于把 15% 的惊喜绑到网络快慢上。代价是本地状态滞后时
+       （冷启动 `listStickers` 未回 / 双端同刻开奖）单次仍可能白开 —— 已由「兜底路径顺手对齐」
+       从"每次白开"降为"最多白开一次"，属**已知残留**，写进 PR 与规格（不是"应该没事"）。
+    ② **12 张全齐后回落三档全池**（不是停发隐藏款）：集满的是玩得最深的两个人，
+       把盲盒从他们的 App 里摘掉是"惩罚完成度"；只把兜底文案改成"图鉴 12 张已全部集齐，
+       这张留作纪念 ✨"。
+    ③ 权重在池内**重新归一**（相对比例不变：rare 集齐时 epic:legendary 仍是 3:1，不是各 50%），
+       实测 76%（断言区间 0.68~0.82）；隐藏款总概率不变（实测 15.1% / 16.0%）。
+  · 测试（维度 F）—— 原缺陷是"概率 × 进度"的组合，随机跑撞不到，故分两层钉住：
+    · 构造图鉴状态驱动**真实** `rollRarity`：集齐档位 2000 次抽出 **0 次**；12 张全齐时断言
+      **三档都出现过**（而不是"还能出隐藏款"—— 后者在回落逻辑写错时照样绿）
+    · 用**真实图鉴状态**复现原场景（rare 真的 4/4 之后 1000 次开奖 0 次 rare）：构造状态只能证明
+      "函数对"，真实状态才能证明"这一档在真实数据下确实退出了抽选池"
+    · 12/12 文案由构造状态驱动 `onRollRarity`（该档已知 4/4 ⇒ 循环不执行 ⇒ 不写库），
+      并把"**不写库**"也做成断言（`rare_keys()` 仍是 4 张）—— 用构造状态测写出路径最怕在真实库
+      留垃圾，"没有写"要当断言而不是当假设
+  · 🟡1（已记，未修）：`test_blindbox.py` 在**夜间全量回归**而非 PR 门禁（本仓 CI 分层的既定选择），
+    所以这条回归在 PR 阶段跑不到 —— 本次是手工先跑的（58 项全过 / 80.6s）。要把这类**纯逻辑**
+    纳入"快而稳"的门禁，正解是把加权抽选抽成零依赖模块 + Node 单测进 `ci.yml`；本次刻意不碰
+    workflow（动 CI 按 F2 单列专项）。
+  · 🟡2（既有问题，本次实测复现到；**与本改动无关**）：全量回归里 `test_trash` / `test_pin` 首跑
+    FLAKY，同一失败族（卡片在超时窗口内没出现在列表里／撤销恢复没生效），重试通过。归因证据三条：
+    ① `--no-retry` 连跑 3 轮共 6 次**全部直接通过**；② 同族超时截图在本机 **11:46–12:59 就存在**
+    （当时 `blindbox.js` 当日未改动）；③ 代码路径不相交（本次改的是"开奖选哪一档"，失败点是
+    "删除→撤销"与"卡片是否在 DOM 里"）。最可能成因：免费版测试库的瞬时失败 ——
+    `db.restoreTodo` 抛错时产品**按设计**弹"撤销失败，请到回收站恢复"，界面表现与截图（空列表）一致。
+    **未修**，另开专项；不混进本 PR。
+
+[2026-09-18] 完成提示（toast）的几何与材质修复（业主报「完成待办的 toast 很难看」）：🔴0 🟡2（均已修）→ 通过
+  · 起点是**实测**，不是调参：把「完成待办」的真实链路在 Pixel 7 / 390 / 360 三档视口跑出来量，
+    四个根因全部带数字 —— ① `.toast` 是 `left:50%` + `right:auto` 的绝对定位，宽度按 shrink-to-fit
+    算时可用宽只有 50vw，写着的 `max-width: 80vw` **从未生效**（三档实测宽度恰为 180/195/206px）；
+    ② `align-items:center` 让勾图标在换行时掉到中间那行旁边（传说款图标 top=56/盒高 131）；
+    ③ 白字压 `#e884a8` 只有 **2.53:1**（AA 要 4.5:1）、撤销按钮白字 2.12:1；
+    ④ 全 App 唯一不带 `--safe-bottom` 的底部浮层（FAB/添加面板/图鉴/APK 面板都带）。
+    **第五条是修完第一条才暴露的**：宽度放开后提示啃进 FAB（实测水平重叠 8~10px）⇒ 必须同批修。
+  · 数据安全（维度 A）：零写操作 —— 纯 CSS + 文档 + 测试断言，无 SQL、无迁移、不碰生产数据。
+    E2E 全程在测试库（三个 preflight 先过），跑完 `reset-test-db` 归零（实测 0 条残留）；
+    另有一个 Node 回归（`test_sakura_colors`）按设计需生产服务在场，靠 `_lib-readonly-guard`
+    在网络层阻断写请求 —— 输出自证「未向 Supabase 发起写请求」。
+  · 🟡 **1｜我新加的断言第一版「不会咬人」，变异验证当场戳穿（本次最有价值的一条）**
+    几何不变量断言加进 `test_undo_complete.py` 后跑绿；按惯例把 CSS `git checkout` 回退到修复前
+    再跑，**4 条断言全绿** —— 等于没写。两个原因都属于「在错的前提下量」：
+    ① E2E 跑在桌面视口（1280 宽），而缺陷是「宽度 = 视口的 50%」：640px 比文案还宽，换行不发生；
+      产品是安卓 App（360~430）才会被压成 3 行。
+    ② 普通款鼓励语是**随机抽**的：抽到「太棒了！」（4 字）时，坏掉的宽度下也照样单行。
+    修法：几何探针显式切到 390×844 再量（量完还原）＋ 新增 H4 段直接喂**最长文案 + 撤销**走产品
+    自己的 `showToast`（确定性，不靠抽签）。二次变异验证：修复前 **4 红**（普通 2 行 / 传说 5 行 /
+    最长文案 3 行 / 基类 2 行），修复后 28 绿。
+    ⇒ **教训**：断言写完必须让它对"已知坏掉的版本"红一次；否则它只证明「跑得通」，不证明「守得住」。
+    （与维度 F 已记的"测试写了却抓不到 bug"同源，但这次是**新写的断言自己**踩的。）
+  · 🟡 **2｜探针的对比度对渐变底色会误报 1:1**：`.toast--rarity` 的颜色在 `background-image` 里，
+    `getComputedStyle().backgroundColor` 是 `transparent` ⇒ 合成后算成"白底压白字"。
+    处置：识别到 `backgroundImage !== 'none'` 时**显式打印跳过并留痕**（该变体本来就是深底白字，
+    归人眼与截图判定），不假装检过。
+  · 💭 位置上移耦合了 `.fab` 的两个几何常量（24px 下边距 + 56px 直径），已在注释里写明来源；
+    未引入 CSS 变量 —— 一次性耦合不值当新增 token，但将来改 FAB 尺寸要记得同步这一处。
+  · 测试（维度 F）：三个 preflight ✅／`run-web-e2e.mjs` 5 用例全绿 **205.3s，0 flaky**
+    （改完最后一版代码后重跑）／`test_undo_complete.py` 单跑 28/28 ✅／8 个 Node 回归 ✅
+    （timeline_grouping 79、dora×2 42+36、rls/rpc 迁移、compress、update_count 16、pinch）／
+    `test_sakura_colors` 49/49 ✅（新色值均在册，无色相漂移）／三项结构性检查 ✅。
+  · 目检：三档视口 + 传说款最坏情况 + 基类长文案 + 删除撤销提示，六张截图逐一过目
+    （探针与截图都在 /tmp，未入库）。
+  · 文档同步（铁律四）：`PRODUCT-SPEC.md` §5.13 补「完成提示形态」一行、新增 §5.19 记录四个根因
+    与修复、§9 登记 T-13（撤销按钮 3.96:1 差一口气，属该色系可取的最深档）。
+  · **未验证（硬限制，明示）**：① **真机安全区**只在本机 Chromium 量到 `env()=0` ——
+    手势条下压不压得住要等发布时真机冒烟（`insetsHandling:"css"` 的实际生效性同理）；
+    ② `backdrop-filter: blur(12px)` 在低端安卓 WebView 的合成开销未测（面积小、单次 2.5~4s，
+    预计可忽略，但没量过就是没量过）。
+
+[2026-10-06] 双环境切换（一个包测试/生产可切，`env-switch.js`）：🔴0 🟡2 → 通过
+  · 维度 A（数据安全）——铁律一的**载体变化**（本次最重要的一条）：真机侧测试隔离从
+    「包内容指向测试库」变为「`app_env` 标记 + 测试发版通道分离」，包内含两套 anon 配置
+    是设计（anon 本就公开，安全边界仍在 RLS）。四道防线逐条落：① 离线队列按环境分键
+    （不分键 = 测试草稿在切回生产后重放进生产库——铁律一事故形状，E2E 断言两键互不污染）；
+    ② 切环境取消全部本地提醒；③ 测试环境角标登录页+顶栏双处可见（判据是角标不是记忆）；
+    ④ `release-test.mjs` 发布时 fail-closed 校验主默认=测试库 + 含切换标记，
+    `check-test-schema` 对最新启用包同款硬校验（+ 包内 meta==行版本）。维度 A 已把这四条
+    固化为 Checklist 项。生产侧零写入：E2E 用 route 拦截断言「切环境期间生产请求零出网」。
+  · 维度 B——本轮自查抓住并修掉的四个真问题：① **解析正则被源文件注释里的同款字面骗到**
+    （`'([^']*)'` 无分号尾巴 → 匹配到注释行的 `= '[^'`，主默认解析出 `[^`；serve-test 的
+    改写正则带分号所以它没中——同款文本，差一个分号，一个中一个不中）→ 解析正则补分号尾巴；
+    ② test_offline 断言读**生产环境键字面量**，分键后恒空（首跑 FAIL 实证）→ 测试适配
+    `@test` 键 + 注释写明 evaluate 是浏览器端表达式（第一版把 Python 常量塞进 evaluate，
+    运行时 `QUEUE_KEY is not defined` —— 又一个「常量够不着另一个运行时」的坑）；
+    ③ test_pin 四处**绝对断言**与「测试库合法承载真机人工数据」不共存（A/B 实证：stash
+    本改动同样红 27/3 + 复现脚本 dump 出 `__open__` 章里 23 条业主真机待办）→ 改增量
+    语义（本用例基线 ≥2 / 差额提示方向 / 甲在置顶章），与 PR#117 修 admin 统计断言同构，
+    同一模式第二次出现说明「绝对计数断言 + 共享测试库」是该退役的组合；④ 曾怀疑
+    「注释里的改写字面会被 serve-test 打中导致 3100 连生产」——curl 实测**是虚惊**
+    （带分号正则不匹配注释行），归因靠的是读 serve-test 实现 + curl 注入结果，不是推理。
+  · 🟡1（已记未修）：生产 `release.mjs` 没有对称的「主默认==生产库」护栏——反向故障
+    （主默认被改成测试库发给生产）后果是生产用户连不上库的**可用性故障**而非数据事故，
+    且主默认来自仓库受 review/凭据扫描守护；不动生产发布脚本（按惯例单独立项再做）。
+  · 🟡2（已知豁免）：引导/已看集合等 UI 类 localStorage 键**跨环境共享**（如
+    `stickerTapEver@reveal-card`）——只影响轻晃演示次数这类纯 UX 状态，无数据面含义，
+    不做环境分键（分键反而让两环境各教一遍，负收益）。
+  · 测试（维度 F）：`test_env_switch.py` 19/0（含生产请求拦截、队列分键、标记写入、
+    角标显隐、清理还原）；`test_pin` 30/0（业主 24 条真机数据在场的**真实状态**下）；
+    `test_offline` 19/0；`check-test-guards` ✓；铁律七两条自查 ✓（命中均为
+    Secrets 引用/DOM 读取/.env 读取）；preflight 三件套 ✓（新断言在 3.5.1 老包上
+    走「警告不判红」的过渡路径，发 3.5.2 后转正）。
+
+[2026-12-17] CI/CD P0-1 PR 门禁补盲区（PR #223）：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：PR 门禁 `admin/scripts/init-test-env.mjs` 原先调 `probeRls` 未传
+    `serviceKey`，导致 CI 中 PostgREST RPC 暴露面白名单检查被静默跳过（只在本地有 .env 时真跑）；
+    改为传 `SERVICE_ROLE_KEY` 后，PR 日志实测输出「RPC 暴露面 仅 18 个已登记函数」与
+    「业务表的 RLS 与 RPC 执行权限均已生效」。只读探测，不写生产。
+  · 维度 B（正确性）：`ci.yml` 的 `e2e-admin` 加入 job 级 `concurrency`（group `e2e-test-db`，
+    `cancel-in-progress: false`），避免与夜间全量共享测试库时并发互踩；Run E2E 缺 secrets
+    由 fail-open（`exit 0`）改为 fail-closed（`exit 1`）并逐项列出缺失变量。
+    新增 `scripts/test_rpc_allowlist.mjs`：静态扫描 `supabase/` 的 `CREATE FUNCTION`
+    （跳过 trigger）断言全部登记到 `RPC_ALLOWLIST`，含反例自测，已加入 Node 回归。
+  · 维度 C~F：无凭据/敏感信息；本地 actionlint、check-actions-pinned、check-e2e-env-keys、
+    check-test-guards、check-credentials、instructions 预算/合规全绿；3 个 required + CodeQL 全绿。
+  · 未验证（硬限制，明示）：`check-test-schema.mjs` 未左移到 PR（仅读 `app-e2e/.env.test`，
+    留待 P1-5 评估）；夜间全量首轮结果见 P0-3 记录。
+
+[2026-12-17] CI/CD P0-2 CD 收口与 dry-run 演练：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：`release-apk.mjs` 新增机器守卫——非 GitHub Actions 环境且非 `--dry-run`
+    直接 `exit 2`（本地只允许预演），杜绝「本地换壳产物不可逆却无 CI 留痕」的路径；
+    反例测试钉在 `test_release_preconditions.mjs`（本地正式发布被拒 / 本地 dry-run 放行 /
+    `GITHUB_ACTIONS=true` 正式发布放行）。dry-run 不写生产。
+  · 维度 B（正确性）：修复 `preflight-release.mjs` 通道 B 用 web 最高版本（3.10.x）比较壳版本
+    （2.8.x）的跨序列误判——`query-latest-version.mjs` 新增 `--native`（只读 `app_native_versions`，
+    输出线上最新 enabled 壳 / 历史最高壳 / 历史最大 versionCode），通道 B preflight 改比壳历史最高
+    并校验 `build.gradle` 的 `versionName` 逐字等于目标版本、`versionCode` 严格大于历史最大（含下线）。
+    `test_preflight_release.mjs` 新增通道 B 正例 + 3 反例（版本不递增 / code 不递增 / name 不一致），
+    21/0；`test_release_preconditions.mjs` 30/0。
+  · 维度 C~F：无凭据；`AGENTS.md` 仅最小必要更新（通道 B 入口与 `--native`），预算 12,172 B /
+    合规 8/8；`docs/release-runbook.md` 同步通道选择与入口、单人「记录门」口径、preflight 新口径；
+    `check-doc-drift`/`check-credentials` 通过。
+  · 未验证（硬限制，明示）：dry-run 演练需合并后在 main 触发 `release-apk.yml`/`release-web.yml`
+    （`dry_run=true`），结果另记；审批门是单人「记录门」，`prevent_self_review=false` 为现状。
+  · 合并后 dry-run 演练结果（2026-12-17，main `d97588a`）：
+    - Web：run `50010754693`，预演通过（版本号守卫 ✓、线上最新 3.10.22、产物 2478.2 KB），
+      正式发布作业 **skipped**（未写生产）。
+    - APK：run `50010740857`，预演通过（cap sync + gradle 真构建 + 三重守卫 ✓、apksigner 签名校验 ✓、
+      包内 meta == 2.8.6），正式发布作业 **skipped**（未写生产）。
+
+[2026-12-17] CI/CD P0-3 夜间回归告警与 flaky 治理：🔴0 🟡1（48 次已执行用例中历史 flaky 9 次，目标 <5%）→ 通过
+  · 维度 A（数据安全）：watchdog（`nightly-watchdog.mjs` + `e2e-watchdog.yml`）只读查
+    `gh run list`，写的是 GitHub Issue；只声明 `actions: read` + `issues: write`，用仓库自带
+    `GITHUB_TOKEN`，不引入外部凭据/Webhook。本地实跑修复后的两个 E2E 只在隔离测试库（3100）。
+  · 维度 B（正确性）：cron `0 12 * * *` → `12 12 * * *`（北京 20:12，非整点）；新增
+    `_lib-quarantine.mjs` 校验 `reason/owner/expires/reintroduce`，过期/缺字段 `exit 2`（17/0 单测）；
+    watchdog 判定纯函数 + 离线 CLI（13/0 单测）；`nightly-stats.mjs` 统计脚本（12/0 单测）。
+    flaky 修复：test_reminder H5/H6/H8 改按 `notificationIdFor` 派生 id 精确断言，清除前等待防抖
+    对账进入 stub；test_note_ceremony 在 B reload 后等 4.5s Realtime 订阅生效窗口（实证 12-13
+    第一条留言落进推送空窗）。本地实跑：test_reminder 39/0、test_note_ceremony 27/0。
+  · 维度 C~F：actionlint、check-actions-pinned、check-test-guards、check-credentials、doc-drift、
+    instructions 预算/合规全绿；新增 `docs/nightly-regression.md` 记录口径、基线与目标。
+  · 事实基线（2026-12-17 `nightly-stats.mjs` 最近 28 天 schedule）：运行 26 次通过 13（50.0%，
+    目标 ≥90%）；有 JUnit 的 4 次里 flaky 9/48 = 18.8%（目标 <5%）；缺 JUnit 22 次（JUnit 上线前
+    与预检失败）。历史 Issue #190 已评论并关闭（12-17 手动 run `50008436615`：12 直接通过 / 0 flaky / 0 失败）。
+  · 未验证（硬限制，明示）：watchdog 的 schedule 真实触发需合并后观察；合并后手动 dispatch 验证一次并记录。
+  · 合并后 watchdog 手动验证（2026-12-17，main `7b9fa3f`）：run `50013108008` success，
+    日志「✓ watchdog 正常：最近一次 schedule 运行在 2026-12-16T20:57:56Z（距检查日 1 天），在正常窗口内」。
+
+[2026-12-17] CI/CD P1-4 ESLint/类型检查取代 check-undefined-refs：🔴1（ESLint 取代过程中发现真实缺陷）🟡1 → 通过
+  · ESLint flat config（`eslint.config.js`）：ESLint 10 + `eslint-plugin-import-x` + `globals`，
+    范围 public/js（排除 vendor）；规则 no-undef / no-unused-vars / import-x no-unresolved /
+    named / default。新增 `scripts/test_eslint_guard.mjs`（6 用例：干净样例零报错 + 5 条规则
+    反例真的会红）。原 `scripts/check-undefined-refs.mjs` 删除，ci.yml 改跑 `npm run lint`
+    与 `npm run typecheck`，文档/复盘/审查清单同步。
+  · 维度 B（正确性）：`no-undef` 在 `public/js/achievements.js` 抓到 `showToast` 未导入
+    （原 `showFeedbackToast` 内 `try { showToast(text) } catch {}` 永远吞掉 ReferenceError，
+    装饰切换轻提示一直静默失效）→ 补 `import { showToast } from './toast.js'`；同时清理
+    achievements.js 已死的顶栏花渲染残留块（bloom.js 已接管）、未使用导入/变量（21 处 → 0）。
+    `supabase.js` 的 `SUPABASE_ANON_KEY` 是 serve-test/build-test-apk/release-test 的改写
+    目标行，保留并加 `eslint-disable-next-line no-unused-vars` 说明（行内注释已核对）。
+  · 类型检查（逐步引入）：`tsconfig.typecheck.json`（allowJs + checkJs + strict:false + noEmit），
+    先纳入 10 个零报错核心纯逻辑模块（storage-utils / sticker-series-story / reveal-card-data /
+    transforms / theme / reminder-logic / utils / timeline / comment-logic / state）；
+    `offline-queue.js` 因 import supabase.js→vendor 会拉入压缩产物暂不纳入（已在注释说明）。
+    修复 utils.js 的 webkitAudioContext 类型、timeline.js 两处 JSDoc 全角引号触发 TS1127。
+  · 维度 A/C/D/F：无凭据；凭据卫生/actionlint/actions pinned/doc-drift/指令预算与合规全绿；
+    本地回归 test_prod_clean、test_bloom_entry_icons、test_timeline_grouping、test_reveal_card_data、
+    test_comments_logic、test_state_dedupe、test_reminder_logic、test_sticker_key、test_eslint_guard 全通过。
+  · 🟡1（已记未修）：public/js 全量 checkJs 仍有约 378 个历史报错（strict:false 口径），
+    按模块逐步扩大 tsconfig.typecheck.json 的 include；admin/src（JSX）暂未纳入 ESLint。
+  · 未验证（硬限制，明示）：改动了 public/js（删除死代码/未使用导入、补 showToast 导入、类型注释），
+    行为等价性由静态检查 + 受影响的 Node 回归 + 现有 E2E 全量（下一夜跑）覆盖；本轮未做真实发布。
+
+[2026-12-17] CI/CD P1-6 依赖/供应链/CodeQL required/auto-merge：🔴0 🟡1（无 CI 的 app-e2e major 需人工评估）→ 通过
+  · 维度 A（数据安全）：未触碰生产库/生产数据；新增脚本全只读 GitHub API；auto-merge 工作流用
+    `pull_request_target` 但**绝不检出 PR head**（只 checkout base sha/默认分支上的受信脚本，
+    `persist-credentials: false`），job 先限定 author=dependabot[bot] 且 head repo=本仓库 且
+    head ref=dependabot/*，分类器再按 base 分支 manifest 做 fail-closed 判断；开启 auto-merge 带
+    `--match-head-commit` 绑定已分类 commit。未使用任何仓库 Secrets（仅内置 GITHUB_TOKEN）。
+    安全告警 23 条只读查询留档至 `docs/security-alerts.md`，未执行任何 dismiss/写操作。
+  · 维度 B（正确性）：
+    - `ci.yml`：Dependabot 的 pull_request 事件因平台不暴露 Secrets，显式打印 notice 并跳过
+      Admin E2E（Allure 生成/上传同步跳过），普通 PR/fork PR 仍 fail-closed；Node 回归加入新单测。
+    - `dependabot-auto-merge.yml` + `_lib-dependabot-automerge.mjs` + CLI：仅允许 actions、
+      requirements-e2e（playwright）、root/admin/app-e2e 的 base devDependencies minor/patch；
+      major、0.x minor、预发布、降级、@supabase/@capacitor/@capgo、运行时依赖、非白名单文件、
+      非 modified、无法解析正文、缺 base manifest 全部拒绝；CodeQL init/analyze 强制同版本。
+      处理了 `mergeable_state=unknown` 的新建 PR 误跳过；GITHUB_TOKEN 合并不会触发 main push
+      workflow，故 workflow 在合并后用 workflow_dispatch 补发 ci.yml（含被跳过的 Admin E2E），
+      并声明 `actions: write`（仅用于 dispatch）。built-in gh 验证：`merge --auto --squash --match-head-commit`。
+    - `.github/dependabot.yml`：root 忽略 `@capacitor/*`/`@capgo/*` major、admin 忽略 react/react-dom
+      major；修正过期注释（夜间 20:12、4 项 required、全部工作流）。
+    - `preflight-release.mjs` + `test_preflight_release.mjs`：required 增加
+      `Analyze (javascript-typescript)`（4 项），新增 CodeQL 失败反例；24/0 通过。
+    - 文档同步：AGENTS（预算 12,269 B / 目标 12,288 B，合规 8/8）、README、SECURITY、
+      docs/reference/tech-stack、docs/release-runbook、CODE-REVIEW、codeql.yml / e2e-web-full.yml
+      注释；新增 `docs/security-alerts.md`（17 high tar 经 @capacitor/cli devDependency；
+      5 medium app-e2e 工具链；gitleaks 评估暂缓已记 SECURITY/tech-stack）。
+  · 维度 C（安全）：新 workflow 只固定 checkout（# v7.0.1），无第三方 action；无凭据落盘/打印；
+    `check-actions-pinned`、`check-credentials`（扫描 331 文件 0 违规）、`check-test-guards` 全绿。
+    `pull_request_target` 的写权限面已注释威胁模型（不跑 PR 代码、不读 PR 脚本）。
+  · 维度 D（可维护性）：策略与白名单集中在纯函数库；cli 与单测分离；过期注释一并修正；
+    `docs/cicd-audit.md` 为已归档历史快照不改写；`docs/cicd-map.md` 为 gitignored 本地文件不入库。
+  · 维度 E（性能）：Dependabot PR 的 Admin E2E 仍会执行 checkout/依赖/浏览器安装后再跳过（约 1 分钟，
+    周级少量 PR，可接受）；auto-merge 工作流等待合并最多 15 分钟以补发 main CI（拿不到 PAT 情况下
+    换取合并后必跑 Admin E2E 的取舍）。
+  · 维度 F（测试）：`test_dependabot_automerge.mjs` 49/0（分类器正反例 + 沙箱假 gh CLI 集成：
+    enabled 输出 / --dry-run 不合并 / 拒绝不合并 / 非法参数 exit 2）；`test_preflight_release.mjs`
+    24/0；`test_instructions_budget_guard` 12/0；actionlint 全 workflow 通过；真实 11 个开放
+    Dependabot PR 的 `--dry-run` 分类与预期一致（#200/#202/#203/#205 允许，#201 major 拒绝，
+    #204/#206–#210 拒绝）。
+  · 🟡1（已记未做）：`app-e2e` 的 dotenv 17→18（#201）属 major 且 app-e2e 无 CI 验证，
+    auto-merge 按策略拒绝，合并/关闭需人工评估；同时 app-e2e 5 条 medium 告警等上游放宽。
+  · 未验证（硬限制，明示，合并后逐项补验并记录）：仓库设置 `allow_auto_merge` false→true、
+    main required 增加 CodeQL、关闭 6 个暂缓大版本 PR、更新 #200/#202/#203/#205 分支后真实触发
+    `dependabot-auto-merge.yml`（含 pull_request_target 运行、auto-merge 合并、main CI dispatch）。
+    Python playwright 1.66（#200）不在 PR 门禁运行，需夜间/手动 E2E 验证；Dependabot PR 的
+    Admin E2E 按设计跳过（合并后 main dispatch 补跑）。
+
+[2026-12-17] P1-6 修复：Dependabot auto-merge 工作流 pull_request_target startup_failure：🔴0 🟡0 → 通过
+  · 根因：`pull_request_target` 事件下，工作流在启动期因引用 `inputs.pr` 上下文校验失败
+    （#200/#202/#203 等 4 个 Dependabot PR 触发 run 均 `startup_failure`、无 job/日志；
+    同文件 `workflow_dispatch` 实跑正常并成功开启 #200 的 auto-merge）。
+  · 修复：顶层 `concurrency` 与两步 `env` 全部改用
+    `github.event.pull_request.number || github.event.inputs.pr`（`github.event` 上下文跨事件合法）；
+    `actionlint`、`check-actions-pinned` 通过。
+  · 未验证（合并后补验）：合并后在 Dependabot PR synchronize 事件上确认 `pull_request_target`
+    正常启动、分类、auto-merge 与合并后 main CI dispatch。
+
+
+[2026-12-17] CI/CD P1-5 测试分层与数据隔离：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：未触碰生产库/生产数据；新增测试全为本地静态页 + 产品模块 import，
+    不连 Supabase、不登录；`test_toast_component.mjs` / `test_bloom_logic.mjs` 均挂 `_lib-readonly-guard`
+    （check-test-guards 7/7 通过）；测试只读 `public/` 与 `supabase/` 源码。
+  · 维度 B（正确性）：
+    - 新增 `test_toast_component.mjs`（20/0）：真实 `css/style.css` + `js/toast.js`，390px 视口断言
+      成功变体最长文案/基类长文案单行、宽度 ≤ min(80vw,380px)、不压 FAB、对比度 ≥4.5；
+      pointer-events 契约；`page.clock` 假时钟确定性覆盖 duration（999ms 不收起 / 到点切换）、
+      串行队列、带操作入口插队首、urgent 抢占并保留排队入口、350ms 淡出移除。
+    - 新增 `test_bloom_logic.mjs`（28/0）：浏览器静态页 import `bloom.js`，钉住 `growthAt` 关键帧数值
+      （0/5/8/15/16/22/23/25/27/30）、整数档单调/无死区、clamp/NaN、`entryStageOfG` 5/16/27 边界、
+      SPECIES 30 种 × 4 形态 46×46 SVG 与两个 SQL 迁移 sort_order/中文名/幂等约束的一致性。
+    - 新增 `test_e2e_layering.mjs`（8/0）：解析 `run-web-e2e.mjs` ALL_FILES（去注释）与冻结清单
+      12 条完全一致；scripts/test_*.py 仅允许冻结 12 + 显式暂停 test_achievements；12 条 E2E 全部
+      引入 resolve_base/load_test_creds/cleanup_test_data 且使用 `E2E-测试` 命名空间；
+      reset-test-db 保留生产 URL 硬闸/显式 id 删除/E2E-APP- 排除。
+    - `test_undo_complete.py` 删除已下沉的 H3（pointer-events）与 H4（最长文案形状）约 60 行，
+      保留 H1 真实完成链路的动态几何自检；py_compile 通过。
+    - `ci.yml` Node 回归加入 3 个新测试；docs/nightly-regression.md §6 固化分层与数据隔离规则，
+      tech-stack 同步；run-web-e2e.mjs 头注释标明冻结与改单要求。
+  · 维度 C（安全）：本地静态服务器仅绑 127.0.0.1 随机端口、拒绝非 GET/HEAD、路径规范化前缀校验；
+    无凭据/真实账号；check-credentials（336 文件 0 违规）通过；无新增 action 或权限。
+  · 维度 D（可维护性）：不新增守卫脚本，而是把分层规则写成 Node 回归测试 + 文档单一入口（§6）；
+    测试使用产品真实模块而非复制实现；SQL/目录一致性由预期清单钉住，改目录必须显式改测试。
+  · 维度 E（性能）：PR Node 回归新增 2 个无登录 Playwright 测试 + 1 个纯静态测试（总量秒级）；
+    夜间 `test_undo_complete.py` 减负约 60 行与两次 reload/视口切换；夜间 E2E 数量冻结在 12。
+  · 维度 F（测试）：新测试本地实跑 20/0、28/0、8/0；actionlint、check-test-guards、
+    check-actions-pinned、check-credentials、check-doc-drift、check-instructions-budget（12,269 B）全绿。
+  · 未验证（硬限制）：删除 H3/H4 后的 `test_undo_complete.py` 整链路需下一次夜间/手动 E2E 实跑
+    （本地未启动测试库）；共享测试库仍为串行独占（并发组 e2e-test-db），未改为并行跑 E2E。
+
+[2026-12-17] P1-5 修复：toast 组件测试假时钟漂移（PR #230 CI 红灯）：🔴0 🟡0 → 通过
+  · 现象：PR #230 更新分支后 Node Regression 失败 1 项 ——「duration 未到不收起（999ms 仍为 A）」，
+    实际 999ms 时已显示 B（`fastForward(999)` 后假时钟 now 已过 1033ms）。
+  · 根因：Playwright `page.clock.install({ time })` 后时钟仍按真实时间走动，页面加载/import 期间
+    漂移 30~90ms，`fastForward(999)` 实际累计越过 1000ms 边界；本地快跑时偶发不显，属真实 flaky。
+  · 修复：`openHarness` 在 `install` 后调用 `page.clock.pauseAt(FAKE_NOW)` 把假时钟钉死起点，
+    duration/队列断言完全确定；本地连续 3 次 20/0。仅改测试文件，无产品代码变更。
+[2026-12-17] P1-6 根因更正与 auto-merge 真实验证（更正上条 startup_failure 结论）
+  · 更正：`pull_request_target` 的 startup_failure **真实根因不是 `inputs.pr`**，而是 GitHub
+    公开仓库自 2026-12-02 起的默认 Actions event policy 阻止 `pull_request_target`
+    （表现：run 启动期 startup_failure、0 job、无日志）。`github.event.inputs.pr` 写法保留
+    （`github.event` 上下文跨事件合法），但不是根因修复；工作流注释/SECURITY/tech-stack 已更正。
+  · 仓库设置变更（Actions event policy，scoped allowlist）：
+    - 变更前：`GET repos/zhouqs666/shared-todolist/actions/policies` →
+      `{"total_count":0,"policies":[]}`（无任何 policy）。
+    - 变更后：policy id `34948`，name `Allow pull_request_target for Dependabot Auto-Merge`，
+      enforcement `active`，conditions `workflow_path.include=[".github/workflows/dependabot-auto-merge.yml"]`、
+      `exclude=[]`，rules `restrict_action_events.allowed_events=["pull_request_target","workflow_dispatch"]`。
+    - 注意：policy 是 allowlist，必须同时保留两条事件，否则 `workflow_dispatch` 手动补跑会被拦。
+  · 真实验证（2026-12-17）：
+    - PR #202（root-minor-patch）：`PUT /pulls/202/update-branch` 触发 `pull_request_target`
+      run `50019786078` 正常启动：分类通过、开启 auto-merge（--match-head-commit）；等待合并后
+      检测到 MERGED 并 dispatch main CI；#202 于 09:28:17Z 自动合并（main `ee536e9`）。
+    - PR #203：`@dependabot recreate` + `gh workflow run dependabot-auto-merge.yml --ref main -f pr=203`
+      的 run `50019941906` classify success 并开启 auto-merge → 自动合并（main `d3fc92e`）。
+    - #203 合并后 auto-merge 工作流成功 `workflow_dispatch` 补跑 main `ci.yml`：run `50019992840`
+      success（验证「GITHUB_TOKEN 合并后补发 CI」逻辑生效）。
+    - #200 更早已自动合并（main `ff165c1`）并补发 main CI run `50018135315` success。
+
+[2026-12-17] CI/CD P1-7 文档/配置守卫收敛：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：未触碰生产库/生产数据；`e2e-web-full.yml` 生成 `.env.test` 改为
+    `env:` 逐键映射同名 Secrets 后调用 `generate-e2e-env.mjs --out`（凭证不进 shell 内联脚本），
+    缺键/空值/含换行 fail-closed 且不落盘，文件权限 0600；脚本输出只打印键名/数量，不打印凭证值
+    （测试用 canary 断言 stdout/stderr 无泄漏）；未新增 Secrets/权限/第三方 action。
+  · 维度 B（正确性）：
+    - `check-doc-drift.mjs` 默认降级为 warning：违规仍打印规则详情且 exit 0，GITHUB_ACTIONS=true
+      时额外输出 `::warning` annotation；`--strict` 保留 exit 1；`test_doc_drift_guard.mjs`
+      原有违规反例改走 `--strict`，新增 warning/annotation/strict 对照 4 例（25/0）。ci.yml 步骤
+      注明 advisory warning 与 `--strict` 用法。
+    - E2E 凭证键收敛到单一 schema `scripts/_lib-e2e-env-schema.mjs`（6 键 + 示例 + 说明）：
+      新增 `generate-e2e-env.mjs`（`--example` 生成模板、`--check` 逐字校验漂移、`--out` 从 env
+      生成 `.env.test` 并 fail-closed）；重新生成 `app-e2e/.env.test.example`（删除过期 e2e-app.yml
+      注释）；`e2e-web-full.yml` 改 env 映射 + generator；`check-e2e-env-keys.mjs` 改为校验
+      schema / 代码读取 / 模板逐字一致 / 工作流逐键 secrets 映射与 generator 调用（支持 `--root`
+      沙箱测试）。新增 `test_e2e_env_schema.mjs`（31/0：schema 结构、模板一致、手改漂移、缺文件、
+      --out 值不泄漏/0600/缺键空值换行不落盘、参数 exit 2、check 四方正反例）。
+    - 新增 `docs/guard-registry.md`：登记 21 个自定义守卫/核心守卫库/门禁的保留理由、替代方案评估、
+      复核日期（下次 2027-03-17）；新增 `test_guard_registry.mjs`（6/0：覆盖 `scripts/check-*.mjs`、
+      `app-e2e/scripts/check-*.mjs`、核心库/门禁清单、字段完整性、路径存在、过期仅警告、tech-stack 链接）。
+      两个新测试已加入 ci.yml Node 回归。
+    - 过期注释更正：`dependabot-auto-merge.yml` 的 startup_failure 错误根因（改为公开仓库默认
+      Actions policy 阻止 pull_request_target + policy id 34948 与 allowlist 说明）；`e2e-web-full.yml`
+      并发组“唯一成员”（改为 2 个成员及超时上限）+ “两个 preflight/5 个用例”（改为三个/12 个）；
+      `ci.yml` “两个工作流生成”/`.workbuddy` 路径；`dependabot.yml` 与 `app-e2e/README.md` 的
+      「AGENTS.md CI 分层」失效引用改为 tech-stack；`release-web.yml` 两处 cicd-handoff 素材路径
+      改为 docs/release-runbook.md；`release-apk.yml` 并发注释修正；设计改版 README 的两处本机绝对路径
+      改为“外部设计素材，未入库”；`SECURITY.md`/`tech-stack.md` 补记 Actions policy 与 auto-merge 实测；
+      `CODE-REVIEW-LOG.md` 追加 P1-6 真实根因更正与 #200/#202/#203/main CI 验证记录。
+  · 维度 C（安全）：`check-credentials.mjs` 扫描 339 文件 0 违规（3 处既有显式豁免）；
+    actionlint 全 workflow 通过；`check-actions-pinned` 通过；无新增依赖/action；
+    `design-redesign-v1/README.md` 去除本机绝对路径。
+  · 维度 D（可维护性）：四源维护收敛为单一 schema + generator；守卫登记表由机器校验覆盖与字段，
+    新增守卫忘记登记会直接红；doc-drift 降级 warning 避免启发式规则误报卡合并，同时保留 `--strict`。
+  · 维度 E（性能）：全部为静态/零依赖脚本与本地沙箱测试，CI 增量 < 2 秒；无额外网络安装。
+  · 维度 F（测试）：本地实跑 `test_doc_drift_guard` 25/0、`test_e2e_env_schema` 31/0、
+    `test_guard_registry` 6/0、`test_e2e_layering` 8/0、`test_toast_component` 20/0、
+    `test_bloom_logic` 28/0；`check-e2e-env-keys`、`check-test-guards`（7/7）、`check-actions-pinned`、
+    `check-credentials`、`check-instructions-budget`（12,269 B）、`test_instruction_compliance`（8/8）、
+    `check-doc-drift`（默认与 `--strict` 均通过）全绿；actionlint 全 workflow 通过。
+  · 未验证（硬限制，明示）：`e2e-web-full.yml` 新生成步骤需下一次夜间/手动运行以真实 Secrets 验证
+    （本地已用等价 CLI 沙箱测试覆盖）；GH Actions `::warning` annotation 的实际展示需等本 PR CI 运行
+    或合并后观察（单测已断言 GITHUB_ACTIONS=true 时输出格式）。

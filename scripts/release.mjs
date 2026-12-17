@@ -50,6 +50,7 @@ import { createHash } from 'node:crypto';
 import { assertNewerThanLatest } from './_lib-version-check.mjs';
 import { loadEnv, requireSupabaseEnv } from './_lib-env.mjs';
 import { resolveGitProvenance, upsertWithOptionalColumns } from './_lib-release-meta.mjs';
+import { assertReleasePreconditions } from './_lib-release-preconditions.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -101,6 +102,11 @@ if (fromGit === '') {
   console.error('✗ --from-git 需要跟一个 git ref（commit / tag / 分支名）');
   process.exit(1);
 }
+
+// ---------- 本地发布前置守卫（铁律三；在 loadEnv/网络/写入之前） ----------
+// 非 main 或 public/ 有未提交改动 → exit 2（--dry-run 同样拦）。
+// --from-git 回退模式仅豁免「必须在 main」检查，public/ 仍须干净（见 _lib-release-preconditions.mjs）。
+assertReleasePreconditions({ paths: ['public'], fromGit });
 
 // ---------- 加载 .env ----------
 // 解析 + 凭据校验统一在 _lib-env.mjs（另有 verify-release.mjs / query-latest-version.mjs 共用）：
@@ -222,6 +228,57 @@ async function main() {
     await writeFile(stagedIndex, stagedHtml.replace(
       META_RE, `<meta name="app-version" content="${VERSION}" />`
     ), 'utf8');
+
+    // 1b.【fail-closed】生产包纯净护栏（2026-12-16 上线前加固；2026-12-17 新契约）：
+    //   · 包内主默认 URL 必须 == 生产库（绝不能把指向测试库的包发到生产通道）；
+    //   · 正常发布（非 --from-git 回退）必须带生产渠道契约：
+    //       - supabase.js：resolveEnv 以 localStorage['app_env'] 标记优先（'test' | 'prod'），
+    //         缺省跟随渠道身份（生产渠道默认 prod）；「切换环境」对所有渠道包可用；
+    //       - bloom.js：测试重置按钮仍在 isTestChannel() 条件内渲染（生产包 DOM 无此元素）；
+    //       - db.js：bloomTestReset() 以 IS_TEST_CHANNEL 在发请求前拒绝（生产渠道包恒拒绝）；
+    //       - app.js：账号菜单始终注入 onSwitchEnv（所有渠道包均可切换环境）。
+    //   回退包可能来自旧 ref（没有新契约），只做库指向校验，避免紧急回滚被卡死。
+    const stagedSupabasePath = join(STAGE_DIR, 'js', 'supabase.js');
+    let stagedSupabase;
+    try {
+      stagedSupabase = await readFile(stagedSupabasePath, 'utf8');
+    } catch (e) {
+      console.error(`✗ 生产包护栏失败：读不出暂存的 js/supabase.js（${e.message}）`);
+      process.exit(1);
+    }
+    const stagedPrimaryUrl = (stagedSupabase.match(/const SUPABASE_URL = '([^']*)';/) || [])[1];
+    if (stagedPrimaryUrl !== SUPABASE_URL) {
+      console.error('✗ 生产包护栏失败：包内主默认 URL ≠ 生产库，拒绝发布。');
+      console.error(`  包内=${stagedPrimaryUrl || '(未解析到)'}`);
+      console.error(`  生产库=${SUPABASE_URL}`);
+      console.error('  → 检查 public/js/supabase.js 是否被测试改写残留（铁律一：生产通道绝不能发测试库包）。');
+      process.exit(1);
+    }
+    if (!fromGit) {
+      const purityMissing = [];
+      if (!/^const BUILD_ENV = SUPABASE_URL === SUPABASE_URL_TEST \? 'test' : 'prod';$/m.test(stagedSupabase)) purityMissing.push('BUILD_ENV');
+      if (!/^export const IS_TEST_CHANNEL = BUILD_ENV === 'test';$/m.test(stagedSupabase)) purityMissing.push('IS_TEST_CHANNEL');
+      const resolveEnvBody = (stagedSupabase.match(/function resolveEnv\(\) \{[\s\S]*?\n\}/) || [''])[0];
+      if (!resolveEnvBody.includes("if (m === 'test' || m === 'prod') return m;")) purityMissing.push('resolveEnv app_env 标记优先');
+      if (!resolveEnvBody.includes('return BUILD_ENV;')) purityMissing.push('resolveEnv 缺省跟随渠道身份');
+      if (/if \(!IS_TEST_CHANNEL\)\s*return\s*'prod'/.test(resolveEnvBody)) purityMissing.push('resolveEnv 不得强制 prod');
+      const stagedMarkers = [
+        ['js/bloom.js', '${isTestChannel() ? \'<button class="bloom-stage__testreset" data-role="testReset"', 'bloom.js 测试重置仅测试渠道渲染'],
+        ['js/db.js', "if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');", 'db.js 测试重置渠道兜底'],
+        ['js/app.js', 'onSwitchEnv: requestEnvSwitch,', 'app.js 账号菜单切换环境'],
+      ];
+      for (const [rel, marker, label] of stagedMarkers) {
+        let src = '';
+        try { src = await readFile(join(STAGE_DIR, rel), 'utf8'); } catch (_) { /* 缺文件按缺失处理 */ }
+        if (!src.includes(marker)) purityMissing.push(label);
+      }
+      if (purityMissing.length) {
+        console.error(`✗ 生产包护栏失败：缺少生产渠道纯净门禁（${purityMissing.join(' / ')}），拒绝发布。`);
+        console.error('  → 生产包默认生产库（app_env 可经确认切换环境）、测试重置仅测试渠道可用（见 supabase.js / test_prod_clean.mjs）。');
+        process.exit(1);
+      }
+    }
+    console.log(`  ✓ 生产包护栏：主默认=生产库${fromGit ? '（回退包）' : ' + 生产渠道纯净门禁（app_env 优先/缺省跟随渠道，测试重置仅测试渠道）'}`);
 
     // 2. 打包：在暂存目录内执行 zip，通配 * 让 zip 根目录直接是 web 内容
     //    （@capgo/capacitor-updater 要求 zip 解压后根目录即 index.html，不能有外层目录）

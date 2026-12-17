@@ -26,7 +26,7 @@
     "todo.checkbox":    { "by": "by_role",   "value": "checkbox",   "status": "exists", "note": "已是 button[role=checkbox][aria-checked]，无需改 DOM" },
     "todo.emptyState":  { "by": "by_css",    "value": ".todo-list__empty", "status": "exists" },
 
-    "add.fab":          { "by": "by_id",     "value": "fabBtn",     "status": "exists" },
+    "add.intent":       { "by": "by_id",     "value": "fabBtn",     "status": "exists" },
     "add.panel":        { "by": "by_id",     "value": "addPanel",   "status": "exists" },
     "add.input":        { "by": "by_id",     "value": "todoInput",  "status": "exists" },
     "add.submit":       { "by": "by_id",     "value": "addBtn",     "status": "exists" },

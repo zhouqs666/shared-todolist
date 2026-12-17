@@ -5,9 +5,9 @@ name: Web E2E Full (定时全量回归)
 # ----------------------------------------------------------------------------
 # 分层触发的行业实践：
 #   - PR 门禁（ci.yml）要**快而稳**：跑得慢会拖住每一次合并，跑得不稳会让团队开始
-#     无视红灯。所以 required check 里只放 Node 回归 + admin Playwright + actionlint。
+#     无视红灯。所以 required check 只放 ci.yml 三个 job + CodeQL Analyze。
 #   - 全量回归（本工作流）可以**慢而全**：12 个双账号 Playwright E2E 覆盖删除撤销/回收站/
-#     离线补发/置顶章节/盲盒图鉴/提醒/相机图片/留言板/编辑待办/心里话仪式/环境切换/成就
+#     离线补发/置顶章节/盲盒图鉴/提醒/相机图片/留言板/编辑待办/养花进程/心里话仪式/环境切换
 #     —— 价值最高、但也最依赖时序，
 #     放夜里跑，红了不影响任何人当天的工作，第二天照诊断流程查即可。
 #   ⚠️ 因此本工作流**刻意不进 main 的 required checks**（也不该进）：
@@ -23,8 +23,10 @@ name: Web E2E Full (定时全量回归)
 
 on:
   schedule:
-    # 每天 12:00 UTC = 北京时间 20:00
-    - cron: '0 12 * * *'
+    # 每天 12:12 UTC = 北京时间 20:12
+    # 刻意避开整点：GitHub 调度器在整点负载最高、延迟可达数十分钟（2026-12-17 P0-3
+    # 改为非整点）；分钟位错开 12 分钟，watchdog（12:45 UTC）在它之后检查是否真的跑了。
+    - cron: '12 12 * * *'
   workflow_dispatch:
     inputs:
       files:
@@ -59,8 +61,10 @@ permissions:
 # ⚠️ 进这个组就意味着**"谁持有谁独占"** —— 2026-09-16 实测过一个挂死的作业把本工作流的 run
 # 挡在外面 3h37m（表现是 pending 且 job 数为 0，很像"没跑"）。安全阀是各 job 的
 # `timeout-minutes`（下方 job 有 30 分钟），**往组里加作业时必须一并给它超时上限**。
-# （2026-09-17 起模拟器套件已移出 CI，本工作流是组里唯一的成员；组名保留，
-#   便于将来若要恢复设备测试时直接挂回来。）
+# 组内当前成员（2 个，均有 timeout-minutes 上限）：
+#   · 本工作流（夜间全量回归，30 分钟）
+#   · ci.yml 的 Admin E2E（PR 门禁，20 分钟；P0-1 #223 起加入同组）
+# 2026-09-17 起模拟器套件已移出 CI；组名保留，便于将来恢复设备测试时直接挂回来。
 concurrency:
   group: e2e-test-db
   cancel-in-progress: false
@@ -116,23 +120,23 @@ jobs:
         run: python -m playwright install --with-deps chromium
 
       - name: Generate app-e2e/.env.test
-        # 生成 .env.test：与本地手写的那份**同形**（同样的键）—— `check-e2e-env-keys.mjs`
-        # 会机器校验「代码读取 / 模板 / 本工作流生成」三方一致（三者缺一 CI 就会拿到空值）。
+        # 生成 .env.test：键位来自单一 schema（scripts/_lib-e2e-env-schema.mjs），由
+        # `generate-e2e-env.mjs --out` 写入；缺任何键 fail-closed、值不打印。
+        # `check-e2e-env-keys.mjs` 会机器校验 schema / 代码读取 / 模板 / 本工作流 env 映射一致。
         # 这个「同形」不是洁癖：本地能过、CI 却挂，最常见的原因就是环境变量少了一个
-        # （本次补的 E2E_TEST_USERNAME 正是这种情况：.py 用**用户名**登录，
+        # （2026-09-14 补的 E2E_TEST_USERNAME 正是这种情况：.py 用**用户名**登录，
         #  而此前 CI 只注入了 E2E_TEST_EMAIL，于是 python 侧拿不到登录凭证）。
-        run: |
-          printf '%s\n' \
-            "E2E_SUPABASE_URL=${{ secrets.E2E_SUPABASE_URL }}" \
-            "E2E_SUPABASE_ANON_KEY=${{ secrets.E2E_SUPABASE_ANON_KEY }}" \
-            "E2E_SUPABASE_SERVICE_ROLE_KEY=${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}" \
-            "E2E_TEST_USERNAME=${{ secrets.E2E_TEST_USERNAME }}" \
-            "E2E_TEST_EMAIL=${{ secrets.E2E_TEST_EMAIL }}" \
-            "E2E_TEST_PASSWORD=${{ secrets.E2E_TEST_PASSWORD }}" \
-            > app-e2e/.env.test
-          echo "✓ .env.test 已生成（键位通过 check-e2e-env-keys.mjs 校验）"
+        # 凭证只通过 env 映射传递，不内联进 shell 脚本。
+        env:
+          E2E_SUPABASE_URL: ${{ secrets.E2E_SUPABASE_URL }}
+          E2E_SUPABASE_ANON_KEY: ${{ secrets.E2E_SUPABASE_ANON_KEY }}
+          E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}
+          E2E_TEST_USERNAME: ${{ secrets.E2E_TEST_USERNAME }}
+          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
+          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+        run: node scripts/generate-e2e-env.mjs --out app-e2e/.env.test
 
-      # 两个 preflight 都是「几十秒内快速失败」：与其让 5 个用例各挂一次、
+      # 三个 preflight 都是「几十秒内快速失败」：与其让 12 个用例各挂一次、
       # 再从「元素找不到」的日志里反推环境问题，不如先确认环境本身是对的。
       - name: Preflight · Web 通道隔离检查（铁律一）
         run: node scripts/check-test-env.mjs
@@ -201,7 +205,7 @@ jobs:
         # 而「红灯必须归因」需要能长期留存、能被趋势分析消费的结果。
         # `if: always()` 而不是 `if: failure()`：全绿也要留报告，否则趋势断档。
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-junit
           path: /tmp/web-e2e-junit.xml
@@ -287,7 +291,8 @@ jobs:
 #     机制：归零会删掉全部贴纸 → 被测 App 添加待办时重新开奖 → 开奖 toast/特效盖住界面。
 #   → 处置：写这个测试库的作业统一挂仓库级并发组 `e2e-test-db`（同名即互斥）+
 #     `cancel-in-progress: false`，谁都不能取消别人。代价是连续触发改为排队。
-#   （2026-09-17：Appium 套件已移出 CI，组里现在只剩本工作流。）
-#   - 仍存在的残余：ci.yml 的 admin E2E 没进这个并发组（它在每个 PR 上都跑，进组会让 PR 排队变慢），
-#     它与本工作流仍可能互删 `E2E-` 数据。真被咬到时的修法同上：把它也并入 `e2e-test-db`。
+#   - 2026-12-17（P0-1 #223）：ci.yml 的 admin E2E 已加入同一个 `e2e-test-db` 并发组
+#     （job 级 concurrency，保留 20 分钟超时），两边不再可能互删数据；代价是 PR 门禁在夜间
+#     回归运行期间会排队等待（实测等待约 10 分钟），属预期。
+#   - 因此组内当前成员：本工作流 + ci.yml 的 admin E2E（两个都有 timeout-minutes 上限）。
 # ---------------------------------------------------------------------------

@@ -114,11 +114,12 @@ grep -rn "编辑待办\|note-input-panel\|saveEditText" app-e2e/ --include="*.py
 
 | 闸 | 位置 | 作用 |
 |---|---|---|
-| 静态守卫 | `scripts/check-undefined-refs.mjs`（进 `ci.yml`） | 机器判定「引用了不存在的东西」，秒级、零漏报 |
+| 静态守卫 | ESLint flat config（`npm run lint`，进 `ci.yml`；2026-12-17 P1-4 起取代原 `scripts/check-undefined-refs.mjs`） | 机器判定「引用了不存在的东西」，秒级、零漏报 |
 | 端到端用例 | `scripts/test_edit_todo.py`（进 `run-web-e2e.mjs` / `e2e-web-full.yml`） | 钉住「保存真的落库」 |
 | 审查清单 | `CODE-REVIEW.md` 维度 D/F | 提醒 reviewer 看「删定义时有没有留调用点」 |
 
-**静态守卫**（新增）查两类问题：
+**静态守卫**（原为 `check-undefined-refs.mjs`，2026-12-17 起由 ESLint 的 `no-undef` +
+`import-x/named|default|unresolved` 承担，能力等价且多查未使用变量）查两类问题：
 
 - **A. 未定义引用** —— 剥掉注释/字符串/模板/正则字面量，收集所有声明名
   （function/class/const/let/var/import/形参/对象方法/导出/全局赋值），
@@ -130,6 +131,7 @@ grep -rn "编辑待办\|note-input-panel\|saveEditText" app-e2e/ --include="*.py
 两项都实测过**真的会红**：
 
 ```bash
+# 当时（check-undefined-refs.mjs，2026-10-29）
 $ git stash push -- public/js/app.js && node scripts/check-undefined-refs.mjs
 ✗ 发现 1 处「被调用但全项目未定义」的引用：
    app.js  →  closeNotePanel()
@@ -138,6 +140,10 @@ $ git stash pop && node scripts/check-undefined-refs.mjs
 ✅ 未定义引用检查通过（38 个模块，0 处「被调用但未定义」）
 ✅ 模块链接检查通过（0 处「import 了不存在的东西」）
 exit=0
+
+# 现在（2026-12-17 P1-4 起）：同一条错误由 npm run lint 报出
+#   public/js/app.js  error  'closeNotePanel' is not defined  no-undef
+$ npm run lint
 ```
 
 （模拟「删掉 `toSticker` 的 export 但保留两处 import」时，B 检查精确报出 `db.js` 与
@@ -187,6 +193,6 @@ check("刷新后新文案仍在（已落库）", page.locator(".todo", has_text=
 
 - `AGENTS.md` 铁律二（交付前必须全面测试）、铁律六（提交前必须走代码审查）
 - `CODE-REVIEW.md` 维度 B（订阅/删除的连带影响）、维度 C（重构时的连带删除）
-- `scripts/check-undefined-refs.mjs`（新增守卫）
+- `eslint.config.js` / `scripts/test_eslint_guard.mjs`（静态守卫，取代原 `check-undefined-refs.mjs`）
 - `scripts/test_edit_todo.py`（新增用例）
 - `docs/lessons/2026-10-09-partial-table-subscription.md`（同期的另一例「重构漏掉连带影响」）

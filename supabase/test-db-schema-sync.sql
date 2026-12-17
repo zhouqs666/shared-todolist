@@ -11,7 +11,7 @@
 -- 执行位置：测试项目 Supabase Dashboard → SQL Editor → 粘贴全部 → Run
 -- 对应生产迁移：migration-pin.sql / migration-blindbox-stickers.sql /
 --              migration-multi-images.sql / migration-add-last-seen.sql /
---              migration-login-count-glow.sql
+--              migration-login-count-glow.sql / migration-achievements.sql
 -- 校验：cd app-e2e && node scripts/check-test-schema.mjs（应输出 ✅ 无漂移）
 -- ============================================
 
@@ -192,6 +192,153 @@ BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE comment_likes;
   END IF;
 END $$;
+
+-- ===== 9. 成就（migration-achievements.sql，F-21）=====
+-- 遗漏后果：成就视图/判定整体不可用（db.listAchievements 静默降级为空，其余功能正常）。
+-- ⚠️ 函数体**不在此重复定义**（六个 RPC 见 migration-achievements.sql，避免两份真相）：
+--    需要补齐函数时直接执行
+--    node scripts/apply-sql.mjs supabase/migration-achievements.sql --project test --apply
+CREATE TABLE IF NOT EXISTS achievements (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  key             TEXT NOT NULL,
+  stage           SMALLINT NOT NULL DEFAULT 0,
+  triggered_by    UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  unlocked_at     TIMESTAMPTZ,
+  upgraded_at     TIMESTAMPTZ,
+  merged_at       TIMESTAMPTZ,
+  last_counted_at TIMESTAMPTZ,
+  progress        JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (key)
+);
+
+CREATE TABLE IF NOT EXISTS achievement_progress (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  achievement_key TEXT NOT NULL,
+  user_id         UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  value           INT NOT NULL DEFAULT 0,
+  observed_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (achievement_key, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_achievement_progress_key ON achievement_progress (achievement_key);
+
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS total_open_count INT NOT NULL DEFAULT 0;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS equipped_title TEXT;
+
+ALTER TABLE achievements ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "achievements_select_auth" ON achievements;
+CREATE POLICY "achievements_select_auth" ON achievements
+  FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "achievements_insert_auth" ON achievements;
+CREATE POLICY "achievements_insert_auth" ON achievements
+  FOR INSERT TO authenticated WITH CHECK (triggered_by IS NULL OR triggered_by = auth.uid());
+DROP POLICY IF EXISTS "achievements_update_auth" ON achievements;
+CREATE POLICY "achievements_update_auth" ON achievements
+  FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+
+ALTER TABLE achievement_progress ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "achievement_progress_select_auth" ON achievement_progress;
+CREATE POLICY "achievement_progress_select_auth" ON achievement_progress
+  FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "achievement_progress_insert_auth" ON achievement_progress;
+CREATE POLICY "achievement_progress_insert_auth" ON achievement_progress
+  FOR INSERT TO authenticated WITH CHECK (user_id = auth.uid());
+DROP POLICY IF EXISTS "achievement_progress_update_auth" ON achievement_progress;
+CREATE POLICY "achievement_progress_update_auth" ON achievement_progress
+  FOR UPDATE TO authenticated USING (true) WITH CHECK (user_id = auth.uid());
+
+ALTER TABLE achievements REPLICA IDENTITY FULL;
+ALTER TABLE achievement_progress REPLICA IDENTITY FULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'achievements'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE achievements;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'achievement_progress'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE achievement_progress;
+  END IF;
+END $$;
+
+-- ===== 6b. 回收站永久删除 RPC（migration-purge-todo-rpc.sql，铁律九 · W5 阶段①）=====
+-- 遗漏后果：新版 App 在回收站点「彻底删除」调用 /rpc/purge_todo → 404，永久删除失效。
+-- 与 supabase/migration-purge-todo-rpc.sql 逐字一致（test_purge_todo_migration.mjs 校验）。
+CREATE OR REPLACE FUNCTION public.purge_todo(p_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  deleted_count INT;
+BEGIN
+  IF p_id IS NULL THEN
+    RAISE EXCEPTION 'PURGE_TODO_INVALID_ID' USING ERRCODE = '22004';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.todos WHERE id = p_id AND deleted_at IS NULL) THEN
+    RAISE EXCEPTION 'TODO_NOT_SOFT_DELETED' USING ERRCODE = 'P0001';
+  END IF;
+
+  PERFORM set_config('app.allow_todo_purge', 'on', true);
+  DELETE FROM public.todos WHERE id = p_id AND deleted_at IS NOT NULL;
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  PERFORM set_config('app.allow_todo_purge', '', true);
+
+  RETURN deleted_count > 0;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.purge_todo(UUID) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.purge_todo(UUID) TO authenticated, service_role;
+
+-- ===== 6c. todos 直删守卫触发器（migration-purge-todo-guard.sql，铁律九 · W5 阶段②）=====
+-- 遗漏后果：测试库缺少直删守卫触发器，阶段②反例（直接 DELETE 被拒）在测试库失真。
+-- 与 supabase/migration-purge-todo-guard.sql 逐字一致（test_purge_todo_guard_migration.mjs 校验）。
+CREATE OR REPLACE FUNCTION public.guard_todos_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  IF current_user::text = 'service_role'
+     OR coalesce(current_setting('app.allow_todo_purge', true), '') = 'on' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  RAISE EXCEPTION 'TODO_DIRECT_DELETE_BLOCKED: 铁律九只允许软删除，物理删除仅经回收站（purge_todo RPC）'
+    USING ERRCODE = 'P0001';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_todos_guard_delete ON public.todos;
+CREATE TRIGGER trg_todos_guard_delete
+  BEFORE DELETE ON public.todos
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_todos_delete();
+
+DROP TRIGGER IF EXISTS trg_todos_guard_truncate ON public.todos;
+CREATE TRIGGER trg_todos_guard_truncate
+  BEFORE TRUNCATE ON public.todos
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION public.guard_todos_delete();
+
+COMMENT ON FUNCTION public.guard_todos_delete() IS
+  '铁律九 W5 阶段②：拦截 todos 直接 DELETE/TRUNCATE，只放行 purge_todo RPC（事务本地标记）与 service_role（测试清理）';
 
 -- ===== 7. 验证 =====
 -- SELECT column_name, data_type FROM information_schema.columns

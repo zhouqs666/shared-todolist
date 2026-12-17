@@ -238,6 +238,78 @@ BEGIN
   END IF;
 END $$;
 
+-- ===== 3c. 回收站永久删除 RPC（铁律九 · W5 阶段①）=====
+-- 见 supabase/migration-purge-todo-rpc.sql：客户端 forceDeleteTodo 只能经此单行 RPC 物理删。
+CREATE OR REPLACE FUNCTION public.purge_todo(p_id UUID)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  deleted_count INT;
+BEGIN
+  IF p_id IS NULL THEN
+    RAISE EXCEPTION 'PURGE_TODO_INVALID_ID' USING ERRCODE = '22004';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.todos WHERE id = p_id AND deleted_at IS NULL) THEN
+    RAISE EXCEPTION 'TODO_NOT_SOFT_DELETED' USING ERRCODE = 'P0001';
+  END IF;
+
+  PERFORM set_config('app.allow_todo_purge', 'on', true);
+  DELETE FROM public.todos WHERE id = p_id AND deleted_at IS NOT NULL;
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  PERFORM set_config('app.allow_todo_purge', '', true);
+
+  RETURN deleted_count > 0;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.purge_todo(UUID) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.purge_todo(UUID) TO authenticated, service_role;
+
+COMMENT ON FUNCTION public.purge_todo(UUID) IS
+  '铁律九：回收站单条永久删除（仅软删行；阶段②触发器只放行带事务本地标记的此入口）';
+
+-- ===== 3d. todos 直删守卫触发器（铁律九 · W5 阶段②）=====
+-- 见 supabase/migration-purge-todo-guard.sql：拒绝一切直接 DELETE/TRUNCATE，
+-- 只放行 purge_todo RPC（事务本地标记）与 service_role（测试清理）。
+CREATE OR REPLACE FUNCTION public.guard_todos_delete()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  IF current_user::text = 'service_role'
+     OR coalesce(current_setting('app.allow_todo_purge', true), '') = 'on' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  RAISE EXCEPTION 'TODO_DIRECT_DELETE_BLOCKED: 铁律九只允许软删除，物理删除仅经回收站（purge_todo RPC）'
+    USING ERRCODE = 'P0001';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_todos_guard_delete ON public.todos;
+CREATE TRIGGER trg_todos_guard_delete
+  BEFORE DELETE ON public.todos
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_todos_delete();
+
+DROP TRIGGER IF EXISTS trg_todos_guard_truncate ON public.todos;
+CREATE TRIGGER trg_todos_guard_truncate
+  BEFORE TRUNCATE ON public.todos
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION public.guard_todos_delete();
+
+COMMENT ON FUNCTION public.guard_todos_delete() IS
+  '铁律九 W5 阶段②：拦截 todos 直接 DELETE/TRUNCATE，只放行 purge_todo RPC（事务本地标记）与 service_role（测试清理）';
+
 -- ===== 4. 账号创建参考（不在此处运行）=====
 -- 两个固定账号在 Supabase Auth 侧创建；登录标识用伪域名邮箱（形状 `<拼音>@todo.local`，
 -- 真实映射见客户端登录代码 public/js/auth.js —— 按凭据卫生规则，文档与 SQL 只写形状不写真值），

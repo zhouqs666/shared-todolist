@@ -76,6 +76,24 @@ const WARM_HUE_ALLOWLIST = [
   { value: '#a08554', reason: '开出卡片传说款卡面短句文案色（#rvOverlay .f-flavor 的 --flavor，legendary 香槟金材质；设计真值 = reveal-card-lab.html，业主逐张确认定稿 2026-10-05）' },
   { value: 'rgba(255,255,242,.96)', reason: '开出卡片揭晓帧白闪（#rvFlash rv-flashOut，legendary/epic 分镜；设计真值 = reveal-card-lab.html，业主确认定稿 2026-10-05）' },
   { value: '#f97316', reason: '测试环境角标渐变的深橙端（.env-badge，双环境切换的安全标识 2026-10-06——仅测试环境显示的警示徽标，非主题色）' },
+  // 全屏花房 / 花谱 / 种子袋的暖米色材质（3.10.x 已随花房视觉发布，2026-12-17 补登记到漂移白名单）
+  { value: '#f8f6f1', reason: '全屏花房暖米色背景/卡片材质（.bloom-stage 渐变起点）' },
+  { value: '#f2f0ea', reason: '全屏花房暖米色背景/卡片材质（.bloom-stage 渐变中段）' },
+  { value: '#e9e6df', reason: '全屏花房暖米色背景/卡片材质（.bloom-stage 渐变终点）' },
+  { value: '#f3f0ea', reason: '花房节点面板暖米色渐变终点' },
+  { value: '#a08b6e', reason: '花房/花谱暖棕文字色（.bloom-stage 小字）' },
+  { value: '#b3a79c', reason: '花房未盛开卡淡色剪影提示文字' },
+  { value: '#8a7d6a', reason: '花谱状态胶囊文字色' },
+  { value: '#f1ece2', reason: '花谱状态胶囊底色' },
+  { value: '#8f6551', reason: '种子袋落土土屑实色' },
+  { value: 'rgba(90, 70, 50, 0.18)', reason: '花房浮层暖色投影' },
+  { value: 'rgba(120, 100, 70, 0.14)', reason: '花房浮层暖色投影' },
+  { value: 'rgba(120, 100, 70, 0.06)', reason: '花谱卡片暖色投影' },
+  { value: 'rgba(141, 106, 68, 0.4)', reason: '种子袋内描边暖色' },
+  { value: 'rgba(143, 101, 81, 0.75)', reason: '种子袋土石边线暖色' },
+  { value: 'rgba(94, 63, 48, 0.25)', reason: '种子袋土屑描边暖色' },
+  { value: 'rgba(42, 35, 32, 0.42)', reason: '花房弹层遮罩（暖黑）' },
+  { value: 'rgba(70, 52, 36, 0.32)', reason: '花房弹层暖色投影' },
 ];
 
 /**

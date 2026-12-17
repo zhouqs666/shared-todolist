@@ -82,6 +82,21 @@ SUPABASE_URL = _ENV["E2E_SUPABASE_URL"]
 SERVICE_KEY = _ENV["E2E_SUPABASE_SERVICE_ROLE_KEY"]
 
 
+def notification_id_for(todo_id):
+    """镜像 public/js/reminder-logic.js 的 notificationIdFor：UUID 前 7 位 hex → 整数通知 id。
+
+    测试按这个 id 精确断言 stub 的 scheduled/canceled/pendingIds（2026-12-17 修 flaky）：
+    旧断言只看 canceled 数组长度增加，既会被不相关记录误判，也会因清除早于防抖对账而超时。
+    """
+    if not todo_id:
+        return 0
+    try:
+        n = int(str(todo_id).replace("-", "")[:7], 16)
+    except ValueError:
+        return 0
+    return n if n > 0 else 0
+
+
 def parse_iso(ts):
     """解析 PostgREST 返回的 timestamptz（可变小数秒位数），Python 3.9 兼容。"""
     if not ts:
@@ -296,12 +311,14 @@ with sync_playwright() as p:
     check("完成后徽标消失", wait_until(
         page, lambda: badge_of(page, A) is None, desc="已完成不显示提醒徽标",
     ))
-    check("对账已取消该提醒（stub pendingIds 不再包含）", wait_until(
+    # 按通知 id 断言（旧断言拿 todo UUID 去匹配整数 id 列表，恒为真 = 假绿）
+    nid_a = notification_id_for(todo_id_a)
+    check("对账已取消该提醒（canceled 记录匹配通知 id 且 pendingIds 不再包含）", wait_until(
         page,
-        lambda: todo_id_a not in json.dumps(log_of(page).get("pendingIds", []))
-        and not any(s.get("todoId") == todo_id_a for s in log_of(page).get("scheduled", []) if not s.get("viaSync")),
-        desc="stub 取消记录出现",
-    ))
+        lambda: nid_a not in (log_of(page).get("pendingIds") or [])
+        and any(c.get("id") == nid_a for c in (log_of(page).get("canceled") or [])),
+        desc="stub 取消甲的通知",
+    ), f"实际 canceled={log_of(page).get('canceled')} pendingIds={log_of(page).get('pendingIds')}")
 
     print("== 7. H5 清除提醒（新条目走完整设置→清除）==", flush=True)
     check("乙已添加", add_todo(page, B))
@@ -316,6 +333,15 @@ with sync_playwright() as p:
                          "乙的提醒落库")
     check("乙的设置已落库（remind_at 非空 + scope=both）", row_b is not None,
           f"实际 {row_b}")
+    # 关键同步点（2026-12-17 修 flaky）：清除前必须等防抖对账（300ms）把乙的通知真正放进 stub。
+    # 若清除发生在对账触发前，取消路径没有 pending 可退 → canceled 不会新增；
+    # 12-13 夜跑实证：canceled 里只有甲完成时那条 viaSync 记录，本条断言超时 → FLAKY。
+    nid_b = notification_id_for(row_b["id"])
+    check("乙的提醒已进入 stub（防抖对账已调度）", wait_until(
+        page,
+        lambda: nid_b in (log_of(page) or {}).get("pendingIds", []),
+        desc="乙的通知进入 stub",
+    ), f"实际 pendingIds={(log_of(page) or {}).get('pendingIds')}")
     before_cancel = len((log_of(page) or {}).get("canceled") or [])
     open_reminder_panel(page, B, "修改提醒")
     page.locator(".reminder-panel__clear").click()
@@ -327,14 +353,15 @@ with sync_playwright() as p:
     check("remind_at/scope/by 全部 NULL", all(
         row_b2.get(k) is None for k in ("remind_at", "remind_scope", "remind_by")
     ), f"实际 {row_b2}")
-    # 同上：取消记录由对账异步写入，取快照会与它竞态（这条与「已调度」交替挂）。
+    # 同上：取消记录由对账异步写入，按通知 id 精确匹配（不误认甲的取消记录），并确认 stub 已移除
     canceled_ok = wait_until(
         page,
-        lambda: len((log_of(page) or {}).get("canceled") or []) > before_cancel,
-        desc="对账记录了取消",
+        lambda: any(c.get("id") == nid_b for c in ((log_of(page) or {}).get("canceled") or [])[before_cancel:])
+        and nid_b not in ((log_of(page) or {}).get("pendingIds") or []),
+        desc="对账记录了取消（按通知 id 匹配）",
     )
     check("对账记录了取消", canceled_ok,
-          f"实际 canceled={(log_of(page) or {}).get('canceled')}")
+          f"实际 canceled={(log_of(page) or {}).get('canceled')} pendingIds={(log_of(page) or {}).get('pendingIds')}")
 
     print("== 8. H7 冷启动 + 对端 Realtime ==", flush=True)
     check("丙已添加并设提醒（both）", add_todo(page, C))
@@ -386,9 +413,11 @@ with sync_playwright() as p:
     page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
     page.wait_for_timeout(1500)  # 等首次对账（防抖 300ms + stub 往返）
     log_after = log_of(page)
-    check("过期提醒未被重新调度（pendingIds 为空或不含丙）",
-          (row_c or {}).get("id") not in json.dumps(log_after.get("pendingIds", [])),
-          f"实际 pendingIds={log_after and log_after.get('pendingIds')}")
+    nid_c = notification_id_for((row_c or {}).get("id"))
+    check("过期提醒未被重新调度（pendingIds 不含丙且无丙的 scheduled 记录）",
+          nid_c not in (log_after.get("pendingIds") or [])
+          and not any(s.get("todoId") == (row_c or {}).get("id") for s in (log_after.get("scheduled") or [])),
+          f"实际 pendingIds={log_after and log_after.get('pendingIds')} scheduled={log_after and log_after.get('scheduled')}")
     page.screenshot(path="/tmp/reminder-e2e-expired.png", full_page=True)
 
     print("== 10. 页面报错检查 ==", flush=True)

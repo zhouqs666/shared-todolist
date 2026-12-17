@@ -7,7 +7,7 @@
  *   - showTodoMenu / closeTodoMenu：待办操作菜单（编辑/备注/表情/配图/删除）
  *   - showImageSourceChooser / closeImageSourceChooser：添加图片的二级选择（拍照/从相册选）
  *   - showLogoutConfirm / closeLogoutConfirm：退出登录确认条
- *   - showAccountMenu / closeAccountMenu：账号菜单（回收站 + 退出登录）
+ *   - showAccountMenu / closeAccountMenu：账号菜单（回收站 + 切换环境 + 退出登录）
  *   - bindLongPressLogout：头像长按 800ms 触发退出确认（移动端长按 / 桌面端右键兜底）
  *
  * 依赖注入：
@@ -294,7 +294,7 @@ export function closeLogoutConfirm() {
   setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 250);
 }
 
-// ===== 账号菜单（头像长按：回收站 + 退出登录）=====
+// ===== 账号菜单（头像长按：回收站 + 切换环境 + 退出登录）=====
 let currentAccountSheet = null;
 
 /**
@@ -335,7 +335,7 @@ export function showAccountMenu(handlers = {}) {
   });
   list.appendChild(trashBtn);
 
-  // 切换环境（测试 ↔ 生产；由 env-switch.js 注入，避免模块环）
+  // 切换环境（测试 ↔ 生产；所有渠道包都注入；由 env-switch.js 提供，避免模块环）
   if (handlers.onSwitchEnv) {
     const envBtn = document.createElement('button');
     envBtn.type = 'button';

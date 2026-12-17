@@ -68,6 +68,8 @@ const CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
  * 完成时刻的庆祝：撒花 + 文案 toast + 音效 + 震动。
  * 【D1，2026-10-05】不分稀有度：完成时刻所有待办一律平等，隐藏款的惊喜在开出时刻
  * （reveal-card.js）。撤销按钮照常附带（撤销 Toast 不受影响）。
+ * 【F-21 S6，2026-12-14 → 当日删除】原「称号前缀」文案随称号功能整条移除：
+ * 完成时刻回到统一的随机鼓励文案（称号在共享账本下无区分度，见 achievements.js 模块注释）。
  * @param {Object|string} todo 待办对象（或早期字符串入参，向后兼容；rarity 字段不再读）
  * @param {boolean} [isRemote=false] 是否远端完成（对方完成）
  * @param {Function} [undoAction] 撤销完成回调（本端完成时传入，远端不传）
@@ -76,13 +78,13 @@ export function celebrateCompletion(todo, isRemote = false, undoAction = null) {
   // todo / isRemote 仅保留签名兼容（handleRemoteCompleted 仍传 todo 对象）——
   // D1 后不再读 rarity，远端与本端完成走同一条庆祝路径（差异只有 undo 按钮的有无）
 
-  // ===== 普通完成：随机鼓励文案 + 品牌色 toast =====
-  const phrase = COMPLETE_PHRASES[Math.floor(Math.random() * COMPLETE_PHRASES.length)];
   const toastOpts = { variant: 'success', icon: CHECK_ICON };
   if (undoAction) {
     toastOpts.action = { label: '撤销', onClick: undoAction };
     toastOpts.duration = 4000;
   }
+  // 普通完成：随机鼓励文案 + 品牌色 toast
+  const phrase = COMPLETE_PHRASES[Math.floor(Math.random() * COMPLETE_PHRASES.length)];
   showToast(phrase, toastOpts);
 
   if (!isFxEnabled()) return;

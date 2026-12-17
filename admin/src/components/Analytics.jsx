@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
+import { useAuth } from '../auth/AuthContext.jsx';
 
 /**
  * 使用分析（行为埋点）
@@ -18,7 +19,7 @@ import { supabase } from '../lib/supabase.js';
  *   原来所有 `ui_click` 聚成一行「点击入口 N」—— `element_id` 这个维度整个丢了，
  *   看板上分不出「加待办」还是「开图鉴」。数据其实是全的，问题只出在聚合方式。
  *   现在对枚举小、能改变判断的 props 键拆行（见 EVENT_DIMENSION），
- *   行显示成「点击入口 · 加待办」。
+ *   行显示成「点击入口 · 点击添加待办按钮（＋）」。
  */
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -55,6 +56,15 @@ const KNOWN_EVENTS = [
   'reminder_fired',
   'update_applied',
   'ui_click',
+  'bloom_opened',
+  'bloom_closed',
+  'bloom_fed',
+  'bloom_archived',
+  'bloom_seedbag_opened',
+  'bloom_species_chosen',
+  'bloom_book_opened',
+  'bloom_showcase_viewed',
+  'bloom_showcase_replayed',
 ];
 
 const EVENT_LABELS = {
@@ -83,6 +93,15 @@ const EVENT_LABELS = {
   reminder_fired: '提醒弹出',
   update_applied: '热更生效',
   ui_click: '点击入口',
+  bloom_opened: '打开花房',
+  bloom_closed: '关闭花房',
+  bloom_fed: '浇灌/施肥',
+  bloom_archived: '收进花谱',
+  bloom_seedbag_opened: '开种子袋',
+  bloom_species_chosen: '选种',
+  bloom_book_opened: '打开花谱',
+  bloom_showcase_viewed: '赏花',
+  bloom_showcase_replayed: '重播盛开',
 };
 
 /**
@@ -102,6 +121,8 @@ const EVENT_DIMENSION = {
   sticker_unlocked: 'series',
   reveal_card_viewed: 'rarity',
   reminder_set: 'scope',
+  bloom_fed: 'type',
+  bloom_opened: 'phase',
 };
 
 /** 入口 id → 中文名（id 与 public/ 里 data-track 的值一一对应） */
@@ -109,9 +130,10 @@ const ELEMENT_LABELS = {
   'auth.submit': '登录提交',
   'sticker.entry': '开图鉴',
   'shell.avatar': '点头像',
-  'add.fab': '加待办（FAB）',
+  'add.intent': '点击添加待办按钮（＋）',
+  'add.fab': '加待办（FAB）（历史）',
   'add.attach': '添加面板配图',
-  'add.submit': '添加面板提交',
+  'add.submit': '添加面板提交（历史）',
   'todo.checkbox': '勾选待办（历史）',
   'env.entry': '切换环境',
 };
@@ -125,6 +147,8 @@ const DIM_VALUE_LABELS = {
   todo_created: { fab: 'FAB 添加', offline_replay: '离线补发' },
   todo_uncompleted: { card: '卡片勾选', toast: '撤销 Toast', menu: '长按菜单' },
   reminder_set: { both: '两人都响', self: '只提醒我', partner: '只提醒 ta' },
+  bloom_fed: { water: '浇水', fertilizer: '施肥' },
+  bloom_opened: { planted: '生长中', seedbag: '待开种子袋', choosing: '待选种' },
 };
 
 /** 行分隔符：用不可见字符，避免与事件名/维度值本身冲突 */
@@ -165,9 +189,24 @@ const pct = (cur, prev) => {
   return `${d >= 0 ? '+' : ''}${d.toFixed(0)}%`;
 };
 
+const pad2 = (n) => String(n).padStart(2, '0');
+/** 本地自然日键（YYYY-MM-DD），用于按 server_ts 的自然日分桶 */
+function dayKeyOf(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+/** 本地时间展示（YYYY-MM-DD HH:mm） */
+function fmtDateTime(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
+  return `${dayKeyOf(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
 export default function Analytics() {
+  const { user } = useAuth();
   const [rows, setRows] = useState([]);
   const [profiles, setProfiles] = useState({});
+  const [profileIds, setProfileIds] = useState([]);
+  const [dailyEvent, setDailyEvent] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [emptyHint, setEmptyHint] = useState('');
@@ -201,15 +240,27 @@ export default function Analytics() {
         setEmptyHint('最近 14 天没有任何事件。可能原因：账号无权限（被 RLS 过滤成 0 行）、或 App 尚未产生埋点。');
       }
 
-      const { data: ps } = await supabase.from('profiles').select('id, username, display_name');
+      // 顺序固定（created_at 升序 + id 兜底）：两个人列不随当期 events 的 user_id 变化
+      const { data: ps } = await supabase
+        .from('profiles')
+        .select('id, username, display_name, created_at')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true });
+      // 排除当前登录的看板账号自己（分析看板）：它只用来读埋点数据，不产生事件，
+      // 放进「两个人」的列里只会多出一列永远为 0 的干扰项（2026-12-17）。
+      const selfId = user?.id;
       const map = {};
+      const ids = [];
       for (const p of ps ?? []) {
+        if (selfId && p.id === selfId) continue;
         map[p.id] = p.display_name || p.username || String(p.id).slice(0, 8);
+        ids.push(p.id);
       }
       setProfiles(map);
+      setProfileIds(ids);
       setLoading(false);
     })();
-  }, []);
+  }, [user?.id]);
 
   const stats = useMemo(() => {
     const now = Date.now();
@@ -246,9 +297,8 @@ export default function Analytics() {
       });
 
     // 2. 两人对比：行 × user_id
-    const userIds = Array.from(
-      new Set(rows.filter(inThis).map((r) => r.user_id))
-    ).slice(0, 2);
+    // 列固定为 profiles 里的两个账号（顺序稳定）；某人不活跃也保留该列并显示 0
+    const userIds = profileIds;
     const matrix = {};
     for (const r of rows) {
       if (!inThis(r)) continue;
@@ -282,7 +332,51 @@ export default function Analytics() {
     const zero = KNOWN_EVENTS.filter((e) => !nameCounts[e]);
 
     return { nameCounts, top, userIds, compareRows, versions, zero };
-  }, [rows]);
+  }, [rows, profileIds]);
+
+  // 5. 按人按天的使用频率（最近 7 个自然日；按 server_ts 分桶；支持事件筛选）
+  const daily = useMemo(() => {
+    const today = new Date();
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      d.setDate(d.getDate() - i);
+      days.push(dayKeyOf(d));
+    }
+    const daySet = new Set(days);
+    const counts = {};
+    for (const day of days) {
+      counts[day] = {};
+      for (const uid of profileIds) counts[day][uid] = 0;
+    }
+    const summary = {};
+    for (const uid of profileIds) {
+      summary[uid] = { seenDays: new Set(), total: 0, lastTs: null };
+    }
+    const filterName = dailyEvent === 'all' ? null : dailyEvent;
+    for (const r of rows) {
+      if (filterName && r.name !== filterName) continue;
+      if (!summary[r.user_id]) continue;
+      const d = new Date(r.server_ts);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = dayKeyOf(d);
+      if (!daySet.has(key)) continue;
+      counts[key][r.user_id] += 1;
+      summary[r.user_id].seenDays.add(key);
+      summary[r.user_id].total += 1;
+      const t = d.getTime();
+      if (summary[r.user_id].lastTs === null || t > summary[r.user_id].lastTs) {
+        summary[r.user_id].lastTs = t;
+      }
+    }
+    const summaryRows = profileIds.map((uid) => ({
+      id: uid,
+      activeDays: summary[uid].seenDays.size,
+      total: summary[uid].total,
+      lastUsed: summary[uid].lastTs === null ? '—' : fmtDateTime(summary[uid].lastTs),
+    }));
+    return { days, counts, summaryRows };
+  }, [rows, profileIds, dailyEvent]);
 
   const totalThis = Object.values(stats.nameCounts).reduce((a, b) => a + b, 0);
   const nameOf = (id) => profiles[id] || String(id).slice(0, 8);
@@ -365,7 +459,74 @@ export default function Analytics() {
         )}
       </section>
 
-      {/* ===== 3. 按版本 ===== */}
+      {/* ===== 3. 按人按天的使用频率（最近 7 天）===== */}
+      <section className="analytics-section" data-testid="daily-frequency">
+        <h2>按人按天的使用频率（最近 7 天）</h2>
+        <div className="analytics-filter">
+          <label htmlFor="daily-event-filter">事件筛选：</label>
+          <select
+            id="daily-event-filter"
+            data-testid="daily-event-filter"
+            value={dailyEvent}
+            onChange={(e) => setDailyEvent(e.target.value)}
+          >
+            <option value="all">全部事件</option>
+            {KNOWN_EVENTS.map((e) => (
+              <option key={e} value={e}>
+                {EVENT_LABELS[e] || e}（{e}）
+              </option>
+            ))}
+          </select>
+        </div>
+        {profileIds.length === 0 ? (
+          <p className="analytics-hint">未读取到 profiles 账号。</p>
+        ) : (
+          <>
+            <table className="analytics-table" data-testid="daily-summary">
+              <thead>
+                <tr>
+                  <th>账号</th>
+                  <th className="num">近 7 天活跃天数</th>
+                  <th className="num">事件总数</th>
+                  <th>最近一次使用时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                {daily.summaryRows.map((r) => (
+                  <tr key={r.id}>
+                    <td>{nameOf(r.id)}</td>
+                    <td className="num">{r.activeDays}</td>
+                    <td className="num">{r.total}</td>
+                    <td>{r.lastUsed}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <table className="analytics-table" data-testid="daily-frequency-table">
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  {profileIds.map((u) => (
+                    <th key={u} className="num">{nameOf(u)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {daily.days.map((day) => (
+                  <tr key={day}>
+                    <td><code>{day}</code></td>
+                    {profileIds.map((u) => (
+                      <td key={u} className="num">{daily.counts[day][u] || 0}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </section>
+
+      {/* ===== 4. 按版本 ===== */}
       <section className="analytics-section">
         <h2>按 App 版本的事件量（最近 7 天）</h2>
         {stats.versions.length === 0 ? (
@@ -390,7 +551,7 @@ export default function Analytics() {
         )}
       </section>
 
-      {/* ===== 4. 零事件功能 ===== */}
+      {/* ===== 5. 零事件功能 ===== */}
       <section className="analytics-section">
         <h2>零事件功能（本期一条都没有）</h2>
         {stats.zero.length === 0 ? (

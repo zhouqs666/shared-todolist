@@ -26,6 +26,7 @@
  * 安全设计（铁律一 + 发布审批文化）：
  *   - fail-closed 定目标：测试/生产 ref 从既有 env 派生，拿不到或与 --project 不符 → 拒绝
  *   - 默认 dry-run；显式 --apply 才执行；**写生产必须 --confirm 逐字等于文件名**（对齐 CD 审批门）
+ *   - fail-closed：`supabase/test-only/*.sql`（如 bloom_test_reset）禁止应用到 --project prod
  *   - 幂等自证：--apply 成功后自动**再跑第二遍**——第二遍失败 = 文件违反「迁移必须幂等」铁律，
  *     exit 1（⚠️ 第一遍已生效且 DDL 不自动回滚，修的是文件不是库）
  *   - --query 恒走 read_only:true，物理只读
@@ -129,6 +130,11 @@ if (!filePath.startsWith(allowedDir) || !filePath.endsWith('.sql')) {
 if (!existsSync(filePath)) fail(`文件不存在：${sqlFile}`);
 const sql = readFileSync(filePath, 'utf8');
 const relName = filePath.slice(allowedDir.length);
+// 【铁律一 fail-closed】supabase/test-only/ 只允许应用到测试项目：
+// 例如 bloom_test_reset.sql（重置养花进度并补满测试水肥）绝不能进生产库。
+if (project === 'prod' && relName.replace(/\\/g, '/').startsWith('test-only/')) {
+  fail(`拒绝把测试专用 SQL 应用到生产项目：${relName}（supabase/test-only/ 仅允许 --project test）`);
+}
 
 if (project === 'prod' && apply && confirm !== relName) {
   fail(`写生产需要 --confirm ${relName}（逐字一致）—— 预演通过后人工确认，对齐 CD 审批门`);

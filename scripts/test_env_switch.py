@@ -33,6 +33,21 @@ from e2e_common import (
 BASE = resolve_base()
 TEST_USER, TEST_PASSWORD = load_test_creds()
 errors = []
+
+# 【2026-12-14 去 flaky】本用例**故意**用 route.abort() 掐断所有生产库请求（第 5 节的隔离硬闸），
+# 被 abort 的请求必然在控制台留下一条 `Failed to load resource: net::ERR_FAILED`。
+# 那是闸门生效的证据，不是页面 JS 错误；旧断言把它算进去 → 偶发红（全量跑批实测 18/1 重试才过）。
+# 只过滤这两类**无 URL 的网络层提示**，真正的脚本异常（pageerror / 其它 console.error）照常算错。
+ABORT_NOISE = ("net::ERR_FAILED", "net::ERR_ABORTED", "Failed to fetch")
+
+
+def _record_console(msg):
+    if msg.type != "error":
+        return
+    text = msg.text or ""
+    if any(noise in text for noise in ABORT_NOISE):
+        return
+    errors.append(f"[{msg.type}] {text}")
 test_results = {"pass": 0, "fail": 0, "checks": []}
 
 PROD_HOST = "zyceucmmtstszdnugimn"  # 生产库 host 片段（隔离拦截判据）
@@ -49,7 +64,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     page = browser.new_page()
     page.set_default_timeout(15000)
-    page.on("console", lambda m: errors.append(f"[{m.type}] {m.text}") if m.type == "error" else None)
+    page.on("console", _record_console)
     page.on("pageerror", lambda e: errors.append(f"[pageerror] {e}"))
 
     print("=" * 60)
@@ -133,8 +148,22 @@ with sync_playwright() as p:
     badge_hidden = page.locator('[data-env-badge]').first
     check("生产环境角标隐藏", wait_until(
         page, lambda: page.locator('[data-env-badge]').first.is_hidden(), desc="角标隐藏"))
+    # 【2026-12-14 去 flaky】原先直接断言 len(blocked) > 0，隐含假设「切到生产后产品必然
+    # 自发向生产发请求」。这个假设不成立：本地无该 origin 的 session 时，supabase-js 的
+    # getSession 直接返回空、**不发网络探测**，于是拦截数可能是 0（全量跑批第一次就红了，
+    # 重试时因上一轮留下的状态才有请求 —— 典型的状态依赖，不是产品缺陷）。
+    # 改法：先给产品最多 6s 的自发请求时间；仍为 0 就**主动打一发生产 URL**。
+    # 断言对象回到它本来的语义 —— 「隔离闸真的能拦住出网」，且仍是 fail-closed：
+    # 主动探测都拦不住 = route 失效 = 红。
+    wait_until(page, lambda: len(blocked) > 0, timeout_ms=6000, desc="产品自发生产请求")
+    if not blocked:
+        page.evaluate(
+            "(h) => { fetch(`https://${h}.supabase.co/rest/v1/`).catch(() => {}); }",
+            PROD_HOST,
+        )
+        wait_until(page, lambda: len(blocked) > 0, timeout_ms=6000, desc="主动探测被拦截")
     check("对生产库的请求全部被拦截出网（铁律一）", len(blocked) > 0,
-          f"拦截 {len(blocked)} 条（0 条说明流程没走到网络层，隔离未被真正考验）")
+          f"拦截 {len(blocked)} 条（0 条 = 隔离闸未生效，连主动探测都放行了）")
     for u in blocked[:5]:
         print(f"      拦截: {u[:90]}")
 

@@ -18,7 +18,7 @@ name: CD · Web 热更新发布
 #   1. workflow_dispatch        手动触发 —— 只有仓库写权限的人点得动
 #   2. confirm 输入             必须逐字等于版本号 —— 防手滑（本想 dry-run 却点了正式发）
 #   3. assertNewerThanLatest    版本号必须 > 线上最新 —— 2026-08-07 事故固化的守卫
-#   4. environment: production  配好 required reviewers 后是真审批门（配置方法见 cicd-handoff.md）
+#   4. environment: production  配好 required reviewers 后是真审批门（配置方法见 docs/release-runbook.md）
 #
 # 工序：先跑「预演」出报告（打包 + 版本号守卫，不写生产），人看过报告再让「发布」作业
 # 进入审批 → 执行 → 回读校验。预演作业永远执行，所以 dry_run=true 时整条流水线只产出报告。
@@ -226,7 +226,7 @@ jobs:
     timeout-minutes: 10
     # 审批门：在仓库 Settings → Environments 建 production 并配 required reviewers 后，
     # 本作业会停在「Waiting for review」等人点 Approve，之后才执行。
-    # 未配置时该字段只记录一次 deployment，不阻塞（配置方法见 .workbuddy/memory/cicd-handoff.md）。
+    # 未配置时该字段只记录一次 deployment，不阻塞（配置方法见 docs/release-runbook.md）。
     environment: production
     steps:
       - name: Checkout

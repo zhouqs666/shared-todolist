@@ -468,44 +468,68 @@ export function initPresence({ userId, partnerId, onPartnerOnline }) {
     });
 
   // 定时心跳：重新 track 刷新 presence（防止长时间不活动被清理）
-  let heartbeatTimer = setInterval(async () => {
+  const startHeartbeat = () => setInterval(async () => {
     try {
       await channel.track({ userId, at: Date.now() });
     } catch (e) {
       console.warn('[presence] 心跳 track 失败:', e.message);
     }
   }, HEARTBEAT_MS);
+  let heartbeatTimer = startHeartbeat();
 
-  // 页面可见性变化：切前台重新 track，切后台不处理（presence 自动超时清理）
+  /**
+   * 主动下线（F-21 S6，US-09 AC3 / AC14）：**切后台 = 离线**。
+   * 只停心跳是不够的 —— presence 是"最后一条 track 记录 + 服务端超时清理"，
+   * 挂着后台的 App 在超时前仍算在线（对方看到"紧张心跳"其实是自己的机器在自嗨）。
+   * untrack 是显式 leave，sync 立刻广播给另一端。
+   */
+  const untrack = () => {
+    try {
+      // presence 未 SUBSCRIBED 时 untrack 会 reject（"channel not joined"），静默即可
+      channel.untrack().catch(() => {});
+    } catch (e) {
+      console.warn('[presence] untrack 失败:', e.message);
+    }
+  };
+
+  // 页面可见性变化：切前台重新 track，切后台立即 untrack（= 离线）
   const onVisibility = () => {
     if (document.visibilityState === 'visible') {
       channel.track({ userId, at: Date.now() }).catch(() => {});
+    } else {
+      untrack();
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
 
-  return {
+  const api = {
     channel,
+    /** 本端解析出的"对方"id（E2E/排障用；双人应用里由调用方从 userMap 除自己外取第一个） */
+    partnerId,
     unsubscribe() {
       clearInterval(heartbeatTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       supabase.removeChannel(channel);
     },
-    // H4: 暂停心跳（退后台节电，presence 由服务端超时自动清理）
+    // H4: 暂停心跳 + 主动下线（退后台节电，且不再对对方显示"在线"）
     suspend() {
       clearInterval(heartbeatTimer);
+      untrack();
     },
     // H4: 恢复心跳（回前台重新 track + 重挂定时器）
     resume() {
       clearInterval(heartbeatTimer);
       channel.track({ userId, at: Date.now() }).catch(() => {});
-      heartbeatTimer = setInterval(async () => {
-        try {
-          await channel.track({ userId, at: Date.now() });
-        } catch (e) {
-          console.warn('[presence] 心跳 track 失败:', e.message);
-        }
-      }, HEARTBEAT_MS);
+      heartbeatTimer = startHeartbeat();
     },
+    /** 当前是否已 track 上线（E2E 断言用；不参与产品逻辑） */
+    isTracked: () => Object.keys(channel.presenceState() || {}).length > 0,
   };
+
+  // E2E 钩子（与 __e2eAchievements 同模式：只驱动既有方法，不写库、不改判定）。
+  // presence 的"切后台=离线"只能靠真实 visibilitychange 或主动 suspend 触发，
+  // 无头浏览器改不了 document.visibilityState，所以用例走 suspend()/resume() 这条同一路径。
+  try { window.__e2ePresence = api; } catch { /* 非浏览器环境忽略 */ }
+
+  return api;
 }

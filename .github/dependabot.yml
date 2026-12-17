@@ -18,7 +18,7 @@
 #
 # 2. **排期 weekly + 固定时间（北京时间周一 09:00）**
 #    上班第一天就能看到本周的依赖 PR，而不是半夜醒来发现 15 个 PR。
-#    同时避开本仓库的定时全量回归（每晚 02:00 北京，见 e2e-web-full.yml）——
+#    同时避开本仓库的定时全量回归（每晚 20:12 北京，见 e2e-web-full.yml；watchdog 12:45 UTC）——
 #    两者都会往 main 推变更，错开时段能少一次无谓的排队。
 #
 # 3. **刻意不启用 gradle（android/）的版本更新** —— 这是有意的决定，不是遗漏
@@ -36,8 +36,9 @@
 # 5. **首次运行会是"补课式爆发"**：本文件上线前依赖已经漂了一段时间，所以第一个周一就开出十几条 PR。
 #    **这是预期行为，不是噪声失控** —— 稳态每周只会是几条。另外 `open-pull-requests-limit` 是
 #    **按 ecosystem 各算各的**（5 个 ecosystem × 5 ≈ 最多 25 条并发），所以刻意压小（3~5）：
-#    噪声预算是有限的，这些 PR 每个都要跑 required checks（ci.yml 三个 job，约 70 秒）。
-#    （2026-09-17 起模拟器套件已移出 CI、不再被自动触发 —— 见 AGENTS.md「CI 分层」。）
+#    噪声预算是有限的，这些 PR 每个都要跑 required checks（ci.yml 三个 job + CodeQL Analyze
+#    共 4 项，实测约 1.5~2 分钟）。
+#    （2026-09-17 起模拟器套件已移出 CI、不再被自动触发 —— 见 docs/reference/tech-stack.md 的 CI 分层说明。）
 #
 # 6. ⚠️ **`update-types: [minor, patch]` 不等于"安全升级"，对 `0.x` 依赖尤其危险**
 #    semver 里 `0.x.y` 的**中间位就是 breaking 位**（`^0.21.5` 只允许 `<0.22.0`），
@@ -52,12 +53,22 @@
 #    才真正生效（`npm run bundle:supabase`），动了 `@capgo/capacitor-updater`（热更新插件本身）
 #    属**原生层**改动 ⇒ 走通道 B 打 APK，不能靠热更新交付。
 #    **判断法**：这个包会不会被打进 `public/` 或 `android/`？会 → 按产品改动对待，不是按"chore"对待。
+#
+# 8. **auto-merge 只给纯开发工具依赖的 minor/patch**（2026-12-17 P1-6）
+#    `.github/workflows/dependabot-auto-merge.yml` + `scripts/_lib-dependabot-automerge.mjs`
+#    fail-closed：仅 GitHub Actions、requirements-e2e（playwright）、root/admin/app-e2e 中
+#    位于 base `devDependencies` 且排除 `@supabase/*`、`@capacitor/*`、`@capgo/*` 的更新；
+#    major、运行时依赖、无法解析/不在白名单的文件一律不自动合并（留给人工评估）。
+#    下方 `ignore` 只忽略已明确暂缓的大版本（React 19 / Capacitor 9 / Capgo 9），
+#    原因见 SECURITY.md；等对应迁移完成后再移除 ignore。
+#    ⚠️ GITHUB_TOKEN 合并的 PR 不会触发 main push workflow，工作流会在合并后通过
+#    workflow_dispatch 补发 ci.yml（补跑被跳过的 Admin E2E）。
 # ============================================================================
 
 version: 2
 updates:
   # ── 1. GitHub Actions：**本批次的主角** ────────────────────────────────────
-  # 四个工作流里的 action 已全部固定到完整 commit SHA（见 scripts/check-actions-pinned.mjs）。
+  # 所有工作流里的 action 已全部固定到完整 commit SHA（见 scripts/check-actions-pinned.mjs）。
   # 固定的代价是「再也不会自动变新」—— 由一个不可变的 SHA 换来供应链安全，
   # 但也就意味着**必须有 Dependabot 来推**，否则安全补丁永远进不来。
   # 所以「SHA 固定」和「这条 ecosystem」是一对，缺一个都不成立。
@@ -90,6 +101,13 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: 'chore(deps)'
+    # 已明确暂缓的大版本（2026-12-17 P1-6）：Capacitor 9 / Capgo 9 属原生层改动，
+    # 必须改调用代码 + 通道 B 重打 APK 并真机验证，不能靠 Dependabot 自动堆 PR。
+    ignore:
+      - dependency-name: '@capacitor/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@capgo/*'
+        update-types: ['version-update:semver-major']
     groups:
       root-minor-patch:
         patterns: ['*']
@@ -110,6 +128,13 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: 'chore(deps)'
+    # React 19 有 breaking change，admin 内部面板需与 vite/@vitejs/plugin-react 成套升级并改
+    # harness 代码（2026-12-17 关闭 #204/#206 并暂缓）。
+    ignore:
+      - dependency-name: 'react'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'react-dom'
+        update-types: ['version-update:semver-major']
     groups:
       admin-minor-patch:
         patterns: ['*']

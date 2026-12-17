@@ -169,9 +169,11 @@ with sync_playwright() as p:
         if toast_ok:
             toast_text = page.locator('.toast').inner_text()
             check(f"{label} 完成toast包含撤销按钮", '撤销' in toast_text, f"toast内容: {toast_text}")
-            # 【D1，2026-10-05】完成不再区分稀有度：隐藏款完成回归普通路径（随机鼓励文案），
-            # 撤销条统一单行（旧的隐藏款「图鉴 N/12」双行形态已随 D1 删除）
-            check_toast_geometry(page, f"{label} 完成toast", max_lines=1)
+            # 【D1，2026-10-05】完成不再区分稀有度：隐藏款完成回归普通路径。
+            # 【F-21 S6，2026-12-14】称号进了完成文案：「{称号} 完成了「{正文}」」——
+            # 首个成就解锁后就会自动佩戴，390px 上这条带称号的文案**有意**占两行
+            # （正文截断到 20 字）。判据仍是「不被压缩到 3 行以上 / 不超宽度上限 / 不压 FAB / 对比度达标」。
+            check_toast_geometry(page, f"{label} 完成toast", max_lines=2)
         else:
             dump_dom_state(page, errors, tag=f"{label} 无撤销 toast")
             check(f"{label} 完成toast包含撤销按钮", False, "未出现撤销按钮（现场见上）")
@@ -254,66 +256,10 @@ with sync_playwright() as p:
     # UI 删除是软删除，行仍在表里；统一硬删一次（自带生产库硬闸）
     cleanup_test_data()
 
-    # ===== H3 回归（v2.7.75）：收起后的撤销按钮不得可点 =====
-    # 为什么单独守这一条：.toast 靠 opacity:0 收起（opacity 不参与命中测试），
-    # 而 .toast__action 原先是无条件 pointer-events:auto —— 于是提示早就消失、
-    # 屏幕底部却留着一个**透明但可点**的热区，误触会真的执行「撤销恢复/撤销完成」；
-    # 且它 z-index 高于添加面板，会吃掉点输入框的抬手（键盘弹不出来）。
-    # 修法是把恢复可点门控到 .toast--show 上。这里直接钉住这个 CSS 契约：
-    # 收起态必须是 none；展开态必须回到 auto（否则撤销就点不了了）。
-    h3 = page.evaluate("""() => {
-      const t = document.createElement('div');
-      t.className = 'toast';
-      const b = document.createElement('button');
-      b.className = 'toast__action';
-      t.appendChild(b);
-      document.body.appendChild(t);
-      const hidden = getComputedStyle(b).pointerEvents;
-      t.classList.add('toast--show');
-      const shown = getComputedStyle(b).pointerEvents;
-      t.remove();
-      return { hidden, shown };
-    }""")
-    check("H3 收起态撤销按钮不可点（pointer-events: none）", h3["hidden"] == "none", f"实际 {h3}")
-    check("H3 展开态撤销按钮可点（pointer-events: auto）", h3["shown"] == "auto", f"实际 {h3}")
-
-    # ===== H4：提示形状不变量（CSS 级，确定性）=====
-    # 为什么要单开一段：H1 里的几何自检用的是**真实完成链路**，而鼓励语是随机抽的 ——
-    # 抽到「太棒了！」（4 字）时，宽到被锁成 50vw 也照样单行，断言就躲过去了
-    # （变异验证实测：修复前的 CSS 在普通分支绿、稀有度分支才红 —— 一半靠运气）。
-    # 这里改为喂**最长的一条**鼓励语 + 撤销（完成路径必然带撤销），把 CSS 不变量钉死；
-    # 走的是产品自己的 showToast（同一套 DOM/类名），不是另造一个假元素。
-    SEED = "E2E-测试-完成撤销-形状不变量"
-    print("\n== H4: 提示形状不变量（最长文案 + 撤销，手机宽度）==", flush=True)
-    page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector("body[data-app-ready='1']", timeout=20000)  # 重载清空 toast 队列，避免排队
-    page.set_viewport_size({"width": 390, "height": 844})
-    page.evaluate(
-        """() => import('/js/toast.js').then((m) => m.showToast('这就去掉了心头一件事。', {
-             variant: 'success',
-             icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
-             duration: 60000,
-             action: { label: '撤销', onClick: () => {} },
-           }))"""
-    )
-    if wait_until(page, lambda: page.locator(".toast--show").count() > 0, timeout_ms=5000, desc="形状不变量用的提示出现"):
-        check_toast_geometry(page, "H4 完成提示(最长文案)", max_lines=1)
-    else:
-        check("H4 完成提示(最长文案) 已显示", False, "提示没弹出来")
-
-    # 基类长文案（深灰胶囊）：同一个宽度上限缺陷曾把「图片上传失败，可长按待办补图」压成 2 行，
-    # 还断在"待办/办补图"处 —— 一并钉住（这一条与稀有度无关，是最常出现的提示形态）
-    # ⚠️ 必须再次 reload：toast 模块是单例 + 串行队列，上一条还在显示时新提示会**排队**而不是
-    #    替换（这行代码的第一版就是手动摘掉 .toast--show 类再发的 —— 类摘了、模块内的 showing
-    #    标志还在，量到的仍是上一条。reload 是唯一能把队列真正清空的动作）。
-    page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector("body[data-app-ready='1']", timeout=20000)
-    page.evaluate("() => import('/js/toast.js').then((m) => m.showToast('图片上传失败，可长按待办补图', { duration: 60000 }))")
-    if wait_until(page, lambda: page.locator(".toast--show").count() > 0, timeout_ms=5000, desc="基类长文案提示出现"):
-        check_toast_geometry(page, "H4 基类长文案", max_lines=1)
-    else:
-        check("H4 基类长文案 已显示", False, "提示没弹出来")
-    page.set_viewport_size({"width": 1280, "height": 720})
+    # H3（pointer-events 契约）与 H4（最长文案形状不变量）已下沉到
+    # scripts/test_toast_component.mjs（PR 门禁 Node 回归，不登录/不连库，假时钟确定性推进）：
+    # 那里直接用产品 css/style.css + js/toast.js，覆盖布局、对比度与队列时序。
+    # 本文件只保留真实完成链路上的动态几何自检（H1 的 check_toast_geometry，含随机/稀有度文案）。
 
     # 钩子用完即清（收尾卫生：生产行为与不加钩子一致；生产环境没有任何入口写这个 key）
     page.evaluate("() => localStorage.removeItem('__e2e_force_rarity')")

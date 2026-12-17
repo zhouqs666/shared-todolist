@@ -13,7 +13,7 @@ name: CodeQL
 # ## 为什么用 advanced setup（本文件）而不是 GitHub 的 default setup
 #   - default setup 在网页上点几下就完事，**配置不进仓库**：PR 里看不到、
 #     review 不到、也改不了（语言/查询集/触发时机全是黑盒）。
-#   - 本文件 = Pipeline as Code，与本项目其余四个工作流一致：可 review、可 diff、
+#   - 本文件 = Pipeline as Code，与本项目其他工作流一致：可 review、可 diff、
 #     可按 SHA 固定 action（见 scripts/check-actions-pinned.mjs）。
 #   代价是多写一个文件、多维护一点；收益是"扫描这件事本身"也被版本管理。
 #
@@ -21,7 +21,7 @@ name: CodeQL
 #   ci.yml 那种带 paths 过滤的 workflow 不能做 required check（会让不匹配的 PR
 #   永远停在 "Expected"，批次 B 的坑）。本工作流**没有** paths 过滤 ⇒ 每次 PR 必跑，
 #   于是将来若想把它提升为 required check，不会踩那个坑。
-#   （当前**有意不设** required check：见文件末尾的「准入策略」）
+#   （2026-12-17 P1-6 起**已设为** required check：见文件末尾的「准入策略」）
 # ============================================================================
 
 on:
@@ -75,13 +75,12 @@ jobs:
 
       - name: Initialize CodeQL
         # ⚠️ init 与 analyze 必须**同版本**（2026-09-16 实测）：
-        # Dependabot 的配置里只登记了 `codeql-action/analyze`，所以它只会单升 analyze
-        # —— 结果是 PR 上 CodeQL 直接红：
+        # 历史上 Dependabot 只登记/单升 analyze，结果 PR 上 CodeQL 直接红：
         #   `Loaded a configuration file for version '3.38.0', but running version '4.38.0'`
         # （init 写出的配置版本与 analyze 的运行版本必须一致）。
-        # 因此升 CodeQL 时要手动把本文件里**两处** `codeql-action/*` 一起改，
-        # 并关闭 Dependabot 那个只动 analyze 的 PR（已并入本改动）。
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        # 当前两处都带 `# vX.Y.Z` 注释，Dependabot 分组 PR（如 #203）会一起升；
+        # 合并前仍须确认两处版本注释一致，不一致就关闭 PR 并手动同步。
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           # ── 查询集：留在默认档，但这是**量过之后**的决定，不是没想过 ──────────────
@@ -116,23 +115,18 @@ jobs:
       # （若将来加了 java/kotlin 语言项，这里需要补 autobuild 或手写 gradle 构建 ——
       #  这是 advanced setup 相对 default setup 唯一真正多出来的心智负担。）
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           # category 决定结果在 Security 页面里的分组名。
           # 单语言时它只是好看；一旦加了第二种语言，没有它两路结果会互相覆盖。
           category: '/language:${{ matrix.language }}'
 
 # ============================================================================
-# 准入策略（刻意如此，改之前先读）
+# 准入策略（2026-12-17 P1-6 更新，改之前先读）
 # ----------------------------------------------------------------------------
-# 本工作流**不进 main 的 required checks**，与 e2e-web-full.yml 同一个理由的两种形态：
-#   - e2e-web-full.yml 不进，是因为它**不在 PR 上跑** ⇒ 设了 check 永远停在 "Expected"
-#   - 本工作流不进，是因为它**在 PR 上跑，但结论的性质不同** ——
-#     静态扫描的产出是"待定级的告警"，不是"通过与失败"。
-#     把它设成 required = 每条 CodeQL 告警都能卡住合并，而在还没逐条定级之前，
-#     团队会做的第一件事是给所有告警打 "won't fix" —— 门禁由此变成一张白纸。
-#
-# 正确的提升路径（和 test_sticker_wiggle.mjs 那条完全同构）：
-#   观察若干周 → 统计真实告警数 / 误报率 → 把稳定为 0 的查询子集固化，
-#   再谈"能不能当门禁"。**门的价值来自它拦得住真问题，而不是来自它被设为 required。**
+# 本工作流**已进入 main 的 required checks**（job 名：`Analyze (javascript-typescript)`）。
+# 此前"观察若干周、稳定 0 告警后再设 required"的路径已完成：default 查询集近期持续 0 告警，
+# 因此把它升为门禁，让新 PR 引入的真实问题在合并前被拦住。
+# 前提是查询集保持稳定：未来若要扩到 `security-extended`，须先按上方逐条定级流程处理 6 条已知告警
+# 并 dismiss，再启用以避免"所有告警都被 won't fix"的门禁白纸化。
 # ============================================================================

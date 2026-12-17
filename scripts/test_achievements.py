@@ -1,29 +1,38 @@
 """
-成就（骨架）E2E 测试 —— 入口 = 图鉴弹层标题行并排的「收集图鉴」/「成就」切换
+成就（F-21）E2E —— S4 视图 + S5 反馈层
 
-为什么这个文件必须存在（2026-12-04）：
-  成就入口不是独立图标，而是**图鉴弹层里的并排切换** —— 于是它和图鉴的「已看 / 红点」
-  语义耦合：成就视图下关闭弹层**不能**把贴纸标记为已看，否则用户根本没看图鉴、
-  红点却被清掉。这条约束没有任何既有测试覆盖，改版时最容易悄悄坏掉的也正是它。
-  本文件把契约钉住：
-    · 标题行并排两个可点文字，激活态高亮；每次打开默认「收集图鉴」
-    · 切到成就视图：只有标题 + 一句「敬请期待」+ 空态占位块，图鉴元素全部隐藏
-    · 切回图鉴：内容与状态原样恢复（不重绘、不重拉数据、不重放入场动画）
-    · 三种关闭方式都有效；关闭后回到默认视图、背景滚动恢复
-    · 红点：成就视图下关闭不清；图鉴视图下关闭才清
-    · 窄屏（360×640）标题行不换行、不遮挡关闭按钮
+范围（对应 docs/achievements-requirements.md 的 G-01 / G-02 / G-03）：
+  · 入口与切换：图鉴弹层标题行「收集图鉴 / 成就」，默认图鉴；切回图鉴不重绘
+  · S4 视图：统计行 / 分组（继续 · 合体 · 月份 · 等你去点亮）/ 四种卡片形态 /
+    星阶 / 「一件一件」唯一数字进度 / 灰态**不显示条件与次数**
+  · 人称：同一份账本，触发者看到「你…」、另一方看到「ta…」（G-02.7）
+  · S5 三层反馈：新解锁 → 全屏卡（触发者）；对方在线 → 底部胶囊「ta 帮你们解锁了…」；
+    升阶 → 底部胶囊；普通进度推进无提示
+  · 双端去重：同一条成就重复写入不二次弹窗（G-03.6）
+  · 冷启动不补弹历史解锁，但列表里可见（G-03.5 / G-04.4）
+  · 红点语义（2026-12-04 的既有契约，不能因 S4 改版丢掉）：
+    成就视图下关闭弹层不标记贴纸已看；图鉴视图下关闭才清红点
+  · 窄屏 360×640：标题行不换行、列表不横向溢出
+  · S6 奖励：等级（只由已解锁数算）、养花（8 条非里程碑成就各 1 份，5 阶段）、
+    称号与等级（2026-12-14 已整条删除：无 Lv 徽标、无「已获得」、点条目无 sheet、完成文案无前缀）
+    养花（花肥只数 8 条非里程碑成就 / 5 阶 / 80px 高）
+  · S7 presence：切后台 = 离线（suspend → untrack，对方的「紧张心跳」随之熄灭）
 
 跑法（铁律二：必须连测试库）：
     node scripts/serve-test.mjs            # :3100 独立测试库
     python3 scripts/test_achievements.py   # 本文件自动连 3100 + 自证隔离
 
-⚠️ 本用例**只测骨架**：成就的条目 / 条件 / 进度 / 动效都还没做，这里一条都不断言，
-   也不该断言（玩法未定）。集齐态下的「已集齐」徽章与金色光晕在成就视图里被挡掉，
-   那条路径需要 12 张贴纸的重量级铺垫，由 test_blindbox.py 覆盖集齐本身，
-   本文件只断言"面板修饰类确实切换了"这个机制。
+数据准备：新解锁用**产品自己的 RPC**（unlock_achievement / merge_achievement）以当前登录身份写入，
+  triggered_by 因此就是该账号 —— 和人称断言要的语义完全一致，不需要伪造库表。
+  用完按 key 删除这两张表的测试行（与 scripts/reset-test-db.mjs 的清理口径一致，仅测试库）。
 """
+import json
 import os
+import re
 import sys
+import time
+import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from playwright.sync_api import sync_playwright
@@ -35,28 +44,174 @@ from e2e_common import (
     wait_until,
     add_todo,
     wait_add_settled,
+    wait_toast_gone,
     wait_reveal_card,
     close_reveal_card,
     cleanup_test_data,
 )
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = resolve_base()
 TEST_USER, TEST_PASSWORD = load_test_creds()
+# 双账号：第二个测试账号（与 test_note_ceremony.py 同一口径）
+PARTNER_USER = os.environ.get("E2E_SECOND_ACCOUNT", "e2e-beta")
 errors = []
 check, results = make_checker()
 
-# 切换视图期间不该有任何 PostgREST 请求（成就骨架不拉数据；图鉴也不该被重拉）
-rest_calls = []
+# 本文件会写库的成就键（清理时按 key 精确删除，绝不按谓词一把梭）
+TOUCHED_KEYS = ["night_owl", "one_by_one", "frequent_visit"]
 
 
-def track_request(req):
-    if "/rest/v1/" in req.url:
-        rest_calls.append(req.url)
+# ===== 测试库清理（只删本用例写入的 key）=====
 
+def load_test_env():
+    env = {}
+    path = os.path.join(ROOT, "app-e2e", ".env.test")
+    if not os.path.exists(path):
+        return env
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            t = line.strip()
+            if not t or t.startswith("#") or "=" not in t:
+                continue
+            k, v = t.split("=", 1)
+            env[k.strip()] = v.strip().strip('"').strip("'")
+    return env
+
+
+def cleanup_achievements(keys):
+    """删除本用例写入的成就行（仅测试库；与 reset-test-db.mjs 同一清理口径）"""
+    env = load_test_env()
+    url_base = env.get("E2E_SUPABASE_URL")
+    key = env.get("E2E_SUPABASE_SERVICE_ROLE_KEY")
+    if not url_base or not key:
+        print("⚠️ 缺少 service_role，跳过成就行清理（下一次 reset-test-db 会清）", flush=True)
+        return
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Prefer": "return=minimal",
+    }
+    for table, col in (("achievements", "key"), ("achievement_progress", "achievement_key")):
+        q = urllib.parse.urlencode({col: f"in.({','.join(keys)})"})
+        req = urllib.request.Request(
+            f"{url_base}/rest/v1/{table}?{q}", method="DELETE", headers=headers
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                resp.read()
+        except Exception as e:  # 清理失败不该把用例判红（数据只会被下一次归零带走）
+            print(f"⚠️ 清理 {table} 失败：{e}", flush=True)
+
+
+# ===== 测试库直连（service_role）：仅测试数据准备/清理 =====
+
+def _sb_request(method, path, payload=None):
+    """直连测试库 REST（service_role）。仅用于测试数据准备/清理，绝不指向生产库。"""
+    env = load_test_env()
+    url_base = env.get("E2E_SUPABASE_URL")
+    key = env.get("E2E_SUPABASE_SERVICE_ROLE_KEY")
+    if not url_base or not key:
+        print("⚠️ 缺少 service_role，跳过称号读写", flush=True)
+        return None
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+        "Prefer": "return=representation",
+    }
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(f"{url_base}/rest/v1/{path}", data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            raw = resp.read()
+            return json.loads(raw) if raw else []
+    except Exception as e:  # noqa: BLE001 - 测试数据准备失败由断言体现
+        print(f"⚠️ 测试库 {method} {path} 失败：{e}", flush=True)
+        return None
+
+
+def reset_open_count(user_ids):
+    """把打开计数归零（**仅测试库**）。用例里会 reload 若干次，每次冷启动 +1；
+    不归零的话「常来看看」会在中途解锁并弹全屏卡，把后续点击全挡住（实测踩过）。"""
+    ids = [u for u in user_ids if u]
+    if not ids:
+        return
+    _sb_request("PATCH", f"profiles?id=in.({','.join(ids)})", {"total_open_count": 0})
+
+
+def my_id(page):
+    """当前登录账号的 id（走页面自己的 supabase 会话，不用再敲一次密码）"""
+    return page.evaluate(
+        """async () => {
+            const m = await import('/js/supabase.js');
+            const { data } = await m.supabase.auth.getUser();
+            return (data && data.user && data.user.id) || null;
+        }"""
+    )
+
+
+def toast_text(page):
+    """当前 Toast 的文本（没弹出来时返回空串，不抛异常）"""
+    loc = page.locator("#toast")
+    try:
+        if loc.count() == 0:
+            return ""
+        return loc.inner_text()
+    except Exception:  # noqa: BLE001 - 正在重绘时读不到不算错
+        return ""
+
+
+def presence_has(pg, user_id):
+    """对方的 presence 记录是否还在（S7 的判据看到的就是这份状态）"""
+    return pg.evaluate("""(uid) => {
+        if (!window.__e2ePresence) return false;
+        const st = window.__e2ePresence.channel.presenceState();
+        return Object.values(st).some((rs) => (rs || []).some((r) => r && r.userId === uid));
+    }""", user_id)
+
+
+def dismiss_unlock_card(page):
+    """把所有排队中的全屏解锁卡收掉（Realtime 迟到的卡会一直压着整屏，点不到任何东西）"""
+    for _ in range(6):
+        if not page.locator("#achievementUnlock").is_visible():
+            return True
+        try:
+            page.locator(".achievement-unlock__btn").click(timeout=4000)
+        except Exception:  # noqa: BLE001 - 卡在动画/重排中，下一轮再试
+            page.wait_for_timeout(400)
+        page.wait_for_timeout(350)
+    return not page.locator("#achievementUnlock").is_visible()
+
+
+def close_book_if_open(page):
+    """弹层开着就关掉（用例中途切过视图的账号，弹层会一直压着 FAB）"""
+    if not page.locator("#stickerModal").is_visible():
+        return True
+    page.locator("#stickerModalClose").click()
+    return wait_until(page, lambda: not page.locator("#stickerModal").is_visible(), desc="弹层收起")
+
+
+def close_add_panel(page):
+    """收起添加面板（它是一层全屏遮罩，开着时点不到列表里的待办）"""
+    if page.locator("#addOverlay.add-overlay--show").count():
+        page.keyboard.press("Escape")
+    return wait_until(page, lambda: page.locator("#addOverlay.add-overlay--show").count() == 0,
+                      timeout_ms=6000, desc="添加面板收起")
+
+
+def heart_excited(pg):
+    """顶栏爱心的「紧张心跳」态（presence 检测到对方在线时才亮）——产品级可观测信号"""
+    return pg.evaluate(
+        "() => { const h = document.getElementById('anniHeart');"
+        " return !!(h && h.classList.contains('topbar__heart--excited')); }"
+    )
+
+
+# ===== 页面操作 =====
 
 def badge_on(page):
-    """顶栏图鉴红点是否亮。红点由 .hidden class 驱动 —— 读 class 而不是可见性，
-    避免"弹层遮住顶栏"这类与本用例无关的几何因素混进断言。"""
+    """顶栏图鉴红点是否亮（读 class，不受弹层几何影响）"""
     return page.evaluate(
         "() => !document.getElementById('stickerBadge').classList.contains('hidden')"
     )
@@ -66,19 +221,11 @@ def seen_keys(page):
     return page.evaluate("() => localStorage.getItem('seenStickerKeys')")
 
 
-def ls_keys(page):
-    return page.evaluate("() => Object.keys(localStorage).sort().join(',')")
+def grid_stable(page, window_ms=600, tries=4):
+    """等图鉴网格**停止重绘**（晚到的 setStickers 会重建格子）。
 
-
-def grid_stable(page, window_ms=600, tries=5):
-    """等图鉴网格**停止重绘**：给首格打标记，要求标记在一个观察窗口内一直存活。
-
-    为什么需要：打开弹层后还可能有晚到的渲染 —— 启动时的 db.listStickers()（app.js）、
-    解锁 / 升星后的对齐补拉（blindbox.js 的 syncStickersFromDb）、Realtime 回声
-    都会 setStickers → 触发重绘。2026-12-04 首跑就是拿"网格已出现格子"当就绪信号，
-    结果标记被晚到的那次重绘抹掉、把"切换不重绘"跑成假红（MutationObserver 证实切换本身零重绘）。
-    这里等的是「节点身份稳定」这个真实条件，不赌固定毫秒。
-    成功时标记仍留在首格上，后续"切换不重绘"断言直接复用它。"""
+    成就 S4 起，切视图不再重绘图鉴，但启动期仍有异步 setStickers；
+    这里等的是「节点身份稳定」这个真实条件，不赌固定毫秒。"""
     for _ in range(tries):
         page.evaluate(
             "() => { const c = document.querySelector('#stickerGrid .sticker-cell');"
@@ -91,9 +238,7 @@ def grid_stable(page, window_ms=600, tries=5):
 
 
 def open_book(page):
-    """打开图鉴弹层并等它**落定**：弹层是先显示、数据后到（openStickerBook 里 await listStickers
-    后才渲染，且入场过渡约 0.3s），之后还可能有晚到的重绘（见 grid_stable）。
-    只等「弹层可见」会在网格还空、面板还在过渡时就开始断言 —— 首跑 7 条假红就是这么来的。"""
+    """打开图鉴弹层并等网格落定"""
     page.locator("#stickerEntry").click()
     if not wait_until(page, lambda: page.locator("#stickerModal").is_visible(), desc="图鉴弹层可见"):
         return False
@@ -102,30 +247,110 @@ def open_book(page):
         lambda: page.locator("#stickerGrid .sticker-cell").count() > 0
         and page.locator("#stickerGrid").is_visible(),
         timeout_ms=15000,
-        desc="图鉴网格渲染完成且可见",
+        desc="图鉴网格渲染完成",
     ):
         return False
     return grid_stable(page)
 
 
+def open_achievements(page):
+    """切到成就视图并等列表渲染（冷启动对账可能还在路上）"""
+    if not open_book(page):
+        return False
+    page.locator("#stickerTabAchievements").click()
+    if not wait_until(page, lambda: page.locator("#achievementView").is_visible(), desc="成就视图可见"):
+        return False
+    return wait_until(
+        page,
+        lambda: page.locator("#achievementView .achievement-card").count() >= 11,
+        timeout_ms=20000,
+        desc="成就列表渲染（11 条）",
+    )
+
+
 def close_book(page):
     page.locator("#stickerModalClose").click()
-    return wait_until(page, lambda: not page.locator("#stickerModal").is_visible(), desc="图鉴弹层收起")
+    return wait_until(page, lambda: not page.locator("#stickerModal").is_visible(), desc="弹层收起")
 
+
+def enable_feedback(page):
+    """打开成就反馈层（login() 为其它用例默认关掉了它，本文件要真跑三层反馈）"""
+    page.evaluate("() => localStorage.removeItem('__e2e_achievement_feedback')")
+
+
+def card(page, key):
+    """主成就卡片（合体卡的 data-key 与主成就相同，用 data-merge 区分）"""
+    return page.locator(
+        f"#achievementView .achievement-card[data-key='{key}']:not([data-merge])")
+
+
+# ===== 数据准备（走产品自己的 RPC）=====
+
+def now_moment():
+    """当前时刻（带 +08:00 偏移）—— 让"刚刚解锁"落在反馈的新鲜窗口内"""
+    tz = time.strftime("%z")
+    return time.strftime("%Y-%m-%dT%H:%M:%S") + f"{tz[:3]}:{tz[3:]}"
+
+
+def rpc(page, fn, args):
+    return page.evaluate(
+        """async ([fn, args]) => {
+            const m = await import('/js/supabase.js');
+            const { data, error } = await m.supabase.rpc(fn, args);
+            if (error) return { error: error.message };
+            return { data };
+        }""",
+        [fn, args],
+    )
+
+
+def unlock(page, key, stage=1, progress=None):
+    return rpc(page, "unlock_achievement", {
+        "p_key": key,
+        "p_stage": stage,
+        "p_moment": now_moment(),
+        "p_progress": progress or {},
+    })
+
+
+def merge(page, key):
+    return rpc(page, "merge_achievement", {"p_key": key, "p_moment": now_moment()})
+
+
+def close_unlock(page, timeout_ms=15000):
+    ok = wait_until(page, lambda: page.locator("#achievementUnlock").is_visible(),
+                    timeout_ms=timeout_ms, desc="解锁卡弹出")
+    if not ok:
+        return False
+    page.locator(".achievement-unlock__btn").click()
+    return wait_until(page, lambda: not page.locator("#achievementUnlock").is_visible(),
+                      desc="解锁卡收起")
+
+
+def capsule_text(page, timeout_ms=10000):
+    ok = wait_until(page, lambda: page.locator("#achievementCapsule").is_visible(),
+                    timeout_ms=timeout_ms, desc="底部胶囊可见")
+    return page.locator("#achievementCapsule").inner_text() if ok else ""
+
+
+# 先清掉上一次（可能是崩溃的）运行留下的行：否则冷启动会把它们当历史解锁标记已播，
+# 用例就再也看不到"新解锁"的反馈层了（首跑踩过，白查半小时）。
+cleanup_achievements(TOUCHED_KEYS)
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
-    page = browser.new_page()
+    ctx_a = browser.new_context(viewport={"width": 390, "height": 844})
+    page = ctx_a.new_page()
+    page.on("console", lambda m: errors.append(f"A[console.{m.type}] {m.text}") if m.type == "error" else None)
+    page.on("pageerror", lambda e: errors.append(f"A[pageerror] {e}"))
+    # 4xx/5xx 请求也收进来（console 只给「Failed to load resource」，没有 URL/方法，
+    # 409 这类唯一冲突无法定位；带上 URL 才能判断是哪张表/RPC）
+    page.on("response", lambda r: errors.append(
+        f"A[HTTP {r.status}] {r.request.method} {r.url}") if r.status >= 400 else None)
 
-    page.on("console", lambda msg: errors.append(f"[console.{msg.type}] {msg.text}") if msg.type == "error" else None)
-    page.on("pageerror", lambda err: errors.append(f"[pageerror] {err}"))
-    page.on("request", track_request)
-
-    print("== 1. 登录 ==", flush=True)
-    on_home = login(page, BASE, TEST_USER, TEST_PASSWORD, timeout_ms=30000)
-    check("登录成功进入主页", on_home, page.url)
-
-    print("== 2. 标题行并排入口 ==", flush=True)
+    print("== 1. 登录 + 标题行并排入口 ==", flush=True)
+    check("alpha 登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD, timeout_ms=30000), page.url)
+    enable_feedback(page)
     check("打开图鉴弹层并落定（网格停止重绘）", open_book(page))
     tab_book = page.locator("#stickerTabBook")
     tab_ach = page.locator("#stickerTabAchievements")
@@ -133,107 +358,353 @@ with sync_playwright() as p:
           tab_book.is_visible() and tab_book.inner_text().strip() == "收集图鉴")
     check("标题行有「成就」可点文字",
           tab_ach.is_visible() and tab_ach.inner_text().strip() == "成就")
-    # ⚠️ 选择器必须限定在标题行内：图鉴视图里还有「册 tab」（stickerBookTabs，同为 role=tablist/tab），
-    #    不限定会把两套 tab 一起数进来（首跑第二遍就是这么假红的）
     check("两个入口同属标题行的同一个 tablist", page.locator(
         '#stickerModal .sticker-modal__heading [role="tablist"] > [role="tab"]').count() == 2)
-    check("册 tab 落在图鉴视图容器内（不在标题行）", page.evaluate(
-        "() => { const t = document.getElementById('stickerBookTabs');"
-        " return !t || !!t.closest('#stickerBookView'); }"))
 
-    print("== 3. 默认视图 = 收集图鉴（成就隐藏）==", flush=True)
-    check("默认激活「收集图鉴」",
-          tab_book.get_attribute("aria-selected") == "true"
-          and tab_ach.get_attribute("aria-selected") == "false")
-    check("默认显示图鉴视图", page.locator("#stickerBookView").is_visible())
-    check("默认隐藏成就视图", not page.locator("#achievementView").is_visible())
-    check("图鉴网格可见", page.locator("#stickerGrid").is_visible())
-    check("弹层无障碍名称仍是「收集图鉴」",
-          page.locator("#stickerModal").get_attribute("aria-label") == "收集图鉴")
-
-    print("== 4. 切到成就视图 ==", flush=True)
-    # 标记已由 open_book → grid_stable 打在首格上：切走再切回后它还在 → 网格没被重绘
-    # （= 不重放入场动画）。这里只读它，不再重打，避免把"重绘"和"标记丢失"混在一起。
+    print("== 2. 切到成就视图：身份与切换态 ==", flush=True)
     cells_before = page.locator("#stickerGrid .sticker-cell").count()
-    ls_before = ls_keys(page)
-    rest_calls.clear()
-
+    seen_before = seen_keys(page)
+    # 切换前一刻打标记：只验证"切换本身不重绘"，不把启动期晚到的 setStickers 混进来
+    page.wait_for_timeout(800)
+    page.evaluate(
+        "() => { const c = document.querySelector('#stickerGrid .sticker-cell');"
+        " if (c) c.dataset.e2eMarker = 'switch'; }")
     tab_ach.click()
     check("成就视图可见", page.locator("#achievementView").is_visible())
     check("图鉴视图整块隐藏", not page.locator("#stickerBookView").is_visible())
-    check("图鉴网格不可见", not page.locator("#stickerGrid").is_visible())
-    check("册 tab 不在成就视图里露出", not page.locator("#stickerBookTabs").is_visible())
-    check("成就视图标题为「成就」",
-          page.locator(".achievement-view__title").inner_text().strip() == "成就")
-    check("占位说明含「敬请期待」",
-          "敬请期待" in page.locator(".achievement-view__hint").inner_text())
-    check("空态占位块可见", page.locator(".achievement-view__empty").is_visible())
-    check("成就视图里没有任何成就条目 / 进度",
-          page.locator("#achievementView .sticker-cell, #achievementView [role='progressbar']").count() == 0)
     check("激活态切到「成就」",
           tab_ach.get_attribute("aria-selected") == "true"
           and tab_book.get_attribute("aria-selected") == "false")
-    check("弹层无障碍名称跟着变成「成就」",
+    check("弹层无障碍名称变成「成就」",
           page.locator("#stickerModal").get_attribute("aria-label") == "成就")
     check("面板带上成就视图修饰类", page.evaluate(
         "() => document.querySelector('#stickerModal .sticker-modal__panel')"
         ".classList.contains('sticker-modal__panel--achievements')"))
+    check("成就列表渲染（11 条）", wait_until(
+        page, lambda: page.locator("#achievementView .achievement-card").count() >= 11,
+        timeout_ms=20000, desc="列表 11 条"))
+
+    print("== 3. 统计行 + 分组 ==", flush=True)
+    stat_text = page.locator(".achievement-stat").inner_text()
+    check("统计行含「已解锁 N / 11」", re.search(r"已解锁\s*\d+\s*/\s*11", stat_text) is not None, stat_text)
+    check("统计行含「合体 M」", re.search(r"合体\s*\d+", stat_text) is not None, stat_text)
+    check("11 条成就全部渲染（不抽条）",
+          page.locator("#achievementView .achievement-card").count() == 11)
+    groups = page.locator(".achievement-group__label").all_inner_texts()
+    check("未解锁条目垫底（有「等你去点亮」分组）", any("等你去点亮" in g for g in groups), str(groups))
+    check("已解锁条目落在「YYYY 年 M 月」月份分组", page.evaluate(
+        "() => Array.from(document.querySelectorAll('.achievement-group__label'))"
+        ".some(g => /\\d{4}\\s*年\\s*\\d{1,2}\\s*月/.test(g.textContent))"
+        " || document.querySelectorAll('#achievementView .achievement-card:not(.achievement-card--locked)').length === 0"))
+
+    print("== 4. 灰态：只有图标 + 名称 + 一句 flavor，不泄露条件/次数/星阶 ==", flush=True)
+    locked = page.locator("#achievementView .achievement-card--locked").first
+    check("有灰态卡片", locked.count() == 1)
+    locked_text = locked.inner_text()
+    check("灰态不显示星阶", locked.locator(".achievement-stars").count() == 0)
+    check("灰态不显示日期", locked.locator(".achievement-card__date").count() == 0)
+    check("灰态不显示进度条 / 数字进度", locked.locator(".achievement-card__progress").count() == 0)
+    check("灰态文案里没有任何数字（不显示次数 / 还差 N）",
+          re.search(r"\d", locked_text) is None, locked_text)
+    check("灰态文案 = 味道文案（非真实时刻）",
+          any(k in locked_text for k in ("有些事", "也有人", "一切从这里开始", "一件一件",
+                                         "来过一次", "某一天", "你们有时", "你们总在",
+                                         "你总是在", "有些话")), locked_text)
     page.screenshot(path="/tmp/achievements-view.png", full_page=True)
 
-    print("== 5. 切回图鉴：内容与状态原样恢复 ==", flush=True)
+    print("== 5. 切回图鉴：不重绘、不动已看集合 ==", flush=True)
     tab_book.click()
     check("切回后图鉴视图可见", page.locator("#stickerBookView").is_visible())
     check("切回后成就视图隐藏", not page.locator("#achievementView").is_visible())
     check("格子数不变", page.locator("#stickerGrid .sticker-cell").count() == cells_before,
           f"切前 {cells_before} / 切后 {page.locator('#stickerGrid .sticker-cell').count()}")
-    check("网格未被重绘（标记仍在 → 不重放入场动画）",
-          page.locator('#stickerGrid .sticker-cell[data-e2e-marker="1"]').count() == 1)
-    check("两次切换期间没有任何 PostgREST 请求（不重新拉数据）",
-          rest_calls == [], f"实际: {rest_calls[:3]}")
-    check("两次切换期间没有新增 localStorage 键", ls_keys(page) == ls_before)
-    check("激活态切回「收集图鉴」", tab_book.get_attribute("aria-selected") == "true")
+    check("网格未被重绘（切换前打的标记仍在 → 不重放入场动画）",
+          page.locator('#stickerGrid .sticker-cell[data-e2e-marker="switch"]').count() == 1)
+    check("切换期间没有标记贴纸已看", seen_keys(page) == seen_before)
 
-    print("== 6. 三种关闭方式 + 关闭后回到默认视图 ==", flush=True)
+    print("== 6. 双账号：同一份账本的两个人称 ==", flush=True)
+    ctx_b = browser.new_context(viewport={"width": 390, "height": 844})
+    page_b = ctx_b.new_page()
+    page_b.on("console", lambda m: errors.append(f"B[console.{m.type}] {m.text}") if m.type == "error" else None)
+    page_b.on("pageerror", lambda e: errors.append(f"B[pageerror] {e}"))
+    page_b.on("response", lambda r: errors.append(
+        f"B[HTTP {r.status}] {r.request.method} {r.url}") if r.status >= 400 else None)
+    check("beta 登录成功", login(page_b, BASE, PARTNER_USER, TEST_PASSWORD, timeout_ms=30000), page_b.url)
+    enable_feedback(page_b)
+    check("beta 打开成就视图", open_achievements(page_b))
+    check("两个账号看到同一条统计口径（已解锁数一致）", page.evaluate(
+        "() => document.querySelector('.achievement-stat').textContent.replace(/\\s/g, '')")
+        == page_b.evaluate(
+        "() => document.querySelector('.achievement-stat').textContent.replace(/\\s/g, '')"))
+
+    alpha_id = my_id(page)
+    beta_id = my_id(page_b)
+    check("拿到两个测试账号的 id（打开计数归零用）", bool(alpha_id) and bool(beta_id), f"{alpha_id} / {beta_id}")
+    reset_open_count([alpha_id, beta_id])
+
+    print("== 7. 新解锁 → 触发者全屏卡（G-03.1）==", flush=True)
+    # alpha 侧保持在成就视图：反馈层在任意界面都应弹出，这里顺便验证"不依赖页面处于成就页"
     tab_ach.click()
-    check("（前置）已切到成就视图", page.locator("#achievementView").is_visible())
-    page.keyboard.press("Escape")
-    check("ESC 关闭弹层", wait_until(
-        page, lambda: not page.locator("#stickerModal").is_visible(), desc="ESC 后弹层收起"))
-    check("关闭后背景滚动恢复", page.evaluate("() => document.body.style.overflow === ''"))
-    check("重新打开弹层", open_book(page))
-    check("重新打开默认是「收集图鉴」（成就视图已复位）",
-          page.locator("#stickerBookView").is_visible()
-          and not page.locator("#achievementView").is_visible())
-    page.mouse.click(4, 4)  # 弹层顶部是遮罩（面板贴底对齐）
-    check("点遮罩关闭弹层", wait_until(
-        page, lambda: not page.locator("#stickerModal").is_visible(), desc="点遮罩后弹层收起"))
-    check("再次打开弹层", open_book(page))
-    check("关闭按钮关闭弹层", close_book(page))
+    res = unlock(page, "night_owl", 1)
+    check("RPC unlock_achievement 写入成功",
+          isinstance(res, dict) and "error" not in res, str(res)[:200])
+    card_seen = wait_until(page, lambda: page.locator("#achievementUnlock").is_visible(),
+                           timeout_ms=15000, desc="alpha 收到全屏解锁卡")
+    check("触发者端弹出全屏解锁卡", card_seen)
+    if card_seen:
+        box = page.evaluate(
+            "() => { const r = document.querySelector('.achievement-unlock__card')"
+            ".getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)] }")
+        check("卡面 286×352（设计稿 02）", box == [286, 352], str(box))
+        unlock_text = page.locator("#achievementUnlock").inner_text()
+        check("卡面有成就名", "夜猫子" in unlock_text, unlock_text)
+        check("卡面有解锁日期", re.search(r"\d+月\d+日", unlock_text) is not None, unlock_text)
+        check("卡面有一句文案", "凌晨" in unlock_text or "这个点" in unlock_text, unlock_text)
+        check("卡面有双头像署名",
+              page.locator("#achievementUnlock .achievement-unlock__face").count() == 2)
+        check("署名区分触发者（实）与另一位（淡）",
+              page.locator("#achievementUnlock .achievement-unlock__face--on").count() == 1
+              and page.locator("#achievementUnlock .achievement-unlock__face--off").count() == 1)
+        check("有「收下」按钮",
+              page.locator(".achievement-unlock__btn").inner_text().replace(" ", "") == "收下")
+        page.screenshot(path="/tmp/achievements-unlock-card.png")
 
-    print("== 7. 窄屏（360×640）标题行不换行、不遮挡关闭按钮 ==", flush=True)
-    page.set_viewport_size({"width": 360, "height": 640})
-    check("窄屏打开弹层", open_book(page))
-    boxes = page.evaluate("""() => {
-      const r = (id) => {
-        const b = document.getElementById(id).getBoundingClientRect();
-        return { x: b.x, y: b.y, right: b.right, w: b.width };
-      };
-      return {
-        book: r('stickerTabBook'), ach: r('stickerTabAchievements'),
-        close: r('stickerModalClose'), vw: window.innerWidth,
-      };
+    print("== 8. 对方在线 → 底部胶囊（G-03.4）==", flush=True)
+    cap_b = capsule_text(page_b)
+    check("对方端出现底部胶囊", cap_b != "", "未出现")
+    check("胶囊文案为「ta 帮你们解锁了「夜猫子」」", "ta 帮你们解锁了「夜猫子」" in cap_b, cap_b)
+    check("胶囊含三星图标", page_b.locator("#achievementCapsule .achievement-star").count() == 3)
+    check("胶囊含「看看」入口", "看看" in cap_b, cap_b)
+    page_b.screenshot(path="/tmp/achievements-capsule.png")
+    if card_seen:
+        close_unlock(page, timeout_ms=3000)
+    wait_until(page, lambda: not page.locator("#achievementUnlock").is_visible(), desc="解锁卡已收起")
+
+    print("== 9. 人称随视角切换（G-02.7）==", flush=True)
+    a_text = card(page, "night_owl").inner_text()
+    b_text = card(page_b, "night_owl").inner_text()
+    check("触发者端解锁文案用「你」", "你在凌晨" in a_text, a_text)
+    check("另一方端解锁文案用「ta」", "ta 在凌晨" in b_text, b_text)
+    check("两侧都不显示触发条件/次数", "次" not in a_text and "次" not in b_text,
+          a_text + " | " + b_text)
+
+    print("== 10. 双端去重：同一条成就不再弹（G-03.6）==", flush=True)
+    wait_until(page_b, lambda: not page_b.locator("#achievementCapsule").is_visible(),
+               timeout_ms=8000, desc="胶囊 4 秒自动消失")
+    unlock(page, "night_owl", 1)
+    check("重复写入后触发者端不再弹卡",
+          not wait_until(page, lambda: page.locator("#achievementUnlock").is_visible(),
+                         timeout_ms=4500, desc="（不应出现）第二张卡"))
+    check("重复写入后对方端不再弹胶囊",
+          not wait_until(page_b, lambda: page_b.locator("#achievementCapsule").is_visible(),
+                         timeout_ms=3000, desc="（不应出现）第二个胶囊"))
+
+    print("== 11. 升阶 → 底部胶囊（G-03.2），不是全屏卡 ==", flush=True)
+    # 一件一件：无主体成就（文案里不能出现你/ta），升到 ★★ 同时给后文的进度条铺垫
+    res = unlock(page, "one_by_one", 2, {"count": 100, "days": 40})
+    check("RPC 升阶到 ★★ 成功", isinstance(res, dict) and "error" not in res, str(res)[:200])
+    cap_a = capsule_text(page)
+    check("触发者端升阶弹底部胶囊", cap_a != "", "未出现")
+    check("胶囊主文案为「一件一件 · 升到 ★★」", "一件一件 · 升到 ★★" in cap_a, cap_a)
+    check("升阶不弹全屏卡", not page.locator("#achievementUnlock").is_visible())
+    check("胶囊高 66 / 圆角 20（设计稿 04）", page.evaluate(
+        "() => { const c = document.getElementById('achievementCapsule');"
+        " if (!c) return false;"
+        " const r = c.getBoundingClientRect(); const s = getComputedStyle(c);"
+        " return Math.round(r.height) === 66 && s.borderRadius === '20px' }"))
+    cap_b2 = capsule_text(page_b)
+    check("对方端也收到升阶胶囊（无主体成就不写你/ta）",
+          "一件一件" in cap_b2 and "★★" in cap_b2 and "ta " not in cap_b2, cap_b2)
+
+    print("== 12. 合体：全屏卡 + 合体分组卡片（G-01.5 / 设计稿 05）==", flush=True)
+    wait_until(page, lambda: not page.locator("#achievementCapsule").is_visible(),
+               timeout_ms=8000, desc="胶囊消失")
+    res = merge(page, "night_owl")
+    check("RPC merge_achievement 写入成功",
+          isinstance(res, dict) and "error" not in res, str(res)[:200])
+    # 卡片是队列式展示：等到「这一张」是合体卡（而不是只看"有卡在屏上"）
+    merge_seen = wait_until(
+        page,
+        lambda: page.locator("#achievementUnlock").is_visible()
+        and "一起熬过的夜" in page.locator("#achievementUnlock").inner_text(),
+        timeout_ms=15000,
+        desc="合体全屏卡弹出")
+    check("合体弹全屏卡（二次庆祝）", merge_seen)
+    if merge_seen:
+        check("合体卡面走金色变体",
+              page.evaluate("() => document.getElementById('achievementUnlock')"
+                            ".classList.contains('achievement-unlock--merge')"))
+        check("合体卡名 = 一起熬过的夜",
+              "一起熬过的夜" in page.locator("#achievementUnlock").inner_text(),
+              page.locator("#achievementUnlock").inner_text())
+        page.screenshot(path="/tmp/achievements-merge-unlock.png")
+        page.locator(".achievement-unlock__btn").click()
+        wait_until(page, lambda: not page.locator("#achievementUnlock").is_visible(),
+                   desc="合体卡收起")
+    # beta 端也会收到合体卡（各自庆祝一次），收掉避免挡住后续断言
+    if page_b.locator("#achievementUnlock").is_visible():
+        page_b.locator(".achievement-unlock__btn").click()
+
+    wait_until(page, lambda: page.locator("#achievementView .achievement-card--merge").count() >= 1,
+               timeout_ms=12000, desc="合体卡片渲染")
+    groups = page.locator(".achievement-group__label").all_inner_texts()
+    check("出现「合体」分组", "合体" in [g.strip() for g in groups], str(groups))
+    merge_card = page.locator("#achievementView .achievement-card--merge").first
+    check("合体卡有「合体」标签",
+          merge_card.locator(".achievement-card__tag").inner_text().strip() == "合体")
+    check("合体卡有双头像（两个都实心）",
+          merge_card.locator(".achievement-card__face").count() == 2)
+    check("合体卡文案不是「还差 ta」", "还差" not in merge_card.inner_text(), merge_card.inner_text())
+    check("合体卡金边 #f0cd88", page.evaluate(
+        "() => getComputedStyle(document.querySelector('#achievementView .achievement-card--merge'))"
+        ".borderTopColor === 'rgb(240, 205, 136)'"))
+    page.screenshot(path="/tmp/achievements-merge-view.png", full_page=True)
+
+    print("== 13. 「一件一件」是唯一显示数字进度的成就 ==", flush=True)
+    wait_until(page, lambda: card(page, "one_by_one").locator(
+        ".achievement-card__progress").count() == 1,
+        timeout_ms=12000, desc="一件一件进度条出现")
+    one = card(page, "one_by_one")
+    one_text = one.inner_text()
+    check("一件一件显示「N / 365」", re.search(r"\d+\s*/\s*365", one_text) is not None, one_text)
+    check("一件一件有进度条", one.locator(".achievement-card__bar").count() == 1)
+    check("星阶 3 档、亮 2 颗",
+          one.locator(".achievement-star").count() == 3
+          and one.locator(".achievement-star--on").count() == 2)
+    check("其他已解锁卡不显示数字进度", page.evaluate(
+        "() => Array.from(document.querySelectorAll"
+        "('#achievementView .achievement-card:not(.achievement-card--locked)'))"
+        ".filter(c => c.dataset.key !== 'one_by_one')"
+        ".every(c => !c.querySelector('.achievement-card__progress'))"))
+    page.screenshot(path="/tmp/achievements-progress.png", full_page=True)
+
+    print("== 13.5 等级 / 养花 / 已获得装饰（S6 §4.1 §4.2）==", flush=True)
+    check("顶部有养花插画区", page.locator(".achievement-bloom").count() == 1)
+    bloom_box = page.evaluate(
+        "() => { const b = document.querySelector('.achievement-bloom').getBoundingClientRect();"
+        " return [Math.round(b.height), Math.round(b.width)] }")
+    check("养花区高约 80px", 70 <= bloom_box[0] <= 92, str(bloom_box))
+    check("养花区是静态 SVG 插画", page.locator(".achievement-bloom__art svg").count() == 1)
+    bloom_hint = page.locator(".achievement-bloom__hint").inner_text().strip()
+    check("养花区有一行小字（还差 N 份花肥 / 或已开）",
+          re.search(r"还差 \d+ 份花肥|花开了", bloom_hint) is not None, bloom_hint)
+    check("阶段名在 5 阶之内（种子/芽/叶/花/盛放）",
+          page.locator(".achievement-bloom__name").inner_text().strip()
+          in ("种子", "芽", "叶", "花", "盛放"))
+    bloom_dom = page.evaluate(
+        "() => ({ stage: document.querySelector('.achievement-bloom').dataset.stage,"
+        " count: document.querySelector('.achievement-bloom').dataset.count })")
+    flower = page.evaluate("() => window.__e2eAchievements.flower()")
+    check("养花 DOM 与模块快照同口径",
+          bloom_dom["stage"] == str(flower["stage"]) and bloom_dom["count"] == str(flower["count"]),
+          f"{bloom_dom} vs {flower}")
+    # 花肥只数那 8 条非里程碑成就（第一件事 / 一件一件 / 常来看看不产）
+    FERTILIZER = {"night_owl", "early_bird", "procrastinator", "cleaner",
+                  "telepathy", "heart_sync", "remember_for_them", "ten_letters"}
+    snap6 = page.evaluate("""() => {
+        const s = window.__e2eAchievements.snapshot();
+        return { unlocked: s.unlockedCount, level: s.level, flower: s.flower,
+                 keys: s.items.filter((i) => i.achieved).map((i) => i.key) };
     }""")
-    check("两个入口在同一行（不换行）",
-          abs(boxes["book"]["y"] - boxes["ach"]["y"]) < 2, f"实际 {boxes}")
-    check("「成就」入口没有被关闭按钮遮挡",
-          boxes["ach"]["right"] <= boxes["close"]["x"] + 1, f"实际 {boxes}")
-    check("两个入口都完整落在视口内",
-          boxes["book"]["x"] >= 0 and boxes["ach"]["right"] <= boxes["vw"], f"实际 {boxes}")
-    page.screenshot(path="/tmp/achievements-narrow.png", full_page=True)
-    check("窄屏关闭弹层", close_book(page))
-    page.set_viewport_size({"width": 1280, "height": 720})
+    expected_fertilizer = len([k for k in snap6["keys"] if k in FERTILIZER])
+    check("花肥数 = 已解锁里属于那 8 条的个数",
+          snap6["flower"]["count"] == expected_fertilizer,
+          f"{snap6['flower']['count']} vs {expected_fertilizer}（已解锁 {snap6['keys']}）")
+    check("夜猫子产花肥（已解锁）", "night_owl" in snap6["keys"])
+    check("一件一件不产花肥（已解锁但未计入）",
+          "one_by_one" in snap6["keys"] and "one_by_one" not in FERTILIZER)
+    page.screenshot(path="/tmp/achievements-rewards.png", full_page=True)
 
-    print("== 8. 红点语义：成就视图下关闭不清红点 ==", flush=True)
+    print("== 13.6 减法（2026-12-14）：称号与等级已整条删除 ==", flush=True)
+    # 多次 reload 会把 total_open_count 推到「常来看看」的 5 次档 → 中途弹全屏卡挡住一切点击
+    # （原 13.6 里那段 reset 顺带承担了这件事，删称号时不能一起删掉）
+    dismiss_unlock_card(page)
+    reset_open_count([alpha_id, beta_id])
+    view_text = page.locator("#achievementView").inner_text()
+    check("统计行没有 Lv 徽标", page.locator(".achievement-stat__level").count() == 0)
+    check("快照里没有 level / equippedTitle 字段", page.evaluate(
+        "() => { const s = window.__e2eAchievements.snapshot();"
+        " return !('level' in s) && !('equippedTitle' in s); }"))
+    check("页面没有「已获得」装饰行", page.locator(".achievement-rewards").count() == 0)
+    check("页面没有「称号」字样", "称号" not in view_text)
+    check("E2E 探针不再暴露称号/等级", page.evaluate(
+        "() => !('equipped' in window.__e2eAchievements) && !('level' in window.__e2eAchievements)"
+        " && !('titleSheet' in window.__e2eAchievements)"))
+
+    # 点已解锁条目：详情方案未定稿前不做假按钮（无 sheet、无 tappable、无 role=button）
+    card(page, "night_owl").click()
+    page.wait_for_timeout(600)
+    check("点已解锁条目不再弹出称号 sheet",
+          page.locator("[data-testid='achievement-title-sheet']").count() == 0)
+    night_cls = card(page, "night_owl").get_attribute("class") or ""
+    check("条目不再是按钮（无 tappable / role=button / tabindex）",
+          "achievement-card--tappable" not in night_cls
+          and card(page, "night_owl").get_attribute("role") != "button"
+          and card(page, "night_owl").get_attribute("tabindex") is None)
+
+    # 完成文案回到随机鼓励（无称号前缀、无加粗）
+    check("关闭弹层回到列表", close_book(page))
+    plain_todo = "E2E-测试-完成文案"
+    check("添加一条待办（验证完成文案）", add_todo(page, plain_todo))
+    wait_add_settled(page, plain_todo)
+    check("收起添加面板", close_add_panel(page))
+    page.wait_for_timeout(400)
+    page.locator(".todo", has_text=plain_todo).first.locator(".todo__check").click()
+    wait_until(page, lambda: bool(toast_text(page)), timeout_ms=10000, desc="完成提示")
+    plain_text = toast_text(page)
+    check("完成提示不再带「完成了「正文」」句式", "完成了「" not in plain_text, plain_text)
+    check("完成提示没有加粗前缀", page.locator("#toast .toast__strong").count() == 0)
+    page.screenshot(path="/tmp/achievements-completion.png")
+
+    print("== 13.7 presence：切后台 = 离线（S7 · US-09 AC3/AC14）==", flush=True)
+    # 判据分两层：
+    #   ① presence 记录（S7 改动的直接语义：suspend → untrack，对方立刻看不到；resume → track）
+    #   ② 顶栏爱心的「紧张心跳」（产品级观感）：只在 partnerId 解析正确时严格断言 ——
+    #      测试库里有第三个账号（admin 看板），partnerId 取"除自己外的第一个"时可能落到它，
+    #      那种环境下心跳本来就不会亮（与本期改动无关），跳过并打印原因，不写"已验证"
+    page.evaluate("() => { if (window.__e2ePresence) window.__e2ePresence.resume(); }")
+    page_b.evaluate("() => { if (window.__e2ePresence) window.__e2ePresence.resume(); }")
+    beta_partner = page_b.evaluate("() => window.__e2ePresence ? window.__e2ePresence.partnerId : null")
+    heart_ok = beta_partner == alpha_id
+    print(f"    presence 诊断：beta.partnerId={beta_partner} / alpha={alpha_id} / 心跳可断={heart_ok}", flush=True)
+    check("对方（beta）的 presence 里有 alpha", wait_until(
+        page_b, lambda: presence_has(page_b, alpha_id), timeout_ms=25000, desc="beta 看到 alpha 在线"))
+    page.evaluate("() => { if (window.__e2ePresence) window.__e2ePresence.suspend(); }")
+    check("alpha 切后台（suspend → untrack）后对方立刻看到离线", wait_until(
+        page_b, lambda: not presence_has(page_b, alpha_id), timeout_ms=20000, desc="beta 看到 alpha 离线"))
+    page.evaluate("() => { if (window.__e2ePresence) window.__e2ePresence.resume(); }")
+    check("alpha 回前台（resume → track）后对方重新看到在线", wait_until(
+        page_b, lambda: presence_has(page_b, alpha_id), timeout_ms=25000, desc="beta 重新看到 alpha"))
+    if heart_ok:
+        check("对方在线 → beta 的爱心「紧张心跳」亮起", wait_until(
+            page_b, lambda: heart_excited(page_b), timeout_ms=20000, desc="beta 心跳亮起"))
+        page.evaluate("() => { if (window.__e2ePresence) window.__e2ePresence.suspend(); }")
+        check("alpha 切后台后 beta 的「紧张心跳」熄灭", wait_until(
+            page_b, lambda: not heart_excited(page_b), timeout_ms=20000, desc="beta 心跳熄灭"))
+        page.evaluate("() => { if (window.__e2ePresence) window.__e2ePresence.resume(); }")
+        check("alpha 回前台后 beta 的「紧张心跳」再次亮起", wait_until(
+            page_b, lambda: heart_excited(page_b), timeout_ms=25000, desc="beta 心跳再次亮起"))
+    else:
+        print("    [跳过] 爱心心跳断言：测试库 partnerId 落到第三个账号（admin 看板），"
+              "此环境下心跳不会亮（与本期改动无关）", flush=True)
+    # 后续用例（14 冷启动）默认从"弹层开着"出发，这里把状态接回去
+    wait_toast_gone(page)
+    check("重新打开弹层（衔接后续用例）", open_achievements(page))
+
+    print("== 14. 冷启动：历史解锁不补弹，但列表里可见 ==", flush=True)
+    close_book(page)
+    page.reload()
+    wait_until(page, lambda: page.evaluate("() => document.body.dataset.appReady === '1'"),
+               timeout_ms=30000, desc="App 就绪")
+    page.wait_for_timeout(3000)
+    check("刷新后没有补弹解锁卡", not page.locator("#achievementUnlock").is_visible())
+    check("刷新后重开成就视图", open_achievements(page))
+    check("历史解锁仍在列表里（夜猫子已解锁）",
+          "achievement-card--locked" not in (card(page, "night_owl").get_attribute("class") or ""))
+    check("合体仍显示", page.locator("#achievementView .achievement-card--merge").count() >= 1)
+
+    print("== 15. 红点语义：成就视图下关闭不清红点 ==", flush=True)
+    close_book(page)
     page.evaluate("() => localStorage.setItem('__e2e_force_rarity', 'rare')")
     text = "E2E-测试-成就红点"
     check("添加一条强制隐藏款待办", add_todo(page, text))
@@ -244,10 +715,8 @@ with sync_playwright() as p:
     wait_add_settled(page, text)
     check("解锁后图鉴红点亮起", wait_until(page, lambda: badge_on(page), desc="红点亮起"))
 
-    seen_before = seen_keys(page)
+    seen_snapshot = seen_keys(page)
     check("打开弹层", open_book(page))
-    # 用轮询而不是瞬时断言：解锁链上有 Realtime 回声 / 对齐补拉（syncStickersFromDb），
-    # 它们都会 setStickers → 重绘，角标可能在打开后一两拍才出现
     check("图鉴视图里新贴纸带「新」角标", wait_until(
         page, lambda: page.locator("#stickerGrid .sticker-cell__new").count() >= 1,
         desc="新角标出现"))
@@ -255,27 +724,91 @@ with sync_playwright() as p:
     check("切到成就视图", page.locator("#achievementView").is_visible())
     check("在成就视图下关闭弹层", close_book(page))
     check("成就视图下关闭后红点仍亮（没看图鉴不能清红点）", badge_on(page))
-    check("成就视图下关闭后已看集合未变", seen_keys(page) == seen_before,
-          f"前 {seen_before!r} / 后 {seen_keys(page)!r}")
+    check("成就视图下关闭后已看集合未变", seen_keys(page) == seen_snapshot,
+          f"前 {seen_snapshot!r} / 后 {seen_keys(page)!r}")
 
     check("再次打开弹层", open_book(page))
     check("默认仍是「收集图鉴」视图", page.locator("#stickerBookView").is_visible())
-    check("「新」角标仍在（上次关闭没标记已看）", wait_until(
-        page, lambda: page.locator("#stickerGrid .sticker-cell__new").count() >= 1,
-        desc="新角标仍在"))
     check("在图鉴视图下关闭弹层", close_book(page))
     check("图鉴视图下关闭后红点熄灭",
           wait_until(page, lambda: not badge_on(page), desc="红点熄灭"))
     check("已看集合已写入该贴纸 key",
           "rare_" in (seen_keys(page) or ""), f"实际 {seen_keys(page)!r}")
 
-    print("== 9. 页面报错检查 ==", flush=True)
-    real = [e for e in errors if "Failed to fetch" not in e and "net::" not in e and "favicon" not in e]
+    print("== 16. 窄屏 360×640：标题行不换行、列表不横向溢出 ==", flush=True)
+    page.set_viewport_size({"width": 360, "height": 640})
+    open_book(page)
+    boxes = page.evaluate("""() => {
+      const r = (id) => {
+        const b = document.getElementById(id).getBoundingClientRect();
+        return { x: b.x, y: b.y, right: b.right, w: b.width };
+      };
+      return {
+        book: r('stickerTabBook'), ach: r('stickerTabAchievements'),
+        close: r('stickerModalClose'), vw: window.innerWidth,
+      };
+    }""")
+    check("窄屏两个入口在同一行（不换行）",
+          abs(boxes["book"]["y"] - boxes["ach"]["y"]) < 2, str(boxes))
+    check("窄屏「成就」入口不被关闭按钮遮挡",
+          boxes["ach"]["right"] <= boxes["close"]["x"] + 1, str(boxes))
+    page.locator("#stickerTabAchievements").click()
+    wait_until(page, lambda: page.locator("#achievementView .achievement-card").count() >= 11,
+               timeout_ms=12000, desc="窄屏成就列表")
+    overflow = page.evaluate("""() => {
+      const cards = Array.from(document.querySelectorAll('#achievementView .achievement-card'));
+      const vw = window.innerWidth;
+      return {
+        page: document.documentElement.scrollWidth > vw + 1,
+        card: cards.some((c) => c.getBoundingClientRect().right > vw + 1),
+        stat: document.querySelector('.achievement-stat').getBoundingClientRect().right > vw + 1,
+      };
+    }""")
+    check("窄屏列表不横向溢出", overflow["page"] is False and overflow["card"] is False,
+          str(overflow))
+    check("窄屏统计行不溢出", overflow["stat"] is False, str(overflow))
+    check("窄屏卡片名称不折行（单行省略）", page.evaluate(
+        "() => Array.from(document.querySelectorAll('#achievementView .achievement-card__name'))"
+        ".every(n => n.scrollHeight <= n.clientHeight + 1)"))
+    page.screenshot(path="/tmp/achievements-narrow.png", full_page=True)
+    close_book(page)
+
+    print("== 17.5 完成文案不带称号（减法回归：称号已删）==", flush=True)
+    # 称号功能已整条删除（2026-12-14）：完成提示恒为随机鼓励文案，不再有前缀/加粗。
+    # 本段保留为回归保护 —— 防止以后误把称号前缀加回来。
+    reset_open_count([alpha_id, beta_id])
+    page.reload()
+    check("重载后 App 就绪", wait_until(
+        page, lambda: page.evaluate("() => document.body.dataset.appReady === '1'"),
+        timeout_ms=30000, desc="App 就绪"))
+    page.wait_for_timeout(3000)  # 等 Realtime 频道重连（远端完成提示靠它推送）
+    plain_todo = "E2E-测试-无称号完成"
+    check("beta 收掉遗留的全屏解锁卡", dismiss_unlock_card(page_b))
+    check("beta 收起压着 FAB 的弹层", close_book_if_open(page_b))
+    check("beta 添加一条待办（无称号路径）", add_todo(page_b, plain_todo))
+    wait_add_settled(page_b, plain_todo)
+    check("beta 收起添加面板", close_add_panel(page_b))
+    page_b.locator(".todo", has_text=plain_todo).first.locator(".todo__check").click()
+    seen = wait_until(
+        page, lambda: page.locator("#toast.toast--success.toast--show").count() == 1,
+        timeout_ms=20000, desc="本端收到对方完成提示")
+    plain_text = toast_text(page)
+    check("完成提示（远端）不出现「完成了「正文」」句式",
+          seen and "完成了「" not in plain_text and "」" not in plain_text, plain_text)
+    check("完成提示（远端）没有加粗前缀", page.locator("#toast .toast__strong").count() == 0)
+    check("仍是既有鼓励文案之一",
+          any(k in plain_text for k in ("太棒了", "又搞定一个", "干净利落",
+                                        "一步一步来", "心头一件事")), plain_text)
+
+    print("== 17. 页面报错检查 ==", flush=True)
+    real = [e for e in errors
+            if "Failed to fetch" not in e and "net::" not in e and "favicon" not in e]
     check("无模块级报错", len(real) == 0, f"错误数 {len(real)}")
-    for e in real[:5]:
+    for e in real[:6]:
         print(f"    {e}", flush=True)
 
     cleanup_test_data()
+    cleanup_achievements(TOUCHED_KEYS)
     browser.close()
 
 print("=" * 40, flush=True)

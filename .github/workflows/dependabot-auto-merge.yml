@@ -1,0 +1,95 @@
+name: Dependabot Auto-Merge
+
+# ============================================================================
+# 自动开启 Dependabot PR 的 auto-merge（仅「纯开发工具依赖」minor/patch）
+# ----------------------------------------------------------------------------
+# 为什么用 pull_request_target：
+#   Dependabot 的 PR 在 `pull_request` 事件下 GITHUB_TOKEN 只读，无法开启 auto-merge。
+#   pull_request_target 在 base 分支上下文运行、拿到受控写权限；因此这里：
+#     · 绝不 checkout PR head 代码（只 checkout base 分支的脚本，ref 显式钉死）
+#     · job 先限定 author=dependabot[bot] 且 head repo=本仓库 且 head ref=dependabot/*
+#     · 真正的分类在 scripts/_lib-dependabot-automerge.mjs（fail-closed）：
+#       只允许 GitHub Actions / requirements-e2e / root·admin·app-e2e 的 devDependencies
+#       minor/patch；major、@supabase/*、@capacitor/*、@capgo/*、运行时依赖一律不自动合并
+#     · 开启时带 --match-head-commit，确保合并对象就是被分类过的那个 commit
+#     · 用 GITHUB_TOKEN 合并的 PR 不会触发 main 的 push workflow（GitHub 平台规则），
+#       因此合并后由本工作流 workflow_dispatch 补发 ci.yml，补跑被跳过的 Admin E2E；
+#       为此需要 actions: write（仅用于触发 ci.yml，不写其他内容）
+#   不使用任何仓库 Secrets（只用内置 GITHUB_TOKEN）。
+# ============================================================================
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Dependabot PR 编号（用于补跑既有 PR 的分类）'
+        required: true
+        type: string
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+# ⚠️ 手动触发参数统一写 github.event.inputs.pr（不要写 inputs.pr）：
+# 这不是 startup_failure 的根因 —— 实测（2026-12-17）真实根因是公开仓库默认 Actions
+# event policy 阻止 pull_request_target（自 2026-12-02 平台策略；run 启动期
+# startup_failure、0 jobs、无日志）。已通过仓库 scoped Actions policy 放行本工作流：
+#   policy id 34948（enforcement active，conditions.workflow_path.include 仅本文件，
+#   rules.restrict_action_events.allowed_events = [pull_request_target, workflow_dispatch]）。
+# 该 policy 是 allowlist：删掉本 policy 或漏列 workflow_dispatch 都会让对应事件再次被拦。
+# 保留 github.event.inputs.pr 写法是因为 github.event 上下文跨事件合法（同样支持手动补跑）。
+concurrency:
+  group: dependabot-automerge-${{ github.event.pull_request.number || github.event.inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    name: Classify & enable auto-merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.event.pull_request.head.ref, 'dependabot/') &&
+       (github.event.pull_request.user.login == 'dependabot[bot]' ||
+        github.event.pull_request.user.login == 'app/dependabot'))
+    steps:
+      - name: Checkout base branch (never PR head)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 永远只执行已合并到默认分支的脚本（pull_request_target 用 base sha；手动补跑用默认分支）
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Classify PR and enable auto-merge
+        id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr }}
+        run: |
+          set -euo pipefail
+          node scripts/dependabot-automerge.mjs "$PR_NUMBER"
+
+      - name: Dispatch post-merge CI (GITHUB_TOKEN merges do not trigger push workflows)
+        if: ${{ steps.classify.outputs.enabled == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 60); do
+            state=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state --jq .state)
+            if [ "$state" = "MERGED" ]; then
+              gh workflow run ci.yml --ref main --repo "$GITHUB_REPOSITORY"
+              echo "::notice::PR #$PR_NUMBER 已合并；已通过 workflow_dispatch 补发 main 的 CI（含 Admin E2E）"
+              exit 0
+            fi
+            if [ "$state" = "CLOSED" ]; then
+              echo "PR #$PR_NUMBER 已关闭未合并，不补发 CI"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::warning::等待 15 分钟 PR #$PR_NUMBER 仍未合并（可能 required checks 未过或分支落后）；待下次 push 或手动触发 main 的 CI"

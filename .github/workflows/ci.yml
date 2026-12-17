@@ -45,10 +45,11 @@ jobs:
         # 不依赖任何依赖，纯静态扫描 → 放在最前面，秒级失败，别浪费后面的安装时间。
         run: node scripts/check-test-guards.mjs
 
-      - name: Check E2E credential keys (three-way consistency)
+      - name: Check E2E credential keys (single schema consistency)
         # 同一类问题的第二例：本地 .env.test 手写、什么都有，CI 生成的那份少一个键
         # 就会「本地绿 / CI 红」（2026-09-14：CI 缺 E2E_TEST_USERNAME，而 python 侧靠它登录）。
-        # 这里把「代码要读的键 / 模板 / 两个工作流生成的键」三方一致性变成机器判定。
+        # P1-7 起收敛到单一 schema（scripts/_lib-e2e-env-schema.mjs）：schema / 代码读取 /
+        # 模板（generate-e2e-env.mjs --example）/ 工作流 env 映射（--out）四方一致。
         run: node scripts/check-e2e-env-keys.mjs
 
       - name: Check actions are pinned to commit SHAs
@@ -63,16 +64,6 @@ jobs:
         # 规则见 scripts/check-actions-pinned.mjs 头部注释。
         run: node scripts/check-actions-pinned.mjs
 
-      - name: Check undefined references in public/js
-        # 第四例（2026-10-29 事故）：「删了一个定义，却忘了还有调用点」。
-        # F-04 重构删掉了 closeNotePanel()，同一文件里的编辑待办面板仍在调用它 →
-        # 点保存抛 ReferenceError，且抛在 try 之外 → db.updateTodoText 根本没执行，
-        # 而页面因乐观更新仍显示新文案 —— 表现成「编辑待办无法保存」，线上跑了 6 天。
-        # 人眼在几千行里看不出「这个函数名从没被定义过」，机器判定是秒级零漏报的。
-        # 本脚本查两类：① 被调用但全项目未定义；② import 了目标模块没导出的名字
-        # （删了 export 忘了删 import —— 那种错会让整页模块加载失败，更致命）。
-        run: node scripts/check-undefined-refs.mjs
-
       - name: Check icon assets consistency
         # 第五例（2026-12-04 换图标）：图标源是 scripts/icon-source/*.svg，产物是三十几个
         # PNG + favicon.svg，靠 `node scripts/generate-icon-assets.mjs` 手动连接 —— 人只会记得
@@ -82,8 +73,52 @@ jobs:
         # 含 lock 文件（源与产物的 sha256）、像素级 alpha 校验、形状断言。
         run: node scripts/check-icon-assets.mjs
 
+      - name: Check Capacitor thenable plugin safety
+        # 第六例（铁律八，2026-10-02 生产事故）：Capacitor 插件代理对象是 thenable，
+        # 被 await / async return / Promise.resolve 二次展开时会调用不存在的桥接方法；
+        # 浏览器里 isNative=false 走 no-op，Web E2E 全绿也拦不住。零依赖静态扫描。
+        # 反例见 scripts/test_thenable_guard.mjs。
+        run: node scripts/check-thenable-plugins.mjs
+
+      - name: Check credential hygiene
+        # 铁律七（2026-09-15 真实凭据泄露一周事故）：凭据类赋值不得是硬编码字面量；
+        # 文档 / SQL / .example 不得出现具体 @todo.local 账号标识（形状占位或同行豁免 marker）；
+        # sbp_ / gh*_ / AKIA / 私钥块等令牌指纹出现即红。零依赖静态扫描，反例见
+        # scripts/test_credentials_guard.mjs（假凭据运行时拼接生成）。
+        run: node scripts/check-credentials.mjs
+
+      - name: Check doc drift (advisory warning)
+        # 铁律四（代码改动需同步更新文档）：改 supabase/migration-*.sql 必须同步
+        # PRODUCT-SPEC.md「数据模型」章节；改 scripts/release*.mjs / capacitor.config.json /
+        # AndroidManifest.xml 必须同步 docs/release-runbook.md、AGENTS.md 或
+        # docs/reference/tech-stack.md 之一。基于 git diff（base 自动取自 GITHUB_EVENT_PATH 的
+        # pull_request.base.sha / push before，浅克隆自动 fetch base）。反例见
+        # scripts/test_doc_drift_guard.mjs。
+        # P1-7 起默认 warning 模式（只输出告警 / ::warning annotation，退出码 0 不阻断合并）；
+        # 需要严格阻断时运行 `node scripts/check-doc-drift.mjs --strict`。
+        run: node scripts/check-doc-drift.mjs
+
+      - name: Check instruction budget
+        # 铁律四（G7 / W4 启用）：AGENTS.md 超过 32,768 B 加载预算会被静默截断；
+        # 正文引用的仓内路径必须存在（Markdown 链接 + 反引号仓内路径）。目标 ≤ 12 KB。
+        # 反例见 scripts/test_instructions_budget_guard.mjs；指令合规见 test_instruction_compliance.mjs。
+        run: node scripts/check-instructions-budget.mjs
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Lint public/js (ESLint flat config)
+        # 第四例（2026-10-29 事故）：「删了一个定义，却忘了还有调用点」。
+        # 2026-12-17（P1-4）起由 ESLint flat config 替代原 scripts/check-undefined-refs.mjs：
+        #   no-undef（被调用但未定义）+ import-x/named/default（删 export 忘删 import /
+        #   default import 目标无默认导出）+ import-x/no-unresolved（路径错）+ no-unused-vars。
+        # 守卫本身有单测 scripts/test_eslint_guard.mjs（虚拟文件验证每条规则真的会红）。
+        run: npm run lint
+
+      - name: Type check core modules (JSDoc / checkJs)
+        # P1-4 逐步引入：当前纳入 tsconfig.typecheck.json 列出的核心纯逻辑模块（已清零）；
+        # 全量 public/js 仍有历史报错，按模块逐步扩大 include，不阻塞本次落地。
+        run: npm run typecheck
 
       - name: Install Playwright Chromium
         # playwright 浏览器约 150MB，系统依赖约 300MB，第一次慢，CI 缓存后续会快
@@ -130,7 +165,31 @@ jobs:
             scripts/test_sticker_key.mjs \
             scripts/test_reveal_card_data.mjs \
             scripts/test_comments_logic.mjs \
-            scripts/test_comments_migration.mjs; do
+            scripts/test_comments_migration.mjs \
+            scripts/test_state_dedupe.mjs \
+            scripts/test_bloom_entry_icons.mjs \
+            scripts/test_prod_clean.mjs \
+            scripts/test_thenable_guard.mjs \
+            scripts/test_credentials_guard.mjs \
+            scripts/test_preflight_release.mjs \
+            scripts/test_release_preconditions.mjs \
+            scripts/test_doc_drift_guard.mjs \
+            scripts/test_instructions_budget_guard.mjs \
+            scripts/test_instruction_compliance.mjs \
+            scripts/test_purge_todo_migration.mjs \
+            scripts/test_purge_todo_guard_migration.mjs \
+            scripts/test_minimax_hook.mjs \
+            scripts/test_rpc_allowlist.mjs \
+            scripts/test_quarantine_guard.mjs \
+            scripts/test_nightly_watchdog.mjs \
+            scripts/test_nightly_stats.mjs \
+            scripts/test_eslint_guard.mjs \
+            scripts/test_dependabot_automerge.mjs \
+            scripts/test_toast_component.mjs \
+            scripts/test_bloom_logic.mjs \
+            scripts/test_e2e_layering.mjs \
+            scripts/test_e2e_env_schema.mjs \
+            scripts/test_guard_registry.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"
@@ -155,7 +214,7 @@ jobs:
   # ============================================================
   # 把「本地手跑的 lint」变成 CI 门禁：workflow 写错（表达式/上下文/依赖关系/run 块
   # shell 问题）在 PR 阶段就拦住，而不是等到某次发布才炸。
-  # 本 job 也被设为 main 的 required check（见 .workbuddy/memory/cicd-handoff.md「批次 B」）。
+  # 本 job 是 main 的 required check（4 项之一，见 docs/reference/tech-stack.md）。
   workflow-lint:
     name: Workflow Lint (actionlint)
     runs-on: ubuntu-latest
@@ -189,6 +248,12 @@ jobs:
     name: Admin E2E (Playwright + Allure)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 与夜间 e2e-web-full.yml 共用同一个 Supabase 测试库（admin 前缀 E2E- / web 前缀 E2E-测试-）。
+    # 挂同一个仓库级并发组（同名即互斥）且不可取消：避免两边同时归零/写数据互相干扰。
+    # timeout-minutes 必须保留（上方 20 分钟）：共享组是「谁持有谁独占」，挂死会堵住夜间回归。
+    concurrency:
+      group: e2e-test-db
+      cancel-in-progress: false
     # E2E 跑在 admin/ 子项目（被测对象），依赖「独立 Supabase 测试项目」凭据（GitHub Secrets）
     defaults:
       run:
@@ -218,6 +283,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run E2E tests
+        id: e2e
         env:
           # 只用来「证明测试库 ≠ 生产库」（scripts/reset-test-db.mjs / check-test-env.mjs
           # 同款约定；`npm run init:test-env` 里的 RLS 自检也拿它做 fail-closed 比对）。
@@ -228,23 +294,43 @@ jobs:
           E2E_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.E2E_SUPABASE_SERVICE_ROLE_KEY }}
           E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
           E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          if [ -z "$E2E_SUPABASE_URL" ] || [ -z "$E2E_SUPABASE_SERVICE_ROLE_KEY" ]; then
-            echo "::warning::E2E secrets 未配置，跳过 E2E 测试（配好 GitHub Secrets 后自动启用）"
-            exit 0
+          # Dependabot PR 例外（2026-12-17 P1-6）：GitHub 不向 Dependabot 触发的 run 暴露
+          # Actions Secrets，fail-closed 会让它们恒红（#203 实测）。只对 Dependabot 的
+          # pull_request 事件显式跳过并留 notice；普通 PR / fork PR 仍严格 fail-closed。
+          # 人工合并的 Dependabot PR 会在 main push 上补跑完整 Admin E2E；由 auto-merge
+          # 工作流（GITHUB_TOKEN）合并的不触发 push workflow，由该工作流合并后 dispatch 本文件补跑。
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ "$PR_AUTHOR" = "dependabot[bot]" ] || [ "$PR_AUTHOR" = "app/dependabot" ]; then
+              echo "::notice::Dependabot PR 无法读取 Actions Secrets，按设计跳过 Admin E2E（普通 PR 仍 fail-closed）"
+              echo "skipped=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          # fail-closed（2026-12-17）：此前缺 secrets 时 exit 0，PR 门禁的 Admin E2E
+          # 会静默「变绿但没跑」—— 门禁不能靠 warn 放行。缺失即红并列出缺哪些键。
+          missing=()
+          for v in SUPABASE_URL E2E_SUPABASE_URL E2E_SUPABASE_ANON_KEY E2E_SUPABASE_SERVICE_ROLE_KEY E2E_TEST_EMAIL E2E_TEST_PASSWORD; do
+            if [ -z "${!v}" ]; then missing+=("$v"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::缺少 E2E GitHub Secrets：${missing[*]}（PR 门禁 fail-closed，不允许静默跳过）"
+            exit 1
           fi
           npm run init:test-env
           npm run test:e2e
 
       - name: Generate Allure report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.e2e.outputs.skipped != 'true' }}
         run: |
           if [ -d allure-results ]; then
             npx allure generate allure-results --clean -o allure-report
           fi
 
       - name: Upload Allure report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.e2e.outputs.skipped != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: allure-report

@@ -14,7 +14,9 @@
     "bundle:supabase": "esbuild --bundle --format=esm --platform=browser --target=es2020 --minify --outfile=public/js/vendor/supabase-js.esm.js @supabase/supabase-js",
     "cap:sync": "cap sync",
     "cap:open": "cap open android",
-    "cap:add:android": "cap add android"
+    "cap:add:android": "cap add android",
+    "lint": "eslint public/js --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json"
   },
   "keywords": [
     "todolist",
@@ -39,6 +41,9 @@
     "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.65.2",
     "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-import-x": "^4.20.3",
+    "globals": "^17.15.0",
     "playwright": "^1.65.2",
     "sharp": "^0.35.6",
     "typescript": "^7.0.2"
