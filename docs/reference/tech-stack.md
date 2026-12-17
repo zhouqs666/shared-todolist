@@ -117,7 +117,11 @@
   sbp_fc_ 开头——账号级资产，绝不入库/入日志，怀疑泄露即 Dashboard 撤销重发换 `.env` 一行；
   setup 与安全设计见脚本头部注释；端点官方标注 experimental/Beta）
 - **Web E2E 跑批**：`run-web-e2e.mjs`（`--files` / `--keep-data` / `--no-retry` / `--fail-on-flaky`）；
-  依赖钉在 `scripts/requirements-e2e.txt`（CI 与本地同版本）
+  依赖钉在 `scripts/requirements-e2e.txt`（CI 与本地同版本）；**夜间清单冻结 12 条**（P1-5），
+  纯逻辑/数值/时序/布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、
+  `test_bloom_logic.mjs` 用静态页 import；分层规则与数据隔离见
+  [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)，
+   由 `test_e2e_layering.mjs` 机器校验）
 - **静态与环境检查（CI required job 内，纯静态秒级；另加 ESLint + tsc）**：
   ESLint flat config（`eslint.config.js`，`npm run lint`）取代原 `scripts/check-undefined-refs.mjs`
   （public/js 的 no-undef / import-x named/default/unresolved / no-unused-vars，守卫单测

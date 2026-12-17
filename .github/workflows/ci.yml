@@ -181,7 +181,10 @@ jobs:
             scripts/test_nightly_watchdog.mjs \
             scripts/test_nightly_stats.mjs \
             scripts/test_eslint_guard.mjs \
-            scripts/test_dependabot_automerge.mjs; do
+            scripts/test_dependabot_automerge.mjs \
+            scripts/test_toast_component.mjs \
+            scripts/test_bloom_logic.mjs \
+            scripts/test_e2e_layering.mjs; do
             echo "================================================"
             echo "Running: $f"
             echo "================================================"

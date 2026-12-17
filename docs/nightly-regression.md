@@ -83,3 +83,33 @@ node scripts/nightly-stats.mjs --days 14
 - flaky 率样本仅覆盖 4 次有 JUnit 的运行（12-10/12/13/14），偏高且样本小；2026-12-17 全绿
   run（12 直接通过 / 0 flaky）与上述两处 flaky 修复后，未来 4 周继续用 `nightly-stats.mjs`
   按周复核，目标为 4 周通过率 ≥ 90%、flaky < 5%。
+
+## 6. 测试分层与数据隔离（P1-5，2026-12-17）
+
+**分层规则**（`scripts/test_e2e_layering.mjs` 在 PR Node 回归里机器校验第 1、3 条）：
+
+1. **PR / main 门禁（快速、确定性）**：纯逻辑 / 数值 / 动画时序 / 布局细断言一律写 Node 或组件测试
+   （`scripts/test_*.mjs`，进 `ci.yml` Node Regression）：
+   - 纯函数直接用浏览器静态页 `import` 产品模块（`test_bloom_entry_icons.mjs`、`test_bloom_logic.mjs`），
+     不登录、不连库；
+   - 时序用 Playwright `page.clock` 假时钟推进（`test_toast_component.mjs` 覆盖 duration / 串行队列 /
+     操作入口插队 / urgent 抢占 / 淡出移除），不靠真实时间 sleep；
+   - 布局不变量加载真实 `css/style.css` + `js/toast.js`（文案行数、宽度上限、不压 FAB、对比度、
+     pointer-events 契约），曾在夜间 `test_undo_complete.py` 里的 H3/H4 已下沉到这里；
+   - 静态源码/目录一致性（30 种花 × 4 形态 × SQL 种子）同样进 PR。
+2. **夜间 Web E2E（冻结在 12 条）**：只保留「跨页 + 真实测试库 + Realtime 双账号」的端到端用户旅程。
+   `scripts/run-web-e2e.mjs` 的 `ALL_FILES` 与 `scripts/test_e2e_layering.mjs` 的
+   `EXPECTED_NIGHT_FILES` 必须完全一致；新增交互先考虑下沉到第 1 层，确有全链路必要才显式改两处清单
+   （走 PR 评审）。暂停项（目前仅 `test_achievements`）在 `PAUSED_E2E` 显式登记，禁止出现未登记的新
+   `scripts/test_*.py`。
+3. **数据隔离与准备**：
+   - Web 通道测试数据统一 `E2E-测试-` 前缀；APP 通道用 `E2E-APP-`。`scripts/reset-test-db.mjs`
+     fail-closed（比对生产 URL）、只按显式 id 删除、只删 Web 前缀并排除 APP 前缀，非测试数据只报告不删；
+     读/删彼此独立的表已并发执行（`Promise.all`）。
+   - 每条 E2E 必须从 `e2e_common` 引入 `resolve_base`（`/__dbinfo` 自证测试库）、`load_test_creds`
+     （只读 `.env.test` 测试账号）与 `cleanup_test_data`，由 `test_e2e_layering.mjs` 静态检查。
+   - 共享测试库仍是串行独占：`e2e-web-full.yml` 与 `ci.yml` 的 Admin E2E 共用仓库级 concurrency 组
+     `e2e-test-db`（`cancel-in-progress: false`）；数据准备能合并的走批量请求（如花谱 25 行一次
+     upsert），不再新增并发写同一测试库的作业。
+4. **PR/main 稳定 smoke**：第 1 层的组件/契约测试即作为 PR 门禁的稳定 smoke（不依赖 Secrets/测试库），
+   不把整套 Python E2E 搬进 PR；三个 preflight 左移已在 P0-1 完成。
