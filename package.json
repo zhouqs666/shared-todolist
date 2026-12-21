@@ -32,21 +32,21 @@
     "@capacitor/core": "^8.7.1",
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/splash-screen": "^8.0.2",
-    "@capgo/capacitor-updater": "^8.54.3",
-    "@supabase/supabase-js": "^2.120.0"
+    "@capgo/capacitor-updater": "^8.54.6",
+    "@supabase/supabase-js": "^2.120.1"
   },
   "devDependencies": {
     "@capacitor/android": "^8.7.1",
     "@capacitor/cli": "^8.7.1",
     "@electric-sql/pglite": "^0.6.3",
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-import-x": "^4.20.3",
     "globals": "^17.15.0",
     "playwright": "^1.65.2",
     "sharp": "^0.35.6",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "xcode": {
