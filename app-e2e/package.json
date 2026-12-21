@@ -12,7 +12,7 @@
     "check:rls": "node scripts/check-rls.mjs"
   },
   "devDependencies": {
-    "@supabase/supabase-js": "^2.120.0",
+    "@supabase/supabase-js": "^2.120.1",
     "@wdio/allure-reporter": "^10.2.0",
     "@wdio/cli": "^10.2.0",
     "@wdio/local-runner": "^10.2.0",
