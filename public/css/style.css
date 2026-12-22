@@ -3213,6 +3213,19 @@ body.cherish-stage-on .topbar {
   text-align: center;
   margin: -6px 0 10px;
 }
+/* 系统侧提醒被关闭/受限时的面板内警告（正常状态加 hidden，不占位） */
+.reminder-panel__warning {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-danger);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+}
+.reminder-panel__warning[hidden] { display: none; }
 .reminder-panel__quick {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

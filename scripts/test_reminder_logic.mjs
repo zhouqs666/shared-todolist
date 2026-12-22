@@ -15,6 +15,10 @@
  *   4. 快捷档：QUICK_OPTIONS 钉住 [5,10,15,30]（改档位要显式改这条断言，
  *      防止无意中动了用户已习惯的入口）
  *   5. formatReminderTime / isReminderExpired：徽标文案与置灰判断
+ *   6. planReminderSync 的 forceReschedule：强制重排已存在的记录（自愈系统/OEM 清闹钟）
+ *   7. scopeForViewer：提醒范围按查看者视角换算（防打开面板直接保存翻转对象）
+ *   8. 健康检查纯逻辑：渠道分类 / 问题归类 / 提示文案 / 保存反馈文案
+ *   9. isLocalTestHost：E2E 钩子只允许本机测试源
  *
  * 运行：node scripts/test_reminder_logic.mjs
  * （readonly-guard 不适用：纯函数，不 import supabase/playwright）
@@ -29,6 +33,13 @@ import {
   formatReminderTime,
   isReminderExpired,
   REMINDER_SYNC_TOLERANCE_MS,
+  REMINDER_CHANNEL_ID,
+  scopeForViewer,
+  isLocalTestHost,
+  classifyReminderChannel,
+  reminderHealthIssues,
+  reminderHealthMessage,
+  reminderSaveMessage,
 } from '../public/js/reminder-logic.js';
 
 let pass = 0;
@@ -193,6 +204,31 @@ console.log('\n== 3. planReminderSync（多退少补）==');
     const plan = planReminderSync([{ id: 'not-a-number' }], [todoWith()], ME, NOW);
     eq('场景H：非法 pending 记录跳过', plan.toCancel, []);
   }
+
+  // 场景 I：forceReschedule 强制重排 —— pending 记录匹配也重新下发（自愈系统清掉的闹钟）
+  {
+    const todos = [todoWith()];
+    const pending = [{ id: notificationIdFor(todos[0].id), schedule: { at: futureAt(30) } }];
+    const plan = planReminderSync(pending, todos, ME, NOW, { forceReschedule: true });
+    eq('场景I：强制重排 → 即使一致也进 toSchedule', plan.toSchedule.map((s) => s.id),
+      [notificationIdFor(todos[0].id)]);
+    eq('场景I：匹配的记录不取消（同 id 由 schedule 覆盖）', plan.toCancel, []);
+  }
+
+  // 场景 J：forceReschedule 不会复活过期/完成/范围不命中的提醒，陈旧 pending 仍取消
+  {
+    const expired = todoWith({ id: 'aaaaaaaa-0000-4000-8000-000000000004', reminderAt: futureAt(-5) });
+    const partnerScope = todoWith({ id: 'bbbbbbbb-0000-4000-8000-000000000005', reminderScope: 'partner' });
+    const stale = todoWith({ id: 'cccccccc-0000-4000-8000-000000000006', completed: true });
+    const pending = [
+      { id: notificationIdFor(partnerScope.id), schedule: { at: futureAt(30) } },
+      { id: notificationIdFor(stale.id), schedule: { at: futureAt(30) } },
+    ];
+    const plan = planReminderSync(pending, [expired, partnerScope, stale], ME, NOW, { forceReschedule: true });
+    eq('场景J：过期/不命中不调度', plan.toSchedule, []);
+    eq('场景J：陈旧 pending 仍取消',
+      plan.toCancel.slice().sort(), [notificationIdFor(partnerScope.id), notificationIdFor(stale.id)].sort());
+  }
 }
 
 // ---------------------------------------------------------------- 4. 快捷档
@@ -219,6 +255,95 @@ console.log('\n== 5. formatReminderTime / isReminderExpired（徽标文案与置
   check('未来 → 未过期', isReminderExpired(todoWith(), NOW) === false);
   check('已过 → 过期（徽标置灰）', isReminderExpired(todoWith({ reminderAt: futureAt(-1) }), NOW) === true);
   check('无提醒 → 不过期（无提醒就没有过期态）', isReminderExpired(todoWith({ reminderAt: null }), NOW) === false);
+}
+
+// ---------------------------------------------------------------- 6. 范围视角
+console.log('\n== 6. scopeForViewer（提醒范围按查看者视角换算）==');
+{
+  eq('设置者本人看 self → self', scopeForViewer('self', ME, ME), 'self');
+  eq('设置者本人看 partner → partner', scopeForViewer('partner', ME, ME), 'partner');
+  eq('非设置者看 self（只提醒设置者本人）→ partner（只提醒 ta）', scopeForViewer('self', ME, PARTNER), 'partner');
+  eq('非设置者看 partner（只提醒查看者）→ self（只提醒我）', scopeForViewer('partner', ME, PARTNER), 'self');
+  eq('both 不随视角变化', scopeForViewer('both', ME, PARTNER), 'both');
+  eq('未知 scope 原样返回（fail-closed 由调度判定处理）', scopeForViewer('bogus', ME, PARTNER), 'bogus');
+  eq('缺设置者时不翻转', scopeForViewer('self', null, PARTNER), 'self');
+  eq('缺查看者时不翻转', scopeForViewer('self', ME, null), 'self');
+}
+
+// ---------------------------------------------------------------- 7. 健康检查与文案
+console.log('\n== 7. 健康检查 / 保存反馈纯逻辑 ==');
+{
+  eq('渠道 id 钉住 todo-due', REMINDER_CHANNEL_ID, 'todo-due');
+
+  eq('importance>0 → enabled',
+    classifyReminderChannel([{ id: 'todo-due', importance: 4 }, { id: 'default', importance: 3 }]), 'enabled');
+  eq('importance=0 → disabled（用户关闭子渠道）',
+    classifyReminderChannel([{ id: 'todo-due', importance: 0 }, { id: 'default', importance: 3 }]), 'disabled');
+  eq('缺渠道 → unknown（不误报关闭）',
+    classifyReminderChannel([{ id: 'default', importance: 3 }]), 'unknown');
+  eq('listChannels 调用失败（null/非数组）→ unknown',
+    classifyReminderChannel(null), 'unknown');
+  eq('importance 非法 → unknown',
+    classifyReminderChannel([{ id: 'todo-due', importance: 'abc' }]), 'unknown');
+
+  const baseHealth = {
+    mode: 'native', pluginAvailable: true, notificationsEnabled: true,
+    permission: 'granted', channelState: 'enabled', exactAlarm: 'granted',
+  };
+  eq('全部正常 → 无问题', reminderHealthIssues(baseHealth), []);
+  eq('e2e 模式不告警', reminderHealthIssues({ mode: 'e2e', pluginAvailable: false }), []);
+  eq('web 模式不告警', reminderHealthIssues({ mode: 'web', pluginAvailable: false }), []);
+  eq('插件不可用 → plugin_unavailable',
+    reminderHealthIssues({ ...baseHealth, pluginAvailable: false, channelState: 'disabled' }), ['plugin_unavailable']);
+  eq('系统通知总开关关闭 → notifications_disabled',
+    reminderHealthIssues({ ...baseHealth, notificationsEnabled: false }), ['notifications_disabled']);
+  eq('Android 13 权限被拒 → notifications_disabled',
+    reminderHealthIssues({ ...baseHealth, permission: 'denied' }), ['notifications_disabled']);
+  eq('权限尚未授予（prompt）→ notifications_disabled',
+    reminderHealthIssues({ ...baseHealth, permission: 'prompt' }), ['notifications_disabled']);
+  eq('子渠道关闭 → channel_disabled',
+    reminderHealthIssues({ ...baseHealth, channelState: 'disabled' }), ['channel_disabled']);
+  eq('精确闹钟被拒 → exact_alarm_denied',
+    reminderHealthIssues({ ...baseHealth, exactAlarm: 'denied' }), ['exact_alarm_denied']);
+  eq('多问题合并顺序（通知→渠道→精确）',
+    reminderHealthIssues({ ...baseHealth, notificationsEnabled: false, channelState: 'disabled', exactAlarm: 'denied' }),
+    ['notifications_disabled', 'channel_disabled', 'exact_alarm_denied']);
+  eq('areEnabled 未知但权限 granted → 不误报',
+    reminderHealthIssues({ ...baseHealth, notificationsEnabled: null }), []);
+
+  check('健康文案包含具体开启路径',
+    reminderHealthMessage({ ...baseHealth, channelState: 'disabled' }).includes('到点提醒'));
+  eq('健康无问题时文案为空串', reminderHealthMessage(baseHealth), '');
+
+  eq('正常保存 → 提醒已设置', reminderSaveMessage('both', { ok: true }), {
+    text: '提醒已设置', urgent: false, duration: 2500,
+  });
+  check('只提醒 ta → 明确本机不响',
+    reminderSaveMessage('partner', { ok: true }).text.includes('本机不响'));
+  check('渠道关闭 → 明确已保存但不会响',
+    reminderSaveMessage('both', { reason: 'channel_disabled' }).text.includes('不会响'));
+  check('渠道关闭提示 urgent',
+    reminderSaveMessage('both', { reason: 'channel_disabled' }).urgent === true);
+  check('通知权限关闭 → 提示去开通知',
+    reminderSaveMessage('self', { reason: 'notifications_disabled' }).text.includes('通知'));
+  check('精确闹钟降级 → 提醒可能延迟',
+    reminderSaveMessage('both', { warning: 'inexact' }).text.includes('延迟'));
+  eq('非法 reason 回退到通用失败提示',
+    reminderSaveMessage('both', { reason: 'weird' }).text,
+    '提醒已保存，但本机调度失败；请重试或重启 App');
+}
+
+// ---------------------------------------------------------------- 8. E2E 钩子域名
+console.log('\n== 8. isLocalTestHost（E2E 钩子仅限本机测试源）==');
+{
+  check('localhost 允许', isLocalTestHost('localhost') === true);
+  check('127.0.0.1 允许', isLocalTestHost('127.0.0.1') === true);
+  check('::1 允许', isLocalTestHost('::1') === true);
+  check('[::1] 允许', isLocalTestHost('[::1]') === true);
+  check('生产域名拒绝', isLocalTestHost('youai.example.com') === false);
+  check('局域网 IP 拒绝', isLocalTestHost('192.168.1.10') === false);
+  check('空值拒绝', isLocalTestHost('') === false);
+  check('undefined 拒绝', isLocalTestHost(undefined) === false);
 }
 
 console.log(`\n== 结果: ${pass} 通过 / ${fail} 失败 ==`);
