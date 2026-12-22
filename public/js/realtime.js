@@ -169,6 +169,8 @@ export function initRealtime({ getTodos, setTodos, notifyCompleted, setOnline, g
       if (!todos.some((t) => t.id === todo.id)) {
         setTodos(sortTodos([...todos, todo]));
       }
+      // 补进来的行可能带着刚设置的提醒（订阅/拉取竞态）→ 同样要对账
+      syncReminders(getTodos(), typeof getCurrentUserId === 'function' ? getCurrentUserId() : null);
       return;
     }
     // 竞态守卫：本端有飞行中的完成操作时，丢弃与最新意图相反的陈旧自我回声。
