@@ -34,24 +34,9 @@ import {
 import { initRealtime, initPresence, initCommentRealtime } from './realtime.js';
 import { initTheme } from './theme.js';
 import { initNotify, requestPermission, isNative } from './notify.js';
-// 到点提醒：调度核心 ./reminder.js（渠道/调度/取消/对账/健康检查），纯逻辑在 ./reminder-logic.js（有单测）
-import {
-  initReminder,
-  syncReminders,
-  reminderUiEnabled,
-  flushReminderSync,
-  checkReminderHealth,
-  warnIfRemindersBlocked,
-} from './reminder.js';
-import {
-  QUICK_OPTIONS,
-  quickOptionAt,
-  formatReminderTime,
-  isReminderExpired,
-  scopeForViewer,
-  reminderSaveMessage,
-  reminderHealthMessage,
-} from './reminder-logic.js';
+// 到点提醒：调度核心 ./reminder.js（渠道/调度/取消/对账），纯逻辑在 ./reminder-logic.js（有单测）
+import { initReminder, syncReminders, reminderUiEnabled } from './reminder.js';
+import { QUICK_OPTIONS, quickOptionAt, formatReminderTime, isReminderExpired } from './reminder-logic.js';
 import { initMessages, refreshNotes, onNoteAdded, onNoteRemoved, onNoteUpdated } from './messages.js';
 import { initReactions, refreshReactions, renderReactions, onReactionAdded, onReactionRemoved } from './reactions.js';
 // 待办留言板（F-04 升级：单条完成备注 → 双人平铺留言 + 回复），纯逻辑在 ./comment-logic.js（有单测）
@@ -198,11 +183,7 @@ function applyServerTodoList(serverTodos) {
   setTodos(sortTodos([...serverTodos, ...stillPending]));
   // 到点提醒对账：这里是「整份拉取落地」的唯一出口（首次加载 / 回前台重拉 / 断线对账），
   // 每次落地后把本机已调度通知与最新数据对齐（多退少补，幂等）。realtime 事件路径另有挂点。
-  // forceReschedule：插件 getPending() 只读本地记录、不核实 AlarmManager；系统/OEM 清掉闹钟后
-  // 记录仍在会让常规对账误判「已排好」而永不重排 —— 冷启动/回前台等完整拉取时强制重排。
-  const myId = currentUser && currentUser.id;
-  syncReminders(getTodos(), myId, { forceReschedule: true });
-  warnIfRemindersBlocked(getTodos(), myId).catch(() => {});
+  syncReminders(getTodos(), currentUser && currentUser.id);
 }
 
 /**
@@ -530,20 +511,7 @@ async function reconcileRemoteState() {
   }
   // 登录成功后申请通知权限（安卓 13+ 需运行时申请）
   requestPermission().then((granted) => {
-    const myId = currentUser && currentUser.id;
-    if (!granted) {
-      console.info('[notify] 通知权限未授予');
-      // 权限弹窗关闭后再提醒一次（弹窗期间弹出的健康提示可能被盖住并已过期）
-      if (getTodos().length > 0) {
-        warnIfRemindersBlocked(getTodos(), myId, { force: true }).catch(() => {});
-      }
-      return;
-    }
-    // 刚授权时若已有未来提醒，补一次强制重排（调度前会先查权限，未授权时是被跳过而不是排队）
-    if (getTodos().length > 0) {
-      syncReminders(getTodos(), myId, { forceReschedule: true });
-      warnIfRemindersBlocked(getTodos(), myId).catch(() => {});
-    }
+    if (!granted) console.info('[notify] 通知权限未授予');
   });
 
   // 表情反应数据：与 todos / profiles 并行发出（见上方「启动并行化」），此处等它到位即可。
@@ -607,8 +575,6 @@ async function reconcileRemoteState() {
       if (!getTodos().some((t) => t.id === todo.id)) {
         setTodos(sortTodos([...getTodos(), todo]));
       }
-      // 软删除时已取消提醒；恢复后重新对账，把仍有效的未来提醒排回去
-      syncReminders(getTodos(), currentUser && currentUser.id);
     },
   });
 
@@ -691,13 +657,6 @@ async function reconcileRemoteState() {
   const handleAppVisibility = () => {
     const visible = document.visibilityState === 'visible';
     if (visible) {
-      // 回前台先强制重排本机已有提醒（断网时也能自愈系统/OEM 清掉的闹钟）。
-      // 空列表不重排：启动首屏尚未拉取完成时 getTodos() 为空，贸然对账会误取消尚未加载的提醒。
-      const myId = currentUser && currentUser.id;
-      if (getTodos().length > 0) {
-        syncReminders(getTodos(), myId, { forceReschedule: true });
-        warnIfRemindersBlocked(getTodos(), myId).catch(() => {});
-      }
       // 回前台：重拉兜底（弥补后台期间的事件，避免陈旧）。
       // 后台期间 WebSocket 可能已被系统挂起/断开，而 Realtime 不重放历史，
       // 所以「回前台」等同于一次重连 —— todos / 留言 / 表情都要补，
@@ -1282,24 +1241,12 @@ async function saveReminderSetting(id, remindAtDate, scope) {
   try {
     const saved = await db.setReminder(id, iso, scope, currentUser.id);
     setTodos(sortTodos(getTodos().map((t) => (t.id === id ? saved : t))));
+    syncReminders(getTodos(), currentUser && currentUser.id);
     // 行为埋点：提醒真的设好了才记（失败走 catch 回滚，不算）。
     // 记「设了几次」而不只是「响了几次」—— 后者只说明调度成功，前者才是使用意愿。
     // todo_id 只用于成就「替 ta 记着」按待办去重（改期不算新的一次）。
     track('reminder_set', { scope, todo_id: id });
-    // 真实调度后再反馈：数据库保存成功 ≠ 系统能响（渠道被关/通知权限/精确闹钟都可能静默失效）。
-    // forceReschedule：即使本机 pending 记录与期望一致（例如只改范围/原时间直接保存）也重排一次，
-    // 既让 focusTodoId 一定有真实结果可反馈，也顺带自愈系统/OEM 清掉但记录仍在的闹钟。
-    let outcome;
-    try {
-      outcome = await flushReminderSync(getTodos(), currentUser && currentUser.id, { focusTodoId: id, forceReschedule: true });
-    } catch (e) {
-      console.warn('[reminder] 保存后调度结果未知:', (e && e.message) || e);
-      outcome = { ok: false, scheduled: false, reason: 'schedule_failed', warning: null };
-    }
-    const feedback = reminderSaveMessage(scope, outcome);
-    showToast(feedback.text, feedback.urgent
-      ? { urgent: true, duration: feedback.duration }
-      : { duration: feedback.duration });
+    showToast('提醒已设置');
   } catch (err) {
     const target = getTodos().find((t) => t.id === id);
     if (target && prev) Object.assign(target, prev);
@@ -1357,23 +1304,11 @@ function openReminderPanel(todo) {
   preview.textContent = latest.text;
   panel.appendChild(preview);
 
-  // 系统侧提醒健康警告（通知权限 / 到点提醒渠道被关 / 精确闹钟被拒）：异步填充，没问题时保持隐藏
-  const healthBanner = document.createElement('div');
-  healthBanner.className = 'reminder-panel__warning';
-  healthBanner.hidden = true;
-  healthBanner.setAttribute('role', 'status');
-  panel.appendChild(healthBanner);
-
-  // 已有提醒 → 状态行（改提醒时能看到当前值；范围按当前查看者视角显示）
-  const viewerScope = scopeForViewer(
-    latest.reminderScope,
-    latest.reminderBy,
-    currentUser && currentUser.id
-  );
+  // 已有提醒 → 状态行（改提醒时能看到当前值）
   if (latest.reminderAt) {
     const current = document.createElement('div');
     current.className = 'reminder-panel__current';
-    const scopeText = REMINDER_SCOPE_LABELS[viewerScope] || '';
+    const scopeText = REMINDER_SCOPE_LABELS[latest.reminderScope] || '';
     const expiredSuffix = isReminderExpired(latest) ? '（已过期）' : '';
     current.textContent = `当前：${formatReminderTime(latest.reminderAt)} · ${scopeText}${expiredSuffix}`;
     panel.appendChild(current);
@@ -1415,10 +1350,10 @@ function openReminderPanel(todo) {
   });
   panel.appendChild(customInput);
 
-  // 范围三选（按当前查看者视角：保存时 remind_by 会写成当前用户，选中值必须与保存语义一致）
+  // 范围三选（相对设置者：both / self / partner，默认回填已有值）
   const scopeWrap = document.createElement('div');
   scopeWrap.className = 'reminder-panel__scopes';
-  let selectedScope = viewerScope || 'both';
+  let selectedScope = latest.reminderScope || 'both';
   const scopeBtns = [];
   Object.entries(REMINDER_SCOPE_LABELS).forEach(([key, text]) => {
     const btn = document.createElement('button');
@@ -1460,7 +1395,6 @@ function openReminderPanel(todo) {
   // 锁滚动 + 下一帧触发滑入动画（与 openEditPanel 同款节奏）
   document.body.style.overflow = 'hidden';
   requestAnimationFrame(() => overlay.classList.add('note-input-overlay--show'));
-  refreshReminderPanelHealth(healthBanner, overlay);
 
   // ESC 关闭（监听器自清理：触发后自行 remove，与 openEditPanel 同款）
   document.addEventListener('keydown', onReminderEsc);
@@ -1469,20 +1403,6 @@ function openReminderPanel(todo) {
       closeReminderPanel();
       document.removeEventListener('keydown', onReminderEsc);
     }
-  }
-}
-
-/** 异步填充提醒面板的系统健康警告（面板已关闭/已移除则丢弃结果） */
-async function refreshReminderPanelHealth(banner, overlay) {
-  try {
-    const health = await checkReminderHealth();
-    if (!overlay.parentNode) return;
-    const msg = reminderHealthMessage(health);
-    if (!msg) return;
-    banner.textContent = msg;
-    banner.hidden = false;
-  } catch (_) {
-    // 健康检查失败不阻塞提醒设置（保存时还会再按真实调度结果提示）
   }
 }
 
@@ -1673,8 +1593,6 @@ async function deleteTodo(id) {
             if (!getTodos().some((t) => t.id === id)) {
               setTodos(sortTodos([...getTodos(), restored]));
             }
-            // 删除时已取消提醒；撤销恢复后重新对账并调度
-            syncReminders(getTodos(), currentUser && currentUser.id);
             showToast('已恢复');
           } catch (e) {
             console.error('[app] 撤销删除失败:', e.message);
@@ -1687,8 +1605,6 @@ async function deleteTodo(id) {
   } catch (err) {
     unmarkTodoRemoved(id); // 删除没成功 → 撤回墓碑，否则回滚回来的待办会被自己的守卫挡住
     setTodos(sortTodos([...getTodos(), target])); // 回滚
-    // 删除前已取消提醒；删除失败回滚后把仍有效的未来提醒重新排回去
-    syncReminders(getTodos(), currentUser && currentUser.id);
     handleError(toAppError(err), '删除失败');
   }
 }
