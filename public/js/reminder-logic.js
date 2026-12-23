@@ -13,114 +13,6 @@
 /** 提醒范围（相对 remind_by 设置者）：both=双方都响 / self=仅设置者 / partner=仅对方 */
 export const REMIND_SCOPES = ['both', 'self', 'partner'];
 
-/** 到点提醒通知渠道 id（系统设置里显示为「到点提醒」，用户可单独关闭它） */
-export const REMINDER_CHANNEL_ID = 'todo-due';
-
-/**
- * 把存储的相对范围换算成「当前查看者」视角。
- * 数据库里的 self/partner 是相对 remind_by（设置者）的；当查看者不是设置者时，
- * 视角要互换，否则面板会把「只提醒我（设置者）」显示成「只提醒我（查看者）」。
- * 保存提醒时 remind_by 会被写成当前用户，因此面板初始选中值必须按查看者视角给出，
- * 才能保证「打开面板不碰范围直接保存」不改变实际提醒对象。
- */
-export function scopeForViewer(scope, reminderBy, viewerId) {
-  if (scope !== 'self' && scope !== 'partner') return scope;
-  if (!reminderBy || !viewerId || reminderBy === viewerId) return scope;
-  return scope === 'self' ? 'partner' : 'self';
-}
-
-/**
- * E2E 钩子只允许在本机测试源（localhost / 127.0.0.1）启用。
- * 生产页面即使被拼上 ?e2e_reminder=1 也不能进入内存 stub 模式（否则提醒会静默不调度）。
- */
-export function isLocalTestHost(hostname) {
-  const h = String(hostname || '').trim().toLowerCase();
-  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
-}
-
-/**
- * 从插件 listChannels() 返回值判断 todo-due 渠道是否可用。
- * 返回 'enabled' | 'disabled' | 'unknown'：
- *   · 'disabled' = 渠道存在且 importance === 0（用户在系统设置里关了它，通知会被系统静默丢弃）
- *   · 'unknown'  = 拿不到渠道列表（Android 8 以下无渠道 API / 插件不可用）；不要把未知误报成关闭
- */
-export function classifyReminderChannel(channels, channelId = REMINDER_CHANNEL_ID) {
-  if (!Array.isArray(channels) || !channelId) return 'unknown';
-  const ch = channels.find((c) => c && c.id === channelId);
-  if (!ch) return 'unknown';
-  const importance = Number(ch.importance);
-  if (!Number.isFinite(importance)) return 'unknown';
-  return importance > 0 ? 'enabled' : 'disabled';
-}
-
-/**
- * 把健康检查快照归类成问题列表（纯函数，便于单测）。
- * health 形状见 reminder.js 的 checkReminderHealth：
- *   { mode, pluginAvailable, notificationsEnabled, permission, channelState, exactAlarm }
- * 网页 / E2E stub 模式不产生问题。
- */
-export function reminderHealthIssues(health) {
-  if (!health) return [];
-  if (health.mode === 'e2e' || health.mode === 'web') return [];
-  const issues = [];
-  if (health.pluginAvailable === false) {
-    issues.push('plugin_unavailable');
-    return issues;
-  }
-  if (health.notificationsEnabled === false
-      || health.permission === 'denied' || health.permission === 'prompt') {
-    issues.push('notifications_disabled');
-  }
-  if (health.channelState === 'disabled') issues.push('channel_disabled');
-  if (health.exactAlarm === 'denied') issues.push('exact_alarm_denied');
-  return issues;
-}
-
-/** 健康问题 → 面板/启动提示文案 */
-export function reminderHealthMessage(health) {
-  const labels = {
-    plugin_unavailable: '提醒组件尚未就绪，请重启 App 后再试',
-    notifications_disabled: '系统通知未开启，到点提醒不会响；请在系统设置中允许「有爱」发送通知',
-    channel_disabled: '系统已关闭「到点提醒」通知渠道，到点不会响；请在系统设置 → 应用 → 有爱 → 通知 → 到点提醒 中开启',
-    exact_alarm_denied: '系统未允许精确闹钟，提醒可能会延迟；可在系统设置中允许「闹钟和提醒」',
-  };
-  return reminderHealthIssues(health)
-    .map((key) => labels[key])
-    .filter(Boolean)
-    .join('；');
-}
-
-/**
- * 保存提醒后的反馈文案（真实调度结果驱动，不再无条件说「提醒已设置」）。
- * @param {'both'|'self'|'partner'} scope 本次保存的范围（remind_by=当前用户）
- * @param {{reason?:string, warning?:string}} outcome flushReminderSync 的结果
- * @returns {{text:string, urgent:boolean, duration:number}}
- */
-export function reminderSaveMessage(scope, outcome = {}) {
-  if (scope === 'partner') {
-    return { text: '提醒已设置：只提醒 ta（本机不响）', urgent: false, duration: 3500 };
-  }
-  const fail = {
-    notifications_disabled: '提醒已保存，但系统通知未开启，到点不会响；请到系统设置允许「有爱」发送通知',
-    channel_disabled: '提醒已保存，但系统的「到点提醒」通知已关闭，到点不会响；请到 系统设置 → 应用 → 有爱 → 通知 → 到点提醒 开启',
-    plugin_unavailable: '提醒已保存，但提醒组件未就绪，请重启 App 后再试',
-    exact_alarm_denied: '提醒已保存，但系统未允许精确闹钟，到点可能不响；请到系统设置允许「闹钟和提醒」',
-    schedule_failed: '提醒已保存，但本机调度失败；请重试或重启 App',
-    not_scheduled: '提醒已保存，但本机未安排提醒；请重新设置或重启 App',
-  };
-  if (outcome && outcome.reason) {
-    return {
-      text: fail[outcome.reason] || fail.schedule_failed,
-      urgent: true,
-      duration: 6000,
-    };
-  }
-  if (outcome && outcome.warning === 'inexact') {
-    return { text: '提醒已设置，但系统未允许精确闹钟，可能会延迟', urgent: false, duration: 4500 };
-  }
-  return { text: '提醒已设置', urgent: false, duration: 2500 };
-}
-
 /** 快捷档（分钟）—— 写死的入口，改这里要同步 scripts/test_reminder_logic.mjs 的钉住断言 */
 export const QUICK_OPTIONS = [5, 10, 15, 30];
 
@@ -244,12 +136,9 @@ function pendingAtMs(pending) {
  * @param {Array<Object>} todos 全量待办（camelCase）
  * @param {string|null} myUserId 本机用户 id
  * @param {Date} [now] 可注入当前时间（测试用）
- * @param {{forceReschedule?:boolean}} [options]
- *        forceReschedule：即使 pending 记录与期望一致也重新调度（见下）
  * @returns {{toCancel:number[], toSchedule:Array<{id:number, at:Date}>}}
  */
-export function planReminderSync(pendingNotifications, todos, myUserId, now = new Date(), options = {}) {
-  const forceReschedule = !!(options && options.forceReschedule);
+export function planReminderSync(pendingNotifications, todos, myUserId, now = new Date()) {
   // 期望集合：id → 期望触发时刻(ms)
   const expected = new Map();
   for (const t of todos || []) {
@@ -275,10 +164,7 @@ export function planReminderSync(pendingNotifications, todos, myUserId, now = ne
   }
   for (const [id, wantAt] of expected) {
     const haveAt = pendingMap.get(id);
-    // forceReschedule：插件的 getPending() 读的是本地存储记录，不向 AlarmManager 核实。
-    // 系统/OEM 可能清掉实际闹钟而记录仍在 ⇒ 常规对账会误判「已排好」永不重排。
-    // 冷启动/回前台时强制重排，插件 schedule 同 id 会覆盖旧闹钟，因此幂等安全。
-    if (forceReschedule || haveAt === undefined || haveAt === null
+    if (haveAt === undefined || haveAt === null
         || Math.abs(haveAt - wantAt) > REMINDER_SYNC_TOLERANCE_MS) {
       toSchedule.push({ id, at: new Date(wantAt) });
     }

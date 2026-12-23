@@ -605,34 +605,3 @@
   · 维度 E（性能）：无运行时影响。
   · 维度 F（测试）：`check-doc-drift --strict`、`check-credentials.mjs`（345 文件 0 违规）、
     `check-instructions-budget.mjs` 通过。
-
-[2026-12-23] 到点提醒静默失效修复（方案 A·Web 热更层）：🔴0 🟡0 → 通过
-  · 变更：`reminder-logic.js` / `reminder.js` / `app.js` / `realtime.js` / `style.css` /
-    `test_reminder_logic.mjs` / `PRODUCT-SPEC.md` §5.20 / `docs/lessons/2026-12-23-reminder-silent-failure.md` /
-    `docs/lessons/README.md`。
-  · 维度 A（数据安全）：不改表/迁移/RLS/凭据；全部验证只在隔离测试库（`serve-test.mjs :3100` + 重置脚本硬闸），
-    测试后 `E2E-` 待办残留 0；无新增产品物理删除路径。
-  · 维度 B（正确性）：修复七类静默失效链路——渠道关闭/通知权限被拒/精确闹钟被拒/强停清闹钟
-    （`forceReschedule` 自愈）/并发对账（单飞队列 + 最新快照覆盖）/漏 sync（回收站恢复、删除撤销与回滚、
-    Realtime 新增）/范围视角翻转；调度前权限预检避免插件隐式弹权限框与 `{display}` 误判；保存反馈由真实
-    调度 + 健康快照合成；调度等待的异常由内层 catch 兜住，不会误触发外层回滚。💭 已知边界：插件
-    `getPending()` 返回已送达记录导致每次对账重复幂等 cancel（已写复盘/规格，无实际闹钟残留）；不按
-    `schedule.at` 过滤以免漏取消 Doze 中尚未触发的闹钟。
-  · 维度 C（安全）：无 XSS（横幅/状态行均 `textContent`）；无新依赖/密钥；E2E 钩子限定本机测试源且非原生壳，
-    生产源清理残留标记；铁律八：健康检查逐项 `await` 插件方法返回值（`check-thenable-plugins.mjs` 0 违规）。
-  · 维度 D（可维护性）：纯逻辑与副作用分层延续（`reminder-logic.js` 纯函数有单测）；启动/回前台/保存复用同一
-    health + flush API；注释写根因；同步 `PRODUCT-SPEC.md` §5.20、四段复盘与新索引；无死代码/调试残留。
-  · 维度 E（性能）：force 重排会在冷启动/回前台/保存时对所有本机未来提醒重排（同 id 覆盖，用少量原生调用换
-    自愈）；单条调度多 2-3 次权限/精确闹钟读取，提醒数量级小可接受；健康警告每会话只弹一次。💭
-    `startSyncLoop` 在 `finally` 清 `activeSyncPromise`，按微任务顺序分析无丢唤醒路径，不改动已实测代码。
-  · 维度 F（测试）：`test_reminder_logic.mjs` 89/89；`test_reminder.py` 39/39（首跑 4×events 上报 409 为
-    track 埋点重投偶发，功能断言全过，重跑全绿且测试库 `E2E-` 残留 0，既有非 E2E 旧数据按归零脚本规则只报告
-    不删）；`eslint`/`typecheck` 通过；thenable 检查
-    49 文件 0 违规；doc-drift / instructions-budget / credentials / `git diff --check` 通过；测试 APK v5
-    （sha256 `5e1c91f5…`）模拟器实测：权限关闭（启动+面板+保存说真话，保存不弹权限框）、渠道关闭（横幅+保存
-    说真话+pending 有记录但到点不弹，恢复后前台重排）、冷启动渠道关闭警告、正常路径（首存/原时间重存
-    「提醒已设置」→ 强停清闹钟 → 冷启动重排新 Alarm → 退后台熄屏到点系统通知真实弹出）。
-  · 未验证（硬限制）：业主真机唯一根因（暂未连 ADB）；精确闹钟被拒分支（测试 APK 声明 `USE_EXACT_ALARM`
-    无法注入 denied，仅单测 + 插件源码审查）；非设置者面板回填视角仅 `scopeForViewer` 单测覆盖、未做双账号
-    UI 端到端断言或模拟器实测；OEM 后台限制/Doze/设备重启 BOOT 恢复未逐机型验证；方案 B（原生壳设置页跳转等）
-    未实施；合并 main 与发布热更/新壳需业主明确授权。
