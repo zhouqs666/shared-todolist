@@ -80,7 +80,7 @@ jobs:
         # （init 写出的配置版本与 analyze 的运行版本必须一致）。
         # 当前两处都带 `# vX.Y.Z` 注释，Dependabot 分组 PR（如 #203）会一起升；
         # 合并前仍须确认两处版本注释一致，不一致就关闭 PR 并手动同步。
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           # ── 查询集：留在默认档，但这是**量过之后**的决定，不是没想过 ──────────────
@@ -115,7 +115,7 @@ jobs:
       # （若将来加了 java/kotlin 语言项，这里需要补 autobuild 或手写 gradle 构建 ——
       #  这是 advanced setup 相对 default setup 唯一真正多出来的心智负担。）
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           # category 决定结果在 Security 页面里的分组名。
           # 单语言时它只是好看；一旦加了第二种语言，没有它两路结果会互相覆盖。
