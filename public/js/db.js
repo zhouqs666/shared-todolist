@@ -690,6 +690,29 @@ export const db = {
   },
 
   /**
+   * 送 ta 一朵花（花礼，2026-12-24 花房改版）：
+   * 服务端校验已盛开 / 每人每天 1 朵（Asia/Shanghai 自然日）/ 对方未拆不可叠送。
+   * 返回快照 + ok/reason/giftId/species。
+   */
+  async bloomSendGift(species, recipientId) {
+    const { data, error } = await supabase.rpc('bloom_send_gift', {
+      p_species: species, p_recipient_id: recipientId,
+    });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /**
+   * 收下对方送的一朵花（花礼）：只置 accepted_at，不消耗花谱、不设过期。
+   * 返回快照 + ok/reason/giftId；已收/不存在返回 ok=false 不重复写。
+   */
+  async bloomAcceptGift(giftId) {
+    const { data, error } = await supabase.rpc('bloom_accept_gift', { p_gift_id: giftId });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /**
    * 测试环境专用：重置养花进度并补满测试资源（初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60）。
    * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；测试重置仅测试渠道包可用：
    * 生产渠道包即便切到测试环境，也在发请求前被 IS_TEST_CHANNEL 兜底拒绝。

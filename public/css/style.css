@@ -7375,3 +7375,999 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
     transition: none !important;
   }
 }
+
+/* ============================================================================
+ * 你们的花 · 2026-12-24 花房改版（四时场景 / 自然彩蛋 / 照料轮播与署名 / 花礼）
+ *
+ * 设计来源：2026-12-24 确认的「花房改版」原型，这里按正式命名空间 bloom-* 落地。
+ * 层次：scene z0 → garden z2 → star layer z4 → egg layer z5 → info z6 → top z9
+ *       → book z20 → view z30；送花面板 fixed z13100、收花卡 fixed z13200、
+ *       飞心 fixed z13300（高于 stage 12000 与浮层，关闭花房淡出期间仍可见）。
+ * ========================================================================== */
+
+/* ---------- 1. 花房层叠与信息区微调 ---------- */
+.bloom-stage__top { position: relative; z-index: 9; }
+.bloom-stage__garden { z-index: 2; }
+.bloom-stage__info {
+  position: relative;
+  z-index: 6;
+  padding-left: 22px;
+  padding-right: 22px;
+}
+.bloom-stage__name { margin-top: 8px; }
+.bloom-stage .bloom-stage__progress { margin-top: 8px; }
+.bloom-stage .bloom-stage__res { flex-wrap: nowrap; gap: 7px; }
+/* 去掉花与背景的点击互动：植株 SVG 仍铺满花园，但不再接收“碰一碰”的指示 */
+.bloom-stage .bloom-stage__svg { cursor: default; }
+.bloom-stage .bloom-stage__note { cursor: pointer; }
+
+/* ---------- 2. 四时花房：天光 / 季节 ---------- */
+.bloom-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bloom-scene__sky {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 46%, var(--sky-low) 82%);
+  transition: background 0.6s ease;
+}
+.bloom-scene__sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--season-wash, transparent);
+}
+.bloom-scene__glow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 460px;
+  height: 460px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, var(--glow-c) 0%, rgba(255, 244, 220, 0) 68%);
+  transition: opacity 0.6s ease;
+}
+.bloom-scene__orb {
+  position: absolute;
+  left: var(--orb-x, 74%);
+  top: var(--orb-y, 16%);
+  width: var(--orb-size, 88px);
+  height: var(--orb-size, 88px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 38%, #fffef6 0%, var(--orb-c, #fff5d8) 46%, rgba(255, 245, 216, 0) 74%);
+  box-shadow: 0 0 76px 36px var(--orb-glow, rgba(255, 236, 190, 0.8));
+  transform: translate(-50%, -50%);
+  transition: all 0.6s ease;
+}
+/* 天光：清晨 / 白天 / 黄昏统一为“无边界光晕 + 云带”，不再画太阳圆盘；夜晚弯月保持原样 */
+.bloom-stage[data-time="dawn"] .bloom-scene__orb {
+  left: 18.5%;
+  top: 61%;
+  width: 330px;
+  height: 176px;
+  background: radial-gradient(closest-side, rgba(255, 236, 212, 0.98) 0%, rgba(255, 214, 190, 0.56) 50%, rgba(255, 210, 186, 0) 100%);
+  box-shadow: none;
+}
+.bloom-stage[data-time="day"] .bloom-scene__orb {
+  left: 76%;
+  top: 15%;
+  width: 212px;
+  height: 212px;
+  background: radial-gradient(closest-side, #fffdf4 0%, rgba(255, 248, 221, 0.92) 22%, rgba(255, 239, 192, 0.55) 46%, rgba(255, 233, 176, 0.16) 74%, rgba(255, 233, 176, 0) 100%);
+  box-shadow: none;
+}
+.bloom-stage[data-time="dusk"] .bloom-scene__orb {
+  left: 18%;
+  top: 61.5%;
+  width: 350px;
+  height: 184px;
+  background: radial-gradient(closest-side, rgba(255, 192, 132, 0.95) 0%, rgba(255, 176, 114, 0.58) 50%, rgba(255, 170, 106, 0) 100%);
+  box-shadow: none;
+}
+/* 云带：三种天色各一组，随 data-time 淡入淡出；夜晚隐藏 */
+.bloom-scene__clouds {
+  position: absolute;
+  inset: 0;
+}
+.bloom-scene__clouds svg { display: block; width: 100%; height: 100%; }
+.bloom-clouds__g { opacity: 0; transition: opacity 0.6s ease; }
+.bloom-stage[data-time="dawn"] .bloom-clouds__g--dawn,
+.bloom-stage[data-time="day"] .bloom-clouds__g--day,
+.bloom-stage[data-time="dusk"] .bloom-clouds__g--dusk { opacity: 1; }
+/* 夜晚弯月：用 mask 真正挖掉透明部分，不再用天空色圆片硬盖（避免和真实渐变天空串色） */
+.bloom-stage[data-time="night"] .bloom-scene__orb {
+  background: radial-gradient(circle at 34% 30%, #fffdf2 0%, var(--orb-c, #f5f1dc) 58%, #eae2c4 100%);
+  box-shadow: none;
+  -webkit-mask-image: radial-gradient(circle at 43px 19px, transparent 0, transparent 29px, #000 31px);
+  mask-image: radial-gradient(circle at 43px 19px, transparent 0, transparent 29px, #000 31px);
+  filter: drop-shadow(0 0 5px rgba(244, 240, 222, 0.42));
+  overflow: visible;
+}
+/* 星星独立成层：位于花园/窗光之上、彩蛋层之下，只在夜晚显示；视觉是小亮点，命中区 32px */
+.bloom-star-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.bloom-stage[data-time="night"] .bloom-star-layer { opacity: 1; }
+.bloom-star {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 白天 / 黄昏星点不可点（也不挡点击） */
+.bloom-stage:not([data-time="night"]) .bloom-star { pointer-events: none; }
+.bloom-star::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--s, 3px);
+  height: var(--s, 3px);
+  margin: calc(var(--s, 3px) * -0.5) 0 0 calc(var(--s, 3px) * -0.5);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px 1px rgba(255, 255, 255, 0.75);
+  animation: bloom-twinkle var(--dur, 3.2s) ease-in-out var(--delay, 0s) infinite;
+}
+.bloom-star.is-pop::before { animation: bloom-star-pop 0.7s ease-out both; }
+.bloom-star:focus { outline: none; }
+.bloom-scene__hills {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100%;
+  opacity: 0.9;
+}
+.bloom-scene__hills svg { display: block; width: 100%; height: 100%; }
+.bloom-scene__hills .hill-far { fill: var(--hill-far, #ccd7c4); opacity: 0.62; }
+.bloom-scene__hills .hill-near { fill: var(--hill-near, #b6c6ac); opacity: 0.72; }
+.bloom-scene__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(250, 247, 241, 0.88) 0%,
+    rgba(250, 247, 241, 0.36) 7%,
+    rgba(250, 247, 241, 0) 15%,
+    rgba(247, 243, 235, 0) 52%,
+    rgba(247, 243, 235, 0.86) 71%,
+    #f5f1e9 84%,
+    #f3efe7 100%
+  );
+}
+/* 坠落物：只铺天空/花园（底部 72% 截断，不落进信息区），远淡近实两层 */
+.bloom-particles { position: absolute; left: 0; right: 0; top: 0; height: 72%; overflow: hidden; }
+.bloom-particle {
+  position: absolute;
+  left: var(--x);
+  top: 0;
+  opacity: 0;
+  animation: bloom-fall var(--dur, 26s) linear var(--delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+.bloom-particle > i {
+  display: block;
+  width: var(--w, 6px);
+  height: var(--h, 5px);
+  animation: bloom-float-sway var(--sway-dur, 6s) ease-in-out var(--delay, 0s) infinite;
+  will-change: transform;
+}
+.bloom-particle--leaf > i { animation-name: bloom-leaf-tumble; }
+.bloom-particle--petal > i {
+  border-radius: 70% 30% 65% 35% / 55% 55% 45% 45%;
+  background: linear-gradient(135deg, #fde4eb, #f3a4bd);
+  box-shadow: 0 0 0 0.5px rgba(214, 130, 160, 0.2);
+}
+.bloom-particle--leaf > i {
+  border-radius: 0 72% 0 72%;
+  background: linear-gradient(135deg, #e6b76c, #c98a45);
+}
+.bloom-particle--snow > i {
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffffff, #dfe9f3);
+  box-shadow: 0 0 5px 1px rgba(255, 255, 255, 0.65);
+}
+.bloom-particle--dust > i {
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff9dd, rgba(255, 246, 210, 0));
+  box-shadow: 0 0 5px 1px rgba(255, 244, 200, 0.5);
+}
+.bloom-particle--gold > i {
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff2c2, #f1c665);
+  box-shadow: 0 0 6px 1px rgba(246, 206, 110, 0.55);
+}
+
+/* 四季/时段配色 */
+.bloom-stage[data-time="dawn"] {
+  --sky-top: #f4e6e7;
+  --sky-mid: #f9e7d7;
+  --sky-low: #f2e5d1;
+  --hill-far: #cbd1c2;
+  --hill-near: #b3bca7;
+  --glow-c: rgba(255, 232, 206, 0.8);
+}
+.bloom-stage[data-time="day"] {
+  --sky-top: #edf2ec;
+  --sky-mid: #f5f1e5;
+  --sky-low: #f0e9da;
+  --hill-far: #c7d3bf;
+  --hill-near: #b0c2a7;
+  --glow-c: rgba(255, 245, 222, 0.82);
+}
+.bloom-stage[data-time="dusk"] {
+  --sky-top: #eed6cc;
+  --sky-mid: #f4d6bc;
+  --sky-low: #edd6c0;
+  --hill-far: #c8bba7;
+  --hill-near: #b3a28f;
+  --glow-c: rgba(255, 226, 196, 0.68);
+}
+.bloom-stage[data-time="night"] {
+  --sky-top: #3e4a70;
+  --sky-mid: #59658f;
+  --sky-low: #8e92aa;
+  --orb-c: #f6f2de;
+  --orb-glow: rgba(240, 236, 210, 0.35);
+  --orb-x: 73%;
+  --orb-y: 14%;
+  --orb-size: 58px;
+  --hill-far: #57638a;
+  --hill-near: #454f72;
+  --glow-c: rgba(255, 240, 214, 0.24);
+}
+.bloom-stage[data-season="spring"] { --season-wash: linear-gradient(180deg, rgba(255, 214, 224, 0.24), rgba(255, 232, 226, 0.1)); }
+.bloom-stage[data-season="summer"] { --season-wash: linear-gradient(180deg, rgba(190, 232, 232, 0.26), rgba(226, 244, 228, 0.12)); }
+.bloom-stage[data-season="autumn"] { --season-wash: linear-gradient(180deg, rgba(255, 220, 168, 0.26), rgba(255, 238, 214, 0.1)); }
+.bloom-stage[data-season="winter"] { --season-wash: linear-gradient(180deg, rgba(222, 234, 246, 0.42), rgba(240, 245, 250, 0.16)); }
+.bloom-stage[data-time="night"][data-season="summer"] { --sky-top: #27335a; --sky-mid: #3d4a7a; --sky-low: #6f7ba0; }
+.bloom-stage[data-time="night"][data-season="winter"] { --sky-top: #34405f; --sky-mid: #4c587c; --sky-low: #8b93ad; }
+.bloom-stage[data-time="night"] .bloom-stage__ambient { filter: brightness(0.72) saturate(0.7) hue-rotate(188deg); }
+.bloom-stage[data-time="dusk"] .bloom-stage__ambient { filter: sepia(0.25) saturate(1.05); }
+.bloom-stage[data-time="dawn"] .bloom-stage__ambient { filter: sepia(0.14) brightness(1.02); }
+/* 夜间：底部信息区仍保持可读浅色，避免深色天空把字吞掉 */
+.bloom-stage[data-time="night"] .bloom-scene__scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 247, 241, 0.86) 0%,
+    rgba(250, 247, 241, 0.3) 7%,
+    rgba(250, 247, 241, 0) 15%,
+    rgba(247, 243, 235, 0) 50%,
+    rgba(247, 243, 235, 0.84) 70%,
+    #f5f1e9 83%,
+    #f3efe7 100%
+  );
+}
+
+@keyframes bloom-twinkle {
+  0%, 100% { opacity: 0.35; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+@keyframes bloom-star-pop {
+  0% { opacity: 1; transform: scale(1); box-shadow: 0 0 6px 1px rgba(255, 255, 255, 0.75); }
+  35% { opacity: 1; transform: scale(2.6); box-shadow: 0 0 16px 6px rgba(255, 250, 220, 0.95); }
+  100% { opacity: 0.35; transform: scale(1); }
+}
+/* 一个循环里约 56% 是静默段，只在下落段出现，避免“永远在飘、满屏都是” */
+@keyframes bloom-fall {
+  0%, 56% { transform: translate3d(0, -34px, 0); opacity: 0; }
+  61% { opacity: var(--o, 0.4); }
+  90% { transform: translate3d(var(--dx, 18px), var(--fall, 580px), 0); opacity: var(--o, 0.4); }
+  95%, 100% { transform: translate3d(calc(var(--dx, 18px) + var(--dx2, 8px)), var(--fall, 580px), 0); opacity: 0; }
+}
+@keyframes bloom-float-sway {
+  0%, 100% { transform: translate3d(calc(var(--sway, 8px) * -1), 0, 0) rotate(calc(var(--srot, 8deg) * -1)); }
+  50% { transform: translate3d(var(--sway, 8px), 0, 0) rotate(var(--srot, 8deg)); }
+}
+@keyframes bloom-leaf-tumble {
+  0%, 100% { transform: translate3d(calc(var(--sway, 8px) * -1), 0, 0) rotate(-14deg) scaleY(1); }
+  30% { transform: translate3d(0, 0, 0) rotate(2deg) scaleY(0.62); }
+  55% { transform: translate3d(var(--sway, 8px), 0, 0) rotate(14deg) scaleY(1); }
+  80% { transform: translate3d(0, 0, 0) rotate(-2deg) scaleY(0.66); }
+}
+
+/* ---------- 3. 自然彩蛋（蝴蝶 / 萤火虫） ---------- */
+.bloom-egg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bloom-egg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 种子袋阶段：彩蛋不拦截底部种子袋点击 */
+.bloom-stage[data-phase="seedbag"] .bloom-egg { pointer-events: none; }
+.bloom-egg--butterfly { width: 38px; height: 32px; }
+.bloom-egg--butterfly svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.bloom-egg__inner { display: block; width: 100%; height: 100%; animation: bloom-hover 4.8s ease-in-out infinite; }
+.bloom-bfly__wings {
+  transform-box: view-box;
+  transform-origin: 20px 17px;
+  animation: bloom-bfly-flap 0.34s ease-in-out infinite alternate;
+}
+.bloom-egg--butterfly.is-fly {
+  animation: bloom-bfly-away 1.6s cubic-bezier(0.3, 0.12, 0.6, 1) both;
+  pointer-events: none;
+}
+.bloom-egg--butterfly.is-gone { display: none; }
+.bloom-egg--firefly { width: 18px; height: 18px; animation: bloom-wander var(--dur, 9s) ease-in-out var(--delay, 0s) infinite; }
+.bloom-egg--firefly .bloom-egg__dot {
+  display: block;
+  width: 9px;
+  height: 9px;
+  margin: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe0 0%, #f7e27a 46%, rgba(247, 226, 122, 0) 74%);
+  box-shadow: 0 0 10px 4px rgba(247, 226, 122, 0.62);
+  animation: bloom-firefly-glow 2.4s ease-in-out infinite;
+}
+.bloom-egg--firefly.is-burst { animation: bloom-firefly-burst 0.6s ease-out both; pointer-events: none; }
+.bloom-egg--firefly.is-gone { display: none; }
+@keyframes bloom-hover {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-4px) rotate(3deg); }
+}
+@keyframes bloom-bfly-flap {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0.42); }
+}
+@keyframes bloom-bfly-away {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
+  100% { opacity: 0; transform: translate(86px, -150px) rotate(18deg) scale(0.62); }
+}
+@keyframes bloom-wander {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(var(--wx, 26px), var(--wy, -18px)); }
+  50% { transform: translate(calc(var(--wx, 26px) * -0.4), calc(var(--wy, -18px) * 0.8)); }
+  75% { transform: translate(calc(var(--wx, 26px) * 0.7), calc(var(--wy, -18px) * 0.3)); }
+}
+@keyframes bloom-firefly-glow {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+@keyframes bloom-firefly-burst {
+  0% { opacity: 1; transform: scale(1); }
+  40% { opacity: 1; transform: scale(2.2); filter: brightness(1.8); }
+  100% { opacity: 0; transform: scale(0.5) translateY(-10px); }
+}
+
+/* ---------- 4. 照料事件轮播 / 署名浮条 / 彩蛋浮粒 ---------- */
+.bloom-care {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  min-height: 16px;
+  overflow: hidden;
+  font-family: var(--font-cn);
+  font-size: 10.5px;
+  color: #8a7d6a;
+  letter-spacing: 0.02em;
+}
+.bloom-care__ticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  white-space: nowrap;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.26s ease, transform 0.26s ease;
+}
+.bloom-care.is-switching .bloom-care__ticker { opacity: 0; transform: translateY(-4px); }
+.bloom-care__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, #e884a8); display: inline-block; flex: 0 0 6px; }
+.bloom-care__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 喂水/施肥瞬间的署名浮条（挂在花园底部；降级通道静态显示） */
+.bloom-sig {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px 7px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 149, 63, 0.32);
+  background: rgba(255, 253, 248, 0.96);
+  box-shadow: 0 6px 16px rgba(120, 100, 70, 0.16);
+  font-family: var(--font-cn);
+  font-size: 11.5px;
+  color: #5a5154;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+.bloom-sig__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, #e884a8); flex: 0 0 8px; }
+.bloom-sig.is-show { animation: bloom-sig-in 2.4s ease both; }
+@keyframes bloom-sig-in {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.94); }
+  12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  82% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+
+/* 彩蛋点击后的一次性浮粒（花瓣 / 金光） */
+.bloom-floats { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+.bloom-float {
+  position: absolute;
+  width: 10px;
+  height: 8px;
+  border-radius: 70% 30% 65% 35% / 55% 55% 45% 45%;
+  background: linear-gradient(135deg, #fde4eb, #f3a4bd);
+  pointer-events: none;
+  animation: bloom-float-fall var(--fd, 1.15s) cubic-bezier(0.2, 0.6, 0.5, 1) var(--fdelay, 0s) both;
+}
+@keyframes bloom-float-fall {
+  0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+  100% { transform: translate(var(--fx, 18px), var(--fy, 54px)) rotate(var(--rot, 160deg)) scale(0.8); opacity: 0; }
+}
+
+/* ---------- 5. 花谱 / 赏花弹层扩展（送一朵花 + 礼物小标） ---------- */
+.bloom-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 12px;
+}
+.bloom-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 149, 63, 0.55);
+  background: linear-gradient(135deg, #f8e6bd, #ecd09a);
+  color: #6b5326;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+.bloom-pill:active { transform: scale(0.97); }
+.bloom-pill--rose {
+  border-color: rgba(232, 132, 168, 0.6);
+  background: linear-gradient(135deg, #fce3ec, #f5c1d3);
+  color: #9c4466;
+}
+.bloom-pill--ghost {
+  border-color: rgba(180, 160, 130, 0.4);
+  background: rgba(255, 255, 255, 0.72);
+  color: #8a7d70;
+  box-shadow: none;
+}
+.bloom-pill[disabled] { opacity: 0.45; cursor: default; }
+.bloom-pill svg { width: 13px; height: 13px; display: block; flex: 0 0 13px; }
+.bloom-book__gifted {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #fdeaf0;
+  color: #b4557a;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+/* ---------- 6. 送花小面板（body 级 fixed 底部弹层） ---------- */
+.bloom-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 13100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(42, 35, 32, 0.42);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.bloom-sheet[hidden] { display: none !important; }
+.bloom-sheet--show { opacity: 1; }
+.bloom-sheet__card {
+  width: 100%;
+  padding: 10px 20px calc(22px + var(--safe-bottom));
+  border-radius: 24px 24px 0 0;
+  background: linear-gradient(180deg, #fffdf8 0%, #f8f2e6 100%);
+  box-shadow: 0 -14px 40px rgba(70, 52, 36, 0.24);
+  transform: translateY(26px);
+  transition: transform 0.28s cubic-bezier(0.22, 0.9, 0.35, 1.04);
+}
+.bloom-sheet--show .bloom-sheet__card { transform: translateY(0); }
+.bloom-sheet__grab { width: 36px; height: 4px; border-radius: 999px; background: rgba(150, 130, 110, 0.32); margin: 0 auto 12px; }
+.bloom-sheet__title {
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 15px;
+  letter-spacing: 0.24em;
+  text-indent: 0.24em;
+  color: #4b4347;
+  margin-bottom: 12px;
+}
+.bloom-sheet__flower { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.bloom-sheet__flower .bloom-book__art { flex: 0 0 52px; width: 52px; height: 52px; }
+.bloom-sheet__flower-name { font-family: var(--font-cn); font-size: 16px; letter-spacing: 0.1em; color: #4b4347; }
+.bloom-sheet__flower-lang { margin-top: 3px; font-family: var(--font-cn); font-size: 11.5px; letter-spacing: 0.06em; color: #b08a3a; }
+.bloom-sheet__quota {
+  margin: 2px 0 2px;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #a79ea2;
+  min-height: 16px;
+}
+.bloom-sheet__notice {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fdf1f4;
+  border: 1px solid rgba(232, 132, 168, 0.32);
+  color: #a84a6e;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.bloom-sheet__notice[hidden] { display: none !important; }
+.bloom-sheet__btns { display: flex; gap: 9px; margin-top: 14px; }
+.bloom-sheet__btns .bloom-pill { flex: 1 1 auto; padding: 12px 16px; font-size: 13px; }
+
+/* ---------- 7. 收花揭晓卡（body 级 fixed 居中弹层） ---------- */
+.bloom-gift {
+  position: fixed;
+  inset: 0;
+  z-index: 13200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px 18px;
+  background: rgba(42, 35, 32, 0.5);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+.bloom-gift[hidden] { display: none !important; }
+.bloom-gift--show { opacity: 1; }
+.bloom-gift__card {
+  position: relative;
+  width: min(322px, 100%);
+  max-height: 100%;
+  overflow: visible;
+  padding: 24px 20px 18px;
+  border-radius: 24px;
+  text-align: center;
+  background:
+    radial-gradient(320px 200px at 50% 0%, rgba(255, 236, 206, 0.62), rgba(255, 236, 206, 0) 70%),
+    linear-gradient(180deg, #fffdf8 0%, #f9f1e4 100%);
+  box-shadow: 0 24px 60px rgba(70, 52, 36, 0.36), inset 0 0 0 1px rgba(201, 149, 63, 0.28);
+  transform: translateY(14px) scale(0.94);
+  transition: transform 0.3s cubic-bezier(0.22, 0.9, 0.35, 1.06);
+}
+.bloom-gift--show .bloom-gift__card { transform: translateY(0) scale(1); }
+.bloom-gift__bow {
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  width: 46px;
+  height: 34px;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 3px 3px rgba(160, 80, 110, 0.26));
+  pointer-events: none;
+}
+.bloom-gift__eyebrow {
+  font-family: var(--font-cn);
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  color: #b08a3a;
+}
+.bloom-gift__eyebrow b { font-weight: 600; color: var(--who-c, #c05a7a); }
+.bloom-gift__art { width: 100%; height: 196px; margin: 2px 0 0; }
+.bloom-gift__art svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.bloom-gift__name {
+  font-family: var(--font-cn);
+  font-size: 26px;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  color: #4b4347;
+  line-height: 1.3;
+}
+.bloom-gift__lang { margin-top: 5px; font-family: var(--font-cn); font-size: 12px; letter-spacing: 0.08em; color: #b08a3a; }
+.bloom-gift__date { margin-top: 8px; font-family: var(--font-cn); font-size: 10.5px; letter-spacing: 0.1em; color: #a79ea2; }
+.bloom-gift__accept {
+  display: block;
+  width: 100%;
+  height: 46px;
+  margin-top: 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 149, 63, 0.6);
+  background: linear-gradient(135deg, #f8e6bd, #ecd09a);
+  color: #6b5326;
+  font-family: var(--font-cn);
+  font-size: 14.5px;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-gift__accept:active { transform: scale(0.98); }
+.bloom-gift__again {
+  margin-top: 9px;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  color: #b4557a;
+  font-family: var(--font-cn);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+/* ---------- 8. 心意归心弧线：花礼表情（五瓣小花 + 2 尾迹 + 5 瓣散开 + 桃心 0.6s 心跳） ---------- */
+/* 真实飞心挂 document.body、视口 fixed 坐标；层级高于花房/面板，关闭花房淡出期间仍可见 */
+.bloom-flyer {
+  position: fixed;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  color: var(--rose-500);
+  pointer-events: none;
+  z-index: 13300;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.4);
+}
+.bloom-flyer__flower-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: bloom-flower-spin 0.95s var(--ease) forwards;
+}
+@keyframes bloom-flower-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(120deg); }
+}
+.bloom-flyer--flying { animation: fly-to-heart 0.95s var(--ease) forwards; }
+.bloom-fly-petal {
+  position: fixed;
+  width: 6px;
+  height: 9px;
+  margin: 0;
+  border-radius: 60% 60% 60% 60% / 55% 55% 55% 45%;
+  background: var(--rose-400);
+  pointer-events: none;
+  z-index: 13299;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.4);
+}
+.bloom-fly-petal--flying { animation: fly-to-heart 0.78s var(--ease) var(--tr-delay, 0ms) forwards; }
+.bloom-heart-petal {
+  position: fixed;
+  width: 7px;
+  height: 10px;
+  margin: 0;
+  border-radius: 60% 60% 60% 60% / 55% 55% 55% 45%;
+  background: var(--rose-400);
+  pointer-events: none;
+  z-index: 13305;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.45);
+  animation: bloom-heart-petal 0.68s var(--ease) forwards;
+}
+@keyframes bloom-heart-petal {
+  0% { opacity: 0; transform: translate(-50%, -50%) translate(0, 0) scale(0.45) rotate(0deg); }
+  22% { opacity: 0.95; transform: translate(-50%, -50%) translate(calc(var(--bx) * 0.4), calc(var(--by) * 0.4)) scale(1) rotate(calc(var(--rot) * 0.4)); }
+  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--bx), calc(var(--by) + 12px)) scale(0.65) rotate(var(--rot)); }
+}
+.topbar__heart--receive.heart-flat { animation: none !important; }
+
+/* ---------- 9. 顶栏心意图标双形态（心里话=桃心信封 / 收花=小花信封） ---------- */
+.note-bell__flower-shape { display: none; }
+.note-bell[data-kind="flower"] .note-bell__heart-shape { display: none; }
+.note-bell[data-kind="flower"] .note-bell__flower-shape { display: inline; }
+
+/* ---------- 10. 降级（动效关 / reduced-motion）：全部静态瞬时 ---------- */
+.bloom-stage:not(.bloom-stage--motion) .bloom-particle { display: none; }
+.bloom-stage:not(.bloom-stage--motion) .bloom-particle,
+.bloom-stage:not(.bloom-stage--motion) .bloom-particle > i,
+.bloom-stage:not(.bloom-stage--motion) .bloom-star::before,
+.bloom-stage:not(.bloom-stage--motion) .bloom-egg__inner,
+.bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly,
+.bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly .bloom-egg__dot,
+.bloom-stage:not(.bloom-stage--motion) .bloom-bfly__wings,
+.bloom-stage:not(.bloom-stage--motion) .bloom-sig.is-show,
+.bloom-stage:not(.bloom-stage--motion) .bloom-float {
+  animation: none !important;
+}
+.bloom-stage:not(.bloom-stage--motion) .bloom-star::before { opacity: 0.9; }
+.bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly .bloom-egg__dot { opacity: 0.9; }
+.bloom-stage:not(.bloom-stage--motion) .bloom-sig.is-show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.bloom-stage:not(.bloom-stage--motion) .bloom-scene__sky,
+.bloom-stage:not(.bloom-stage--motion) .bloom-scene__glow,
+.bloom-stage:not(.bloom-stage--motion) .bloom-scene__orb,
+.bloom-stage:not(.bloom-stage--motion) .bloom-clouds__g,
+.bloom-stage:not(.bloom-stage--motion) .bloom-star-layer,
+.bloom-stage:not(.bloom-stage--motion) .bloom-care__ticker {
+  transition: none !important;
+}
+.bloom-sheet:not(.bloom-motion),
+.bloom-sheet:not(.bloom-motion) .bloom-sheet__card,
+.bloom-gift:not(.bloom-motion),
+.bloom-gift:not(.bloom-motion) .bloom-gift__card {
+  transition: none !important;
+}
+.bloom-sheet:not(.bloom-motion) .bloom-sheet__card,
+.bloom-gift:not(.bloom-motion) .bloom-gift__card { transform: none !important; }
+.bloom-stage:not(.bloom-stage--motion) .bloom-pill { transition: none !important; }
+.bloom-stage:not(.bloom-stage--motion) .bloom-egg--butterfly.is-fly,
+.bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly.is-burst { animation: none !important; }
+
+/* ---------- 11. 测试环境（html.e2e-stable）动效白名单 ----------
+ * 自动化 E2E 走 __e2e_fx_off=1 降级：motion 关、不挂 .bloom-stage--motion、飞心不创建；
+ * 测试渠道人工验收（保留 e2e-stable 且开 FX）才由 .bloom-stage--motion / .bloom-motion /
+ * .fly-motion 放行。所有 longhand 显式写全，覆盖 html.e2e-stable * 的 1ms 压缩。 */
+html.e2e-stable .bloom-stage--motion .bloom-particle {
+  animation-name: bloom-fall !important;
+  animation-duration: var(--dur, 26s) !important;
+  animation-timing-function: linear !important;
+  animation-delay: var(--delay, 0s) !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-particle > i {
+  animation-name: bloom-float-sway !important;
+  animation-duration: var(--sway-dur, 6s) !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: var(--delay, 0s) !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-particle--leaf > i {
+  animation-name: bloom-leaf-tumble !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-star::before {
+  animation-name: bloom-twinkle !important;
+  animation-duration: var(--dur, 3.2s) !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: var(--delay, 0s) !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-star.is-pop::before {
+  animation-name: bloom-star-pop !important;
+  animation-duration: 0.7s !important;
+  animation-timing-function: ease-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-egg__inner {
+  animation-name: bloom-hover !important;
+  animation-duration: 4.8s !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-bfly__wings {
+  animation-name: bloom-bfly-flap !important;
+  animation-duration: 0.34s !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: alternate !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-egg--butterfly.is-fly {
+  animation-name: bloom-bfly-away !important;
+  animation-duration: 1.6s !important;
+  animation-timing-function: cubic-bezier(0.3, 0.12, 0.6, 1) !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-egg--firefly {
+  animation-name: bloom-wander !important;
+  animation-duration: var(--dur, 9s) !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: var(--delay, 0s) !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-egg--firefly .bloom-egg__dot {
+  animation-name: bloom-firefly-glow !important;
+  animation-duration: 2.4s !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-egg--firefly.is-burst {
+  animation-name: bloom-firefly-burst !important;
+  animation-duration: 0.6s !important;
+  animation-timing-function: ease-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-sig.is-show {
+  animation-name: bloom-sig-in !important;
+  animation-duration: 2.4s !important;
+  animation-timing-function: ease !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-float {
+  animation-name: bloom-float-fall !important;
+  animation-duration: var(--fd, 1.15s) !important;
+  animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1) !important;
+  animation-delay: var(--fdelay, 0s) !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-care__ticker {
+  transition-property: opacity, transform !important;
+  transition-duration: 0.26s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-star-layer {
+  transition-property: opacity !important;
+  transition-duration: 0.6s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-scene__orb {
+  transition-property: all !important;
+  transition-duration: 0.6s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-clouds__g {
+  transition-property: opacity !important;
+  transition-duration: 0.6s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-sheet.bloom-motion {
+  transition-property: opacity !important;
+  transition-duration: 0.2s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-sheet.bloom-motion .bloom-sheet__card {
+  transition-property: transform !important;
+  transition-duration: 0.28s !important;
+  transition-timing-function: cubic-bezier(0.22, 0.9, 0.35, 1.04) !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-gift.bloom-motion {
+  transition-property: opacity !important;
+  transition-duration: 0.22s !important;
+  transition-timing-function: ease !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-gift.bloom-motion .bloom-gift__card {
+  transition-property: transform !important;
+  transition-duration: 0.3s !important;
+  transition-timing-function: cubic-bezier(0.22, 0.9, 0.35, 1.06) !important;
+  transition-delay: 0s !important;
+}
+html.e2e-stable .bloom-flyer.fly-motion {
+  animation-name: fly-to-heart !important;
+  animation-duration: 0.95s !important;
+  animation-timing-function: var(--ease) !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-flyer.fly-motion .bloom-flyer__flower-svg {
+  animation-name: bloom-flower-spin !important;
+  animation-duration: 0.95s !important;
+  animation-timing-function: var(--ease) !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-fly-petal.fly-motion {
+  animation-name: fly-to-heart !important;
+  animation-duration: 0.78s !important;
+  animation-timing-function: var(--ease) !important;
+  animation-delay: var(--tr-delay, 0ms) !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-heart-petal {
+  animation-name: bloom-heart-petal !important;
+  animation-duration: 0.68s !important;
+  animation-timing-function: var(--ease) !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: forwards !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .topbar__heart--receive.heart-motion {
+  animation-name: heart-receive !important;
+  animation-duration: 0.6s !important;
+  animation-timing-function: var(--ease) !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+
+/* ---------- 12. prefers-reduced-motion 补充（body 级浮层 / 飞心） ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .bloom-sheet,
+  .bloom-sheet *,
+  .bloom-gift,
+  .bloom-gift *,
+  .bloom-flyer,
+  .bloom-flyer *,
+  .bloom-fly-petal,
+  .bloom-heart-petal {
+    animation: none !important;
+    transition: none !important;
+  }
+  .bloom-sheet__card,
+  .bloom-gift__card { transform: none !important; }
+  .bloom-flyer,
+  .bloom-fly-petal,
+  .bloom-heart-petal { display: none !important; }
+  .bloom-stage .bloom-sig.is-show {
+    animation: none !important;
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  .bloom-stage .bloom-star::before { opacity: 0.9; }
+}

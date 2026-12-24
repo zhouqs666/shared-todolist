@@ -672,3 +672,55 @@
     页面无 `#stickerTabAchievements`，已列暂停清单；本次仅更新断言文案与 `seen_keys` 读键并
     `py_compile`）；未在真机/模拟器验证（本修复为 localStorage 键隔离，Playwright 已覆盖同源跨环境
     reload 链路）；生产热更/APK 未发布（本 PR 不合并发布）。
+
+[2026-12-24] 花房改版（四时天光云带场景、照料事件轮播、花礼与共享飞心）：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：生产数据零写入；新增 `bloom_state.care_events` 与 `bloom_gifts`
+    （唯一索引 `uq_bloom_gifts_sender_day`、部分唯一 `uq_bloom_gifts_unaccepted_recipient`）的迁移
+    `supabase/migration-bloom-gifts-care.sql` 仅以 `apply-sql.mjs --project test --apply` 应用到测试库
+    （幂等自证通过，生产库未执行）；8 个 `SECURITY DEFINER` RPC 均 `SET search_path = public`、
+    `REVOKE PUBLIC, anon` 后仅 `GRANT authenticated, service_role`，写操作只走 RPC；`bloom_gifts`
+    启用 RLS 且仅 `authenticated` SELECT（无直接写策略）；送花校验顺序 invalid_species →
+    invalid_recipient → not_bloomed → daily_limit → recipient_has_unopened（+ `unique_violation` 兜底），
+    收花仅接收者可收并 `FOR UPDATE`。测试库重置 `scripts/reset-test-db.mjs` 与
+    `supabase/test-only/bloom-test-reset.sql`（`DELETE FROM bloom_gifts WHERE id IS NOT NULL;` 带 WHERE
+    符合 safeupdate）只作用于 3100 测试服务（`/__dbinfo` 自证 isolated）、E2E 数据全部 `E2E-测试-` 前缀；
+    `reset-test-db.mjs` 保留生产库硬闸；`app-e2e/scripts/check-rls.mjs` 新增 `bloom_gifts` 与两个花礼 RPC
+    的探针/白名单（实跑通过）。凭据：`check-credentials.mjs` 扫描 348 文件 0 违规（5 处显式豁免）。
+  · 维度 B（正确性）：设计变更 v3 已落地——清晨/白天/黄昏统一「无边界天光 + 云带」：
+    `.bloom-scene__orb` 三元 `box-shadow:none`，位置尺寸 330×176@18.5%/61%、212×212@76%/15%、
+    350×184@18%/61.5%；`.bloom-scene__clouds` 三组 6 条 path 位于天光后/山丘前、夜晚全隐；`--orb-*`
+    仅夜晚；夜晚弯月透明 `mask-image` 保留。场景 DOM 顺序 sky→glow→orb→clouds→hills→scrim→particles
+    →stars→top；时段/季节每分钟递归 `setTimeout` 刷新。照料轮播取 `care_events`（服务端裁剪 30 条、
+    Asia/Shanghai 日界）最近 3 条，0 条留空、1 条静态、跨端 Realtime 同步、不伪造历史；送花规则前后端
+    一致；`heart-flight.js` 抽取共享方案 B（`note` 保持 `.fly-dot` + 950ms；`flower` = 五瓣小花 + 2 尾迹
+    + 到达 5 瓣散开 + 桃心 0.6s；降级 `heart-flat` 不飞直接到达）；顶栏 `setGiftBell` 双形态花礼优先；
+    送花/收花无 toast；赏花送花后关花房回首页再飞、「也送 ta 一朵」先收下再预填面板；花谱「X 送的」
+    取最近一次已收；F-23 埋点无新增。审查修复：`style.css` 重复 `@keyframes bloom-sway` 改名
+    `bloom-float-sway`（全文件动画无未定义/重名）；`closeGiftSheet(true)` → `closeGiftSheet()`；
+    移除仓库内两处本机原型目录注释引用；新断言改用 `css_op_one/css_op_zero` 数值容差并等状态到位，
+    消除末帧浮点与时序误报。
+  · 维度 C（安全）：未新增第三方依赖/构建步骤；无用户输入拼接 SQL（RPC 参数化、`auth.uid()` 归属校验）；
+    `bloom_gifts` RLS 只读、写仅 RPC，收花校验 `g.recipient_id = v_uid` 防越权；花礼 Realtime 使用独立
+    频道 `bloom-gift-changes`，仅在快照含 `gift` 字段（数据层确认迁移已应用）后建立，不复用主频道并
+    在 `beforeunload` 清理；收花卡显示名/花名/花语走 `escapeHtml`，死代码不变量的颜色为固定调色板，
+    铃铛 aria/title 用 `setAttribute`、文本用 `textContent`；`innerHTML` 仅用于常量 SVG/结构模板。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md` 的功能规格/数据模型/模块表/历史已同步（`check-doc-drift`
+    14 文件通过，规则触发项已同步）；共享 `heart-flight.js` 收敛心里话与花礼飞心；`--orb-*` 仅夜晚、
+    场景层职责清晰；重置 SQL 与迁移均幂等；`check-instructions-budget` 通过（12269 B）；无任何节日元素/
+    逻辑/字段。
+  · 维度 E（性能）：时段刷新用递归 `setTimeout` 每分钟而非 `setInterval`；坠落物每场景 2–5 个节点、
+    云带纯 CSS 过渡；降级与 `html.e2e-stable` 关闭动画/过渡；`care_events` 服务端裁剪 30 条；飞心节点
+    950ms 内清理、`pulseHeart` 用 WeakMap 防重复定时器；花礼频道仅一个轻量独立频道；无新增轮询请求。
+  · 维度 F（测试）：全量 12 文件 E2E（`node scripts/run-web-e2e.mjs --fail-on-flaky`）12/12 直接 PASS、
+    0 FLAKY、0 失败（总耗时 916.2s；断言合计 782 通过 / 0 失败：undo 21、trash 11、offline 19、pin 31、
+    blindbox 229、reminder 39、camera_image 16、todo_comments 41、edit_todo 14、bloom_stage 315、
+    note_ceremony 27、env_switch 19）；`test_bloom_stage.py` 315 通过 / 0 失败（含第 15 节新功能与第 16 节
+    静态守卫）；静态检查全绿：`py_compile`、`npm run lint -- --max-warnings=0`、`npm run typecheck`、
+    `check-doc-drift`、`check-instructions-budget`、`check-credentials`、`check-test-guards`、
+    `check-thenable-plugins`、`check-e2e-env-keys`、`check-icon-assets`、`check-actions-pinned`、
+    `test_e2e_layering` 8/0、`test_bloom_entry_icons` 15/0、`test_prod_clean` 24/0、
+    `test_sakura_colors` 57/0；三 preflight（`check-test-env`、`check-test-schema`、`check-rls`）通过；
+    测试库最终归零。仅测试通道发布 3.10.28（`release-test.mjs` 自带 fail-closed 与发布后回读）。
+  · 未验证（硬限制）：生产库迁移与生产热更/APK 未执行（按授权本轮只发测试环境，生产待实机验收
+    通过后另做）；Android 真机/模拟器界面与新动效未验证（仅 Playwright Chromium 覆盖 390/360 降级与
+    人工 FX 通道）；测试域跨境链路间歇丢包，本轮全量通过本地网络旁路完成（不改仓库与系统配置）。
