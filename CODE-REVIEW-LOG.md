@@ -634,3 +634,41 @@
     `check-test-guards`、`check-instructions-budget`、`check-e2e-env-keys`、`npm --prefix admin run build` 通过。
   · 未验证（硬限制）：生产库迁移与前端热更/APK 均未发布（本 PR 不合并、不发布，合并后按发布流程执行）；
     Android 真机/模拟器界面与动效未验证（仅 Playwright Chromium 390/360 覆盖）。
+
+[2026-12-24] 图鉴集齐纪念卡跨环境重弹修复 + 文案「收集图鉴」→「图鉴」：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：不改数据库/凭据；复现与 E2E 仅用隔离测试库（`serve-test.mjs :3100`，
+    `/__dbinfo` 自证 `isolated: true`），还原生产 12/12 形态只在浏览器用 `page.route` 拦截
+    `**/rest/v1/stickers**` 模拟、未触生产库；测试库复现时贴纸 0 张（只读查询验证）；
+    新组件测试全程只读本地 `public/` 文件、外部请求全部 abort 并挂 `_lib-readonly-guard.mjs`。
+  · 维度 B（正确性）：根因 = 测试/生产共用同一 WebView 源 `https://localhost` 的 localStorage，
+    但 `stickerBookCelebrated`（含 `_story` 分册键）与 `seenStickerKeys` 未按环境分键；
+    测试库被归零/贴纸残缺时 `renderStickerBook()` 的「不完整 → 清标记」分支删掉生产已庆祝标记 ⇒
+    切回生产打开图鉴（12/12 且标记为空）再次判定首次集齐、重弹纪念卡。且 `openStickerBook()`
+    拉取失败沿用本地空/过期缓存时也会误删标记。修复：`envScopedKey()` 生产沿用历史键名、
+    测试环境追加 `@test` 后缀（与 `offline-queue.js` / `track.js` 既有约定一致）；
+    `renderStickerBook(opts)` 新增 `allowClearCelebrated`（默认 false），仅 `openStickerBook()`
+    成功拉到最新数据时传 true 才允许清标记（本环境清空重集语义保留）。另修正 2026-11-25 复盘
+    「bundle 切换 localStorage 不共享」归因（Capacitor/Capgo 切 bundle 只换资源目录、不换 origin，
+    Capgo 自身依赖同源 localStorage 跨 reload 存活）。文案：`index.html` tab/aria-label、
+    `sticker-book.js` `setView()` 与注释、`PRODUCT-SPEC.md`、`test_achievements.py` 断言同步「图鉴」；
+    `test_achievements.py` 的 `seen_keys()` 同步按环境读 `seenStickerKeys@test`。
+  · 维度 C（安全）：未新增依赖/凭据/用户输入拼接；新增 localStorage 键均为固定字面量；
+    `check-credentials` 扫描 346 文件 0 违规、`check-thenable-plugins` 通过。
+  · 维度 D（可维护性）：环境分键集中 `envScopedKey()` 单点；`sticker-book.js` 注释/JSDoc 说明
+    分键与清标记前提；新增复盘 `docs/lessons/2026-12-24-sticker-celebration-cross-env.md` 并登记
+    `docs/lessons/README.md`，旧复盘 2026-11-25 加修正说明；`PRODUCT-SPEC.md` §5.9 同步分键口径与文案。
+  · 维度 E（性能）：仅 localStorage 键名拼接 + 一次布尔判定，无额外网络/渲染开销。
+  · 维度 F（测试）：新增 `scripts/test_sticker_celebration.mjs`（本地静态 harness + 产品模块 +
+    stub `db.listStickers`，不连库不登录）39 通过 / 0 失败，已接入 `.github/workflows/ci.yml`
+    Node Regression；实跑 `test_blindbox.py` 229 通过 / 0 失败（含第 9/10 节 v1/story 首次纪念卡、
+    复看、升星全链路）、`test_env_switch.py` 19 通过 / 0 失败；Node：`test_sticker_key` 31/0、
+    `test_prod_clean` 24/0、`test_e2e_layering` 8/0、`test_toast_component` 20/0、
+    `test_reveal_card_data` 146/0、`test_comments_logic` 39/0；另用临时 Playwright 脚本在真实
+    `:3100` 测试页面复验（测试环境 0 张保留生产历史键且不写 `@test`；同源 12/12 写 `@test`/已看集合、
+    不动生产键；关闭重开不重弹、重看入口可用；tab/aria 为「图鉴」）；`npm run lint`、
+    `npm run typecheck`、`check-test-guards`、`check-credentials`、`check-thenable-plugins`、
+    `check-instructions-budget`、`check-doc-drift --strict`（0 触发）、`py_compile` 全通过。
+  · 未验证（硬限制）：`test_achievements.py` 无法完整跑（成就入口自 2026-12-15 暂停接入，
+    页面无 `#stickerTabAchievements`，已列暂停清单；本次仅更新断言文案与 `seen_keys` 读键并
+    `py_compile`）；未在真机/模拟器验证（本修复为 localStorage 键隔离，Playwright 已覆盖同源跨环境
+    reload 链路）；生产热更/APK 未发布（本 PR 不合并发布）。

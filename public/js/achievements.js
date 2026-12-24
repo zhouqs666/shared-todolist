@@ -4,7 +4,7 @@
  * 分工（改代码前先读，别把真相拆成两份）：
  *   · 判定口径 = achievement-rules.js（纯逻辑，本文件一行判定都不写）
  *   · 表结构 / RPC = supabase/migration-achievements.sql + db.js（本文件只调 db 的封装）
- *   · **视图切换状态**（当前是「收集图鉴」还是「成就」、关闭时是否标记贴纸已看）= sticker-book.js
+ *   · **视图切换状态**（当前是「图鉴」还是「成就」、关闭时是否标记贴纸已看）= sticker-book.js
  *     本文件只回答"成就视图里画什么"，不持有 activeView、不碰 seenStickerKeys。
  *
  * 本文件做四件事：

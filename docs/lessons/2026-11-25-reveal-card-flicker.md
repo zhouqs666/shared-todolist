@@ -216,6 +216,13 @@ col += u_glint * step(0.9915, sp) * 0.9;                          // 与底色�
   用户手机那天热更 → 从此开始闪；**我今天发的 3.7.4/3.7.5/3.7.6 又各触发了一次**
   ⇒ 业主看到「庆祝又出现了一次」。
 
+> **2026-12-24 修正**：上面「bundle 切换时 localStorage 不共享」的前提**不成立** —— Capacitor/Capgo
+> 切 bundle 只替换本地资源目录，WebView 源始终是 `https://localhost`（`androidScheme: https` +
+> 默认 `hostname: localhost`；`Bridge.setServerBasePath` 只改 base path；Capgo 插件自己也在 reload 前
+> 写 localStorage 并期望它存活）。真正让「已庆祝」标记丢失的是**测试/生产共用同源 localStorage 且
+> `stickerBookCelebrated` 未按环境分键** —— 在测试环境（贴纸归零）打开图鉴会删掉生产标记，切回生产即重弹。
+> 详见 [2026-12-24-sticker-celebration-cross-env.md](2026-12-24-sticker-celebration-cross-env.md)。
+
 ### 修复（3.7.7）
 
 - `hideMemorialCard()` 里调用 `confetti.reset()` ⇒ 移除那块全局全屏画布。

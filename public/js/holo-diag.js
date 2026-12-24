@@ -4,7 +4,7 @@
  * 目的：在真机上对比「全息层开/关」是否影响闪烁，同时确认 #rvHolo 的 backing store
  * 不再是 1×1（此前流光从未生效的根因）。
  *
- * 入口：图鉴标题「收集图鉴」长按 1.5 秒。正常使用不可见。
+ * 入口：图鉴标题「图鉴」长按 1.5 秒。正常使用不可见。
  */
 
 import { setDiagHoloOff, getDiagHoloState } from './reveal-card.js';
@@ -132,7 +132,7 @@ function bindLongPress(el) {
 }
 
 export function initHoloDiag() {
-  // 入口元素 = 图鉴弹层标题行的「收集图鉴」tab（2026-12-04 成就骨架把原 h2 标题改成了并排 tab）
+  // 入口元素 = 图鉴弹层标题行的「图鉴」tab（2026-12-04 成就骨架把原 h2 标题改成了并排 tab）
   const title = document.getElementById('stickerTabBook');
   if (!title) return;
   injectStyle();

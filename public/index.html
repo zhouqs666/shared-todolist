@@ -325,16 +325,16 @@
   <!-- 添加面板的遮罩 -->
   <div id="addOverlay" class="add-overlay"></div>
 
-  <!-- 收集图鉴弹层：展示已收集/未收集的隐藏款贴纸 -->
-  <div id="stickerModal" class="sticker-modal hidden" role="dialog" aria-label="收集图鉴" aria-modal="true">
+  <!-- 图鉴弹层：展示已收集/未收集的隐藏款贴纸 -->
+  <div id="stickerModal" class="sticker-modal hidden" role="dialog" aria-label="图鉴" aria-modal="true">
     <div class="sticker-modal__panel">
       <div class="sticker-modal__header">
         <div class="sticker-modal__heading">
-          <!-- 视图切换（2026-12-04 成就骨架）：「收集图鉴」/「成就」并排，激活项高亮。
+          <!-- 视图切换（2026-12-04 成就骨架）：「图鉴」/「成就」并排，激活项高亮。
                切换逻辑与"关闭时是否标记已看"的口径都在 sticker-book.js；成就内容在 achievements.js
-               【成就 F-21 · 2026-12-15 暂停接入】「成就」页签注释保留，测试环境只留「收集图鉴」。 -->
-          <div class="sticker-modal__tabs" role="tablist" aria-label="收集图鉴">
-            <button id="stickerTabBook" class="sticker-modal__tab sticker-modal__tab--active" type="button" role="tab" aria-selected="true" aria-controls="stickerBookView">收集图鉴</button>
+               【成就 F-21 · 2026-12-15 暂停接入】「成就」页签注释保留，测试环境只留「图鉴」。 -->
+          <div class="sticker-modal__tabs" role="tablist" aria-label="图鉴">
+            <button id="stickerTabBook" class="sticker-modal__tab sticker-modal__tab--active" type="button" role="tab" aria-selected="true" aria-controls="stickerBookView">图鉴</button>
             <!-- <button id="stickerTabAchievements" class="sticker-modal__tab" type="button" role="tab" aria-selected="false" aria-controls="achievementView">成就</button> -->
           </div>
           <span id="stickerCompleteChip" class="sticker-modal__complete-chip hidden">✨ 已集齐</span>
