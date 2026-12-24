@@ -2708,16 +2708,11 @@ function paintCareEvent(s, ev) {
     wrap.replaceChildren();
     return;
   }
-  const actor = actorInfo(ev.actor);
   const ticker = document.createElement('span');
   ticker.className = 'bloom-care__ticker';
-  const dot = document.createElement('i');
-  dot.className = 'bloom-care__dot';
-  dot.style.setProperty('--c', actor.color);
   const text = document.createElement('span');
   text.className = 'bloom-care__text';
   text.textContent = careEventText(ev);
-  ticker.appendChild(dot);
   ticker.appendChild(text);
   wrap.replaceChildren(ticker);
 }
@@ -2731,42 +2726,44 @@ function stopCareRotation(s) {
   if (s.ui && s.ui.care) s.ui.care.classList.remove('is-switching');
 }
 
-/** 渲染照料事件：0 条留空、1 条静态；≥2 条且动效开时约 4.2s 淡出（260ms）+ 换字（280ms）循环 */
-function renderCare(s) {
+/** 进入花房时只轮播一次最近 3 条（进入瞬间快照），播完即清空消失；喂水/施肥不触发也不重置 */
+function startCareOnce(s) {
   if (!s || !s.ui || !s.ui.care) return;
   stopCareRotation(s);
   s.careIdx = 0;
   const list = careEventsOf().slice(0, CARE_POOL_MAX);
-  paintCareEvent(s, list[0] || null);
-  if (!stage || stage !== s || list.length < 2 || !s.motion) return;
-  const tick = () => {
+  if (!list.length) {
+    paintCareEvent(s, null);
+    return;
+  }
+  paintCareEvent(s, list[0]);
+  // 降低动效 / 动效关闭：只静态展示最新一条，不轮播（既有降级通道）
+  if (!s.motion) return;
+  const step = () => {
     s.careRotateTimer = stageTimeout(s, () => {
       s.careRotateTimer = 0;
       if (!stage || stage !== s) return;
-      const cur = careEventsOf().slice(0, CARE_POOL_MAX);
-      if (cur.length < 2) {
-        paintCareEvent(s, cur[0] || null);
-        return;
-      }
-      s.careIdx = (s.careIdx + 1) % cur.length;
       s.ui.care.classList.add('is-switching');
       s.careSwapTimer = stageTimeout(s, () => {
         s.careSwapTimer = 0;
         if (!stage || stage !== s) return;
-        const nowList = careEventsOf().slice(0, CARE_POOL_MAX);
-        paintCareEvent(s, nowList[s.careIdx % Math.max(1, nowList.length)] || null);
         s.ui.care.classList.remove('is-switching');
-        if (nowList.length >= 2) tick();
+        if (s.careIdx >= list.length - 1) {
+          paintCareEvent(s, null);
+          return;
+        }
+        s.careIdx += 1;
+        paintCareEvent(s, list[s.careIdx]);
+        step();
       }, CARE_FADE_MS);
     }, CARE_ROTATE_MS);
   };
-  tick();
+  step();
 }
 
 function showSig(s, ev) {
   if (!s || !ev || !s.ui || !s.ui.sig || !s.ui.sigText) return;
   const actor = actorInfo(ev.actor);
-  s.ui.sigDot.style.setProperty('--c', actor.color);
   s.ui.sigText.textContent = ev.kind === 'water'
     ? `${actor.name} 给花喂了 1 滴水`
     : `${actor.name} 给花施了 1 份花肥`;
@@ -2789,10 +2786,9 @@ function hideSig(s) {
 
 /**
  * 与快照同步照料事件（含 Realtime 跨端）：
- *   - 首次同步只取基线（进花房不重播旧事件、不伪造历史）；
- *   - 列表变化 → 重置轮播到最新一条；
- *   - 最新事件变化（新动作追加）→ 置顶并显示署名浮条；
- *   - 列表清空（换花/入谱/开袋/重置）→ 留空占位并隐藏署名。
+ *   - 首次同步只取基线并启动本轮进入的一次性轮播（进入瞬间快照，播完清空）；
+ *   - 喂水/施肥（本人/对方）只显示署名浮条，不触发、不重置、不插入本次轮播；
+ *   - 列表清空（换花/入谱/开袋/重置）→ 停止轮播并清空残留文案/隐藏署名。
  */
 function syncCare(s) {
   if (!s || !s.ui || !s.ui.care) return;
@@ -2804,12 +2800,21 @@ function syncCare(s) {
     s.careReady = true;
     s.careKey = key;
     s.latestCareKey = latestKey;
-    renderCare(s);
+    if (!s.careStarted) {
+      s.careStarted = true;
+      startCareOnce(s);
+    }
     return;
   }
   if (key !== s.careKey) {
     s.careKey = key;
-    renderCare(s);
+    if (!list.length) {
+      stopCareRotation(s);
+      paintCareEvent(s, null);
+      s.latestCareKey = '';
+      hideSig(s);
+      return;
+    }
   }
   if (!latest) {
     s.latestCareKey = '';
@@ -3493,7 +3498,7 @@ const STAGE_MARKUP = (sp) => `
   <button class="bloom-stage__book-tip" data-role="bookTip" type="button" hidden></button>
   <div class="bloom-stage__garden">
     <div class="bloom-stage__plant" data-role="plant"></div>
-    <div class="bloom-sig" data-role="sig" aria-live="polite"><span class="bloom-sig__dot" data-role="sigDot"></span><span data-role="sigText"></span></div>
+    <div class="bloom-sig" data-role="sig" aria-live="polite"><span data-role="sigText"></span></div>
     <div class="bloom-stage__seedbag" data-role="seedbag" hidden>
       <button class="bloom-stage__seedbag-btn" type="button" aria-label="点开种子袋">
         <svg class="bloom-stage__seedbag-svg" viewBox="0 0 140 146" width="112" height="117" xmlns="${NS}" aria-hidden="true">
@@ -3634,7 +3639,7 @@ function buildStage(speciesId) {
     view: null,
     openedAt: 0,
     progressShown: -1,
-    careReady: false, careKey: '', latestCareKey: '', careIdx: 0,
+    careReady: false, careStarted: false, careKey: '', latestCareKey: '', careIdx: 0,
     careRotateTimer: 0, careSwapTimer: 0, sigTimer: 0,
     sceneSig: '', sceneTimer: 0, eggRespawnTimer: 0,
     eggSeen: { star: 0, butterfly: 0, firefly: 0 },
@@ -3650,7 +3655,6 @@ function buildStage(speciesId) {
       eggs: q('[data-role="eggs"]'),
       care: q('[data-role="care"]'),
       sig: q('[data-role="sig"]'),
-      sigDot: q('[data-role="sigDot"]'),
       sigText: q('[data-role="sigText"]'),
       floats: q('[data-role="floats"]'),
       seedbag: q('[data-role="seedbag"]'),
@@ -3760,8 +3764,9 @@ function clearStageTimers(s) {
     s.ui.revealTitle.textContent = '';
     s.ui.revealLang.textContent = '';
   }
-  // 照料/署名/四时/彩蛋计时与状态复位（下次进花房重新取基线，不重播旧事件）
+  // 照料/署名/四时/彩蛋计时与状态复位（下次进花房重新取基线并重播一次轮播）
   s.careReady = false;
+  s.careStarted = false;
   s.careKey = '';
   s.latestCareKey = '';
   s.careIdx = 0;
@@ -4150,6 +4155,8 @@ function syncStage() {
       s.renderedEmpty = true;
       s.ui.progress.hidden = true;
     }
+    // 演出期间快照照常更新：若入谱/开袋/换花已清空照料事件，立即停止轮播并清掉残留文案
+    syncCare(s);
     updateBookTip(s);
     if (s.bookOpen) renderBook();
     return;

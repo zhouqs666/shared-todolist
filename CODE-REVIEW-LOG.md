@@ -724,3 +724,55 @@
   · 未验证（硬限制）：生产库迁移与生产热更/APK 未执行（按授权本轮只发测试环境，生产待实机验收
     通过后另做）；Android 真机/模拟器界面与新动效未验证（仅 Playwright Chromium 覆盖 390/360 降级与
     人工 FX 通道）；测试域跨境链路间歇丢包，本轮全量通过本地网络旁路完成（不改仓库与系统配置）。
+
+[2026-12-24] 照料轮播改为进入花房一次性播放并移除彩色圆点：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：本轮无 SQL/表结构/凭据/迁移变更，生产数据零写入；仅测试库（3100
+    `serve-test.mjs`，`/__dbinfo` 自证 isolated:true）跑 E2E，测试数据全部 `E2E-测试-` 前缀，每文件
+    自动归零并最终 `reset-test-db.mjs` 归零；三 preflight（`check-test-env`、`check-test-schema`
+    18 表 23 列 14 函数无漂移、`check-rls` 18 个已登记 RPC 暴露面与 RLS 生效）通过；
+    `check-credentials` 扫描 350 文件 0 违规（5 处既有豁免）；未新增本机/原型路径或敏感字眼。
+    审查/合并时点仅测试通道发布 3.10.29（`release-test.mjs` 自带 fail-closed 与发布后回读；此时
+    生产未执行 `release.mjs`，生产 `app_versions` 仍最高 3.10.27、无 3.10.29）；生产库迁移与
+    3.10.30 热更按追加授权在测试回读通过后另行执行并独立回读（不改本 PR 范围内代码/SQL）。
+  · 维度 B（正确性）：`bloom.js` 新增 `startCareOnce(s)` 替代旧循环 `renderCare`：进入花房首次
+    `syncCare` 基线对最近 3 条真实浇水/施肥事件快照（时间倒序），每条约 4.2s 淡出（260ms）+ 换字
+    （280ms），最后一条播完 `paintCareEvent(s, null)` 淡出清空并保留 `.bloom-care` 16px 占位；
+    `careStarted` 门闩 + `clearStageTimers()` 复位实现退出重进重播一次；`syncCare` 后续仅当列表
+    变空（含 `syncStage` 的 `archiveHold || seedHold` 分支）停止轮播、清空残留文案并隐藏署名；
+    喂水/施肥（本人或对方 Realtime）只更新快照与 `latestCareKey` 显示署名浮条，不触发、不重置、
+    不插入本次轮播；0 条留空；`if (!s.motion) return;` 使降级/减少动效静态显示首条不轮播；
+    `paintCareEvent` 去 `bloom-care__dot`、`showSig` 去 `sigDot`、`STAGE_MARKUP` 署名仅 `sigText`；
+    `style.css` 删除 `.bloom-care__dot`/`.bloom-sig__dot`，`.bloom-sig` padding `7px 12px`。
+    审查修复：测试 `refresh_bloom_settled` 连续两次 `refreshBloomState()` 消除并发去重返回旧快照
+    的竞态（首轮「3 小时前/3 天前」时间桶用例曾误读旧文案）。
+  · 维度 C（安全）：无新增依赖/构建步骤/凭据/用户输入拼接；照料文案与署名均以 `textContent`
+    写入（无 `innerHTML` 插值）；未新增 `@keyframes`/动画名；静态守卫锁死 `bloom.js` 不再含
+    `bloom-care__dot`/`bloom-sig__dot`/`sigDot`/`function renderCare`、署名模板仅 `sigText`，CSS 无
+    圆点规则且 `padding: 7px 12px`；`check-thenable-plugins`、`check-test-guards` 通过。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md` 同步照料事件轮播（进入一次性快照 3 条、播完清空占位、
+    喂水/施肥不触发不重置不插入只出署名、清空残留、退出重播、降级静态首条、无圆点、浮条内边距
+    `7px 12px`）及测试/模块/历史行（`check-doc-drift` 变更 7 文件、规则触发 0 项）；删除死代码与两条
+    死 CSS；`bloom.js` 注释/JSDoc 同步；`scripts/test_bloom_stage.py` 第 15 节与静态守卫同步新契约；
+    `scripts/test_blindbox.py` 顺带修复既有 `（fx off）NEW 角标立显` 瞬测竞态（与同文件 7.1 第一条
+    同口径 `wait_until` 等待可见性落地，纯测试稳定性，不改产品代码）；`scripts/test_todo_comments.py`
+    顺带修复既有「乐观临时行（`tmp-`）刚出现就 reload」抢跑竞态（新增「留言写入已结算（临时行已替换
+    为真实行）」等待，与 `wait_add_settled` 同口径，慢链路下不再掐断在途 POST 造成假红，纯测试稳定性，
+    不改产品代码）；`check-instructions-budget`（12269 B）通过。
+  · 维度 E（性能）：一次性轮播最多 2 次切换、播完即无定时器；清空/关房经 `stopCareRotation` /
+    `clearStageTimers` 归零；`paintCareEvent` 每次少建 1 个 DOM 节点；无新增网络请求/轮询/Realtime 订阅。
+  · 维度 F（测试）：`test_bloom_stage.py` 317 通过 / 0 失败（含第 15 节 M 动效通道：进入基线无圆点、
+    ticker 仅文本、署名浮条内边距对称、进入后立即喂水不插入/不重置只出署名且快照 careEvents/养分
+    不变、轮播第 2 条→第 3 条→播完清空 16px 占位无 ticker/署名/圆点、双端 Realtime 只出署名且照料行
+    保持清空、退出重进重播、轮播中事件清空立即停止并继续等待不复活；B 降级通道：空态/单条/多条
+    静态首条且 >4.2s 不轮播、喂水/施肥只署名且不改照料行、入谱清空；第 16 节静态守卫）；全量 12 文件
+    E2E（`node scripts/run-web-e2e.mjs --fail-on-flaky`）：12 直接通过 / 0 flaky / 0 失败、总耗时 812.6s（含 `test_bloom_stage.py` 317/0、`test_todo_comments.py` 42/0）；其余静态与 Node 回归：
+    `py_compile`、`npm run lint -- --max-warnings=0`、`npm run typecheck`、`check-doc-drift`、
+    `check-instructions-budget`、`check-credentials`、`check-test-guards`、`check-thenable-plugins`、
+    `check-e2e-env-keys`、`check-icon-assets`、`check-actions-pinned`、`test_e2e_layering` 8/0、
+    `test_bloom_entry_icons` 15/0、`test_prod_clean` 24/0、`test_sakura_colors` 57/0、
+    `test_bloom_logic` 28/0、`test_toast_component` 20/0、`test_sticker_celebration` 39/0、其余纯 Node
+    回归全部通过；三 preflight 通过；测试库最终归零。
+  · 未验证（硬限制）：Android 真机/模拟器界面与新轮播动效未验证（仅 Playwright Chromium 覆盖
+    390/360 降级与人工 FX 通道）；测试域跨境链路间歇丢包，本轮全量通过本机网络旁路完成（不改仓库
+    与系统配置；旁路仅在本机临时目录，不进入仓库）；生产库迁移与生产热更/APK 不随本 PR 执行（本 PR
+    合并时只发测试通道 3.10.29，生产迁移/热更按追加授权在测试回读通过后另行执行并独立回读）。
