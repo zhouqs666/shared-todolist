@@ -193,12 +193,8 @@ export const RPC_PROBES = [
   { name: 'bloom_feed', args: () => ({ p_kind: 'water' }), why: 'SECURITY DEFINER，会扣共享资源并加养分（未登录可改植株）' },
   { name: 'bloom_archive', args: () => ({}), why: 'SECURITY DEFINER，会入谱写花谱（未登录可改共享花谱）' },
   { name: 'bloom_open_seedbag', args: () => ({}), why: 'SECURITY DEFINER，会抽品种并落土（未登录可改共享花谱/植株）' },
-  {
-    name: 'bloom_choose_species',
-    args: () => ({ p_species: 'rose' }),
-    why: 'SECURITY DEFINER，会选种落土（未登录可改共享植株）',
-  },
-  { name: 'bloom_mark_book_seen', args: () => ({}), why: 'SECURITY DEFINER，会改共享钱包的已看时间' },
+  // bloom_choose_species / bloom_mark_book_seen 已由 supabase/migration-bloom-terminal-cleanup.sql 删除
+  // （移除自选品种与共享金点），不再做 anon 探针；RPC_ALLOWLIST 仍保留历史 SQL 定义条目（脚本静态扫描会检查）。
   // 铁律九 · W5 阶段①（2026-12-17）：回收站单条永久删除 RPC，只授 authenticated/service_role。
   // 传必然不存在的 UUID ⇒ 函数查不到行直接返回 false，零写入。
   { name: 'purge_todo', args: () => ({ p_id: GHOST_UUID }), why: 'SECURITY DEFINER，回收站单条永久删除（未登录不应可调用）' },
@@ -228,8 +224,10 @@ export const RPC_ALLOWLIST = new Map([
   ['bloom_feed', '你们的花：手动浇灌扣资源加养分（原子 RPC，花房资源按钮调用）'],
   ['bloom_archive', '你们的花：盛放入谱（写花谱日期/次数，入谱卡片按钮调用）'],
   ['bloom_open_seedbag', '你们的花：开种子袋随机抽未解锁品种并直接落土'],
-  ['bloom_choose_species', '你们的花：全部解锁后从花谱自选下一株并直接落土'],
-  ['bloom_mark_book_seen', '你们的花：标记花谱已看（清掉书本按钮金点）'],
+  // 以下两项仅存在于历史迁移 supabase/migration-bloom-gameplay.sql；
+  // supabase/migration-bloom-terminal-cleanup.sql 已 DROP，保留条目供静态白名单扫描（test_rpc_allowlist）。
+  ['bloom_choose_species', '你们的花（已下线，仅历史迁移定义）：原全部解锁后自选下一株'],
+  ['bloom_mark_book_seen', '你们的花（已下线，仅历史迁移定义）：原标记花谱已看清金点'],
   ['purge_todo', '铁律九：回收站单条永久删除 RPC（supabase/migration-purge-todo-rpc.sql；只删已软删行，forceDeleteTodo 调用）'],
   ['bloom_test_reset', '你们的花：仅测试库的重置入口（supabase/test-only/bloom-test-reset.sql；花房顶部「测试重置」按钮调用，生产不建此函数）'],
   // 成就 F-21（2026-12-15 暂停接入）：前端入口与调用已注释，但 6 个后端函数仍在 PostgREST 暴露面。

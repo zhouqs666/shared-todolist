@@ -493,7 +493,7 @@ async function reconcileRemoteState() {
   // });
 
   // 你们的花：只绑顶栏入口（DOM 事件，不依赖任何数据）；点开才建全屏花房。
-  initBloom();
+  initBloom({ getCurrentUserId: () => currentUser && currentUser.id });
 
   // 初始化本地通知（APP 内弹系统通知；网页降级为 no-op）
   // 必须 await：initNotify 内部加载 Capacitor 脚本并确定 isNative，

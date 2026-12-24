@@ -84,6 +84,7 @@ const WARM_HUE_ALLOWLIST = [
   { value: '#a08b6e', reason: '花房/花谱暖棕文字色（.bloom-stage 小字）' },
   { value: '#b3a79c', reason: '花房未盛开卡淡色剪影提示文字' },
   { value: '#8a7d6a', reason: '花谱状态胶囊文字色' },
+  { value: '#7c6a4d', reason: '花房花谱按钮新花轻亮态暖棕图标色（.bloom-stage__book--lit，2026-12-24 新花引导）' },
   { value: '#f1ece2', reason: '花谱状态胶囊底色' },
   { value: '#8f6551', reason: '种子袋落土土屑实色' },
   { value: 'rgba(90, 70, 50, 0.18)', reason: '花房浮层暖色投影' },
