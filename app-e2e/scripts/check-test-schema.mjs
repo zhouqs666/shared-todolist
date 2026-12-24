@@ -99,6 +99,18 @@ for (const file of readdirSync(SQL_DIR).filter((f) => f.endsWith('.sql')).sort()
       const fn = mFn[1].toLowerCase();
       if (!expectedFunctions.has(fn)) expectedFunctions.set(fn, file);
     }
+
+    // 后续迁移显式下线的对象：DROP FUNCTION / ALTER TABLE … DROP COLUMN。
+    // 历史迁移里的 CREATE/ADD COLUMN 仍会先被扫到，这里按文件顺序（迁移幂等且只前进）反向移除，
+    // 否则已下线对象会被当成「测试库缺函数」（例：bloom_choose_species / bloom_mark_book_seen）。
+    const mDropFn = stmt.match(
+      /DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(?:["']?public["']?\s*\.\s*)?["']?([a-z_][a-z0-9_]*)["']?\s*\(/i
+    );
+    if (mDropFn) expectedFunctions.delete(mDropFn[1].toLowerCase());
+    const mDropCol = stmt.match(
+      /ALTER\s+TABLE\s+(?:["']?public["']?\s*\.\s*)?["']?([a-z_][a-z0-9_]*)["']?\s+DROP\s+COLUMN\s+(?:IF\s+EXISTS\s+)?["']?([a-z_][a-z0-9_]*)["']?/i
+    );
+    if (mDropCol) expectedColumns.get(mDropCol[1].toLowerCase())?.delete(mDropCol[2].toLowerCase());
   }
 }
 

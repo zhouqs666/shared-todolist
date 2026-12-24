@@ -25,7 +25,7 @@ console.table(data);
 
 ---
 
-## 34 个事件
+## 33 个事件
 
 | 事件 | 触发点 | props | 手动怎么触发 | 期望落库 |
 |---|---|---|---|---|
@@ -54,17 +54,17 @@ console.table(data);
 | `reminder_fired` | 本地通知在前台弹出（`localNotificationReceived`） | — | 给待办设 1 分钟后提醒，留在前台等 | 见「已知限制」 |
 | `update_applied` | 热更生效后首次启动（`hot` 且本 bundle 未记过） | `from_version` / `to_version` | 发一个热更 → 冷启动一次 | 每个新 bundle 首次启动 1 条 |
 | `ui_click` | 全局捕获器命中 `[data-track]` | `element_id` | 点下面 6 个入口中任意一个 | 每次点击 1 条 |
-| `bloom_opened` | `openBloomStage` 实际打开花房舞台（stage 原本不存在） | `phase`（`planted` / `seedbag` / `choosing`，缺失回退 `planted`）；`species`（当前品种 id，无效回退 `rose`） | 点顶栏「你们的花」打开花房 | 每次打开 1 条 |
+| `bloom_opened` | `openBloomStage` 实际打开花房舞台（stage 原本不存在） | `phase`（`planted` / `seedbag` / `done`，缺失回退 `planted`）；`species`（当前品种 id，无效回退 `rose`） | 点顶栏「你们的花」打开花房 | 每次打开 1 条 |
 | `bloom_closed` | `closeBloomStage` 关闭舞台 | `dwell_ms`（打开到关闭的四舍五入毫秒数，≥0） | 花房点关闭 / 返回 / ESC | 每次关闭 1 条 |
 | `bloom_fed` | `onFeedClick(kind)` 中 `bloomFeed` 返回 `data.ok === true` 后 | `type`（`water` / `fertilizer`）；`grew`（是否跨生长阶段布尔） | 花房点水滴 / 花肥 | 成功 1 条（ok=false/失败不记） |
 | `bloom_archived` | `triggerArchive` 中 `bloomArchive` 返回 `data.ok === true` 后 | `species`（入谱品种 id，await 前捕获） | 满 30 养分点「收进花谱」或点花 | 每个成功动作 1 条（动效/降级均覆盖；失败不记） |
 | `bloom_seedbag_opened` | `onSeedbagOpen` 拿到 `data.ok === true && data.drawn` | `species`（抽中品种 id） | 种子袋阶段点开种子袋 | 成功 1 条（动效/降级/empty_pool 兜底均不重复；empty_pool/失败不记） |
-| `bloom_species_chosen` | `onChooseSpecies` 中 `bloomChooseSpecies` 返回 `data.ok === true` 后 | `species`（所选品种 id） | choosing 阶段在花谱点「种这株」 | 成功 1 条 |
-| `bloom_book_opened` | `openBook` 实际打开花谱（`bookOpen` 守卫后） | `count`（当前花谱已解锁条数） | 花房点左上书本 / 「去花谱挑一株」 | 每次打开 1 条 |
+| `bloom_book_opened` | `openBook` 实际打开花谱（`bookOpen` 守卫后） | `count`（当前花谱已解锁条数） | 花房点左上书本 / 入口气泡 / 终局主按钮「去花谱赏花」 | 每次打开 1 条 |
 | `bloom_showcase_viewed` | `openShowcase` 通过校验打开赏花大图 | `species`（品种 id） | 花谱点已盛开卡片 | 每次打开 1 条（未盛开不可点不记） |
 | `bloom_showcase_replayed` | `onViewReplay` 通过前置校验后（降级/reduced-motion 路径也记，分支前记一次） | `species`（当前 `view.speciesId`） | 赏花弹层点「再看一次盛开」 | 每次点击 1 条 |
 
-**养花事件口径**：只记以上 9 个主动动作；不加 `bloom_daily_granted`（自动入账不是主动使用，回访由 `app_opened` 覆盖），也不记测试重置、失败尝试、资源入账。`track()` 只在用户动作成功点同步调用（fire-and-forget，不 await），**绝不在** `applySnapshot` / `refreshBloomState` / Realtime 回调 / `bloomOnTodoCreated` / `bloomOnTodoCompleted` / 渲染重绘中打点——防止双端回声把对方动作重复记到本机账号上。
+**已停记**：`bloom_species_chosen`（2026-12-24 随自选品种功能下线停记，旧数据仍保留在 `events` 表；看板保留「选种（历史）」中文映射）。
+**养花事件口径**：只记以上 8 个主动动作；不加 `bloom_daily_granted`（自动入账不是主动使用，回访由 `app_opened` 覆盖），也不记测试重置、失败尝试、资源入账。`track()` 只在用户动作成功点同步调用（fire-and-forget，不 await），**绝不在** `applySnapshot` / `refreshBloomState` / Realtime 回调 / `bloomOnTodoCreated` / `bloomOnTodoCompleted` / 渲染重绘中打点——防止双端回声把对方动作重复记到本机账号上。
 
 ---
 
@@ -127,6 +127,6 @@ console.table(data);
   scope / todo_id / species / phase / grew`。
   白名单外的键一律丢弃；字符串 > 64 字符或含换行也丢弃。
   `species` 只收 `SPECIES` 注册表的品种 id（固定 30 个英文 id），`phase` 只收
-  `planted / seedbag / choosing`，`grew` 为布尔——均为固定枚举/布尔，不放任何用户文本。
+  `planted / seedbag / done`，`grew` 为布尔——均为固定枚举/布尔，不放任何用户文本。
 - **绝对禁止进 props**：待办正文、评论内容、图片 URL / base64、用户名、邮箱、任何 token。
 - 事件表**没有 UPDATE / DELETE 策略**：写入即历史，客户端改不了也删不了。

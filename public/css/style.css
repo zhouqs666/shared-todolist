@@ -6342,6 +6342,27 @@ html.e2e-stable .bloom-entry * {
   -webkit-tap-highlight-color: transparent;
 }
 .bloom-stage__archivebtn:active { transform: scale(0.97); }
+/* 终局态主按钮「去花谱赏花」/「新花到了 · 种下新花」 */
+.bloom-stage__donebtn {
+  display: block;
+  width: min(232px, 100%);
+  min-height: 44px;
+  margin: 2px auto 0;
+  padding: 11px 26px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f3d9a4, #e2bd78);
+  color: #5f4a24;
+  font-family: var(--font-cn);
+  font-size: 14px;
+  line-height: 1.3;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(190, 150, 80, 0.28);
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-stage__donebtn:active { transform: scale(0.97); }
 
 @media (prefers-reduced-motion: reduce) {
   .bloom-entry,
@@ -6399,34 +6420,69 @@ html.e2e-stable .bloom-entry * {
   inset: 0;
 }
 
-/* --- 左上角花谱按钮（有新解锁时亮金点）--- */
+/* --- 左上角花谱按钮（纯图标，无文字胶囊；有新花待赏时轻亮暖色圆底并出现入口气泡）--- */
 .bloom-stage__book {
   position: absolute;
-  top: calc(10px + var(--safe-top));
-  left: 10px;
+  top: calc(6px + var(--safe-top));
+  left: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
-  color: #b3abae;
+  color: #8a7f82;
   border-radius: 50%;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 .bloom-stage__book:active { background: rgba(0, 0, 0, 0.05); }
-.bloom-stage__book-dot {
+.bloom-stage__book--lit {
+  background: #fff6e2;
+  border-color: #e6cf9f;
+  color: #7c6a4d;
+}
+.bloom-stage__book--lit:active { background: #fbeccf; }
+
+/* --- 入口气泡：有新花待赏时出现在书本图标下方（整体可点开花谱；降级通道静止）--- */
+.bloom-stage__book-tip {
   position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #c9953f;
-  box-shadow: 0 0 0 2px rgba(201, 149, 63, 0.18);
+  left: 10px;
+  top: calc(56px + var(--safe-top));
+  z-index: 6;
+  max-width: calc(100vw - 20px);
+  padding: 8px 12px;
+  border: 1px solid #e0bd7c;
+  border-radius: 12px;
+  background: #fff6e2;
+  color: #6f4f1c;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(160, 130, 70, 0.16);
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-stage__book-tip::before {
+  content: '';
+  position: absolute;
+  left: 17px;
+  top: -5px;
+  width: 8px;
+  height: 8px;
+  background: #fff6e2;
+  border-left: 1px solid #e0bd7c;
+  border-top: 1px solid #e0bd7c;
+  transform: rotate(45deg);
+}
+.bloom-stage__book-tip:active { transform: scale(0.97); }
+.bloom-stage--motion .bloom-stage__book-tip--in {
+  animation: bloom-book-tip-breathe 1.25s ease-in-out 2;
 }
 
 /* --- 资源栏：水滴 ×N / 花肥 ×N（数量常驻；0 或盛放时置灰但仍可点出提示）--- */
@@ -6521,40 +6577,6 @@ html.e2e-stable .bloom-entry * {
   animation: bloom-seedbag-mouth 0.2s ease-out forwards;
 }
 
-/* --- 全部解锁后的自选引导（去花谱挑一株）--- */
-.bloom-stage__chooser {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  padding: 0 34px;
-  text-align: center;
-}
-.bloom-stage__chooser-txt {
-  margin: 0;
-  font-family: var(--font-cn);
-  font-size: 14px;
-  line-height: 1.9;
-  letter-spacing: 0.04em;
-  color: #6b6266;
-}
-.bloom-stage__chooser-btn {
-  padding: 11px 22px;
-  border: 1px solid rgba(201, 149, 63, 0.55);
-  border-radius: 999px;
-  background: #fffdf9;
-  color: #8a6a2f;
-  font-family: var(--font-cn);
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 3px 10px rgba(160, 130, 70, 0.12);
-}
-.bloom-stage__chooser-btn:active { transform: scale(0.97); }
 
 /* --- 入谱成功后花笺（花名 / 花语 / YYYY.MM.DD / 已入谱印章；印章仅 ok=true 后动态创建）--- */
 .bloom-stage__note {
@@ -6823,21 +6845,30 @@ html.e2e-stable .bloom-entry * {
   background: #fbe9ee;
   color: #c05a7a;
 }
-.bloom-book__pick {
+/* 已盛开卡右侧常驻入口（aria-hidden；整卡可点开赏花） */
+.bloom-book__go {
   flex: 0 0 auto;
-  padding: 7px 12px;
-  border: 1px solid rgba(201, 149, 63, 0.55);
-  border-radius: 999px;
-  background: #fff;
-  color: #8a6a2f;
+  align-self: center;
   font-family: var(--font-cn);
-  font-size: 11.5px;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  color: #b08a3a;
   white-space: nowrap;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
-.bloom-book__pick:active { transform: scale(0.96); }
+/* 首次打开含未见新花的花谱：新卡金边轻亮（仅一张；降级通道静态金边） */
+.bloom-book__card--new {
+  border-color: #d9b26f;
+  background: #fffaf0;
+  box-shadow: 0 0 0 2px rgba(217, 178, 111, 0.22), 0 6px 18px rgba(190, 150, 80, 0.16);
+}
+.bloom-book__card--new .bloom-book__go {
+  color: #946e27;
+  font-weight: 600;
+}
+.bloom-stage--motion .bloom-book__card--new {
+  animation: bloom-book-new 1.1s ease-out 1;
+}
 .bloom-book__card--blank {
   justify-content: center;
   min-height: 78px;
@@ -7060,16 +7091,6 @@ html.e2e-stable .bloom-entry * {
   border-radius: 50%;
   background: radial-gradient(circle, rgba(246, 196, 150, 0.55) 0%, rgba(246, 196, 150, 0) 70%);
 }
-.bloom-fx--seedfall {
-  --fx-name: bloom-fx-seedfall;
-  --fx-dur: 620ms;
-  --fx-ease: cubic-bezier(0.4, 0, 0.6, 1);
-  --fx-w: 10px;
-  --fx-h: 14px;
-  border-radius: 50% 50% 45% 45%;
-  background: linear-gradient(180deg, #d9b98c, #b48c5c);
-  box-shadow: inset 0 0 0 1px rgba(141, 106, 68, 0.4);
-}
 /* 开袋暖光 / 星点 / 落土涟漪与土屑（光效与一次性 FX 允许 opacity；实体种子/袋子始终实色） */
 .bloom-fx--bagglow {
   --fx-name: bloom-fx-bagglow;
@@ -7141,6 +7162,15 @@ html.e2e-stable .bloom-entry * {
   0% { transform: scale(0.72); opacity: 0.9; }
   100% { transform: scale(1.55); opacity: 0; }
 }
+@keyframes bloom-book-tip-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
+}
+@keyframes bloom-book-new {
+  0% { box-shadow: 0 0 0 2px rgba(217, 178, 111, 0.25), 0 0 0 0 rgba(240, 200, 105, 0.5); }
+  45% { box-shadow: 0 0 0 2px rgba(217, 178, 111, 0.45), 0 0 0 6px rgba(240, 200, 105, 0.26); }
+  100% { box-shadow: 0 0 0 2px rgba(217, 178, 111, 0.22), 0 6px 18px rgba(190, 150, 80, 0.16); }
+}
 @keyframes bloom-fx-bagglow {
   0% { transform: scale(0.5); opacity: 0; }
   25% { opacity: 0.95; }
@@ -7199,13 +7229,6 @@ html.e2e-stable .bloom-entry * {
   32% { opacity: 0.95; }
   100% { transform: scale(1.28); opacity: 0; }
 }
-@keyframes bloom-fx-seedfall {
-  0% { transform: translate(0, -112px) rotate(-12deg); opacity: 0; }
-  18% { opacity: 1; }
-  74% { transform: translate(0, -2px) rotate(8deg); opacity: 1; }
-  100% { transform: translate(0, 2px) rotate(12deg) scale(0.7); opacity: 0; }
-}
-
 /* 测试环境（html.e2e-stable）：默认新增花房元素全部静止（无动画/过渡） */
 html.e2e-stable .bloom-stage *,
 html.e2e-stable .bloom-hint {
@@ -7267,6 +7290,24 @@ html.e2e-stable .bloom-stage--motion .bloom-stage__book--hit::after {
   animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
   animation-fill-mode: forwards !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-stage__book-tip--in {
+  animation-name: bloom-book-tip-breathe !important;
+  animation-duration: 1.25s !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 2 !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-book__card--new {
+  animation-name: bloom-book-new !important;
+  animation-duration: 1.1s !important;
+  animation-timing-function: ease-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: none !important;
   animation-direction: normal !important;
 }
 html.e2e-stable .bloom-stage--motion .bloom-stage__seedbag-btn.is-shaking .bloom-seedbag__bag {

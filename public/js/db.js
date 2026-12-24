@@ -644,7 +644,7 @@ export const db = {
   // ===== 你们的花（共享养花 + 花谱，2026-12-15 真实玩法）=====
   // 写操作全部走服务端原子 RPC（supabase/migration-bloom-gameplay.sql）：
   // 入账幂等 + 每日上限 + 扣减/入谱/抽奖全在数据库事务里保证，不靠前端自觉。
-  // 每个方法返回最新状态快照（jsonb：wallet / state / book / newUnlock / lockedCount）。
+  // 每个方法返回最新状态快照（jsonb：wallet / state / book / lockedCount）。
   // 失败抛 wrapError，由 bloom.js 的调用方静默降级（绝不打断待办主流程）。
 
   /** 读取养花完整状态快照 */
@@ -675,7 +675,7 @@ export const db = {
     return data;
   },
 
-  /** 入谱：养分满 30 的植株收进花谱（首次写日期、次数 +1、决定种子袋/自选） */
+  /** 入谱：养分满 30 的植株收进花谱（首次写日期、次数 +1、进入种子袋或终局 done） */
   async bloomArchive() {
     const { data, error } = await supabase.rpc('bloom_archive');
     if (error) throw wrapError(error);
@@ -685,20 +685,6 @@ export const db = {
   /** 开种子袋：从尚未解锁品种随机抽 1 种并直接落土 */
   async bloomOpenSeedbag() {
     const { data, error } = await supabase.rpc('bloom_open_seedbag');
-    if (error) throw wrapError(error);
-    return data;
-  },
-
-  /** 全部解锁后自选下一株（只能选已解锁品种）并直接落土 */
-  async bloomChooseSpecies(species) {
-    const { data, error } = await supabase.rpc('bloom_choose_species', { p_species: species });
-    if (error) throw wrapError(error);
-    return data;
-  },
-
-  /** 标记花谱已看（清掉左上角书本按钮的金点） */
-  async bloomMarkBookSeen() {
-    const { data, error } = await supabase.rpc('bloom_mark_book_seen');
     if (error) throw wrapError(error);
     return data;
   },

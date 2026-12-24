@@ -53,23 +53,29 @@
  *     下一株落土时继承为初始养分（继承不改变「待盛开」状态 —— 是否开始养看 fed）。
  *   · 一步入谱：养分满 30 时底部信息区出现固定主按钮「收进花谱」，点花与点按钮同一动作；
  *     不弹确认，点击即调 bloom_archive()（busy 守卫只调一次）。
- *     动效通道：花朵轻颤/收束 → 花卡飞向左上花谱按钮（约 400ms，不阻塞 RPC）→ 书本按钮轻弹金点反馈
+ *     动效通道：花朵轻颤/收束 → 花卡飞向左上花谱按钮（约 400ms，不阻塞 RPC）→ 书本按钮轻弹反馈
  *     → 成功后出现花笺（花名 / 花语 / YYYY.MM.DD /「已入谱」印章），约 1.8s 自动收起或点一下提前收起；
  *     印章只在 bloom_archive() 返回 ok=true 后才创建进 DOM。失败不盖章不出花笺并重新按快照同步。
- *     降级/reduced-motion/fx-off 不播飞行与花笺动效，直接完成并进入 seedbag/choosing。
+ *     降级/reduced-motion/fx-off 不播飞行与花笺动效，直接完成并进入 seedbag/done。
  *     不点就一直盛放：不催促、不自动重置、不枯萎。
  *   · 种子袋：入谱后若仍有未解锁品种 → 袋子静置在真实土堆顶面（底部贴土面，不居中悬浮）；
  *     信息区提示「点开种子袋，看看下一朵是什么花」。
  *     点开随机抽 1 个未解锁品种（不花钱、不重复、不落空）：动效通道播「摇袋 → 开袋暖光 →
  *     种子沿小抛物线落到 SVG 土面顶点的屏幕坐标（getScreenCTM 映射）→ 落地回弹/涟漪/土屑 →
  *     新种子在落点出现」并揭晓「种子袋开出「X」」+ 花语；演出期间 hold 舞台，不提前让新植株上台；
- *     降级通道瞬时落土 + 结果文案可断言。全部解锁后不再出现种子袋 → 引导去花谱自选下一株。
- *   · 花谱：左上书本按钮（有新解锁时亮金点）；只列已解锁卡片 + 末尾一张留白卡
- *     （四句文案轮换）；不固定格数、不显示数量进度、不露未解锁信息：
- *     已盛开卡片 = 彩色盛开 mini SVG + 花名 / 花语 /「已盛开」+「盛开于 YYYY.MM.DD」，
- *     点击打开赏花弹层（大号盛开图 / 花名 / 花语 / 盛开于日期 /「再看一次盛开」重播）；
- *     未盛开卡片 = 当前生长形态的淡色剪影（不提前泄露颜色形态）+ 花名 / 花语 /
- *     「正在生长」或「待盛开」，不可点击。`bloom_book` 字段与 RPC 返回不变。
+ *     降级通道瞬时落土 + 结果文案可断言。全部 30 种解锁并入谱后进入终局态 done：
+ *     空土堆 + 花名「花谱已齐」+「这一批花都开好了，更多新花正在来的路上」+ 主按钮「去花谱赏花」；
+ *     后续扩充新花种使 done 仍有未解锁品种时改为「新花到了 · 种下新花」再开种子袋。
+ *   · 花谱：左上纯图标书本按钮（无文字胶囊）；有新花待赏时图标轻亮暖色圆底并在下方出现可点击的
+ *     入口气泡（单朵「你们的X开好啦 · 去赏花 ›」/多朵合并「你们的花开好啦 · 去赏花 ›」），
+ *     按人 × 按花一次性（本机 localStorage `youai_bloom_hints_v1`，按 userId 分开，首次建记录时
+ *     把当时已盛开花一次性记为已见）。只列已解锁卡片 + 末尾一张留白卡（四句文案轮换）：
+ *     已盛开卡片 = 彩色盛开 mini SVG + 花名 / 花语 /「已盛开」+「盛开于 YYYY.MM.DD」+ 右侧「赏花 ›」，
+ *     首次打开含未见新花的花谱会把第一张未见卡滚入可见区并金边轻亮一次（不弹气泡）；
+ *     点击打开赏花弹层（打开默认从花苞→盛开播一遍 2.2s，可点花图跳到终态；
+ *     花名 / 花语 / 盛开于日期 /「再看一次盛开」重播）；未盛开卡片 = 当前生长形态的淡色剪影
+ *     （不提前泄露颜色形态）+ 花名 / 花语 /「正在生长」或「待盛开」，不可点击。
+ *     `bloom_book` 字段与 RPC 返回不变。
  *   · 彻底移除「第几天」与 13 秒自动演示时间轴（旧演示控件/文案不得复活）。
  *
  * 二、画法（沿用 2026-12-14 定的「三渲二 + 风动」，参考原神植被的做法）
@@ -99,8 +105,8 @@
  *
  * 三、降级与测试环境动效（与 reveal-card / achievements 同一原则）
  *   · isFxEnabled() 为假（E2E 默认 __e2e_fx_off=1）或 prefers-reduced-motion 时：
- *     不跑 rAF、不做过渡/特效 —— 静态停在当前真实 g，浇灌/入谱/抽奖/选种全部瞬时完成
- *     （功能完全不变，只是不动）。
+ *     不跑 rAF、不做过渡/特效 —— 静态停在当前真实 g，浇灌/入谱/抽奖全部瞬时完成
+ *     （功能完全不变，只是不动；赏花打开直接盛开终态、入口气泡静止）。
  *   · 测试环境会给 <html> 挂 .e2e-stable（Appium idle 依赖顶栏常驻动画静止），
  *     但它**不再关闭花房动效**：人工测试包同样需要流畅生长与浇灌反馈。
  *     花房实例在允许动效时挂 `.bloom-stage--motion`，style.css 只放行花房内明确列出的
@@ -127,10 +133,10 @@
  *
  * 六、数据层契约
  *   db.js 的 bloomGetState / bloomDailyLogin / bloomTodoReward / bloomFeed / bloomArchive /
- *   bloomOpenSeedbag / bloomChooseSpecies / bloomMarkBookSeen 全部返回同一份状态快照：
- *     { wallet:{water,fertilizer}, state:{phase,species,nutrients,overflow,fed},
+ *   bloomOpenSeedbag 全部返回同一份状态快照：
+ *     { wallet:{water,fertilizer}, state:{phase: planted|seedbag|done,species,nutrients,overflow,fed},
  *       book:[{species,unlockedAt,firstBloomAt,lastBloomAt,bloomCount,status}],
- *       newUnlock, lockedCount }
+ *       lockedCount }
  *   测试渠道包的测试环境另有 bloomTestReset（supabase/test-only/bloom-test-reset.sql，仅测试库）：
  *   重置为初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60，返回同构快照。
  *   测试重置属于测试专用工具：生产渠道包（主默认=生产库）不渲染测试重置按钮，
@@ -2264,6 +2270,127 @@ let refreshQueued = false;
 let rtTimer = 0;
 let bloomChannel = null;
 let bloomInited = false;
+let getBloomUserId = null;
+
+/* ────────────────── 新花一次性引导（按人 × 按花；本机 localStorage） ────────────────── */
+const BLOOM_HINTS_KEY = 'youai_bloom_hints_v1';
+let hintsStore = null;
+
+function loadHintsStore() {
+  if (hintsStore) return hintsStore;
+  let parsed = null;
+  try {
+    const raw = typeof window !== 'undefined' && window.localStorage
+      ? window.localStorage.getItem(BLOOM_HINTS_KEY) : null;
+    if (raw) parsed = JSON.parse(raw);
+  } catch (_e) { parsed = null; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) parsed = {};
+  hintsStore = parsed;
+  return hintsStore;
+}
+
+function saveHintsStore() {
+  if (!hintsStore) return;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(BLOOM_HINTS_KEY, JSON.stringify(hintsStore));
+    }
+  } catch (_e) { /* localStorage 不可用：本次会话退化为内存（hintsStore 仍保留） */ }
+}
+
+function currentHintUid() {
+  try {
+    const uid = getBloomUserId ? getBloomUserId() : null;
+    return uid ? String(uid) : null;
+  } catch (_e) { return null; }
+}
+
+function hintRecordOf(uid) {
+  const store = loadHintsStore();
+  let rec = store[uid];
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
+    rec = { init: false, entry: [], card: [] };
+    store[uid] = rec;
+  }
+  if (!Array.isArray(rec.entry)) rec.entry = [];
+  if (!Array.isArray(rec.card)) rec.card = [];
+  return rec;
+}
+
+/** 每位用户首次建立记录时，把当时已盛开的花一次性记为已见（上线时老花不打扰） */
+function ensureHintBaseline() {
+  const uid = currentHintUid();
+  if (!uid || !snap) return;
+  const rec = hintRecordOf(uid);
+  if (rec.init) return;
+  const bloomed = (snap.book || [])
+    .filter((r) => (r.status || 'waiting') === 'bloomed')
+    .map((r) => r.species);
+  rec.entry = Array.from(new Set([...rec.entry, ...bloomed]));
+  rec.card = Array.from(new Set([...rec.card, ...bloomed]));
+  rec.init = true;
+  saveHintsStore();
+}
+
+/** 尚未看过入口气泡的盛开花朵（按 book 顺序 unlocked_at ASC） */
+function pendingEntrySpecies() {
+  ensureHintBaseline();
+  const uid = currentHintUid();
+  if (!uid || !snap) return [];
+  const rec = hintRecordOf(uid);
+  if (!rec.init) return [];
+  const seen = new Set(rec.entry);
+  return (snap.book || [])
+    .filter((r) => (r.status || 'waiting') === 'bloomed' && SPECIES[r.species] && !seen.has(r.species))
+    .map((r) => r.species);
+}
+
+/** 尚未看过新卡高亮的盛开花朵（按 book 顺序 unlocked_at ASC） */
+function pendingCardSpecies() {
+  ensureHintBaseline();
+  const uid = currentHintUid();
+  if (!uid || !snap) return [];
+  const rec = hintRecordOf(uid);
+  if (!rec.init) return [];
+  const seen = new Set(rec.card);
+  return (snap.book || [])
+    .filter((r) => (r.status || 'waiting') === 'bloomed' && SPECIES[r.species] && !seen.has(r.species))
+    .map((r) => r.species);
+}
+
+function markEntryHintsSeen(speciesList) {
+  const uid = currentHintUid();
+  if (!uid || !Array.isArray(speciesList) || !speciesList.length) return;
+  const rec = hintRecordOf(uid);
+  let changed = false;
+  speciesList.forEach((sp) => {
+    if (sp && !rec.entry.includes(sp)) {
+      rec.entry.push(sp);
+      changed = true;
+    }
+  });
+  if (changed) saveHintsStore();
+}
+
+function markCardHintSeen(species) {
+  const uid = currentHintUid();
+  if (!uid || !species) return;
+  const rec = hintRecordOf(uid);
+  if (!rec.card.includes(species)) {
+    rec.card.push(species);
+    saveHintsStore();
+  }
+}
+
+function resetHintRecord() {
+  const uid = currentHintUid();
+  if (!uid) return;
+  const store = loadHintsStore();
+  if (store[uid]) {
+    delete store[uid];
+    saveHintsStore();
+  }
+}
 
 /** 快照 → 顶栏入口该显示什么（真实品种 + 真实 g） */
 function entryViewOf(s) {
@@ -2276,6 +2403,7 @@ function entryViewOf(s) {
 function applySnapshot(data) {
   if (!data || !data.wallet || !data.state) return;
   snap = data;
+  ensureHintBaseline();
   const v = entryViewOf(snap);
   if (stage) stage.snapshotView = v;
   // 顶栏入口：按真实品种 + 真实 g 落形态（幂等；同形态不改 DOM）
@@ -2424,13 +2552,13 @@ const STAGE_MARKUP = (sp) => `
         <path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5z"/>
         <path d="M9 7.5h6M9 11h4"/>
       </svg>
-      <span class="bloom-stage__book-dot" data-role="bookDot" hidden></span>
     </button>
     <button class="bloom-stage__close" type="button" aria-label="关闭">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
     ${isTestChannel() ? '<button class="bloom-stage__testreset" data-role="testReset" type="button" aria-label="测试重置：清空当前养花进度并补满测试资源" hidden>测试重置</button>' : ''}
   </div>
+  <button class="bloom-stage__book-tip" data-role="bookTip" type="button" hidden></button>
   <div class="bloom-stage__garden">
     <div class="bloom-stage__plant" data-role="plant"></div>
     <div class="bloom-stage__seedbag" data-role="seedbag" hidden>
@@ -2454,10 +2582,6 @@ const STAGE_MARKUP = (sp) => `
           </g>
         </svg>
       </button>
-    </div>
-    <div class="bloom-stage__chooser" data-role="chooser" hidden>
-      <p class="bloom-stage__chooser-txt">花开好了，去花谱挑一株，种下下一朵吧</p>
-      <button class="bloom-stage__chooser-btn" type="button">去花谱挑一株</button>
     </div>
     <div class="bloom-stage__note" data-role="archiveNote" hidden>
       <div class="bloom-note__title" data-role="noteTitle"></div>
@@ -2488,6 +2612,7 @@ const STAGE_MARKUP = (sp) => `
     </div>
     <div class="bloom-stage__copy"><span data-role="copyA">埋在土里，还没醒</span><span data-role="copyB" class="off"></span></div>
     <button class="bloom-stage__archivebtn" data-role="archiveAction" type="button" hidden>收进花谱</button>
+    <button class="bloom-stage__donebtn" data-role="doneAction" type="button" hidden>去花谱赏花</button>
   </div>
   <div class="bloom-book" data-role="book" hidden>
     <div class="bloom-book__head">
@@ -2563,7 +2688,7 @@ function buildStage(speciesId) {
     revealTimer: 0,
     gardenLock: 0,
     bagPosKey: '',
-    bookOpen: false, bookOpenCount: 0, bookBlankIdx: 0,
+    bookOpen: false, bookOpenCount: 0, bookBlankIdx: 0, bookNewSpecies: null,
     view: null,
     openedAt: 0,
     progressShown: -1,
@@ -2572,12 +2697,13 @@ function buildStage(speciesId) {
       close: q('.bloom-stage__close'),
       testReset: q('[data-role="testReset"]'),
       bookBtn: q('.bloom-stage__book'),
-      bookDot: q('[data-role="bookDot"]'),
+      bookTip: q('[data-role="bookTip"]'),
       seedbag: q('[data-role="seedbag"]'),
       seedbagBtn: q('.bloom-stage__seedbag-btn'),
       seedbagSvg: q('.bloom-stage__seedbag-svg'),
       seedbagMouth: q('.bloom-seedbag__mouth'),
       archiveAction: q('[data-role="archiveAction"]'),
+      doneAction: q('[data-role="doneAction"]'),
       note: q('[data-role="archiveNote"]'),
       noteTitle: q('[data-role="noteTitle"]'),
       noteLang: q('[data-role="noteLang"]'),
@@ -2585,8 +2711,6 @@ function buildStage(speciesId) {
       reveal: q('[data-role="seedReveal"]'),
       revealTitle: q('[data-role="seedRevealTitle"]'),
       revealLang: q('[data-role="seedRevealLang"]'),
-      chooser: q('[data-role="chooser"]'),
-      chooserBtn: q('.bloom-stage__chooser-btn'),
       waterBtn: q('[data-res="water"]'),
       fertBtn: q('[data-res="fertilizer"]'),
       waterCount: q('[data-role="water"]'),
@@ -2663,7 +2787,11 @@ function clearStageTimers(s) {
   s.bookHitTimer = 0;
   s.revealTimer = 0;
   if (s.ui && s.ui.seedbagBtn) s.ui.seedbagBtn.classList.remove('is-shaking', 'is-opening');
-  if (s.ui && s.ui.bookBtn) s.ui.bookBtn.classList.remove('bloom-stage__book--hit');
+  if (s.ui && s.ui.bookBtn) s.ui.bookBtn.classList.remove('bloom-stage__book--hit', 'bloom-stage__book--lit');
+  if (s.ui && s.ui.bookTip) {
+    s.ui.bookTip.hidden = true;
+    s.ui.bookTip.classList.remove('bloom-stage__book-tip--in');
+  }
   if (s.ui && s.ui.note) {
     s.ui.note.hidden = true;
     s.ui.note.classList.remove('bloom-stage__note--show');
@@ -2947,12 +3075,6 @@ function playBloomRitualFx(s) {
   });
 }
 
-function playSeedDropFx(s) {
-  const a = feedAnchors(s);
-  spawnFx(s, 'bloom-fx--seedfall', 660, fxPos(a.soil.x, a.soil.y));
-  spawnFx(s, 'bloom-fx--ripple', 790, fxPos(a.soil.x, a.soil.y + 2));
-}
-
 /* ----- 舞台与快照同步 ----- */
 
 /** 真实土堆顶面在 garden 内的像素坐标（用 SVG getScreenCTM 映射，非 bbox 近似） */
@@ -3019,6 +3141,31 @@ function positionSeedbag(s) {
   s.ui.seedbag.style.top = `${pt.y.toFixed(1)}px`;
 }
 
+/** 入口气泡与书本图标轻亮：有新花待赏时出现，随气泡消失（按人 × 按花一次性） */
+function updateBookTip(s) {
+  if (!s || !s.ui || !s.ui.bookTip) return;
+  const tip = s.ui.bookTip;
+  const hold = s.archiveState !== 'idle' || (!!s.seedbagDraw && s.seedbagDraw !== 'reveal');
+  const pending = (hold || s.bookOpen) ? [] : pendingEntrySpecies();
+  if (!pending.length) {
+    tip.hidden = true;
+    tip.classList.remove('bloom-stage__book-tip--in');
+    if (s.ui.bookBtn) s.ui.bookBtn.classList.remove('bloom-stage__book--lit');
+    return;
+  }
+  const single = pending.length === 1 ? SPECIES[pending[0]] : null;
+  const text = single ? `你们的${single.name}开好啦 · 去赏花 ›` : '你们的花开好啦 · 去赏花 ›';
+  if (tip.textContent !== text) tip.textContent = text;
+  const wasHidden = tip.hidden;
+  tip.hidden = false;
+  if (s.ui.bookBtn) s.ui.bookBtn.classList.add('bloom-stage__book--lit');
+  if (wasHidden) {
+    tip.classList.remove('bloom-stage__book-tip--in');
+    void tip.offsetWidth;
+    tip.classList.add('bloom-stage__book-tip--in');
+  }
+}
+
 function syncStage() {
   if (!stage || !snap) return;
   const s = stage;
@@ -3034,28 +3181,28 @@ function syncStage() {
   if (archiveHold || seedHold) {
     s.ui.waterCount.textContent = String(water);
     s.ui.fertCount.textContent = String(fertilizer);
-    const dis = true;
-    s.ui.waterBtn.classList.toggle('is-disabled', dis);
-    s.ui.fertBtn.classList.toggle('is-disabled', dis);
+    s.ui.waterBtn.classList.add('is-disabled');
+    s.ui.fertBtn.classList.add('is-disabled');
     s.ui.waterBtn.setAttribute('aria-disabled', 'true');
     s.ui.fertBtn.setAttribute('aria-disabled', 'true');
-    s.ui.bookDot.hidden = !snap.newUnlock;
     s.ui.archiveAction.hidden = true;
+    s.ui.doneAction.hidden = true;
     if (archiveHold) {
       s.ui.seedbag.hidden = true;
-      s.ui.chooser.hidden = true;
     } else {
       // seedHold：保持种子袋在土面上，新植株/引导不得提前上台
       s.ui.seedbag.hidden = false;
-      s.ui.chooser.hidden = true;
       s.renderedEmpty = true;
       s.ui.progress.hidden = true;
     }
+    updateBookTip(s);
     if (s.bookOpen) renderBook();
     return;
   }
 
-  const phase = st.phase || 'planted';
+  const rawPhase = st.phase;
+  const phase = (rawPhase === 'planted' || rawPhase === 'seedbag' || rawPhase === 'done') ? rawPhase : 'planted';
+  const lockedCount = Number(snap.lockedCount) || 0;
   const speciesId = SPECIES[st.species] ? st.species : 'rose';
   const empty = phase !== 'planted';
   const nutrients = Number(st.nutrients) || 0;
@@ -3108,9 +3255,9 @@ function syncStage() {
   s.ui.waterBtn.setAttribute('aria-disabled', wDis ? 'true' : 'false');
   s.ui.fertBtn.setAttribute('aria-disabled', fDis ? 'true' : 'false');
 
-  // 下一株余粮：仅有余粮时显示
+  // 下一株余粮：仅有余粮且非终局时显示（终局隐藏进度条与余粮）
   const ov = Number(st.overflow) || 0;
-  if (ov > 0) {
+  if (phase !== 'done' && ov > 0) {
     s.ui.overflow.textContent = `下一株余粮 +${ov}`;
     s.ui.overflow.hidden = false;
   } else {
@@ -3121,8 +3268,14 @@ function syncStage() {
   // 花名 / 阶段文案
   const sp = SPECIES[speciesId];
   if (empty) {
-    s.ui.name.textContent = phase === 'seedbag' ? '种子袋' : '下一株';
-    setStageCopy(s, phase === 'seedbag' ? '点开种子袋，看看下一朵是什么花' : '去花谱挑一株，种下下一朵花');
+    if (phase === 'done') {
+      const hasNewSpecies = lockedCount > 0;
+      s.ui.name.textContent = hasNewSpecies ? '新花到了' : '花谱已齐';
+      setStageCopy(s, hasNewSpecies ? '新的花种到啦，种下这一朵吧' : '这一批花都开好了，更多新花正在来的路上');
+    } else {
+      s.ui.name.textContent = '种子袋';
+      setStageCopy(s, '点开种子袋，看看下一朵是什么花');
+    }
     s.lastStage = -1;
   } else {
     s.ui.name.textContent = sp.name;
@@ -3135,14 +3288,18 @@ function syncStage() {
   const bloomed = !empty && nutrients >= NUTRIENT_MAX;
   s.ui.archiveAction.hidden = !(bloomed && s.archiveState === 'idle');
 
+  // 终局主按钮：去花谱赏花；后续新增花种且仍有未解锁品种时改为种下新花
+  const showDoneAction = phase === 'done';
+  s.ui.doneAction.hidden = !showDoneAction;
+  if (showDoneAction) {
+    s.ui.doneAction.textContent = lockedCount > 0 ? '新花到了 · 种下新花' : '去花谱赏花';
+  }
+
   // 种子袋阶段：袋子贴土面（信息区只保留「点开种子袋，看看下一朵是什么花」+ 余粮）
-
-  // 种子袋 / 选种引导
   s.ui.seedbag.hidden = !(phase === 'seedbag');
-  s.ui.chooser.hidden = !(phase === 'choosing');
 
-  // 花谱金点：有新解锁时亮起
-  s.ui.bookDot.hidden = !snap.newUnlock;
+  // 入口气泡 / 书本图标轻亮（按人 × 按花一次性）
+  updateBookTip(s);
 
   // 花谱打开中：数据变了即时重绘
   if (s.bookOpen) renderBook();
@@ -3237,7 +3394,7 @@ function showArchiveNote(s, sp, dateStr) {
   }, ARCHIVE_NOTE_MS);
 }
 
-/** 花笺收起：清空内容/移除印章，恢复 idle 并按最新快照进入种子袋/选择引导 */
+/** 花笺收起：清空内容/移除印章，恢复 idle 并按最新快照进入种子袋/终局态 */
 function finishArchiveNote(s) {
   if (!s) return;
   cancelStageTimer(s, s.archiveNoteTimer);
@@ -3270,7 +3427,7 @@ async function triggerArchive() {
   if (s.motion) lockGardenHeight(s);
   if (s.ui.archiveAction) s.ui.archiveAction.hidden = true;
 
-  // 降级 / reduced-motion / fx-off：不播飞行动画、不出花笺/印章，瞬时完成并直接进入 seedbag/choosing
+  // 降级 / reduced-motion / fx-off：不播飞行动画、不出花笺/印章，瞬时完成并直接进入 seedbag/done
   if (!s.motion) {
     try {
       const data = await db.bloomArchive();
@@ -3471,16 +3628,31 @@ function openShowcase(speciesId) {
   if (!sp || !row || (row.status || 'waiting') !== 'bloomed') return;
   if (s.view) closeShowcase();
   track('bloom_showcase_viewed', { species: sp.id });
+  // 点开该卡即记新卡高亮已见，并清掉该卡金边
+  markCardHintSeen(sp.id);
+  if (s.bookNewSpecies === sp.id) {
+    s.bookNewSpecies = null;
+    const card = s.ui.bookList.querySelector(`.bloom-book__card[data-species="${sp.id}"]`);
+    if (card) card.classList.remove('bloom-book__card--new');
+  }
   const art = buildShowcaseArt(sp);
   s.ui.viewArt.innerHTML = '';
   s.ui.viewArt.appendChild(art.svg);
   s.ui.viewName.textContent = sp.name;
   s.ui.viewLang.textContent = `花语 · ${sp.language}`;
   s.ui.viewDate.textContent = row.firstBloomAt ? `盛开于 ${fmtDate(row.firstBloomAt)}` : '盛开于';
+  // 动效通道每次打开默认从花苞→盛开播一遍（播完停在盛开；点花图可立即跳到终态）；
+  // 降级 / reduced-motion / 特效关闭直接落盛开终态
+  const autoPlay = s.motion;
+  const openedAt = performance.now();
   const v = {
     open: true, speciesId: sp.id, sp, art,
-    openVal: 1, playing: false, playStart: 0, raf: 0, state: 'bloom',
-    openedAt: performance.now(),
+    openVal: autoPlay ? 0 : 1,
+    playing: autoPlay,
+    playStart: autoPlay ? openedAt : 0,
+    raf: 0,
+    state: autoPlay ? 'playing' : 'bloom',
+    openedAt,
     trigger: document.activeElement && document.activeElement.closest
       ? document.activeElement.closest('.bloom-book__card[data-status="bloomed"]') : null,
   };
@@ -3552,7 +3724,6 @@ function renderBook() {
   const book = snap.book || [];
   const st = snap.state || {};
   const phase = st.phase || 'planted';
-  const choosing = phase === 'choosing';
   const statusText = { waiting: '待盛开', growing: '正在生长', bloomed: '已盛开' };
   const curSpecies = phase === 'planted' && SPECIES[st.species] ? st.species : null;
   const curG = Math.min(1, (Number(st.nutrients) || 0) / NUTRIENT_MAX);
@@ -3563,7 +3734,8 @@ function renderBook() {
     const status = row.status || 'waiting';
     if (status === 'bloomed') {
       const dateLine = row.firstBloomAt ? `盛开于 ${fmtDate(row.firstBloomAt)}` : '盛开于';
-      html += `<div class="bloom-book__card bloom-book__card--bloomed" data-species="${sp.id}" data-status="bloomed" data-art-form="bloom" role="button" tabindex="0" aria-label="赏花：${sp.name}">
+      const isNew = s.bookNewSpecies === sp.id;
+      html += `<div class="bloom-book__card bloom-book__card--bloomed${isNew ? ' bloom-book__card--new' : ''}" data-species="${sp.id}" data-status="bloomed" data-art-form="bloom" role="button" tabindex="0" aria-label="赏花：${sp.name}">
         <div class="bloom-book__art bloom-book__art--bloom" aria-hidden="true">${sp.stages.bloom.svg}</div>
         <div class="bloom-book__meta">
           <div class="bloom-book__name">${sp.name}</div>
@@ -3573,7 +3745,7 @@ function renderBook() {
             <span class="bloom-book__date">${dateLine}</span>
           </div>
         </div>
-        ${choosing ? `<button class="bloom-book__pick" type="button" data-pick="${sp.id}" aria-label="种下${sp.name}">种这株</button>` : ''}
+        <span class="bloom-book__go" aria-hidden="true">赏花 ›</span>
       </div>`;
     } else {
       // 未盛开：不提前展示颜色形态 —— 只用当前生长形态的淡色剪影（当前植株按真实养分取形态）
@@ -3600,6 +3772,23 @@ function renderBook() {
   s.ui.bookList.innerHTML = html;
 }
 
+/** 把新卡滚到花谱列表可见区（瞬时滚动，不依赖动效通道） */
+function scrollBookCardIntoView(s, species) {
+  const list = s && s.ui && s.ui.bookList;
+  if (!list) return;
+  const card = list.querySelector(`.bloom-book__card[data-species="${species}"]`);
+  if (!card) return;
+  const lr = list.getBoundingClientRect();
+  const cr = card.getBoundingClientRect();
+  if (!lr.height || !cr.height) return;
+  const pad = 12;
+  if (cr.top < lr.top + pad) {
+    list.scrollTop = Math.max(0, list.scrollTop - (lr.top + pad - cr.top));
+  } else if (cr.bottom > lr.bottom - pad) {
+    list.scrollTop += cr.bottom - (lr.bottom - pad);
+  }
+}
+
 function openBook() {
   const s = stage;
   if (!s || s.bookOpen) return;
@@ -3607,52 +3796,36 @@ function openBook() {
   if (s.seedbagDraw && s.seedbagDraw !== 'reveal') return;
   dismissSeedReveal(s);
   if (s.view) closeShowcase();
+  // 打开花谱：该用户全部待看盛开花朵的入口气泡记为已见（气泡消失、图标取消轻亮）
+  const pendingEntry = pendingEntrySpecies();
+  if (pendingEntry.length) markEntryHintsSeen(pendingEntry);
   s.bookOpen = true;
   s.bookBlankIdx = s.bookOpenCount % BLANK_CARD_LINES.length;
   s.bookOpenCount += 1;
+  // 新卡定位高亮：按 book 顺序取第一张未见已盛开卡（一次只高亮一张）
+  const pendingCards = pendingCardSpecies();
+  s.bookNewSpecies = pendingCards.length ? pendingCards[0] : null;
   s.ui.bookOverlay.hidden = false;
   s.ui.bookOverlay.classList.add('bloom-book--show');
+  updateBookTip(s);
   renderBook();
+  if (s.bookNewSpecies) scrollBookCardIntoView(s, s.bookNewSpecies);
   track('bloom_book_opened', { count: Array.isArray(snap && snap.book) ? snap.book.length : 0 });
-  // 告知服务端已看（清掉书本金点）；失败静默
-  db.bloomMarkBookSeen()
-    .then((data) => { if (data) applySnapshot(data); })
-    .catch((e) => console.warn('[bloom] 标记花谱已看失败（已忽略）:', e && e.message));
 }
 
 function closeBook() {
   const s = stage;
   if (!s) return;
   if (s.view) closeShowcase();
+  // 关闭花谱仍未点开高亮卡：记为已见（多张未见下次打开轮下一张）
+  if (s.bookNewSpecies) {
+    markCardHintSeen(s.bookNewSpecies);
+    s.bookNewSpecies = null;
+  }
   s.bookOpen = false;
   s.ui.bookOverlay.hidden = true;
   s.ui.bookOverlay.classList.remove('bloom-book--show');
-}
-
-async function onChooseSpecies(speciesId) {
-  const s = stage;
-  if (!s || s.busy || !speciesId) return;
-  if (s.archiveState !== 'idle') return;
-  if (s.seedbagDraw && s.seedbagDraw !== 'reveal') return;
-  dismissSeedReveal(s);
-  const sp = SPECIES[speciesId];
-  if (!sp) return;
-  s.busy = true;
-  try {
-    const data = await db.bloomChooseSpecies(speciesId);
-    if (!data) return;
-    if (data.ok) track('bloom_species_chosen', { species: speciesId });
-    applySnapshot(data);
-    if (stage === s && data.ok) {
-      closeBook();
-      showBloomHint(`种下了「${sp.name}」`);
-      if (s.motion) playSeedDropFx(s);
-    }
-  } catch (e) {
-    console.warn('[bloom] 选种失败（已忽略）:', e && e.message);
-  } finally {
-    if (stage === s) s.busy = false;
-  }
+  updateBookTip(s);
 }
 
 /* ----- 种子袋（土面摇袋 → 开袋 → 落土 → 揭晓）----- */
@@ -3874,16 +4047,25 @@ function enterSeedbagFalling(s) {
   s.seedFallRaf = requestAnimationFrame(step);
 }
 
-async function onSeedbagOpen() {
+async function onSeedbagOpen(options = {}) {
   const s = stage;
   if (!s || s.busy || !snap) return;
+  const fromDone = !!(options && options.fromDone);
   const st0 = snap.state || {};
-  if (st0.phase !== 'seedbag' || s.seedbagDraw) return;
+  if (s.archiveState !== 'idle') return;
+  if (s.seedbagDraw && s.seedbagDraw !== 'reveal') return;
+  if (fromDone) {
+    // 终局态后续新增花种：由「新花到了 · 种下新花」触发（首页种子袋不可见）
+    if (st0.phase !== 'done' || (Number(snap.lockedCount) || 0) <= 0) return;
+  } else if (st0.phase !== 'seedbag' || s.seedbagDraw) {
+    return;
+  }
   dismissSeedReveal(s);
   s.busy = true;
 
-  // 降级通道：不播摇袋/抛物线，瞬时显示新种子落在土堆上 + 结果文案
-  if (!s.motion) {
+  // 降级通道 / 终局后再开新花（种子袋不可见）/ 已无未解锁品种的边界态：
+  // 不播摇袋/抛物线，直接走 RPC，瞬时落到新植株或终局 + 结果文案
+  if (!s.motion || fromDone || (Number(snap.lockedCount) || 0) <= 0) {
     try {
       const data = await db.bloomOpenSeedbag();
       if (data && data.ok && data.drawn) track('bloom_seedbag_opened', { species: data.drawn });
@@ -3896,34 +4078,7 @@ async function onSeedbagOpen() {
         const sp = SPECIES[data.drawn] || SPECIES.rose;
         showSeedReveal(s, sp);
       } else if (data.reason === 'empty_pool') {
-        showBloomHint('花谱已经齐了，挑一株喜欢的种下吧');
-      }
-    } catch (e) {
-      console.warn('[bloom] 打开种子袋失败（已忽略）:', e && e.message);
-      if (stage === s) {
-        s.busy = false;
-        syncStage();
-        refreshBloomState();
-      }
-    }
-    return;
-  }
-
-  // 兜底（empty_pool 边界态：已无未解锁品种）：不播摇袋/抽种动画，直接走 RPC → 自选引导 + 轻提示
-  if ((Number(snap.lockedCount) || 0) <= 0) {
-    try {
-      const data = await db.bloomOpenSeedbag();
-      if (data && data.ok && data.drawn) track('bloom_seedbag_opened', { species: data.drawn });
-      if (stage !== s) return;
-      s.busy = false;
-      if (!data) { syncStage(); return; }
-      applySnapshot(data);
-      if (stage !== s) return;
-      if (!data.ok && data.reason === 'empty_pool') {
-        showBloomHint('花谱已经齐了，挑一株喜欢的种下吧');
-      } else if (data.ok && data.drawn) {
-        const sp = SPECIES[data.drawn] || SPECIES.rose;
-        showSeedReveal(s, sp);
+        showBloomHint('花谱已经齐啦');
       }
     } catch (e) {
       console.warn('[bloom] 打开种子袋失败（已忽略）:', e && e.message);
@@ -3975,7 +4130,7 @@ async function onSeedbagOpen() {
     clearSeedbagShow(s);
     s.busy = false;
     syncStage();
-    if (reason === 'empty_pool') showBloomHint('花谱已经齐了，挑一株喜欢的种下吧');
+    if (reason === 'empty_pool') showBloomHint('花谱已经齐啦');
     return;
   }
   if (!data.drawn) {
@@ -4000,8 +4155,13 @@ async function onFeedClick(kind) {
   const wallet = snap.wallet || { water: 0, fertilizer: 0 };
   const bal = kind === 'water' ? Number(wallet.water) || 0 : Number(wallet.fertilizer) || 0;
   if (st.phase !== 'planted') {
-    // 无植株（种子袋待开袋 / choosing 自选）：置灰按钮仍可点，只给提示不调 RPC
-    showBloomHint('还没种花呢，先种下一朵吧');
+    // 无植株：置灰按钮仍可点，只给提示不调 RPC
+    if (st.phase === 'done') {
+      const hasNewSpecies = (Number(snap.lockedCount) || 0) > 0;
+      showBloomHint(hasNewSpecies ? '先种下新花吧' : '新花还在路上，先歇一歇吧');
+    } else {
+      showBloomHint('还没种花呢，先种下一朵吧');
+    }
     return;
   }
   if ((Number(st.nutrients) || 0) >= NUTRIENT_MAX) {
@@ -4060,6 +4220,8 @@ async function onTestReset() {
   try {
     const data = await db.bloomTestReset();
     if (!data) return;
+    // 测试重置同时清掉当前账号的本机新花引导记录，让新花提示可重复验证
+    resetHintRecord();
     applySnapshot(data);
     if (stage === s) {
       showBloomHint('已重置：养分清零，水滴/花肥各 60');
@@ -4106,7 +4268,7 @@ export function openBloomStage(speciesId = 'rose') {
   const s = stage;
   s.openedAt = Date.now();
   const stNow = (snap && snap.state) || {};
-  const openPhase = (stNow.phase === 'planted' || stNow.phase === 'seedbag' || stNow.phase === 'choosing')
+  const openPhase = (stNow.phase === 'planted' || stNow.phase === 'seedbag' || stNow.phase === 'done')
     ? stNow.phase : 'planted';
   track('bloom_opened', { phase: openPhase, species: SPECIES[stNow.species] ? stNow.species : 'rose' });
   const view = snap ? entryViewOf(snap) : { species: fallback, g: 0 };
@@ -4118,10 +4280,20 @@ export function openBloomStage(speciesId = 'rose') {
   s.ui.close.addEventListener('click', closeBloomStage);
   if (s.ui.testReset) s.ui.testReset.addEventListener('click', onTestReset);
   s.ui.bookBtn.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook(); });
+  s.ui.bookTip.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook(); });
   s.ui.bookBack.addEventListener('click', () => { if (stage) closeBook(); });
-  s.ui.chooserBtn.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook(); });
-  s.ui.seedbagBtn.addEventListener('click', onSeedbagOpen);
+  s.ui.seedbagBtn.addEventListener('click', () => onSeedbagOpen());
   s.ui.archiveAction.addEventListener('click', triggerArchive);
+  s.ui.doneAction.addEventListener('click', () => {
+    if (!stage || stage.busy) return;
+    if (stage.archiveState !== 'idle') return;
+    if (stage.seedbagDraw && stage.seedbagDraw !== 'reveal') return;
+    if (snap && snap.state && snap.state.phase === 'done' && (Number(snap.lockedCount) || 0) > 0) {
+      onSeedbagOpen({ fromDone: true });
+    } else {
+      openBook();
+    }
+  });
   s.ui.note.addEventListener('click', () => {
     if (stage === s && s.archiveState === 'note') finishArchiveNote(s);
   });
@@ -4132,8 +4304,6 @@ export function openBloomStage(speciesId = 'rose') {
   s.ui.fertBtn.addEventListener('click', () => onFeedClick('fertilizer'));
   s.ui.bookList.addEventListener('click', (e) => {
     const tgt = e.target;
-    const btn = tgt && tgt.closest ? tgt.closest('[data-pick]') : null;
-    if (btn) { onChooseSpecies(btn.dataset.pick); return; }
     const card = tgt && tgt.closest ? tgt.closest('.bloom-book__card[data-status="bloomed"]') : null;
     if (card && card.dataset.species) openShowcase(card.dataset.species);
   });
@@ -4147,6 +4317,16 @@ export function openBloomStage(speciesId = 'rose') {
   });
   s.ui.viewClose.addEventListener('click', () => { if (stage) closeShowcase(); });
   s.ui.viewReplay.addEventListener('click', onViewReplay);
+  // 盛开播放中点花图可立即跳到终态
+  s.ui.viewArt.addEventListener('click', () => {
+    const v = stage && stage.view;
+    if (!v || !v.playing) return;
+    v.openVal = 1;
+    v.playing = false;
+    v.state = 'bloom';
+    v.playStart = 0;
+    paintShowcase(stage, stage.motion ? performance.now() : 0);
+  });
   s.ui.view.addEventListener('click', (e) => {
     // 双击已盛开卡的落点可能落在刚出现的背板上：打开后 320ms 内忽略背板点击防误关
     if (e.target === s.ui.view && stage && stage.view
@@ -4180,6 +4360,11 @@ export function closeBloomStage() {
   if (s.raf) cancelAnimationFrame(s.raf);
   if (s.view && s.view.raf) cancelAnimationFrame(s.view.raf);
   if (s.view) s.view.open = false;
+  // 关闭舞台时若还有未处理的新卡高亮，也记为已见
+  if (s.bookNewSpecies) {
+    markCardHintSeen(s.bookNewSpecies);
+    s.bookNewSpecies = null;
+  }
   clearStageTimers(s);
   document.removeEventListener('keydown', onStageKey);
   window.removeEventListener('resize', onStageResize);
@@ -4276,7 +4461,10 @@ export function updateBloomEntry({ species = 'rose', stageKey, g } = {}) {
  * 初始化顶栏入口 + 登录入账 + Realtime 订阅。
  * 幂等：重复调用只绑定一次。登录钩子：首次进入（= 每日登录）调用 bloom_daily_login 入账。
  */
-export function initBloom() {
+export function initBloom(options = {}) {
+  if (options && typeof options.getCurrentUserId === 'function') {
+    getBloomUserId = options.getCurrentUserId;
+  }
   const btn = document.getElementById('bloomEntry');
   const art = document.getElementById('bloomEntryArt');
   if (!btn || !art) return;

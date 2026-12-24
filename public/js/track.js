@@ -57,7 +57,7 @@ const PROP_WHITELIST = new Set([
   'todo_id',
   // species / phase / grew：养花玩法事件的固定枚举/布尔属性。
   // species 只收 SPECIES 注册表的品种 id（固定 30 个英文 id，不放任何用户文本）；
-  // phase 只收 planted/seedbag/choosing；grew 为布尔（是否跨生长阶段）。
+  // phase 只收 planted/seedbag/done；grew 为布尔（是否跨生长阶段）。
   'species', 'phase', 'grew',
 ]);
 

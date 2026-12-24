@@ -61,7 +61,6 @@ const KNOWN_EVENTS = [
   'bloom_fed',
   'bloom_archived',
   'bloom_seedbag_opened',
-  'bloom_species_chosen',
   'bloom_book_opened',
   'bloom_showcase_viewed',
   'bloom_showcase_replayed',
@@ -98,7 +97,7 @@ const EVENT_LABELS = {
   bloom_fed: '浇灌/施肥',
   bloom_archived: '收进花谱',
   bloom_seedbag_opened: '开种子袋',
-  bloom_species_chosen: '选种',
+  bloom_species_chosen: '选种（历史）',
   bloom_book_opened: '打开花谱',
   bloom_showcase_viewed: '赏花',
   bloom_showcase_replayed: '重播盛开',
@@ -148,7 +147,7 @@ const DIM_VALUE_LABELS = {
   todo_uncompleted: { card: '卡片勾选', toast: '撤销 Toast', menu: '长按菜单' },
   reminder_set: { both: '两人都响', self: '只提醒我', partner: '只提醒 ta' },
   bloom_fed: { water: '浇水', fertilizer: '施肥' },
-  bloom_opened: { planted: '生长中', seedbag: '待开种子袋', choosing: '待选种' },
+  bloom_opened: { planted: '生长中', seedbag: '待开种子袋', done: '终局' },
 };
 
 /** 行分隔符：用不可见字符，避免与事件名/维度值本身冲突 */

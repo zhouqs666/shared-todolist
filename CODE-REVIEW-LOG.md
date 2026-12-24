@@ -605,3 +605,32 @@
   · 维度 E（性能）：无运行时影响。
   · 维度 F（测试）：`check-doc-drift --strict`、`check-credentials.mjs`（345 文件 0 违规）、
     `check-instructions-budget.mjs` 通过。
+
+[2026-12-24] 你们的花去自选/去共享金点/终局 done + 花谱一次性引导改版：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：仅在测试库执行 `supabase/migration-bloom-terminal-cleanup.sql`（apply-sql 双跑幂等自证）与
+    `supabase/test-only/bloom-test-reset.sql`，全程未触碰生产库；无新增物理删除路径（测试重置的 DELETE 仅 test-only 既有行为）；
+    表 RLS 未变，`check-rls.mjs` 全绿（anon 写/调用被拒、旧 RPC 已从暴露面移除）；
+    `check-test-schema.mjs` 补 `DROP FUNCTION` / `ALTER TABLE … DROP COLUMN` 解析（历史迁移仍定义旧 RPC，不处理会误报缺函数）。
+  · 维度 B（正确性）：`choosing` 自选与共享金点（`book_seen_at` / `newUnlock` / `bloom_mark_book_seen`）移除；
+    `bloom_archive` 全解锁落 `done`，`bloom_open_seedbag` 支持「done 且仍有未解锁」开袋、空池统一收敛 `done`；
+    新花引导改为按人×按花本机 localStorage（`youai_bloom_hints_v1`，首次建记录把当时已盛开记为 baseline，
+    localStorage 不可用退化内存）；入口气泡整体可点开花谱、新卡一次只亮一张并滚入可见区、点卡/关花谱记 card 已见；
+    赏花动效通道每次默认播 2.2s（点花图立即跳终态、手动「再看一次盛开」才记重播事件），降级/reduced-motion 直接终态；
+    终局文案/资源置灰提示/隐藏进度余粮与「done 且有新花 → 新花到了 · 种下新花」分支齐全；测试重置清当前 uid 引导记录并重建 baseline。
+  · 维度 C（安全）：无新增依赖/凭据；`check-credentials.mjs` 345 文件 0 违规；
+    SQL 仍 REVOKE PUBLIC/anon、仅 GRANT authenticated/service_role（6 个 RPC）；
+    新增 UI 文案均为固定/注册表文案，无用户输入拼接；`check-thenable-plugins` 通过。
+  · 维度 D（可维护性）：删除前端 `bloomChooseSpecies` / `bloomMarkBookSeen` 与旧自选/金点 CSS 及文案，
+    `test_bloom_stage.py` 静态守卫禁止回潮；`check-test-schema` 对迁移 DROP 做通用反向处理；
+    文档同步 `PRODUCT-SPEC.md` / `docs/analytics-events.md` / `docs/reference/tech-stack.md` / admin 看板映射，
+    `check-doc-drift --strict` 通过；新增轻亮态暖棕色 `#7c6a4d` 按既有规则登记进 `test_sakura_colors.mjs` 白名单。
+  · 维度 E（性能）：引导判断只扫内存快照 30 条并写本机 localStorage，无额外网络请求（旧 `bloom_mark_book_seen` 调用已删）；
+    赏花自动播复用既有 rAF 循环，关闭/切卡即取消；新卡定位仅一次读取布局并设置 scrollTop。
+  · 维度 F（测试）：`python3 scripts/test_bloom_stage.py` 全量 259 通过 / 0 失败、全程零页面错误
+    （覆盖终局 UI 390/360 宽、气泡/轻亮/新卡高亮与轮换滚动、未来扩充新花分支、重复盛开计数、
+    FX 赏花自动播多帧与点图跳过、reduced-motion、测试包真实通道自动播/重播/empty_pool、旧 RPC 404、静态守卫与迁移 SQL 契约）；
+    `test_bloom_logic` / `test_bloom_entry_icons` / `test_prod_clean` / `test_rpc_allowlist` 及 CI 全部 Node 回归通过
+    （含补跑需 :3000 的 compress/pinch/sakura_colors，均通过）；`npm run lint`、`npm run typecheck`、
+    `check-test-guards`、`check-instructions-budget`、`check-e2e-env-keys`、`npm --prefix admin run build` 通过。
+  · 未验证（硬限制）：生产库迁移与前端热更/APK 均未发布（本 PR 不合并、不发布，合并后按发布流程执行）；
+    Android 真机/模拟器界面与动效未验证（仅 Playwright Chromium 390/360 覆盖）。

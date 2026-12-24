@@ -147,7 +147,7 @@ const [
   readTable('bloom_ledger', 'id, reason, day_key'),
   readTable('bloom_book', 'species, unlocked_at, first_bloom_at, last_bloom_at, bloom_count'),
   readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed'),
-  readTable('bloom_wallet', 'id, water, fertilizer, book_seen_at'),
+  readTable('bloom_wallet', 'id, water, fertilizer'),
 ]);
 
 if (rTodos.error) abort(`读取 todos 失败：${rTodos.error.message}`);
@@ -169,14 +169,12 @@ const needsProfileReset = achievementProfiles.some(
 const bloomTablesPresent = bloomLedger !== null && bloomBook !== null && bloomState !== null && bloomWallet !== null;
 const bloomLedgerRows = bloomLedger || [];
 const bloomBookRows = bloomBook || [];
-// 「初始玫瑰」懒建行：没有任何盛开历史，且解锁时间不晚于钱包已看时间（不亮金点）。
+// 「初始玫瑰」懒建行：没有任何盛开历史（未入谱、0 次）。
 // 每个 RPC 都会懒补建这一行（含页面仍开着时 Realtime 回声触发的刷新）——不能把它当残留，
 // 否则归零「验证」会和仍连接的页面赛跑：删掉 → 页面立刻重插 → 误报仍有残留。
-const bloomWalletSeenMs = bloomWallet && bloomWallet[0] && bloomWallet[0].book_seen_at
-  ? new Date(bloomWallet[0].book_seen_at).getTime() : 0;
+// （2026-12-24 起共享金点 book_seen_at 已移除，不再用它判断初始行。）
 const bloomBookIsInitialRose = (b) => b.species === 'rose'
-  && Number(b.bloom_count) === 0 && !b.first_bloom_at && !b.last_bloom_at
-  && !!bloomWalletSeenMs && new Date(b.unlocked_at).getTime() <= bloomWalletSeenMs;
+  && Number(b.bloom_count) === 0 && !b.first_bloom_at && !b.last_bloom_at;
 const bloomBookToDelete = bloomBookRows.filter((b) => !bloomBookIsInitialRose(b));
 const bloomStateDefault = !!bloomState && bloomState.length === 1 && bloomState[0].id === 1
   && bloomState[0].phase === 'planted' && bloomState[0].species === 'rose'
@@ -325,7 +323,7 @@ const deleteLogs = await Promise.all([
         : Promise.resolve(null),
       (!bloomWalletDefault || bloomBookToDelete.length)
         ? sb.from('bloom_wallet').upsert(
-          { id: 1, water: 0, fertilizer: 0, book_seen_at: new Date().toISOString() },
+          { id: 1, water: 0, fertilizer: 0 },
           { onConflict: 'id' }
         )
         : Promise.resolve(null),
@@ -338,7 +336,7 @@ const deleteLogs = await Promise.all([
     }
     if (rBook) {
       if (rBook.error) abort(`清空养花花谱失败：${rBook.error.message}`);
-      out.push(`✓ 已清空花谱 ${rBook.data.length} 种（初始玫瑰行保留；缺失时下次读取按 wallet.book_seen_at 懒重建，不亮金点）`);
+      out.push(`✓ 已清空花谱 ${rBook.data.length} 种（初始玫瑰行保留；缺失时下次读取懒重建）`);
     }
     if (rState) {
       if (rState.error) abort(`归位养花植株状态失败：${rState.error.message}`);
@@ -346,7 +344,7 @@ const deleteLogs = await Promise.all([
     }
     if (rWallet) {
       if (rWallet.error) abort(`归零养花钱包失败：${rWallet.error.message}`);
-      out.push('✓ 养花钱包已归零（water=0 / fertilizer=0 / book_seen_at=now）');
+      out.push('✓ 养花钱包已归零（water=0 / fertilizer=0）');
     }
     return out;
   })(),
@@ -370,7 +368,7 @@ const [
   readTable('bloom_ledger', 'id'),
   readTable('bloom_book', 'species, unlocked_at, first_bloom_at, last_bloom_at, bloom_count'),
   readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed'),
-  readTable('bloom_wallet', 'id, water, fertilizer, book_seen_at'),
+  readTable('bloom_wallet', 'id, water, fertilizer'),
 ]);
 const leftTodos = vTodos.data;
 const leftStickers = vStickers.data;
@@ -388,8 +386,7 @@ const leftBloomBookClean = leftBloomBook.length === 0 || (
   leftBloomBook.length === 1 && leftBloomBook[0].species === 'rose'
   && Number(leftBloomBook[0].bloom_count) === 0
   && !leftBloomBook[0].first_bloom_at && !leftBloomBook[0].last_bloom_at
-  && leftBloomWallet && leftBloomWallet.length === 1 && leftBloomWallet[0].book_seen_at
-  && new Date(leftBloomBook[0].unlocked_at).getTime() <= new Date(leftBloomWallet[0].book_seen_at).getTime()
+  && leftBloomWallet && leftBloomWallet.length === 1
 );
 const leftBloomClean = bloomMissingNow || (
   leftBloomLedger.length === 0 && leftBloomBookClean
