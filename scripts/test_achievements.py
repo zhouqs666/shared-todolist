@@ -2,7 +2,7 @@
 成就（F-21）E2E —— S4 视图 + S5 反馈层
 
 范围（对应 docs/achievements-requirements.md 的 G-01 / G-02 / G-03）：
-  · 入口与切换：图鉴弹层标题行「收集图鉴 / 成就」，默认图鉴；切回图鉴不重绘
+  · 入口与切换：图鉴弹层标题行「图鉴 / 成就」，默认图鉴；切回图鉴不重绘
   · S4 视图：统计行 / 分组（继续 · 合体 · 月份 · 等你去点亮）/ 四种卡片形态 /
     星阶 / 「一件一件」唯一数字进度 / 灰态**不显示条件与次数**
   · 人称：同一份账本，触发者看到「你…」、另一方看到「ta…」（G-02.7）
@@ -218,7 +218,12 @@ def badge_on(page):
 
 
 def seen_keys(page):
-    return page.evaluate("() => localStorage.getItem('seenStickerKeys')")
+    """图鉴已看集合（2026-12-24 起按环境分键：测试环境加 @test 后缀，见 sticker-book.js）"""
+    return page.evaluate(
+        "() => localStorage.getItem("
+        "document.documentElement.classList.contains('e2e-stable') "
+        "? 'seenStickerKeys@test' : 'seenStickerKeys')"
+    )
 
 
 def grid_stable(page, window_ms=600, tries=4):
@@ -354,8 +359,8 @@ with sync_playwright() as p:
     check("打开图鉴弹层并落定（网格停止重绘）", open_book(page))
     tab_book = page.locator("#stickerTabBook")
     tab_ach = page.locator("#stickerTabAchievements")
-    check("标题行有「收集图鉴」可点文字",
-          tab_book.is_visible() and tab_book.inner_text().strip() == "收集图鉴")
+    check("标题行有「图鉴」可点文字",
+          tab_book.is_visible() and tab_book.inner_text().strip() == "图鉴")
     check("标题行有「成就」可点文字",
           tab_ach.is_visible() and tab_ach.inner_text().strip() == "成就")
     check("两个入口同属标题行的同一个 tablist", page.locator(
@@ -728,7 +733,7 @@ with sync_playwright() as p:
           f"前 {seen_snapshot!r} / 后 {seen_keys(page)!r}")
 
     check("再次打开弹层", open_book(page))
-    check("默认仍是「收集图鉴」视图", page.locator("#stickerBookView").is_visible())
+    check("默认仍是「图鉴」视图", page.locator("#stickerBookView").is_visible())
     check("在图鉴视图下关闭弹层", close_book(page))
     check("图鉴视图下关闭后红点熄灭",
           wait_until(page, lambda: not badge_on(page), desc="红点熄灭"))

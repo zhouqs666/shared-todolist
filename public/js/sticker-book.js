@@ -1,5 +1,5 @@
 /**
- * 收集图鉴（贴纸本）UI
+ * 图鉴（贴纸本）UI
  *
  * 两人共享一本图鉴。顶栏入口图标 + 红点（有未看的解锁时亮）。
  * 点开是弹层：**多册书架结构**（2026-10-04 批次 2 起）——
@@ -23,7 +23,7 @@
  *   - 打开图鉴时快照当前已看集合 → 未在快照中的贴纸显示"新"角标
  *   - 关闭图鉴时只把**当前激活册**的 key 标记已看 → 红点消失
  *     （多册时不会误清别册的新贴纸；单册期与全量标记等价）
- *     ⚠️ 成就骨架（2026-12-04）起：**只有「收集图鉴」视图下关闭才标记已看**；
+ *     ⚠️ 成就骨架（2026-12-04）起：**只有「图鉴」视图下关闭才标记已看**；
  *     成就视图下关闭不标记、不清红点（用户没看图鉴，红点不能被清掉）
  *   - 对方解锁新贴纸 → 新 key 不在已看集合 → 红点又亮（任一册有未看即亮）
  *   - 【批次 3，D7-②】红点信号并入「对方开出的隐藏款待查看队列」
@@ -38,6 +38,7 @@
  */
 
 import { getStickers, setStickersRenderFn } from './state.js';
+import { CURRENT_ENV } from './supabase.js';
 import {
   RARITY_META, STICKERS_PER_RARITY, getStickerIcon, getStickerFlavor,
   parseStickerKey, makeStickerKey, BASE_SERIES, getSeriesIds, getSeriesDef,
@@ -62,20 +63,29 @@ const RARITY_ORDER = ['rare', 'epic', 'legendary'];
 // 当前激活册（多册书架的选中态；批次 2 只注册 v1，恒为其值）
 let activeSeries = BASE_SERIES;
 
-// 当前视图（成就骨架，2026-12-04）：'book' = 收集图鉴（默认）｜'achievements' = 成就占位视图
+// 当前视图（成就骨架，2026-12-04）：'book' = 图鉴（默认）｜'achievements' = 成就占位视图
 const VIEW_BOOK = 'book';
 const VIEW_ACHIEVEMENTS = 'achievements';
 let activeView = VIEW_BOOK;
 
+// 双环境隔离（2026-12-24）：测试库与生产库是两套图鉴进度，却共用同一个 WebView 源的 localStorage。
+// 不分键时，在测试库（数据残缺/归零）打开图鉴会把生产的「已庆祝」标记删掉 → 切回生产打开图鉴
+// 又判定为首次集齐、重弹纪念卡。约定与 offline-queue.js / track.js 一致：
+// 生产沿用历史键名（线上存量状态不丢），测试环境追加 @test 后缀独立命名。
+function envScopedKey(baseKey) {
+  return CURRENT_ENV === 'test' ? `${baseKey}@test` : baseKey;
+}
+
 // localStorage key：存已看过的 stickerKey 集合（JSON 数组；前缀天然区分各册）
 const SEEN_KEY = 'seenStickerKeys';
-// localStorage key（按册）：集齐庆祝是否已弹过（持久化，避免每次冷启动重弹；
+// localStorage key（按册 + 按环境）：集齐庆祝是否已弹过（持久化，避免每次冷启动重弹；
 // 该册重新变得不完整时自动清除，下次再集齐会重新庆祝）。
 // ⚠️ v1 必须沿用历史键——线上用户的"已庆祝"状态就存在它里面，改名会重弹纪念卡
 const CELEBRATED_KEY = 'stickerBookCelebrated';
-/** 集齐庆祝的 localStorage 键（按册）：v1 沿用历史键，后续册加册短名后缀 */
+/** 集齐庆祝的 localStorage 键（按册 + 按环境）：v1 沿用历史键，后续册加册短名后缀，测试环境加 @test */
 function celebratedKeyFor(series) {
-  return series === BASE_SERIES ? CELEBRATED_KEY : `${CELEBRATED_KEY}_${series}`;
+  const base = series === BASE_SERIES ? CELEBRATED_KEY : `${CELEBRATED_KEY}_${series}`;
+  return envScopedKey(base);
 }
 
 // 是否已庆祝过集齐全集（当前激活册口径，从持久化恢复；清空重集后会重新庆祝。
@@ -108,7 +118,7 @@ let seenSnapshot = null;
 /** 读取已看过的 stickerKey 集合 */
 function getSeenKeys() {
   try {
-    const raw = localStorage.getItem(SEEN_KEY);
+    const raw = localStorage.getItem(envScopedKey(SEEN_KEY));
     return new Set(raw ? JSON.parse(raw) : []);
   } catch {
     return new Set();
@@ -121,7 +131,7 @@ function markKeysSeen(keys) {
   const seen = getSeenKeys();
   for (const k of keys) seen.add(k);
   try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify([...seen]));
+    localStorage.setItem(envScopedKey(SEEN_KEY), JSON.stringify([...seen]));
   } catch { /* ignore */ }
 }
 
@@ -357,9 +367,11 @@ function celebrateComplete() {
  * 幂等：每次根据当前 stickers 全量重绘。
  * @param {Object} [opts]
  * @param {boolean} [opts.animate] 是否带格子入场节奏（打开弹层时用；实时刷新时不重放）
+ * @param {boolean} [opts.allowClearCelebrated] 本次是否基于成功拉到的最新数据；仅此时才允许
+ *   「不完整 → 清除已庆祝标记」（拉取失败沿用的缓存可能为空/过期，不能当成用户图鉴被清空）
  */
 export function renderStickerBook(opts = {}) {
-  const { animate = false } = opts;
+  const { animate = false, allowClearCelebrated = false } = opts;
   const grid = document.getElementById('stickerGrid');
   const progressEl = document.getElementById('stickerProgress');
   const barEl = document.getElementById('stickerProgressBar');
@@ -452,13 +464,15 @@ export function renderStickerBook(opts = {}) {
   const memorialBtn = document.getElementById('stickerMemorialBtn');
   if (memorialBtn) memorialBtn.classList.toggle('hidden', !complete);
 
-  // 集齐庆祝（按册持久化）：只在真正"集齐那一刻"庆祝一次；
-  // 该册重新变得不完整（如清理测试数据）时清除标记，下次集齐重新庆祝
+  // 集齐庆祝（按册 + 按环境持久化）：只在真正"集齐那一刻"庆祝一次；
+  // 该册重新变得不完整（如清理本环境的测试数据）时清除标记，下次集齐重新庆祝。
+  // 仅当本次打开图鉴成功拉到本环境最新数据（allowClearCelebrated）才允许清标记——
+  // 拉取失败时的本地缓存可能是空/过期，不能据此认定图鉴被清空，否则网络抖动会误删标记、下次重弹。
   if (complete && !collectedCelebrated) {
     collectedCelebrated = true;
     try { localStorage.setItem(celebratedKeyFor(activeSeries), '1'); } catch { /* ignore */ }
     celebrateComplete();
-  } else if (!complete && collectedCelebrated) {
+  } else if (allowClearCelebrated && !complete && collectedCelebrated) {
     collectedCelebrated = false;
     try { localStorage.removeItem(celebratedKeyFor(activeSeries)); } catch { /* ignore */ }
   }
@@ -576,7 +590,7 @@ function pickDefaultSeries() {
 }
 
 /**
- * 切换弹层视图：「收集图鉴」/「成就」（成就骨架，2026-12-04）。
+ * 切换弹层视图：「图鉴」/「成就」（成就骨架，2026-12-04）。
  * 幂等：同视图重复调用只是重复写同一份 DOM 状态。
  * 副作用只有可见性与无障碍状态 —— **不拉数据、不重绘图鉴（不重放入场动画）、不动已看集合与红点**。
  * @param {'book'|'achievements'} view
@@ -608,8 +622,8 @@ function setView(view) {
     tabAch.classList.toggle('sticker-modal__tab--active', isAch);
     tabAch.setAttribute('aria-selected', String(isAch));
   }
-  // 弹层的无障碍名称跟着视图走：成就视图下还叫「收集图鉴」会误导读屏用户
-  if (modal) modal.setAttribute('aria-label', isAch ? '成就' : '收集图鉴');
+  // 弹层的无障碍名称跟着视图走：成就视图下还叫「图鉴」会误导读屏用户
+  if (modal) modal.setAttribute('aria-label', isAch ? '成就' : '图鉴');
 }
 
 /**
@@ -626,21 +640,23 @@ async function openStickerBook() {
   // 默认翻开待庆祝 / 正在收集的那本（多册书架，见 pickDefaultSeries）
   activeSeries = pickDefaultSeries();
   syncCelebratedFlag();
-  // 每次打开都默认「收集图鉴」视图（成就骨架不改变既有打开行为）
+  // 每次打开都默认「图鉴」视图（成就骨架不改变既有打开行为）
   setView(VIEW_BOOK);
   // 先显示弹层（渲染期间用户能看到加载态）
   modal.classList.remove('hidden');
   // 锁背景滚动（与其他弹层一致）
   document.body.style.overflow = 'hidden';
   // 主动拉取最新数据（容错：失败则用本地缓存）
+  let fetchOk = true;
   try {
     const stickers = await db.listStickers();
     setStickers(stickers);
   } catch (err) {
+    fetchOk = false;
     console.warn('[sticker-book] 拉取图鉴失败（用本地缓存）:', err.message);
   }
-  // 渲染（用最新数据 + 入场节奏）
-  renderStickerBook({ animate: true });
+  // 渲染（用最新数据 + 入场节奏）；只有拉取成功才允许因"不完整"清除已庆祝标记
+  renderStickerBook({ animate: true, allowClearCelebrated: fetchOk });
 }
 
 /**
@@ -664,9 +680,9 @@ async function openStickerBook() {
 
 /**
  * 关闭图鉴弹层。此刻才把**当前激活册**的贴纸标记为已看 → 清红点。
- * ⚠️ 成就骨架（2026-12-04）起的口径：**只有「收集图鉴」视图下关闭才算"看过图鉴"**。
+ * ⚠️ 成就骨架（2026-12-04）起的口径：**只有「图鉴」视图下关闭才算"看过图鉴"**。
  * 成就视图下关闭不标记已看、不清红点 —— 否则用户根本没看图鉴，红点却被清掉。
- * 关闭后视图回到默认的「收集图鉴」，下次打开行为与改动前一致。
+ * 关闭后视图回到默认的「图鉴」，下次打开行为与改动前一致。
  */
 export function closeStickerBook() {
   const modal = document.getElementById('stickerModal');
@@ -726,7 +742,7 @@ export function initStickerBook(opts = {}) {
     // D7-②：有待查看揭晓时先弹通知卡再进书架（handleEntryTap 分派）
     entryBtn.addEventListener('click', handleEntryTap);
   }
-  // 视图切换（成就骨架，2026-12-04）：「收集图鉴」/「成就」并排；点非激活项才切，重复点激活项无副作用
+  // 视图切换（成就骨架，2026-12-04）：「图鉴」/「成就」并排；点非激活项才切，重复点激活项无副作用
   // 【成就 F-21 · 2026-12-15 暂停接入】成就页签已从 index.html 注释掉，下面这行取不到元素、不会绑定。
   const tabBook = document.getElementById('stickerTabBook');
   const tabAch = document.getElementById('stickerTabAchievements');

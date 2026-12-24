@@ -186,6 +186,7 @@ jobs:
             scripts/test_eslint_guard.mjs \
             scripts/test_dependabot_automerge.mjs \
             scripts/test_toast_component.mjs \
+            scripts/test_sticker_celebration.mjs \
             scripts/test_bloom_logic.mjs \
             scripts/test_e2e_layering.mjs \
             scripts/test_e2e_env_schema.mjs \

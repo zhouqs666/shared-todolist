@@ -3579,7 +3579,7 @@ body.cherish-stage-on .topbar {
   justify-content: space-between;
   margin-bottom: 4px;
 }
-/* 标题行视图切换（2026-12-04 成就骨架）：「收集图鉴」/「成就」并排，激活项高亮 + 底部指示条。
+/* 标题行视图切换（2026-12-04 成就骨架）：「图鉴」/「成就」并排，激活项高亮 + 底部指示条。
    取代原来的单个 h2 标题（.sticker-modal__title 随结构改动移除，已无引用）。 */
 .sticker-modal__tabs {
   display: flex;
