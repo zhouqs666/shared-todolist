@@ -70,8 +70,10 @@
      M 动效通道四时场景（春/夏/秋/冬 + 冬夜/夏夜：时段季节属性、清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、
      212×212@76%/15%、350×184@18%/61.5%，无圆盘 box-shadow none）+ 云带层（3 组 6 路径随时段淡入淡出、夜晚全隐）/
      弯月 mask/环境光 filter、星星 16 + 顶栏避让、粒子每场景 2–5 个/材质数量、蝴蝶/萤火虫彩蛋点击提示与浮粒）；
-     照料轮播（最近 3 条真实事件、4.2s 切换、喂水/施肥署名 2.4s 收起、B 端经 Realtime 出署名与轮播）；
-     B 降级（空态 16px、场景静默无粒子/无动画、5 个时间桶文案与静态署名、2 条事件不轮播、满 30 入谱清空 care_events）；
+     照料轮播（进入花房一次性快照最近 3 条、逐条约 4.2s 淡出淡入、最后一条播完清空且保留 16px 占位；
+     喂水/施肥与 B 端 Realtime 不触发/不重置/不插入只出署名浮条、退出重进重播、轮播中事件清空时停止并清空；
+     无 .bloom-care__dot/.bloom-sig__dot/sigDot，署名浮条内边距 7px 12px）；
+     B 降级（空态 16px、场景静默无粒子/无动画、5 个时间桶文案静态首条不轮播、喂水/施肥不插入只出署名、满 30 入谱清空 care_events）；
      花礼全链路（重置清空 care/gifts、昨日未拆郁金香、铃铛双形态、收花卡文案/按钮/无 toast、
      「也送 ta 一朵」先收下再预填送花面板、花谱「X 送的」小标、赏花「送一朵花」面板与高态/降级、
      送出去→关花房→飞心（五瓣小花+2 尾迹+5 瓣散开+桃心 0.6s 心跳）→今日已送拦截、
@@ -1261,6 +1263,16 @@ def refresh_bloom(page):
     }""")
 
 
+def refresh_bloom_settled(page):
+    """刷新并等并发去重队列落地：若首调撞上进行中的旧请求（只返回旧 promise 并排队），
+    紧随其后的第二调会接上排队的刷新，确保页面内部快照已是最新（进花房照料快照用例前置）。"""
+    return page.evaluate("""async () => {
+      const mod = await import('/js/bloom.js');
+      await mod.refreshBloomState();
+      return await mod.refreshBloomState();
+    }""")
+
+
 def latest_rpc_snapshot(page):
     """本页最近一次 bloom_* RPC 响应体里的完整快照（clone 解析完成后即服务端权威响应）。
 
@@ -1867,7 +1879,9 @@ SCENE_JS = r"""() => {
       text: ticker ? ticker.textContent : '',
       height: cs(careWrap).height,
       switching: careWrap.classList.contains('is-switching'),
-      dot: ticker ? cs(ticker.querySelector('.bloom-care__dot')).backgroundColor : '',
+      dots: careWrap.querySelectorAll('.bloom-care__dot').length,
+      childCount: careWrap.children.length,
+      tickerChildCount: ticker ? ticker.children.length : 0,
       transProp: ticker ? cs(ticker).transitionProperty : '',
       transDur: ticker ? cs(ticker).transitionDuration : '',
     } : null,
@@ -1877,9 +1891,11 @@ SCENE_JS = r"""() => {
       anim: cs(sig).animationName,
       dur: cs(sig).animationDuration,
       opacity: cs(sig).opacity,
-      dot: cs(sig.querySelector('.bloom-sig__dot')).backgroundColor,
+      padding: cs(sig).padding,
+      dots: sig.querySelectorAll('.bloom-sig__dot, [data-role="sigDot"]').length,
       rect: (() => { const r = sig.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; })(),
     } : null,
+    colorDots: qa('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length,
   };
 }"""
 
@@ -2037,15 +2053,6 @@ def wait_js(page, expr, arg=None, timeout_ms=6000, desc="DOM 条件", polling=45
     except PlaywrightTimeoutError:
         print(f"    [等待超时] {desc}（{timeout_ms}ms）", flush=True)
         return False
-
-
-def actor_color(uid):
-    """与 bloom.js hashStr(uid) % CARE_ACTOR_COLORS.length 同源的圆点颜色（rgb）。"""
-    h = 2166136261
-    for ch in str(uid or ""):
-        h ^= ord(ch)
-        h = (h * 16777619) & 0xFFFFFFFF
-    return ["rgb(232, 132, 168)", "rgb(108, 159, 214)", "rgb(201, 149, 63)", "rgb(106, 168, 143)"][h % 4]
 
 
 def shanghai_day_keys():
@@ -6540,21 +6547,25 @@ with sync_playwright() as p:
         {"actor": BETA_ID, "kind": "water", "at": now_ms - 10 * 1000},
     ]
     patch_state(care_events=care_seed)
-    refresh_bloom(page_m)
+    refresh_bloom_settled(page_m)
     open_stage(page_m)
     wait_stage_js(page_m, "(s) => s.motion === true && s.g === '0.333'", desc="照料测试 M 花房打开（g=0.333）")
+    t_rot0 = time.monotonic()
     page_m.wait_for_timeout(180)
     sc_care0 = page_m.evaluate(SCENE_JS)
     care0_trans_durs = [x.strip() for x in sc_care0["care"]["transDur"].split(",")]
     check(
-        "照料轮播基线（M 动效）：进入花房只取基线不重播旧事件、不伪造历史——显示最新一条「E2E-Beta · 刚刚浇了一滴水」与操作者颜色圆点；不显示署名浮条；ticker 白名单过渡 opacity/transform 0.26s；行高 16px",
+        "照料轮播基线与无圆点（M 动效）：进入花房按进入瞬间快照显示最新一条「E2E-Beta · 刚刚浇了一滴水」，无 .bloom-care__dot/.bloom-sig__dot/[data-role=sigDot]（ticker 仅文本子节点，全舞台 colorDots=0）；不显示署名浮条；ticker 白名单过渡 opacity/transform 0.26s；照料行高 16px；署名浮条内边距对称 7px 12px",
         sc_care0 and sc_care0["care"]["text"] == f"{BETA_NAME} · 刚刚浇了一滴水"
-        and sc_care0["care"]["dot"] == actor_color(BETA_ID)
+        and sc_care0["colorDots"] == 0
+        and sc_care0["care"]["dots"] == 0 and sc_care0["sig"]["dots"] == 0
+        and sc_care0["care"]["tickerChildCount"] == 1
         and sc_care0["care"]["transProp"] == "opacity, transform"
         and len(care0_trans_durs) in (1, 2) and all(d == "0.26s" for d in care0_trans_durs)
         and sc_care0["care"]["height"] == "16px"
-        and sc_care0["sig"]["show"] is False and sc_care0["sig"]["text"] == "",
-        lambda: f"care={sc_care0 and sc_care0['care']} sig={sc_care0 and sc_care0['sig']}",
+        and sc_care0["sig"]["show"] is False and sc_care0["sig"]["text"] == ""
+        and sc_care0["sig"]["padding"] == "7px 12px",
+        lambda: f"care={sc_care0 and sc_care0['care']} sig={sc_care0 and sc_care0['sig']} dots={sc_care0 and sc_care0['colorDots']}",
     )
 
     page_m.evaluate("""() => {
@@ -6574,21 +6585,7 @@ with sync_playwright() as p:
       window.__careObs = new MutationObserver(rec);
       window.__careObs.observe(care, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true, characterData: true });
     }""")
-    t_rot0 = time.monotonic()
-    rot_ok = wait_js(page_m, """(t) => {
-      const x = document.querySelector('.bloom-care .bloom-care__text');
-      return !!x && x.textContent === t;
-    }""", arg=f"{ALPHA_NAME} · 5 分钟前浇了一滴水", timeout_ms=8000, desc="照料轮播切到第 2 条")
-    rot_dt = time.monotonic() - t_rot0
-    care_log = page_m.evaluate("() => (window.__careLog || []).slice()")
-    sw_idx = next((i for i, e in enumerate(care_log) if e["switching"]), -1)
-    swap_idx = next((i for i, e in enumerate(care_log) if (not e["switching"]) and e["text"] == f"{ALPHA_NAME} · 5 分钟前浇了一滴水"), -1)
-    check(
-        "照料轮播（M 动效）：≥2 条时约 4.2s 淡出（is-switching + 0.26s 过渡）→ 换字循环，切到第 2 条「E2E-Alpha · 5 分钟前浇了一滴水」；只取最近 3 条真实事件（时间倒序）",
-        rot_ok and 2.6 <= rot_dt <= 7.0 and sw_idx >= 0 and swap_idx > sw_idx,
-        lambda: f"rot={rot_ok} dt={rot_dt:.2f}s sw={sw_idx} swap={swap_idx} log={care_log[:10]}",
-    )
-
+    # 进入后立即喂水：只出现署名浮条，不触发/不重置/不插入本次轮播
     rpc_before = rpc_count(page_m, "bloom_feed")
     page_m.locator('.bloom-stage__resbtn[data-res="water"]').click()
     feed_ok = wait_rpc(page_m, "bloom_feed", rpc_before)
@@ -6597,21 +6594,30 @@ with sync_playwright() as p:
       const x = document.querySelector('.bloom-care .bloom-care__text');
       return !!s && s.classList.contains('is-show')
         && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
-        && !!x && x.textContent === a.care;
-    }""", arg={"sig": f"{ALPHA_NAME} 给花喂了 1 滴水", "care": f"{ALPHA_NAME} · 刚刚浇了一滴水"}, timeout_ms=5000, desc="喂水后署名与轮播置顶")
+        && !!x
+        && s.querySelectorAll('.bloom-sig__dot').length === 0
+        && document.querySelectorAll('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length === 0;
+    }""", arg={"sig": f"{ALPHA_NAME} 给花喂了 1 滴水"}, timeout_ms=5000, desc="喂水后署名浮条出现且无圆点")
     wait_state(page_m, lambda s: s["state"]["nutrients"] == 11 and len(s["state"]["careEvents"]) == 4, "喂水后快照养分 11 / careEvents 4 条")
     snap_feed = latest_rpc_snapshot(page_m) or bloom_snapshot(page_m)
     sc_feed = page_m.evaluate(SCENE_JS)
     sig_rect = sc_feed["sig"]["rect"]
+    feed_care_text = sc_feed["care"]["text"]
     check(
-        "喂水成功（M 动效）：快照 careEvents 追加 1 条（actor=本人/kind=water），轮播立刻置顶「E2E-Alpha · 刚刚浇了一滴水」；署名浮条显示「E2E-Alpha 给花喂了 1 滴水」+ 本人颜色圆点 + bloom-sig-in 2.4s 白名单动画、位于视口内不溢出",
+        "喂水成功（M 动效）：快照 careEvents 追加 1 条（actor=本人/kind=water），但不触发/不重置/不插入本次轮播（轮播文案仍为进入快照中的一条，绝不出现刚喂的「E2E-Alpha · 刚刚浇了一滴水」）；署名浮条「E2E-Alpha 给花喂了 1 滴水」无圆点、内边距 7px 12px、bloom-sig-in 2.4s 白名单动画、位于视口内不溢出",
         feed_ok and sig_show_ok and snap_feed
         and snap_feed["state"]["nutrients"] == 11 and len(snap_feed["state"]["careEvents"]) == 4
         and snap_feed["state"]["careEvents"][-1]["kind"] == "water"
         and snap_feed["state"]["careEvents"][-1]["actor"] == me_id
-        and sc_feed["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了一滴水"
+        and feed_care_text in {
+            f"{BETA_NAME} · 刚刚浇了一滴水",
+            f"{ALPHA_NAME} · 5 分钟前浇了一滴水",
+            f"{BETA_NAME} · 3 小时前施肥一次",
+        }
+        and feed_care_text != f"{ALPHA_NAME} · 刚刚浇了一滴水"
         and sc_feed["sig"]["show"] is True and sc_feed["sig"]["text"] == f"{ALPHA_NAME} 给花喂了 1 滴水"
-        and sc_feed["sig"]["dot"] == actor_color(me_id)
+        and sc_feed["sig"]["padding"] == "7px 12px"
+        and sc_feed["sig"]["dots"] == 0 and sc_feed["care"]["dots"] == 0 and sc_feed["colorDots"] == 0
         and sc_feed["sig"]["anim"] == "bloom-sig-in" and sc_feed["sig"]["dur"] == "2.4s"
         and sig_rect is not None and sig_rect["l"] >= -0.5 and sig_rect["r"] <= 390.5,
         lambda: f"feed={feed_ok} show={sig_show_ok} snap={snap_feed and snap_feed.get('state')} sig={sc_feed and sc_feed['sig']} care={sc_feed and sc_feed['care']}",
@@ -6622,31 +6628,108 @@ with sync_playwright() as p:
     }""", timeout_ms=5000, desc="署名浮条自动收起")
     check("署名浮条展示约 2.4s 后自动收起（is-show 移除）", sig_hide_ok, "sig still is-show")
 
+    # 轮播按进入快照继续：第 2 条 → 第 3 条 → 淡出清空（总约 3×4.2s），不因喂水重置
+    rot2_ok = wait_js(page_m, """(t) => {
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!x && x.textContent === t;
+    }""", arg=f"{ALPHA_NAME} · 5 分钟前浇了一滴水", timeout_ms=8000, desc="照料轮播切到第 2 条")
+    rot2_dt = time.monotonic() - t_rot0
+    rot3_ok = wait_js(page_m, """(t) => {
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!x && x.textContent === t;
+    }""", arg=f"{BETA_NAME} · 3 小时前施肥一次", timeout_ms=8000, desc="照料轮播切到第 3 条")
+    rot3_dt = time.monotonic() - t_rot0
+    clear_care_ok = wait_js(page_m, """() => {
+      const c = document.querySelector('.bloom-care');
+      return !!c && c.children.length === 0;
+    }""", timeout_ms=8000, desc="第 3 条播完淡出清空照料行")
+    clear_dt = time.monotonic() - t_rot0
+    sc_after_rot = page_m.evaluate(SCENE_JS)
+    care_log = page_m.evaluate("() => (window.__careLog || []).slice()")
+    sw_seen = any(e["switching"] for e in care_log)
+    feed_text_seen = any(e["text"] == f"{ALPHA_NAME} · 刚刚浇了一滴水" for e in care_log)
+    seen_texts = [e["text"] for e in care_log if not e["switching"] and e["text"]]
+    check(
+        "照料轮播一次性播完清空（M 动效）：进入快照 3 条按时间倒序各展示约 4.2s（第 2 条约 4.5s、第 3 条约 9s、播完清空约 13.4s 淡出：is-switching + 0.26s 过渡），喂水不重置节奏且日志中从未出现刚喂的文案；清空后保留 .bloom-care 16px 固定占位、无 ticker、无署名、无圆点",
+        rot2_ok and rot3_ok and clear_care_ok
+        and 2.6 <= rot2_dt <= 7.5 and 6.8 <= rot3_dt <= 12.5 and 10.8 <= clear_dt <= 18.0
+        and sw_seen and not feed_text_seen
+        and f"{BETA_NAME} · 刚刚浇了一滴水" in seen_texts
+        and f"{ALPHA_NAME} · 5 分钟前浇了一滴水" in seen_texts
+        and f"{BETA_NAME} · 3 小时前施肥一次" in seen_texts
+        and sc_after_rot["care"]["text"] == "" and sc_after_rot["care"]["height"] == "16px"
+        and sc_after_rot["care"]["childCount"] == 0 and sc_after_rot["care"]["switching"] is False
+        and sc_after_rot["sig"]["show"] is False and sc_after_rot["colorDots"] == 0,
+        lambda: f"r2={rot2_ok}@{rot2_dt:.2f}s r3={rot3_ok}@{rot3_dt:.2f}s clear={clear_care_ok}@{clear_dt:.2f}s sw={sw_seen} "
+                f"feedSeen={feed_text_seen} care={sc_after_rot and sc_after_rot['care']} sig={sc_after_rot and sc_after_rot['sig']} log={care_log[:16]}",
+    )
+
+    # 双端 Realtime：轮播已清空后 B 端喂水 → A 端只出署名浮条，不把新事件插入照料行
     cross_res = rpc_page(page_b, "bloomFeed", "water")
     cross_ok = wait_js(page_m, """(a) => {
       const s = document.querySelector('.bloom-sig');
-      const x = document.querySelector('.bloom-care .bloom-care__text');
+      const c = document.querySelector('.bloom-care');
       return !!s && s.classList.contains('is-show')
         && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
-        && !!x && x.textContent === a.care;
-    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水", "care": f"{BETA_NAME} · 刚刚浇了一滴水"}, timeout_ms=9000, desc="双端 Realtime：B 喂水后 A 自动更新")
+        && !!c && c.children.length === 0
+        && s.querySelectorAll('.bloom-sig__dot').length === 0
+        && document.querySelectorAll('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length === 0;
+    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水"}, timeout_ms=9000, desc="双端 Realtime：B 喂水后 A 只出署名、轮播保持清空")
     sc_cross = page_m.evaluate(SCENE_JS)
     check(
-        "双端 Realtime 照料（主频道 bloom-changes）：B 端喂水后 A 端不刷新即自动置顶「E2E-Beta · 刚刚浇了一滴水」+ 署名「E2E-Beta 给花喂了 1 滴水」（B 圆点色）；快照 careEvents=5 条、末条 actor=B/kind=water",
+        "双端 Realtime 照料（主频道 bloom-changes）：B 端喂水后 A 端不刷新即显示署名「E2E-Beta 给花喂了 1 滴水」（无圆点、内边距 7px 12px），照料行保持清空（不触发/不插入本次轮播）；快照 careEvents=5 条、末条 actor=B/kind=water",
         cross_ok and cross_res and cross_res.get("ok") is True
         and len(cross_res["state"]["careEvents"]) == 5
         and cross_res["state"]["careEvents"][-1]["actor"] == BETA_ID
         and cross_res["state"]["careEvents"][-1]["kind"] == "water"
-        and sc_cross["care"]["text"] == f"{BETA_NAME} · 刚刚浇了一滴水"
+        and sc_cross["care"]["text"] == "" and sc_cross["care"]["childCount"] == 0
         and sc_cross["sig"]["show"] is True and sc_cross["sig"]["text"] == f"{BETA_NAME} 给花喂了 1 滴水"
-        and sc_cross["sig"]["dot"] == actor_color(BETA_ID),
+        and sc_cross["sig"]["padding"] == "7px 12px" and sc_cross["sig"]["dots"] == 0 and sc_cross["colorDots"] == 0,
         lambda: f"cross={cross_ok} res={cross_res and cross_res.get('state')} care={sc_cross and sc_cross['care']} sig={sc_cross and sc_cross['sig']}",
+    )
+    close_stage(page_m)
+
+    # 退出再进入：重新播放一次（从最新一条开始）；轮播中事件被清空（换花/入谱/重置）→ 停止并清空残留
+    reopen_seed = [
+        {"actor": BETA_ID, "kind": "fertilizer", "at": int(time.time() * 1000) - 3 * 3600 * 1000},
+        {"actor": me_id, "kind": "water", "at": int(time.time() * 1000) - 5 * 60 * 1000},
+        {"actor": BETA_ID, "kind": "water", "at": int(time.time() * 1000) - 8000},
+    ]
+    patch_state(care_events=reopen_seed)
+    refresh_bloom_settled(page_m)
+    open_stage(page_m)
+    wait_stage_js(page_m, "(s) => s.motion === true", desc="重进 M 花房打开")
+    reopen_first = wait_js(page_m, """(t) => {
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!x && x.textContent === t;
+    }""", arg=f"{BETA_NAME} · 刚刚浇了一滴水", timeout_ms=2000, desc="重进花房重新展示最新一条")
+    sc_reopen0 = page_m.evaluate(SCENE_JS)
+    reopen_rot = wait_js(page_m, """(t) => {
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!x && x.textContent === t;
+    }""", arg=f"{ALPHA_NAME} · 5 分钟前浇了一滴水", timeout_ms=8000, desc="重进后轮播切到第 2 条")
+    patch_state(care_events=[])
+    refresh_bloom_settled(page_m)
+    cleared_mid = wait_js(page_m, """() => {
+      const c = document.querySelector('.bloom-care');
+      return !!c && c.children.length === 0 && !c.classList.contains('is-switching');
+    }""", timeout_ms=4000, desc="轮播中事件清空 → 停止并清空残留")
+    page_m.wait_for_timeout(4700)
+    sc_cleared_mid = page_m.evaluate(SCENE_JS)
+    check(
+        "退出重进与清空残留（M 动效）：退出再进入花房重新播放一次（立即显示最新「E2E-Beta · 刚刚浇了一滴水」、无署名、无圆点，并轮播到第 2 条）；轮播中事件被清空（换花/入谱/重置）→ 立即停止并清空残留，继续等待 >4.2s 也不复活（仍空、16px 占位、无 switching、无署名、无圆点）",
+        reopen_first and reopen_rot and cleared_mid
+        and sc_reopen0["sig"]["show"] is False and sc_reopen0["colorDots"] == 0
+        and sc_cleared_mid["care"]["text"] == "" and sc_cleared_mid["care"]["childCount"] == 0
+        and sc_cleared_mid["care"]["height"] == "16px" and sc_cleared_mid["care"]["switching"] is False
+        and sc_cleared_mid["sig"]["show"] is False and sc_cleared_mid["colorDots"] == 0,
+        lambda: f"first={reopen_first} rot={reopen_rot} cleared={cleared_mid} care={sc_cleared_mid and sc_cleared_mid['care']} sig={sc_cleared_mid and sc_cleared_mid['sig']}",
     )
     close_stage(page_m)
 
     # ---------- 15.4 B 降级通道：四时场景静止 / 照料时间桶 / 无轮播 / 静态署名 / 入谱清空 ----------
     patch_state(care_events=[])
-    refresh_bloom(page_b)
+    refresh_bloom_settled(page_b)
     open_stage(page_b)
     wait_stage_js(page_b, "(s) => s.motion === false && s.g === '0.400'", desc="B 降级花房打开（g=0.400）")
     # 等快照刷新落地：patch_state(care_events=[]) 触发的 Realtime 回声/刷新可能排在 open 之后，
@@ -6657,10 +6740,12 @@ with sync_playwright() as p:
     }""", timeout_ms=5000, desc="B 降级花房照料事件清空到位")
     sc_b0 = page_b.evaluate(SCENE_JS)
     check(
-        "照料轮播空态（B 降级）：0 条真实事件时留空占位（高度 16px、无 ticker、无署名浮条），不伪造历史",
+        "照料轮播空态（B 降级）：0 条真实事件时留空占位（高度 16px、无 ticker、无署名浮条、无圆点，浮条内边距 7px 12px），不伪造历史",
         care_clear_ok and sc_b0 and sc_b0["motion"] is False
         and sc_b0["care"]["text"] == "" and sc_b0["care"]["height"] == "16px"
-        and sc_b0["sig"]["show"] is False and sc_b0["sig"]["text"] == "",
+        and sc_b0["sig"]["show"] is False and sc_b0["sig"]["text"] == ""
+        and sc_b0["care"]["dots"] == 0 and sc_b0["sig"]["dots"] == 0 and sc_b0["colorDots"] == 0
+        and sc_b0["sig"]["padding"] == "7px 12px",
         lambda: f"clear={care_clear_ok} care={sc_b0 and sc_b0['care']} sig={sc_b0 and sc_b0['sig']}",
     )
 
@@ -6734,46 +6819,52 @@ with sync_playwright() as p:
     now_ms2 = int(time.time() * 1000)
     bucket_cases = [
         ("刚刚", {"actor": me_id, "kind": "water", "at": now_ms2 - 5000},
-         f"{ALPHA_NAME} · 刚刚浇了一滴水", f"{ALPHA_NAME} 给花喂了 1 滴水"),
+         f"{ALPHA_NAME} · 刚刚浇了一滴水"),
         ("5 分钟前", {"actor": me_id, "kind": "water", "at": now_ms2 - 305000},
-         f"{ALPHA_NAME} · 5 分钟前浇了一滴水", f"{ALPHA_NAME} 给花喂了 1 滴水"),
+         f"{ALPHA_NAME} · 5 分钟前浇了一滴水"),
         ("3 小时前", {"actor": BETA_ID, "kind": "fertilizer", "at": now_ms2 - (3 * 3600 + 120) * 1000},
-         f"{BETA_NAME} · 3 小时前施肥一次", f"{BETA_NAME} 给花施了 1 份花肥"),
+         f"{BETA_NAME} · 3 小时前施肥一次"),
         ("昨天", {"actor": BETA_ID, "kind": "water", "at": now_ms2 - 26 * 3600 * 1000},
-         f"{BETA_NAME} · 昨天浇了一滴水", f"{BETA_NAME} 给花喂了 1 滴水"),
+         f"{BETA_NAME} · 昨天浇了一滴水"),
         ("3 天前", {"actor": me_id, "kind": "fertilizer", "at": now_ms2 - (3 * 86400 + 7200) * 1000},
-         f"{ALPHA_NAME} · 3 天前施肥一次", f"{ALPHA_NAME} 给花施了 1 份花肥"),
+         f"{ALPHA_NAME} · 3 天前施肥一次"),
     ]
     bucket_fail = []
     bucket_seen = []
-    for label, ev, exp_care, exp_sig in bucket_cases:
+    for label, ev, exp_care in bucket_cases:
+        close_stage(page_b)
         patch_state(care_events=[ev])
-        refresh_bloom(page_b)
+        refresh_bloom_settled(page_b)
+        open_stage(page_b)
         ok_care = wait_js(page_b, """(t) => {
           const x = document.querySelector('.bloom-care .bloom-care__text');
           return !!x && x.textContent === t;
         }""", arg=exp_care, timeout_ms=5000, desc=f"时间桶 {label}")
         sc_b = page_b.evaluate(SCENE_JS)
-        ok_sig = bool(
-            sc_b and sc_b["sig"] and sc_b["sig"]["show"] and sc_b["sig"]["text"] == exp_sig
-            and sc_b["sig"]["opacity"] == "1" and sc_b["sig"]["anim"] == "none"
+        ok_style = bool(
+            sc_b and sc_b["care"]["text"] == exp_care and sc_b["care"]["height"] == "16px"
+            and sc_b["care"]["dots"] == 0 and sc_b["sig"]["dots"] == 0 and sc_b["colorDots"] == 0
+            and sc_b["care"]["tickerChildCount"] == 1
+            and sc_b["sig"]["show"] is False and sc_b["sig"]["padding"] == "7px 12px"
             and all(x.strip() == "0s" for x in sc_b["care"]["transDur"].split(","))
         )
-        bucket_seen.append((label, sc_b["care"]["text"] if sc_b else None, sc_b["sig"]["text"] if sc_b else None))
-        if not (ok_care and ok_sig):
+        bucket_seen.append((label, sc_b["care"]["text"] if sc_b else None, sc_b["sig"]["show"] if sc_b else None))
+        if not (ok_care and ok_style):
             bucket_fail.append((label, ok_care, sc_b and sc_b["care"], sc_b and sc_b["sig"]))
     check(
-        "照料时间桶（B 降级，静止显示最新一条）：刚刚（<60s）/ N 分钟前 / N 小时前 / 昨天 / N 天前；浇水「浇了一滴水」、施肥「施肥一次」；署名「… 给花喂了 1 滴水 / … 给花施了 1 份花肥」静态 opacity 1、animation none；ticker 无过渡（0s）",
+        "照料时间桶（B 降级，进入花房静态显示最新一条、不轮播、无署名、无圆点）：刚刚（<60s）/ N 分钟前 / N 小时前 / 昨天 / N 天前；浇水「浇了一滴水」、施肥「施肥一次」；每例重开花房取进入快照，ticker 无过渡（0s）、行高 16px、浮条内边距 7px 12px",
         not bucket_fail and len(bucket_seen) == 5,
         lambda: f"fail={bucket_fail} seen={bucket_seen}",
     )
 
+    close_stage(page_b)
     now_ms3 = int(time.time() * 1000)
     patch_state(care_events=[
         {"actor": BETA_ID, "kind": "fertilizer", "at": now_ms3 - 3 * 3600 * 1000},
         {"actor": me_id, "kind": "water", "at": now_ms3 - 5000},
     ])
-    refresh_bloom(page_b)
+    refresh_bloom_settled(page_b)
+    open_stage(page_b)
     wait_js(page_b, """(t) => {
       const x = document.querySelector('.bloom-care .bloom-care__text');
       return !!x && x.textContent === t;
@@ -6792,53 +6883,65 @@ with sync_playwright() as p:
     sc_b_static = page_b.evaluate(SCENE_JS)
     sw_seen = page_b.evaluate("() => !!window.__careSwitchingSeen")
     check(
-        "降级通道无轮播：有 2 条事件也静止不动——等待 >4.2s 仍停在最新一条「E2E-Alpha · 刚刚浇了一滴水」、无 is-switching、ticker 无过渡；署名浮条已按 2.5s 自动收起（静态展示期见上条）",
+        "降级通道无轮播（静态首条）：进入花房有 2 条事件也只静止展示最新一条「E2E-Alpha · 刚刚浇了一滴水」——等待 >4.2s 仍不动、无 is-switching、ticker 无过渡；进入不带署名；无圆点且浮条内边距 7px 12px",
         sc_b_static["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了一滴水"
+        and sc_b_static["care"]["height"] == "16px"
         and not sw_seen and not sc_b_static["care"]["switching"]
         and all(x.strip() == "0s" for x in sc_b_static["care"]["transDur"].split(","))
-        and sc_b_static["sig"]["show"] is False,
+        and sc_b_static["sig"]["show"] is False
+        and sc_b_static["care"]["dots"] == 0 and sc_b_static["sig"]["dots"] == 0
+        and sc_b_static["colorDots"] == 0 and sc_b_static["sig"]["padding"] == "7px 12px",
         lambda: f"care={sc_b_static and sc_b_static['care']} sw={sw_seen} sig={sc_b_static and sc_b_static['sig']}",
     )
 
     rpc_before = rpc_count(page_b, "bloom_feed")
     page_b.locator('.bloom-stage__resbtn[data-res="water"]').click()
     bw_ok = wait_rpc(page_b, "bloom_feed", rpc_before)
-    wait_js(page_b, """(a) => {
+    bw_sig_ok = wait_js(page_b, """(a) => {
       const s = document.querySelector('.bloom-sig');
       const x = document.querySelector('.bloom-care .bloom-care__text');
       return !!s && s.classList.contains('is-show')
         && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
-        && !!x && x.textContent === a.care;
-    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水", "care": f"{BETA_NAME} · 刚刚浇了一滴水"}, timeout_ms=6000, desc="B 降级喂水署名/轮播更新")
+        && !!x && x.textContent === a.care
+        && s.querySelectorAll('.bloom-sig__dot').length === 0
+        && document.querySelectorAll('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length === 0;
+    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水", "care": f"{ALPHA_NAME} · 刚刚浇了一滴水"}, timeout_ms=6000, desc="B 降级喂水只出署名、照料行保持进入快照")
     sc_b_water = page_b.evaluate(SCENE_JS)
     rpc_before = rpc_count(page_b, "bloom_feed")
     page_b.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
     bf_ok = wait_rpc(page_b, "bloom_feed", rpc_before)
-    wait_js(page_b, """(a) => {
+    bf_sig_ok = wait_js(page_b, """(a) => {
       const s = document.querySelector('.bloom-sig');
       const x = document.querySelector('.bloom-care .bloom-care__text');
       return !!s && s.classList.contains('is-show')
         && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
-        && !!x && x.textContent === a.care;
-    }""", arg={"sig": f"{BETA_NAME} 给花施了 1 份花肥", "care": f"{BETA_NAME} · 刚刚施肥一次"}, timeout_ms=6000, desc="B 降级施肥署名/轮播更新")
+        && !!x && x.textContent === a.care
+        && s.querySelectorAll('.bloom-sig__dot').length === 0
+        && document.querySelectorAll('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length === 0;
+    }""", arg={"sig": f"{BETA_NAME} 给花施了 1 份花肥", "care": f"{ALPHA_NAME} · 刚刚浇了一滴水"}, timeout_ms=6000, desc="B 降级施肥只出署名、照料行保持进入快照")
     sc_b_fert = page_b.evaluate(SCENE_JS)
     snap_b_after = bloom_snapshot(page_b)
     check(
-        "降级通道真实喂水/施肥（B）：RPC 成功、快照 careEvents 追加本人两条（water + fertilizer）；轮播与署名即时更新（喂水「… 刚刚浇了一滴水」/「… 给花喂了 1 滴水」，施肥「… 刚刚施肥一次」/「… 给花施了 1 份花肥」）；署名静态 opacity 1、animation none、ticker 无过渡",
-        bw_ok and bf_ok
+        "降级通道真实喂水/施肥（B）：RPC 成功、快照 careEvents 追加本人两条（water + fertilizer）；不触发/不更新照料行（仍静态停在进入快照「E2E-Alpha · 刚刚浇了一滴水」），只依次显示署名浮条「E2E-Beta 给花喂了 1 滴水」「E2E-Beta 给花施了 1 份花肥」（无圆点、内边距 7px 12px）；署名静态 opacity 1、animation none；ticker 无过渡（0s）",
+        bw_ok and bf_ok and bw_sig_ok and bf_sig_ok
         and sc_b_water["sig"]["show"] is True and sc_b_water["sig"]["text"] == f"{BETA_NAME} 给花喂了 1 滴水"
         and sc_b_water["sig"]["opacity"] == "1" and sc_b_water["sig"]["anim"] == "none"
-        and sc_b_water["care"]["text"] == f"{BETA_NAME} · 刚刚浇了一滴水"
+        and sc_b_water["sig"]["padding"] == "7px 12px"
+        and sc_b_water["sig"]["dots"] == 0 and sc_b_water["colorDots"] == 0
+        and sc_b_water["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了一滴水"
         and sc_b_fert["sig"]["show"] is True and sc_b_fert["sig"]["text"] == f"{BETA_NAME} 给花施了 1 份花肥"
         and sc_b_fert["sig"]["opacity"] == "1" and sc_b_fert["sig"]["anim"] == "none"
-        and sc_b_fert["care"]["text"] == f"{BETA_NAME} · 刚刚施肥一次"
+        and sc_b_fert["sig"]["padding"] == "7px 12px"
+        and sc_b_fert["sig"]["dots"] == 0 and sc_b_fert["colorDots"] == 0
+        and sc_b_fert["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了一滴水"
+        and all(x.strip() == "0s" for x in sc_b_water["care"]["transDur"].split(","))
         and all(x.strip() == "0s" for x in sc_b_fert["care"]["transDur"].split(","))
         and len(snap_b_after["state"]["careEvents"]) == 4
         and snap_b_after["state"]["careEvents"][-2]["actor"] == BETA_ID
         and snap_b_after["state"]["careEvents"][-2]["kind"] == "water"
         and snap_b_after["state"]["careEvents"][-1]["actor"] == BETA_ID
         and snap_b_after["state"]["careEvents"][-1]["kind"] == "fertilizer",
-        lambda: f"bw={bw_ok} bf={bf_ok} water={sc_b_water and (sc_b_water['sig'], sc_b_water['care'])} "
+        lambda: f"bw={bw_ok}/{bw_sig_ok} bf={bf_ok}/{bf_sig_ok} water={sc_b_water and (sc_b_water['sig'], sc_b_water['care'])} "
                 f"fert={sc_b_fert and (sc_b_fert['sig'], sc_b_fert['care'])} events={snap_b_after and snap_b_after.get('state', {}).get('careEvents')}",
     )
 
@@ -6854,9 +6957,10 @@ with sync_playwright() as p:
     arch_snap = wait_state(page_b, lambda s: s["state"]["phase"] == "seedbag" and s["state"]["careEvents"] == [], "入谱后快照 careEvents 清空")
     row_after_arch = get_state_row()
     check(
-        "入谱清空照料（B 降级）：满 30 点「收进花谱」→ phase=seedbag、快照与库 care_events=[]；舞台照料行清空（无 ticker、高度 16px）且署名不显示",
+        "入谱清空照料（B 降级）：满 30 点「收进花谱」→ phase=seedbag、快照与库 care_events=[]；舞台照料行清空（无 ticker、高度 16px）且署名不显示、无圆点",
         arch_ok and arch_snap and row_after_arch["care_events"] == []
         and sc_b_arch["care"]["text"] == "" and sc_b_arch["care"]["height"] == "16px"
+        and sc_b_arch["care"]["childCount"] == 0 and sc_b_arch["colorDots"] == 0
         and sc_b_arch["sig"]["show"] is False,
         lambda: f"arch={arch_ok} snap={arch_snap and arch_snap.get('state')} row={row_after_arch and row_after_arch.get('care_events')} "
                 f"care={sc_b_arch and sc_b_arch['care']} sig={sc_b_arch and sc_b_arch['sig']}",
@@ -7647,6 +7751,16 @@ with sync_playwright() as p:
         not redesign_missing and not redesign_found,
         lambda: f"missing={redesign_missing} found={redesign_found}",
     )
+    care_once_missing = [t for t in ("function startCareOnce", "careStarted", "startCareOnce(s)") if t not in bloom_src]
+    care_dot_residual = [t for t in ("bloom-care__dot", "bloom-sig__dot", 'data-role="sigDot"', "sigDot", "function renderCare") if t in bloom_src]
+    check(
+        "照料一次性轮播与无圆点静态守卫（bloom.js）：存在 startCareOnce 与 careStarted 一次性门闩；已无 renderCare 循环、已不再引用 bloom-care__dot/bloom-sig__dot/sigDot；署名浮条模板仅余 sigText",
+        not care_once_missing and not care_dot_residual
+        and 'data-role="sig" aria-live="polite"><span data-role="sigText"></span></div>' in bloom_src
+        and "if (s.careIdx >= list.length - 1)" in bloom_src
+        and "paintCareEvent(s, null)" in bloom_src,
+        lambda: f"missing={care_once_missing} residual={care_dot_residual}",
+    )
     testreset_expr = 'isTestChannel() ? \'<button class="bloom-stage__testreset" data-role="testReset"'
     check(
         "花房改版静态守卫（测试重置按钮）：保留精确表达式 isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\"（测试渠道专用，非测试渠道不渲染）",
@@ -7794,6 +7908,8 @@ with sync_playwright() as p:
     css_ui_checks = [
         ("care-height", re.search(r"\.bloom-care\s*\{[^}]*height:\s*16px", css_src) is not None),
         ("care-transition", "transition: opacity 0.26s ease, transform 0.26s ease;" in css_src),
+        ("care-no-dot", ".bloom-care__dot" not in css_src and ".bloom-sig__dot" not in css_src),
+        ("sig-padding-sym", re.search(r"\.bloom-sig\s*\{[^}]*padding:\s*7px 12px;", css_src) is not None),
         ("sig-anim", ".bloom-sig.is-show { animation: bloom-sig-in 2.4s ease both; }" in css_src),
         ("degrade-particles", ".bloom-stage:not(.bloom-stage--motion) .bloom-particle { display: none; }" in css_src),
         ("degrade-sig-static", re.search(r"\.bloom-stage:not\(\.bloom-stage--motion\) \.bloom-sig\.is-show\s*\{\s*opacity:\s*1;\s*transform:\s*translate\(-50%,\s*0\);\s*\}", css_src) is not None),
@@ -7829,7 +7945,7 @@ with sync_playwright() as p:
     ]
     css_ui_missing = [label for label, ok in css_ui_checks if not ok]
     check(
-        "style.css 花房改版守卫（照料/花礼/飞心/降级/白名单）：照料固定高度 16px 与 0.26s 过渡；署名 bloom-sig-in 2.4s 且降级静态 opacity 1/animation none；降级粒子隐藏、天光/云带无过渡、面板/收花卡 transition none/transform none；心意图标双形态切换规则；飞心 0.95s/尾迹 0.78s 延迟变量/5 瓣 0.68s；15 个新 keyframes；reduced-motion 隐藏飞心与停动画；e2e-stable 白名单 21 条覆盖粒子/星星/天光/云带/萤火虫/署名/浮粒/照料/面板/收花卡/飞心/花瓣散开/桃心心跳",
+        "style.css 花房改版守卫（照料/花礼/飞心/降级/白名单）：照料固定高度 16px 与 0.26s 过渡、已无 bloom-care__dot/bloom-sig__dot 且署名浮条内边距对称 7px 12px；署名 bloom-sig-in 2.4s 且降级静态 opacity 1/animation none；降级粒子隐藏、天光/云带无过渡、面板/收花卡 transition none/transform none；心意图标双形态切换规则；飞心 0.95s/尾迹 0.78s 延迟变量/5 瓣 0.68s；15 个新 keyframes；reduced-motion 隐藏飞心与停动画；e2e-stable 白名单 21 条覆盖粒子/星星/天光/云带/萤火虫/署名/浮粒/照料/面板/收花卡/飞心/花瓣散开/桃心心跳",
         not css_ui_missing,
         lambda: f"missing={css_ui_missing}",
     )

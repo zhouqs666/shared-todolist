@@ -174,6 +174,15 @@ with sync_playwright() as p:
         desc="自己那条的操作按钮",
     ))
     check("自己那条没有回复前缀（主留言）", (row_of((sheet(page) or {}).get("rows"), C1) or {}).get("content") == C1)
+    # 等乐观临时行结算为真实行：跨地域链路慢时，写完立刻 reload 会掐断在途 POST，
+    # 造成「明明看见了、冷启动却没了」的假红（落库语义没问题，是测试抢跑）
+    check("留言写入已结算（临时行已替换为真实行）", wait_until(
+        page,
+        lambda: (lambda r: r is not None and not str(r["id"]).startswith("tmp-"))(
+            row_of((sheet(page) or {}).get("rows"), C1)
+        ),
+        desc="留言写入已结算",
+    ))
     close_sheet(page)
     check("卡片出现气泡徽标：条数 1", wait_until(
         page, lambda: (badge(page, TODO) or {}).get("count") == "1",

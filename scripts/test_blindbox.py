@@ -387,8 +387,13 @@ with sync_playwright() as p:
               snap2 is not None and snap2["name"] == "萌芽", f"实际: {snap2}")
         check("（fx off）静态精卡带 no-anim（降级不丢信息）",
               snap2 is not None and snap2["noAnim"] and snap2["phaseIdle"], f"实际: {snap2}")
+        # 与 7.1 第一条同口径：开卡瞬间 sizeHolo() 强制量测时 phase-idle 可能先于 no-anim 生效一帧
+        # （html.e2e-stable 把动画压到 1ms），NEW 角标矩形的 scale(0) 末帧可能被瞬测到 —— 显式等待可见性落地
+        new2 = wait_until(page, lambda: (reveal_card_snapshot(page) or {}).get("newVisible") is True,
+                          timeout_ms=3000, desc="（fx off）NEW 角标立显")
+        snap2 = reveal_card_snapshot(page) or snap2
         check("（fx off）NEW 角标立显（self 事件专属；no-anim 全信息静态卡不隐藏内容）",
-              snap2 is not None and snap2["newVisible"], f"实际: {snap2}")
+              new2 and snap2 is not None and snap2["newVisible"], f"实际: {snap2}")
         check("（fx off）卡面名字/进度视觉可见（no-anim 全信息，防特异性压住复发）",
               snap2 is not None and snap2["nameVisible"] and snap2["metaVisible"], f"实际: {snap2}")
         check("开出卡片可关闭（7.1b）", close_reveal_card(page))

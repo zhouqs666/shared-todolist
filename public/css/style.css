@@ -7785,7 +7785,6 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   transition: opacity 0.26s ease, transform 0.26s ease;
 }
 .bloom-care.is-switching .bloom-care__ticker { opacity: 0; transform: translateY(-4px); }
-.bloom-care__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, #e884a8); display: inline-block; flex: 0 0 6px; }
 .bloom-care__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 喂水/施肥瞬间的署名浮条（挂在花园底部；降级通道静态显示） */
@@ -7797,7 +7796,7 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px 7px 9px;
+  padding: 7px 12px;
   border-radius: 999px;
   border: 1px solid rgba(201, 149, 63, 0.32);
   background: rgba(255, 253, 248, 0.96);
@@ -7810,7 +7809,6 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   opacity: 0;
   transform: translate(-50%, 8px);
 }
-.bloom-sig__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, #e884a8); flex: 0 0 8px; }
 .bloom-sig.is-show { animation: bloom-sig-in 2.4s ease both; }
 @keyframes bloom-sig-in {
   0% { opacity: 0; transform: translate(-50%, 10px) scale(0.94); }
