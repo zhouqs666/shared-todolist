@@ -17,7 +17,7 @@
  * 3.10.16 后续体验打磨（不另起版本号，随本通道合入）：
  *   · 30 种花写实分层开瓣（新增 25 种共用同一骨架，绘制工具箱见 bloom-species-kit.js）：花瓣周向角固定 + 原位外翻（无风车旋转），外层先内层后错峰，
  *     花苞壳/花萼/气球苞先实色包住再实体 display 交接，花心/花蕊最后露出；
- *   · 一步入谱 + 成功后花笺：满 30 底部主按钮「收进花谱」（点花同动作、无确认弹窗），
+ *   · 一步入谱 + 成功后花笺：满 30 底部主按钮「收进花谱」（唯一入谱入口、无确认弹窗），
  *     动效通道收束轻颤 → 花卡飞向左上花谱 → 书本反馈 → 花笺（印章仅 ok=true 后动态生成）；
  *   · 种子袋贴土静置 + 摇袋 → 开袋暖光 → 种子沿抛物线落土（真实土堆坐标）→ 回弹/涟漪/土屑 →
  *     新种子落点出现 + 揭晓「种子袋开出「X」」；降级/静帧/reduced-motion 瞬时到位；
@@ -51,7 +51,7 @@
  *     0 时置灰并轻提示，养分满 30（盛放）后按钮置灰防误消耗。
  *   · 差 1~2 点满 30 时仍可喂花肥：立刻盛放，超出 1~2 点记为「下一株余粮」，
  *     下一株落土时继承为初始养分（继承不改变「待盛开」状态 —— 是否开始养看 fed）。
- *   · 一步入谱：养分满 30 时底部信息区出现固定主按钮「收进花谱」，点花与点按钮同一动作；
+ *   · 一步入谱：养分满 30 时底部信息区出现固定主按钮「收进花谱」（仅按钮入谱；植株不再响应触摸）；
  *     不弹确认，点击即调 bloom_archive()（busy 守卫只调一次）。
  *     动效通道：花朵轻颤/收束 → 花卡飞向左上花谱按钮（约 400ms，不阻塞 RPC）→ 书本按钮轻弹反馈
  *     → 成功后出现花笺（花名 / 花语 / YYYY.MM.DD /「已入谱」印章），约 1.8s 自动收起或点一下提前收起；
@@ -153,6 +153,8 @@ import { isTestEnv, isTestChannel } from './env-switch.js';
 import { db } from './db.js';
 import { supabase } from './supabase.js';
 import { track } from './track.js';
+import { flyToHeart } from './heart-flight.js';
+import { setGiftBell } from './messages.js';
 import {
   foliage as blossomFoliage, leafShapes as blossomLeafShapes, flowers as blossomFlowers,
   species as blossomSpecies, showcaseCam as blossomCam,
@@ -2269,8 +2271,11 @@ let refreshInFlight = null;
 let refreshQueued = false;
 let rtTimer = 0;
 let bloomChannel = null;
+let giftChannel = null;
 let bloomInited = false;
 let getBloomUserId = null;
+let getBloomPartnerId = null;
+let displayOfUser = null;
 
 /* ────────────────── 新花一次性引导（按人 × 按花；本机 localStorage） ────────────────── */
 const BLOOM_HINTS_KEY = 'youai_bloom_hints_v1';
@@ -2408,6 +2413,9 @@ function applySnapshot(data) {
   if (stage) stage.snapshotView = v;
   // 顶栏入口：按真实品种 + 真实 g 落形态（幂等；同形态不改 DOM）
   updateBloomEntry({ species: v.species, g: v.g });
+  // 花礼：快照含 gift 字段（数据层确认迁移已应用、bloom_gifts 可读）才建立独立频道
+  if (snap.gift && typeof snap.gift === 'object') subscribeGiftRealtime();
+  refreshGiftBell();
   if (stage) syncStage();
 }
 
@@ -2509,6 +2517,25 @@ function subscribeBloomRealtime() {
   }
 }
 
+/**
+ * 花礼独立频道：只在快照含 gift 字段（数据层确认 bloom_gifts 表可读）后建立。
+ * 不与主频道合并：部署窗口（迁移未执行）时新表不存在，合并会让整条频道静默失效、
+ * 连钱包/植株/花谱同步一起丢；拆开后最坏只是花礼暂不实时。
+ */
+function subscribeGiftRealtime() {
+  try {
+    if (giftChannel) return;
+    if (!supabase || typeof supabase.channel !== 'function') return;
+    giftChannel = supabase.channel('bloom-gift-changes');
+    giftChannel.on('postgres_changes', { event: '*', schema: 'public', table: 'bloom_gifts' }, () => {
+      scheduleRefreshFromRemote();
+    });
+    giftChannel.subscribe();
+  } catch (e) {
+    console.warn('[bloom] 花礼 Realtime 订阅失败（已忽略）:', e && e.message);
+  }
+}
+
 /* ───────────────────────── 全屏花房 ───────────────────────── */
 
 let stage = null; // { el, P, raf, g, gTarget, motion, ui, ... }
@@ -2544,7 +2571,912 @@ function fmtDate(value) {
   return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
 }
 
+/* ───────────────────────── 花房小工具（转义 / 随机 / 四时 / 人名） ───────────────────────── */
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function hashStr(str) {
+  let h = 2166136261;
+  const s = String(str == null ? '' : str);
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 四时：清晨 / 白天 / 黄昏 / 夜晚（真实本地时间，按边界自动切换） */
+function autoTime(d = new Date()) {
+  const h = d.getHours();
+  if (h >= 5 && h < 9) return 'dawn';
+  if (h >= 9 && h < 17) return 'day';
+  if (h >= 17 && h < 20) return 'dusk';
+  return 'night';
+}
+
+/** 四季：春 / 夏 / 秋 / 冬（真实本地月份） */
+function autoSeason(d = new Date()) {
+  const m = d.getMonth() + 1;
+  if (m >= 3 && m <= 5) return 'spring';
+  if (m >= 6 && m <= 8) return 'summer';
+  if (m >= 9 && m <= 11) return 'autumn';
+  return 'winter';
+}
+
+function effectiveScene() {
+  const d = new Date();
+  return { time: autoTime(d), season: autoSeason(d) };
+}
+
+/** 人物信息：名字来自真实 profiles 显示名（不回退写死人名），颜色按 uid 稳定取色 */
+const CARE_ACTOR_COLORS = ['#e884a8', '#6c9fd6', '#c9953f', '#6aa88f'];
+function actorInfo(userId) {
+  let name = '';
+  try {
+    if (displayOfUser) {
+      const info = displayOfUser(userId);
+      if (info && info.name && info.name !== '?') name = String(info.name);
+    }
+  } catch (_e) { name = ''; }
+  if (!name) name = 'ta';
+  const id = userId ? String(userId) : '';
+  return { id, name, color: CARE_ACTOR_COLORS[hashStr(id) % CARE_ACTOR_COLORS.length] };
+}
+
+/** 当前登录用户显示名（送花拦截文案里用） */
+function myName() {
+  try {
+    const uid = getBloomUserId ? getBloomUserId() : null;
+    if (uid && displayOfUser) {
+      const info = displayOfUser(uid);
+      if (info && info.name && info.name !== '?') return String(info.name);
+    }
+  } catch (_e) { /* ignore */ }
+  return '你';
+}
+
+function partnerId() {
+  try {
+    if (getBloomPartnerId) return getBloomPartnerId() || null;
+  } catch (_e) { /* ignore */ }
+  return null;
+}
+
+/* ───────────────────────── 照料事件轮播（最近 3 条真实浇水/施肥） ───────────────────────── */
+
+const CARE_POOL_MAX = 3;
+const CARE_ROTATE_MS = 4200;
+const CARE_FADE_MS = 280;
+
+function normalizeCareEvents(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const ev of list) {
+    if (!ev || typeof ev !== 'object') continue;
+    const kindRaw = ev.kind;
+    const kind = kindRaw === 'water' ? 'water' : (kindRaw === 'fert' || kindRaw === 'fertilizer') ? 'fert' : null;
+    if (!kind) continue;
+    const at = Number(ev.at);
+    if (!Number.isFinite(at)) continue;
+    out.push({ actor: ev.actor ? String(ev.actor) : '', kind, at });
+  }
+  out.sort((a, b) => b.at - a.at);
+  return out;
+}
+
+function careEventsOf() {
+  return normalizeCareEvents(snap && snap.state && snap.state.careEvents);
+}
+
+function careTimeLabel(at, now = Date.now()) {
+  const d = Math.max(0, now - Number(at || 0));
+  if (d < 60000) return '刚刚';
+  const min = Math.floor(d / 60000);
+  if (min < 60) return `${min} 分钟前`;
+  const hr = Math.floor(d / 3600000);
+  if (hr < 24) return `${hr} 小时前`;
+  const day = Math.floor(d / 86400000);
+  if (day === 1) return '昨天';
+  return `${day} 天前`;
+}
+
+function careEventText(ev) {
+  const actor = actorInfo(ev.actor);
+  const action = ev.kind === 'water' ? '浇了一滴水' : '施肥一次';
+  return `${actor.name} · ${careTimeLabel(ev.at)}${action}`;
+}
+
+function paintCareEvent(s, ev) {
+  const wrap = s && s.ui && s.ui.care;
+  if (!wrap) return;
+  if (!ev) {
+    wrap.replaceChildren();
+    return;
+  }
+  const actor = actorInfo(ev.actor);
+  const ticker = document.createElement('span');
+  ticker.className = 'bloom-care__ticker';
+  const dot = document.createElement('i');
+  dot.className = 'bloom-care__dot';
+  dot.style.setProperty('--c', actor.color);
+  const text = document.createElement('span');
+  text.className = 'bloom-care__text';
+  text.textContent = careEventText(ev);
+  ticker.appendChild(dot);
+  ticker.appendChild(text);
+  wrap.replaceChildren(ticker);
+}
+
+function stopCareRotation(s) {
+  if (!s) return;
+  cancelStageTimer(s, s.careRotateTimer);
+  cancelStageTimer(s, s.careSwapTimer);
+  s.careRotateTimer = 0;
+  s.careSwapTimer = 0;
+  if (s.ui && s.ui.care) s.ui.care.classList.remove('is-switching');
+}
+
+/** 渲染照料事件：0 条留空、1 条静态；≥2 条且动效开时约 4.2s 淡出（260ms）+ 换字（280ms）循环 */
+function renderCare(s) {
+  if (!s || !s.ui || !s.ui.care) return;
+  stopCareRotation(s);
+  s.careIdx = 0;
+  const list = careEventsOf().slice(0, CARE_POOL_MAX);
+  paintCareEvent(s, list[0] || null);
+  if (!stage || stage !== s || list.length < 2 || !s.motion) return;
+  const tick = () => {
+    s.careRotateTimer = stageTimeout(s, () => {
+      s.careRotateTimer = 0;
+      if (!stage || stage !== s) return;
+      const cur = careEventsOf().slice(0, CARE_POOL_MAX);
+      if (cur.length < 2) {
+        paintCareEvent(s, cur[0] || null);
+        return;
+      }
+      s.careIdx = (s.careIdx + 1) % cur.length;
+      s.ui.care.classList.add('is-switching');
+      s.careSwapTimer = stageTimeout(s, () => {
+        s.careSwapTimer = 0;
+        if (!stage || stage !== s) return;
+        const nowList = careEventsOf().slice(0, CARE_POOL_MAX);
+        paintCareEvent(s, nowList[s.careIdx % Math.max(1, nowList.length)] || null);
+        s.ui.care.classList.remove('is-switching');
+        if (nowList.length >= 2) tick();
+      }, CARE_FADE_MS);
+    }, CARE_ROTATE_MS);
+  };
+  tick();
+}
+
+function showSig(s, ev) {
+  if (!s || !ev || !s.ui || !s.ui.sig || !s.ui.sigText) return;
+  const actor = actorInfo(ev.actor);
+  s.ui.sigDot.style.setProperty('--c', actor.color);
+  s.ui.sigText.textContent = ev.kind === 'water'
+    ? `${actor.name} 给花喂了 1 滴水`
+    : `${actor.name} 给花施了 1 份花肥`;
+  s.ui.sig.classList.remove('is-show');
+  void s.ui.sig.offsetWidth;
+  s.ui.sig.classList.add('is-show');
+  cancelStageTimer(s, s.sigTimer);
+  s.sigTimer = stageTimeout(s, () => {
+    s.sigTimer = 0;
+    if (s.ui && s.ui.sig) s.ui.sig.classList.remove('is-show');
+  }, 2500);
+}
+
+function hideSig(s) {
+  if (!s) return;
+  cancelStageTimer(s, s.sigTimer);
+  s.sigTimer = 0;
+  if (s.ui && s.ui.sig) s.ui.sig.classList.remove('is-show');
+}
+
+/**
+ * 与快照同步照料事件（含 Realtime 跨端）：
+ *   - 首次同步只取基线（进花房不重播旧事件、不伪造历史）；
+ *   - 列表变化 → 重置轮播到最新一条；
+ *   - 最新事件变化（新动作追加）→ 置顶并显示署名浮条；
+ *   - 列表清空（换花/入谱/开袋/重置）→ 留空占位并隐藏署名。
+ */
+function syncCare(s) {
+  if (!s || !s.ui || !s.ui.care) return;
+  const list = careEventsOf().slice(0, CARE_POOL_MAX);
+  const latest = list[0] || null;
+  const latestKey = latest ? `${latest.at}|${latest.actor}|${latest.kind}` : '';
+  const key = list.map((e) => `${e.at}|${e.actor}|${e.kind}`).join(',');
+  if (!s.careReady) {
+    s.careReady = true;
+    s.careKey = key;
+    s.latestCareKey = latestKey;
+    renderCare(s);
+    return;
+  }
+  if (key !== s.careKey) {
+    s.careKey = key;
+    renderCare(s);
+  }
+  if (!latest) {
+    s.latestCareKey = '';
+    hideSig(s);
+    return;
+  }
+  if (latestKey !== s.latestCareKey) {
+    s.latestCareKey = latestKey;
+    showSig(s, latest);
+  }
+}
+
+/* ───────────────────────── 花房四时场景：星星 / 坠落物 / 自然彩蛋 ───────────────────────── */
+
+const EGG_LINES = {
+  star: ['星星眨了下眼。', '今晚的月亮也在听。', '许个小愿望吧。', '夜色很轻，花睡得很香。'],
+  butterfly: ['蝴蝶扇了扇翅膀，飞走了。', '嘘，它去别处报信了。', '春天停在指尖，又轻轻飞走。'],
+  firefly: ['萤火虫亮了一下，像一句没说出口的话。', '抓不住也没关系，它记得你。', '夏夜的一小盏灯。'],
+};
+
+function pickEggLine(s, kind) {
+  const arr = EGG_LINES[kind] || [''];
+  const seen = (s && s.eggSeen) || { star: 0, butterfly: 0, firefly: 0 };
+  const n = Number(seen[kind]) || 0;
+  if (s && s.eggSeen) s.eggSeen[kind] = n + 1;
+  return arr[n % arr.length];
+}
+
+const STAR_SEED = 20261224;
+function buildStars(s) {
+  const host = s && s.ui && s.ui.stars;
+  if (!host) return;
+  const rng = mulberry32(STAR_SEED);
+  const placed = [];
+  let html = '';
+  let made = 0;
+  let guard = 0;
+  while (made < 16 && guard < 800) {
+    guard += 1;
+    const x = 7 + rng() * 86;
+    const y = 10 + rng() * 28;
+    // 避开右上方弯月（73%, 14%）
+    if (Math.abs(x - 73) < 10 && Math.abs(y - 14) < 9) continue;
+    // 星间距 ≥34px（按 390×844 舞台折算），避免 32px 命中区互相遮挡
+    const tooClose = placed.some(([px, py]) => {
+      const dx = (x - px) * 3.9;
+      const dy = (y - py) * 8.44;
+      return Math.hypot(dx, dy) < 34;
+    });
+    if (tooClose) continue;
+    placed.push([x, y]);
+    const size = (2.2 + rng() * 2.2).toFixed(1);
+    const dur = (2.4 + rng() * 2.8).toFixed(1);
+    const delay = (-rng() * 5).toFixed(1);
+    html += `<button type="button" class="bloom-star" data-role="star" aria-label="星星" style="--x:${x.toFixed(1)}%;--y:${y.toFixed(1)}%;--s:${size}px;--dur:${dur}s;--delay:${delay}s"></button>`;
+    made += 1;
+  }
+  host.innerHTML = html;
+}
+
+/* 坠落物：[宽, 高, 基础透明度]（远淡近实两层；同屏常驻节点 ≤5） */
+const PARTICLE_SHAPES = {
+  petal: { far: [5.5, 4.2, 0.34], near: [9.5, 7.2, 0.62] },
+  leaf: { far: [7.5, 4.2, 0.36], near: [12, 6.6, 0.62] },
+  snow: { far: [3.8, 3.8, 0.36], near: [6.6, 6.6, 0.62] },
+  dust: { far: [3.2, 3.2, 0.32] },
+  gold: { far: [4.2, 4.2, 0.38] },
+};
+
+function buildParticles(s, eff) {
+  const host = s && s.ui && s.ui.particles;
+  if (!host) return;
+  const { time, season } = eff;
+  const rng = mulberry32(hashStr('p:' + `${time}|${season}`));
+  // 节点池：春 4 花瓣 / 夏昼 2 叶 + 2 光尘 / 夏夜 2 柔光 / 秋 4 叶 / 冬昼 5 雪 / 冬夜 4 雪
+  const pool = [];
+  if (season === 'spring') {
+    pool.push(['petal', 'far'], ['petal', 'far'], ['petal', 'far'], ['petal', 'near']);
+  } else if (season === 'summer') {
+    if (time === 'night') pool.push(['gold', 'far'], ['gold', 'far']);
+    else pool.push(['leaf', 'far'], ['leaf', 'far'], ['dust', 'far'], ['dust', 'far']);
+  } else if (season === 'autumn') {
+    pool.push(['leaf', 'far'], ['leaf', 'far'], ['leaf', 'far'], ['leaf', 'near']);
+  } else {
+    pool.push(['snow', 'far'], ['snow', 'far'], ['snow', 'far'], ['snow', 'far'], ['snow', 'near']);
+    if (time === 'night') pool.pop();
+  }
+  let html = '';
+  const n = pool.length;
+  pool.forEach(([kind, depth], i) => {
+    const far = depth === 'far';
+    const shapeSet = PARTICLE_SHAPES[kind] || PARTICLE_SHAPES.petal;
+    const shape = shapeSet[depth] || shapeSet.far;
+    const dur = far ? 24 + rng() * 9 : 15 + rng() * 6;
+    // 错开相位：负延迟把各粒子的可见段均匀分散到整个循环
+    const delay = -(((i + rng() * 0.75) / n) * dur);
+    const x = 8 + rng() * 84;
+    const dx = far ? (-14 + rng() * 30) : (-6 + rng() * 22);
+    const sway = far ? (4 + rng() * 5) : (9 + rng() * 7);
+    const quiet = kind === 'snow' || kind === 'dust' || kind === 'gold';
+    const srot = quiet ? (4 + rng() * 5) : (8 + rng() * 9);
+    const swayDur = far ? (5.2 + rng() * 2.6) : (4 + rng() * 1.6);
+    const o = shape[2] * (0.86 + rng() * 0.26);
+    html += `<span class="bloom-particle bloom-particle--${kind} bloom-particle--${depth}" aria-hidden="true" style="--x:${x.toFixed(1)}%;--dur:${dur.toFixed(1)}s;--delay:${delay.toFixed(1)}s;--dx:${dx.toFixed(0)}px;--dx2:${(6 + rng() * 10).toFixed(0)}px;--sway:${sway.toFixed(1)}px;--srot:${srot.toFixed(0)}deg;--sway-dur:${swayDur.toFixed(1)}s;--w:${shape[0]}px;--h:${shape[1]}px;--o:${o.toFixed(2)};--fall:${(560 + rng() * 24).toFixed(0)}px"><i></i></span>`;
+  });
+  host.innerHTML = html;
+}
+
+function buildEggs(s, eff) {
+  const host = s && s.ui && s.ui.eggs;
+  if (!host) return;
+  cancelStageTimer(s, s.eggRespawnTimer);
+  s.eggRespawnTimer = 0;
+  host.innerHTML = '';
+  const rng = mulberry32(hashStr('e:' + eff.time + eff.season + s.sceneSig));
+  // 蝴蝶：春 / 夏的白天、清晨、黄昏
+  if ((eff.season === 'spring' || eff.season === 'summer') && eff.time !== 'night') {
+    const bx = (eff.season === 'spring' ? 58 : 64) + Math.round(rng() * 8);
+    const by = (eff.season === 'spring' ? 33 : 29) + Math.round(rng() * 6);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'bloom-egg bloom-egg--butterfly';
+    b.style.left = `${bx}%`;
+    b.style.top = `${by}%`;
+    b.setAttribute('aria-label', '蝴蝶');
+    b.dataset.egg = 'butterfly';
+    b.innerHTML = `<span class="bloom-egg__inner"><svg viewBox="0 0 40 34" width="38" height="32" xmlns="${NS}" aria-hidden="true">
+      <g class="bloom-bfly__wings">
+        <path d="M20 17 C13 4 2 4 3 13 C4 20 12 21 19 18 Z" fill="#f7b7cd" stroke="#b9547a" stroke-width="1.3" stroke-linejoin="round"/>
+        <path d="M20 17 C27 4 38 4 37 13 C36 20 28 21 21 18 Z" fill="#f7b7cd" stroke="#b9547a" stroke-width="1.3" stroke-linejoin="round"/>
+        <path d="M20 18 C14 23 8 28 10 31 C13 33 18 27 20 20 Z" fill="#fbd3df" stroke="#b9547a" stroke-width="1.1" stroke-linejoin="round"/>
+        <path d="M20 18 C26 23 32 28 30 31 C27 33 22 27 20 20 Z" fill="#fbd3df" stroke="#b9547a" stroke-width="1.1" stroke-linejoin="round"/>
+        <circle cx="8" cy="12" r="2" fill="#fff" opacity=".6"/><circle cx="32" cy="12" r="2" fill="#fff" opacity=".6"/>
+      </g>
+      <ellipse cx="20" cy="17" rx="1.8" ry="6" fill="#6b4a3a"/>
+      <path d="M19 11 C17 8 15 7 14 6 M21 11 C23 8 25 7 26 6" stroke="#6b4a3a" stroke-width="1" fill="none" stroke-linecap="round"/>
+    </svg></span>`;
+    host.appendChild(b);
+  }
+  // 萤火虫：夏 / 秋的夜晚 4 个光点
+  if (eff.time === 'night' && (eff.season === 'summer' || eff.season === 'autumn')) {
+    const spots = [
+      { x: 22, y: 54, wx: 26, wy: -18, dur: 9, delay: -2 },
+      { x: 70, y: 48, wx: -22, wy: 16, dur: 10.5, delay: -5 },
+      { x: 36, y: 62, wx: 18, wy: -14, dur: 8.4, delay: -1 },
+      { x: 80, y: 58, wx: -26, wy: -12, dur: 11, delay: -7 },
+    ];
+    spots.forEach((spot) => {
+      const f = document.createElement('button');
+      f.type = 'button';
+      f.className = 'bloom-egg bloom-egg--firefly';
+      f.style.cssText = `left:${spot.x}%;top:${spot.y}%;--wx:${spot.wx}px;--wy:${spot.wy}px;--dur:${spot.dur}s;--delay:${spot.delay}s`;
+      f.setAttribute('aria-label', '萤火虫');
+      f.dataset.egg = 'firefly';
+      f.innerHTML = '<span class="bloom-egg__dot"></span>';
+      host.appendChild(f);
+    });
+  }
+  // 彩蛋全部被点掉后，18 秒后再出现一次（方便反复看；仅当本场景彩蛋全部消失）
+  s.eggRespawnTimer = stageTimeout(s, () => {
+    s.eggRespawnTimer = 0;
+    if (!stage || stage !== s) return;
+    if (!host.querySelector('.bloom-egg:not(.is-gone)')) buildEggs(s, effectiveScene());
+  }, 18000);
+}
+
+function applyScene(s, force = false) {
+  if (!s || !s.el) return;
+  const eff = effectiveScene();
+  const sig = `${eff.time}|${eff.season}`;
+  s.el.dataset.time = eff.time;
+  s.el.dataset.season = eff.season;
+  if (sig !== s.sceneSig || force) {
+    s.sceneSig = sig;
+    buildParticles(s, eff);
+    buildEggs(s, eff);
+  }
+}
+
+/** 停留期间每 60s 按真实时间刷新时段/季节（递归 setTimeout，不用 setInterval） */
+function scheduleSceneTick(s) {
+  if (!s) return;
+  s.sceneTimer = stageTimeout(s, () => {
+    s.sceneTimer = 0;
+    if (!stage || stage !== s) return;
+    applyScene(s, false);
+    scheduleSceneTick(s);
+  }, 60000);
+}
+
+function spawnFloats(s, x, y, type, n) {
+  if (!s || !s.motion) return;
+  const host = s.ui && s.ui.floats;
+  if (!host) return;
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement('span');
+    el.className = 'bloom-float';
+    el.setAttribute('aria-hidden', 'true');
+    const jx = (Math.random() * 2 - 1) * 16;
+    const jy = (Math.random() * 2 - 1) * 12;
+    el.style.left = `${(x + jx).toFixed(1)}px`;
+    el.style.top = `${(y + jy).toFixed(1)}px`;
+    const fx = ((Math.random() * 2 - 1) * 34).toFixed(0);
+    const fy = (34 + Math.random() * 34).toFixed(0);
+    const rot = (100 + Math.random() * 220).toFixed(0);
+    let dur = 0.95 + Math.random() * 0.4;
+    const delay = (Math.random() * 0.12).toFixed(2);
+    if (type === 'leaf') {
+      el.style.width = '11px'; el.style.height = '7px';
+      el.style.borderRadius = '0 72% 0 72%';
+      el.style.background = 'linear-gradient(135deg, #d6ecc0, #8fbf78)';
+    } else if (type === 'gold') {
+      el.style.width = '6px'; el.style.height = '6px';
+      el.style.borderRadius = '50%';
+      el.style.background = 'radial-gradient(circle, #fff6cf, #efc463)';
+      el.style.boxShadow = '0 0 6px 1px rgba(240, 200, 105, 0.7)';
+      dur = 1.35;
+    } else if (type === 'petal') {
+      el.style.background = 'linear-gradient(135deg, #fde4eb, #f3a4bd)';
+    } else {
+      el.style.width = '6px'; el.style.height = '6px';
+      el.style.borderRadius = '50%';
+      el.style.background = 'radial-gradient(circle at 35% 35%, #fff4d6, #dfb463)';
+    }
+    el.style.setProperty('--fx', `${fx}px`);
+    el.style.setProperty('--fy', `${fy}px`);
+    el.style.setProperty('--rot', `${rot}deg`);
+    el.style.setProperty('--fd', `${dur.toFixed(2)}s`);
+    el.style.setProperty('--fdelay', `${delay}s`);
+    host.appendChild(el);
+    stageTimeout(s, () => el.remove(), 1700 + i * 40);
+  }
+}
+
+function onStarClick(e) {
+  const s = stage;
+  if (!s) return;
+  const star = e.target && e.target.closest ? e.target.closest('.bloom-star') : null;
+  if (!star) return;
+  const eff = effectiveScene();
+  if (eff.time !== 'night') return;
+  star.classList.remove('is-pop');
+  void star.offsetWidth;
+  star.classList.add('is-pop');
+  stageTimeout(s, () => star.classList.remove('is-pop'), 750);
+  const sr = s.el.getBoundingClientRect();
+  const r = star.getBoundingClientRect();
+  spawnFloats(s, r.left + r.width / 2 - sr.left, r.top + r.height / 2 - sr.top, 'gold', 3);
+  showBloomHint(pickEggLine(s, 'star'));
+}
+
+function onEggClick(e) {
+  const s = stage;
+  if (!s) return;
+  const egg = e.target && e.target.closest ? e.target.closest('.bloom-egg') : null;
+  if (!egg || egg.classList.contains('is-gone') || egg.classList.contains('is-fly') || egg.classList.contains('is-burst')) return;
+  const kind = egg.dataset.egg;
+  const sr = s.el.getBoundingClientRect();
+  const r = egg.getBoundingClientRect();
+  const cx = r.left + r.width / 2 - sr.left;
+  const cy = r.top + r.height / 2 - sr.top;
+  if (kind === 'butterfly') {
+    if (!s.motion) {
+      egg.classList.add('is-gone');
+      showBloomHint(pickEggLine(s, 'butterfly'));
+      return;
+    }
+    egg.classList.add('is-fly');
+    stageTimeout(s, () => egg.classList.add('is-gone'), 1600);
+    spawnFloats(s, cx, cy, 'petal', 3);
+    showBloomHint(pickEggLine(s, 'butterfly'));
+  } else if (kind === 'firefly') {
+    if (!s.motion) {
+      egg.classList.add('is-gone');
+      showBloomHint(pickEggLine(s, 'firefly'));
+      return;
+    }
+    egg.classList.add('is-burst');
+    stageTimeout(s, () => egg.classList.add('is-gone'), 620);
+    spawnFloats(s, cx, cy, 'gold', 4);
+    showBloomHint(pickEggLine(s, 'firefly'));
+  }
+}
+
+/* ───────────────────────── 花礼（送花面板 / 收花卡 / 心意图标） ───────────────────────── */
+
+let giftSheetEl = null;
+let giftSheetUI = null;
+let giftSheet = null; // { speciesId, busy } | null
+let giftRevealEl = null;
+let giftReveal = null; // { gift, busy } | null
+
+function giftReady() {
+  return !!(snap && snap.gift && typeof snap.gift === 'object');
+}
+
+/** 最近一次已收花礼（花谱卡「X 送的」小标，按品种取最新） */
+function giftReceivedFor(species) {
+  const g = snap && snap.gift;
+  const list = g && Array.isArray(g.received) ? g.received : [];
+  const pid = partnerId();
+  for (const item of list) {
+    if (!item || item.species !== species) continue;
+    if (pid && item.senderId && String(item.senderId) !== String(pid)) continue;
+    return item;
+  }
+  return null;
+}
+
+/** 送花拦截原因（与迁移 SQL 校验同序；返回空串表示可送） */
+function giftBlockReason(speciesId) {
+  const sp = SPECIES[speciesId];
+  if (!sp) return '没有这朵花';
+  if (!giftReady()) return '现在送不了';
+  const row = Array.isArray(snap.book) ? snap.book.find((r) => r.species === speciesId) : null;
+  if (!row || (row.status || 'waiting') !== 'bloomed') return '这朵花还没盛开呢';
+  const g = snap.gift;
+  if (g.sentToday) return `${myName()}今天已经送过一朵啦，明天再来`;
+  if (g.outgoingUnopened) return 'ta 还有一朵没拆，等 ta 拆开这朵再送吧';
+  if (!partnerId()) return '现在送不了';
+  return '';
+}
+
+function giftReasonText(reason, speciesId) {
+  switch (reason) {
+    case 'invalid_species': return '没有这朵花';
+    case 'not_bloomed': return '这朵花还没盛开呢';
+    case 'daily_limit': return `${myName()}今天已经送过一朵啦，明天再来`;
+    case 'recipient_has_unopened': return 'ta 还有一朵没拆，等 ta 拆开这朵再送吧';
+    case 'invalid_recipient': return '现在送不了';
+    default: return giftBlockReason(speciesId) || '现在送不了';
+  }
+}
+
+function refreshGiftBell() {
+  const inc = snap && snap.gift && snap.gift.incoming;
+  if (!inc || !inc.id || !inc.species) {
+    setGiftBell(null);
+    return;
+  }
+  const sp = SPECIES[inc.species] || SPECIES.rose;
+  setGiftBell({
+    senderName: actorInfo(inc.senderId).name,
+    speciesName: sp.name,
+    onOpen: () => openGiftReveal(inc),
+  });
+}
+
+function ensureGiftSheet() {
+  if (giftSheetEl) return giftSheetEl;
+  const el = document.createElement('div');
+  el.className = 'bloom-sheet';
+  el.hidden = true;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', '送一朵花');
+  el.innerHTML = `
+    <div class="bloom-sheet__card">
+      <div class="bloom-sheet__grab" aria-hidden="true"></div>
+      <div class="bloom-sheet__title">送 ta 一朵</div>
+      <div class="bloom-sheet__flower">
+        <div class="bloom-book__art bloom-book__art--bloom" data-role="sheetArt" aria-hidden="true"></div>
+        <div>
+          <div class="bloom-sheet__flower-name" data-role="sheetName"></div>
+          <div class="bloom-sheet__flower-lang" data-role="sheetLang"></div>
+        </div>
+      </div>
+      <div class="bloom-sheet__quota" data-role="sheetQuota"></div>
+      <div class="bloom-sheet__notice" data-role="sheetNotice" hidden></div>
+      <div class="bloom-sheet__btns">
+        <button class="bloom-pill bloom-pill--ghost" type="button" data-act="sheet-cancel">再想想</button>
+        <button class="bloom-pill" type="button" data-act="sheet-send" data-role="sheetSend">送出去</button>
+      </div>
+    </div>`;
+  el.addEventListener('click', (e) => {
+    if (e.target === el) { closeGiftSheet(); return; }
+    const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!btn) return;
+    if (btn.dataset.act === 'sheet-cancel') closeGiftSheet();
+    else if (btn.dataset.act === 'sheet-send') submitGiftSheet();
+  });
+  document.body.appendChild(el);
+  giftSheetEl = el;
+  giftSheetUI = {
+    art: el.querySelector('[data-role="sheetArt"]'),
+    name: el.querySelector('[data-role="sheetName"]'),
+    lang: el.querySelector('[data-role="sheetLang"]'),
+    quota: el.querySelector('[data-role="sheetQuota"]'),
+    notice: el.querySelector('[data-role="sheetNotice"]'),
+    send: el.querySelector('[data-role="sheetSend"]'),
+    cancel: el.querySelector('[data-act="sheet-cancel"]'),
+  };
+  return el;
+}
+
+function paintGiftSheetState() {
+  if (!giftSheetEl || !giftSheet || !giftSheetUI) return;
+  const speciesId = giftSheet.speciesId;
+  const sp = SPECIES[speciesId] || SPECIES.rose;
+  const reason = giftBlockReason(speciesId);
+  if (giftSheetUI.art) giftSheetUI.art.innerHTML = sp.stages.bloom.svg;
+  if (giftSheetUI.name) giftSheetUI.name.textContent = sp.name;
+  if (giftSheetUI.lang) giftSheetUI.lang.textContent = `花语 · ${sp.language}`;
+  if (giftSheetUI.notice) {
+    if (reason) {
+      giftSheetUI.notice.hidden = false;
+      giftSheetUI.notice.textContent = reason;
+    } else {
+      giftSheetUI.notice.hidden = true;
+      giftSheetUI.notice.textContent = '';
+    }
+  }
+  if (giftSheetUI.quota) giftSheetUI.quota.textContent = reason ? '现在送不了' : '今天还可送 1 朵';
+  if (giftSheetUI.send) giftSheetUI.send.disabled = !!reason || !!giftSheet.busy;
+}
+
+function openGiftSheet(speciesId) {
+  const sp = SPECIES[speciesId];
+  if (!sp) return;
+  ensureGiftSheet();
+  giftSheet = { speciesId, busy: false };
+  giftSheetEl.classList.toggle('bloom-motion', motionAllowed());
+  paintGiftSheetState();
+  giftSheetEl.hidden = false;
+  giftSheetEl.classList.remove('bloom-sheet--show');
+  void giftSheetEl.offsetWidth;
+  giftSheetEl.classList.add('bloom-sheet--show');
+  if (giftSheetUI && giftSheetUI.cancel) {
+    try { giftSheetUI.cancel.focus({ preventScroll: true }); } catch (_e) { /* ignore */ }
+  }
+}
+
+function closeGiftSheet() {
+  if (!giftSheetEl || giftSheetEl.hidden) {
+    giftSheet = null;
+    return;
+  }
+  giftSheetEl.classList.remove('bloom-sheet--show');
+  giftSheetEl.hidden = true;
+  giftSheet = null;
+}
+
+async function submitGiftSheet() {
+  if (!giftSheet || giftSheet.busy) return;
+  const speciesId = giftSheet.speciesId;
+  const reason = giftBlockReason(speciesId);
+  if (reason) {
+    paintGiftSheetState();
+    return;
+  }
+  const recipient = partnerId();
+  if (!recipient) {
+    paintGiftSheetState();
+    return;
+  }
+  const sendEl = giftSheetUI && giftSheetUI.send;
+  let fromPoint = null;
+  if (sendEl && sendEl.getBoundingClientRect) {
+    const r = sendEl.getBoundingClientRect();
+    if (r.width || r.height) fromPoint = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  const wasInRoom = !!stage;
+  giftSheet.busy = true;
+  paintGiftSheetState();
+  let data = null;
+  try {
+    data = await db.bloomSendGift(speciesId, recipient);
+  } catch (e) {
+    console.warn('[bloom] 送花失败（已忽略）:', e && e.message);
+    data = null;
+  }
+  if (giftSheet && giftSheet.speciesId === speciesId) giftSheet.busy = false;
+  if (!data) {
+    // 网络异常：保留面板允许重试
+    if (giftSheetUI && giftSheetUI.notice) {
+      giftSheetUI.notice.hidden = false;
+      giftSheetUI.notice.textContent = '现在送不了';
+    }
+    if (giftSheetUI && giftSheetUI.send) giftSheetUI.send.disabled = false;
+    if (giftSheetUI && giftSheetUI.quota) giftSheetUI.quota.textContent = '今天还可送 1 朵';
+    return;
+  }
+  if (!data.ok) {
+    applySnapshot(data);
+    if (!giftSheet || giftSheet.speciesId !== speciesId) return;
+    const text = giftReasonText(data.reason, speciesId);
+    if (giftSheetUI && giftSheetUI.notice) {
+      giftSheetUI.notice.hidden = false;
+      giftSheetUI.notice.textContent = text;
+    }
+    if (giftSheetUI && giftSheetUI.quota) giftSheetUI.quota.textContent = '现在送不了';
+    if (giftSheetUI && giftSheetUI.send) giftSheetUI.send.disabled = true;
+    return;
+  }
+  applySnapshot(data);
+  closeGiftSheet();
+  if (giftReveal) hideGiftReveal();
+  // 花房（赏花）里送出：自动关闭花房回首页，再让小花飞向顶栏桃心
+  if (wasInRoom) closeBloomStage();
+  flyToHeart(sendEl, { kind: 'flower', fromPoint, motion: motionAllowed() });
+}
+
+/** 赏花大图 / 收花卡静态盛开图（240×250 画布终态） */
+function makeBigArt(sp, haloOpacity = 0.85) {
+  const art = buildShowcaseArt(sp);
+  art.halo.setAttribute('opacity', String(haloOpacity));
+  art.draw({
+    g: 1, n: NUTRIENT_MAX, t: 0, amp: 0, open: 1, budScale: 1, headScale: 1,
+    late: 1, tension: 1, coreFull: 1, glow: 1, lx: 0, lum: 0.5, sp: 0, G: 1,
+  });
+  return art;
+}
+
+function ensureGiftReveal() {
+  if (giftRevealEl) return giftRevealEl;
+  const el = document.createElement('div');
+  el.className = 'bloom-gift';
+  el.hidden = true;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', '收到一朵花');
+  el.innerHTML = '<div class="bloom-gift__card" data-role="giftCard"></div>';
+  el.addEventListener('click', (e) => {
+    if (e.target === el) { hideGiftReveal(); return; }
+    const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!btn) return;
+    const cur = giftReveal;
+    if (!cur) { hideGiftReveal(); return; }
+    if (btn.dataset.act === 'gift-accept') onGiftAcceptClick(btn, cur);
+    else if (btn.dataset.act === 'gift-again') onGiftAgainClick(btn, cur);
+  });
+  document.body.appendChild(el);
+  giftRevealEl = el;
+  return el;
+}
+
+function openGiftReveal(gift) {
+  if (!gift || !gift.id) return;
+  const sp = SPECIES[gift.species] || SPECIES.rose;
+  const from = actorInfo(gift.senderId);
+  ensureGiftReveal();
+  giftRevealEl.classList.toggle('bloom-motion', motionAllowed());
+  const card = giftRevealEl.querySelector('[data-role="giftCard"]');
+  card.innerHTML = `
+    <svg class="bloom-gift__bow" viewBox="0 0 46 34" xmlns="${NS}" aria-hidden="true">
+      <path d="M23 17 C15 5 4 6 5 15 C6 22 16 21 23 18 Z" fill="#f3a3bd" stroke="#b9547a" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M23 17 C31 5 42 6 41 15 C40 22 30 21 23 18 Z" fill="#f3a3bd" stroke="#b9547a" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M20 20 L13 32 M26 20 L33 32" stroke="#b9547a" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="23" cy="17.5" r="4" fill="#f7c3d4" stroke="#b9547a" stroke-width="1.6"/>
+    </svg>
+    <div class="bloom-gift__eyebrow"><b style="--who-c:${from.color}">${escapeHtml(from.name)}</b> 送你一朵</div>
+    <div class="bloom-gift__art" data-role="giftArt" aria-hidden="true"></div>
+    <div class="bloom-gift__name">${escapeHtml(sp.name)}</div>
+    <div class="bloom-gift__lang">花语 · ${escapeHtml(sp.language)}</div>
+    <div class="bloom-gift__date">${escapeHtml(fmtDate(gift.createdAt))} · 来自 ${escapeHtml(from.name)} 的心意</div>
+    <button class="bloom-gift__accept" type="button" data-act="gift-accept">收 下</button>
+    <button class="bloom-gift__again" type="button" data-act="gift-again">也送 ta 一朵</button>`;
+  const artHost = card.querySelector('[data-role="giftArt"]');
+  if (artHost) {
+    const art = makeBigArt(sp, 0.85);
+    artHost.appendChild(art.svg);
+  }
+  giftReveal = { gift, busy: false };
+  giftRevealEl.hidden = false;
+  giftRevealEl.classList.remove('bloom-gift--show');
+  void giftRevealEl.offsetWidth;
+  giftRevealEl.classList.add('bloom-gift--show');
+  const acceptBtn = card.querySelector('[data-act="gift-accept"]');
+  if (acceptBtn) {
+    try { acceptBtn.focus({ preventScroll: true }); } catch (_e) { /* ignore */ }
+  }
+}
+
+function hideGiftReveal() {
+  if (!giftRevealEl || giftRevealEl.hidden) {
+    giftReveal = null;
+    return;
+  }
+  giftRevealEl.classList.remove('bloom-gift--show');
+  giftRevealEl.hidden = true;
+  giftReveal = null;
+}
+
+async function acceptGift(gift, fromEl) {
+  if (!gift || !gift.id) return false;
+  try {
+    const data = await db.bloomAcceptGift(gift.id);
+    if (!data) return false;
+    applySnapshot(data);
+    if (data.ok) {
+      flyToHeart(fromEl, { kind: 'flower', motion: motionAllowed() });
+      return true;
+    }
+    if (data.reason === 'already_accepted' || data.reason === 'not_found') return true;
+    return false;
+  } catch (e) {
+    console.warn('[bloom] 收下花礼失败（已忽略）:', e && e.message);
+    return false;
+  }
+}
+
+async function onGiftAcceptClick(btn, reveal) {
+  if (!reveal || reveal.busy) return;
+  reveal.busy = true;
+  const ok = await acceptGift(reveal.gift, btn);
+  if (giftReveal === reveal) reveal.busy = false;
+  if (ok) hideGiftReveal();
+}
+
+async function onGiftAgainClick(btn, reveal) {
+  if (!reveal || reveal.busy) return;
+  const speciesId = reveal.gift && reveal.gift.species;
+  reveal.busy = true;
+  const ok = await acceptGift(reveal.gift, btn);
+  if (giftReveal === reveal) reveal.busy = false;
+  if (!ok) return;
+  hideGiftReveal();
+  if (speciesId) openGiftSheet(speciesId);
+}
+
+/** 捕获阶段拦截 Escape：只关送花面板/收花卡，不连带关掉花房/花谱/赏花 */
+function onGiftOverlayKey(e) {
+  if (e.key !== 'Escape') return;
+  if (giftSheet) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeGiftSheet();
+    return;
+  }
+  if (giftReveal) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!giftReveal.busy) hideGiftReveal();
+  }
+}
+
 const STAGE_MARKUP = (sp) => `
+  <div class="bloom-scene" data-role="scene" aria-hidden="true">
+    <div class="bloom-scene__sky"></div>
+    <div class="bloom-scene__glow"></div>
+    <div class="bloom-scene__orb"></div>
+    <div class="bloom-scene__clouds" data-role="clouds" aria-hidden="true">
+      <svg viewBox="0 0 390 844" preserveAspectRatio="none" xmlns="${NS}" aria-hidden="true">
+        <g class="bloom-clouds__g bloom-clouds__g--dawn">
+          <path d="M12,342 C44,326 78,332 110,340 C142,326 176,332 210,344 C230,350 238,360 230,366 C196,374 156,366 116,368 C82,372 44,370 12,358 Z" fill="#ffe4e6" opacity=".68"/>
+          <path d="M34,438 C66,424 98,430 128,438 C150,432 170,438 180,446 C162,456 132,452 96,454 C68,458 46,452 34,438 Z" fill="#fff0e4" opacity=".7"/>
+        </g>
+        <g class="bloom-clouds__g bloom-clouds__g--day">
+          <path d="M150,300 C182,286 220,290 250,298 C276,290 300,296 320,306 C300,316 262,312 228,314 C198,318 170,314 150,300 Z" fill="#fffaf0" opacity=".55"/>
+          <path d="M44,414 C72,402 102,406 128,414 C146,408 164,414 174,422 C158,432 130,428 98,430 C74,434 54,428 44,414 Z" fill="#fffaf0" opacity=".45"/>
+        </g>
+        <g class="bloom-clouds__g bloom-clouds__g--dusk">
+          <path d="M8,334 C40,318 74,324 104,332 C136,318 170,324 204,336 C224,342 232,352 224,358 C192,366 152,358 112,360 C78,364 40,362 8,350 Z" fill="#ffe4ca" opacity=".62"/>
+          <path d="M20,438 C58,422 94,428 124,436 C150,428 172,434 186,444 C168,456 134,452 96,452 C64,456 36,452 20,438 Z" fill="#ffd2ac" opacity=".58"/>
+        </g>
+      </svg>
+    </div>
+    <div class="bloom-scene__hills">
+      <svg viewBox="0 0 390 844" preserveAspectRatio="none" xmlns="${NS}" aria-hidden="true">
+        <path class="hill-far" d="M0,548 C64,514 118,532 178,552 C246,574 306,522 390,542 L390,844 L0,844 Z"/>
+        <path class="hill-near" d="M0,640 C78,606 148,652 226,634 C298,618 340,644 390,626 L390,844 L0,844 Z"/>
+      </svg>
+    </div>
+    <div class="bloom-scene__scrim"></div>
+    <div class="bloom-particles" data-role="particles"></div>
+  </div>
+  <div class="bloom-star-layer" data-role="stars" aria-label="夜空星星"></div>
   <div class="bloom-stage__top">
     <button class="bloom-stage__book" type="button" aria-label="花谱">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2561,6 +3493,7 @@ const STAGE_MARKUP = (sp) => `
   <button class="bloom-stage__book-tip" data-role="bookTip" type="button" hidden></button>
   <div class="bloom-stage__garden">
     <div class="bloom-stage__plant" data-role="plant"></div>
+    <div class="bloom-sig" data-role="sig" aria-live="polite"><span class="bloom-sig__dot" data-role="sigDot"></span><span data-role="sigText"></span></div>
     <div class="bloom-stage__seedbag" data-role="seedbag" hidden>
       <button class="bloom-stage__seedbag-btn" type="button" aria-label="点开种子袋">
         <svg class="bloom-stage__seedbag-svg" viewBox="0 0 140 146" width="112" height="117" xmlns="${NS}" aria-hidden="true">
@@ -2593,6 +3526,7 @@ const STAGE_MARKUP = (sp) => `
       <div class="bloom-reveal__lang" data-role="seedRevealLang"></div>
     </div>
   </div>
+  <div class="bloom-egg-layer" data-role="eggs"></div>
   <div class="bloom-stage__info">
     <div class="bloom-stage__res" role="group" aria-label="花房资源">
       <button class="bloom-stage__resbtn" data-res="water" type="button">
@@ -2610,6 +3544,7 @@ const STAGE_MARKUP = (sp) => `
       <div class="bloom-stage__progress-track"><div class="bloom-stage__progress-fill" data-role="progressFill"></div></div>
       <div class="bloom-stage__progress-label" data-role="progressLabel">养分 0 / ${NUTRIENT_MAX}</div>
     </div>
+    <div class="bloom-care" data-role="care" aria-label="最近的照料记录"></div>
     <div class="bloom-stage__copy"><span data-role="copyA">埋在土里，还没醒</span><span data-role="copyB" class="off"></span></div>
     <button class="bloom-stage__archivebtn" data-role="archiveAction" type="button" hidden>收进花谱</button>
     <button class="bloom-stage__donebtn" data-role="doneAction" type="button" hidden>去花谱赏花</button>
@@ -2634,8 +3569,15 @@ const STAGE_MARKUP = (sp) => `
       <div class="bloom-view__lang" data-role="viewLang"></div>
       <div class="bloom-view__date" data-role="viewDate"></div>
       <button class="bloom-view__replay" data-role="viewReplay" type="button">再看一次盛开</button>
+      <div class="bloom-view__actions" data-role="viewActions">
+        <button class="bloom-pill bloom-pill--rose" type="button" data-act="open-send">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><g fill="currentColor" opacity=".92"><ellipse cx="8" cy="4.6" rx="2.4" ry="3"/><ellipse cx="8" cy="11.4" rx="2.4" ry="3"/><ellipse cx="4.6" cy="8" rx="3" ry="2.4"/><ellipse cx="11.4" cy="8" rx="3" ry="2.4"/></g><circle cx="8" cy="8" r="1.8" fill="#fff6e0"/></svg>
+          送一朵花
+        </button>
+      </div>
     </div>
-  </div>`;
+  </div>
+  <div class="bloom-floats" data-role="floats" aria-hidden="true"></div>`;
 
 function buildStage(speciesId) {
   const sp = SPECIES[speciesId] || SPECIES.rose;
@@ -2692,12 +3634,25 @@ function buildStage(speciesId) {
     view: null,
     openedAt: 0,
     progressShown: -1,
+    careReady: false, careKey: '', latestCareKey: '', careIdx: 0,
+    careRotateTimer: 0, careSwapTimer: 0, sigTimer: 0,
+    sceneSig: '', sceneTimer: 0, eggRespawnTimer: 0,
+    eggSeen: { star: 0, butterfly: 0, firefly: 0 },
     timers: new Set(),
     ui: {
       close: q('.bloom-stage__close'),
       testReset: q('[data-role="testReset"]'),
       bookBtn: q('.bloom-stage__book'),
       bookTip: q('[data-role="bookTip"]'),
+      scene: q('[data-role="scene"]'),
+      stars: q('[data-role="stars"]'),
+      particles: q('[data-role="particles"]'),
+      eggs: q('[data-role="eggs"]'),
+      care: q('[data-role="care"]'),
+      sig: q('[data-role="sig"]'),
+      sigDot: q('[data-role="sigDot"]'),
+      sigText: q('[data-role="sigText"]'),
+      floats: q('[data-role="floats"]'),
       seedbag: q('[data-role="seedbag"]'),
       seedbagBtn: q('.bloom-stage__seedbag-btn'),
       seedbagSvg: q('.bloom-stage__seedbag-svg'),
@@ -2733,6 +3688,7 @@ function buildStage(speciesId) {
       viewLang: q('[data-role="viewLang"]'),
       viewDate: q('[data-role="viewDate"]'),
       viewReplay: q('[data-role="viewReplay"]'),
+      viewActions: q('[data-role="viewActions"]'),
     },
   };
   // 动效开关类：测试环境 html.e2e-stable 下只放行花房内动效（见 CSS 同名区块）
@@ -2741,6 +3697,7 @@ function buildStage(speciesId) {
   el.dataset.seedbagDraw = 'idle';
   // 测试重置仅测试渠道包渲染；按钮显隐跟随当前环境（测试渠道包连生产库时也隐藏）
   if (s.ui.testReset) s.ui.testReset.hidden = !isTestEnv();
+  buildStars(s);
   return s;
 }
 
@@ -2803,20 +3760,19 @@ function clearStageTimers(s) {
     s.ui.revealTitle.textContent = '';
     s.ui.revealLang.textContent = '';
   }
-}
-
-function bindSvgPointer(s) {
-  s.P.svg.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (!stage || stage !== s) return;
-    const st = snap && snap.state;
-    if (st && st.phase === 'planted' && (Number(st.nutrients) || 0) >= NUTRIENT_MAX) {
-      triggerArchive();
-      return;
-    }
-    if (s.seedbagDraw === 'reveal') dismissSeedReveal(s);
-    s.sv -= 7.5;
-  });
+  // 照料/署名/四时/彩蛋计时与状态复位（下次进花房重新取基线，不重播旧事件）
+  s.careReady = false;
+  s.careKey = '';
+  s.latestCareKey = '';
+  s.careIdx = 0;
+  s.careRotateTimer = 0;
+  s.careSwapTimer = 0;
+  s.sigTimer = 0;
+  s.sceneTimer = 0;
+  s.eggRespawnTimer = 0;
+  s.sceneSig = '';
+  if (s.ui && s.ui.care) s.ui.care.classList.remove('is-switching');
+  if (s.ui && s.ui.sig) s.ui.sig.classList.remove('is-show');
 }
 
 /** 给舞台换花种：重建 SVG（花头结构因花种而异） */
@@ -2836,7 +3792,6 @@ function rebuildPlant(s, speciesId) {
   s.crumbStart = 0;
   s.lastStage = -1;
   s.lastEntryStage = null;
-  bindSvgPointer(s);
 }
 
 /** 进度条 /「养分 n / 30」：按真实养分即时刷新（不从动画中间值取整） */
@@ -3242,6 +4197,7 @@ function syncStage() {
   }
   s.nutrients = empty ? 0 : nutrients;
   paintProgress(s);
+  syncCare(s);
 
   // 资源按钮：数量常驻；0 / 盛放 / 无植株时置灰（保留可点击以给出轻提示）
   s.ui.waterCount.textContent = String(water);
@@ -3284,7 +4240,7 @@ function syncStage() {
     setStageCopy(s, STAGES[idx].copy);
   }
 
-  // 满 30 时信息区固定主按钮（点花与点按钮同一动作；入谱流程中隐藏）
+  // 满 30 时信息区固定主按钮（唯一入谱入口，仅底部按钮可触发；入谱流程中隐藏）
   const bloomed = !empty && nutrients >= NUTRIENT_MAX;
   s.ui.archiveAction.hidden = !(bloomed && s.archiveState === 'idle');
 
@@ -3413,7 +4369,7 @@ function finishArchiveNote(s) {
   syncStage();
 }
 
-/** 点花 / 点「收进花谱」同一入口：一步入谱，成功后飞卡 → 书本反馈 → 花笺 */
+/** 仅「收进花谱」按钮入口：一步入谱，成功后飞卡 → 书本反馈 → 花笺 */
 async function triggerArchive() {
   const s = stage;
   if (!s || !snap) return;
@@ -3661,6 +4617,8 @@ function openShowcase(speciesId) {
   s.ui.view.classList.remove('bloom-view--show');
   void s.ui.view.offsetWidth;
   s.ui.view.classList.add('bloom-view--show');
+  // 送花入口仅在快照含 gift 字段（迁移已应用、数据层可读）时显示
+  s.ui.viewActions.hidden = !giftReady();
   s.ui.viewClose.focus({ preventScroll: true });
   paintShowcase(s, s.motion ? performance.now() : 0);
   if (s.motion) {
@@ -3694,6 +4652,7 @@ function closeShowcase() {
   s.ui.viewArt.innerHTML = '';
   delete s.ui.view.dataset.open;
   delete s.ui.view.dataset.replayState;
+  if (s.ui.viewActions) s.ui.viewActions.hidden = false;
   if (v.trigger && v.trigger.isConnected && s.bookOpen) v.trigger.focus({ preventScroll: true });
 }
 
@@ -3735,10 +4694,14 @@ function renderBook() {
     if (status === 'bloomed') {
       const dateLine = row.firstBloomAt ? `盛开于 ${fmtDate(row.firstBloomAt)}` : '盛开于';
       const isNew = s.bookNewSpecies === sp.id;
+      const gift = giftReceivedFor(sp.id);
+      const giftChip = gift
+        ? `<span class="bloom-book__gifted">${escapeHtml(actorInfo(gift.senderId).name)} 送的</span>`
+        : '';
       html += `<div class="bloom-book__card bloom-book__card--bloomed${isNew ? ' bloom-book__card--new' : ''}" data-species="${sp.id}" data-status="bloomed" data-art-form="bloom" role="button" tabindex="0" aria-label="赏花：${sp.name}">
         <div class="bloom-book__art bloom-book__art--bloom" aria-hidden="true">${sp.stages.bloom.svg}</div>
         <div class="bloom-book__meta">
-          <div class="bloom-book__name">${sp.name}</div>
+          <div class="bloom-book__name">${sp.name}${giftChip}</div>
           <div class="bloom-book__lang">花语 · ${sp.language}</div>
           <div class="bloom-book__info">
             <span class="bloom-book__status">${statusText.bloomed}</span>
@@ -4238,6 +5201,14 @@ async function onTestReset() {
 
 function onStageKey(e) {
   if (e.key !== 'Escape') return;
+  if (giftSheet) {
+    closeGiftSheet();
+    return;
+  }
+  if (giftReveal) {
+    if (!giftReveal.busy) hideGiftReveal();
+    return;
+  }
   if (!stage) return;
   if (stage.view) {
     closeShowcase();
@@ -4332,7 +5303,20 @@ export function openBloomStage(speciesId = 'rose') {
     if (e.target === s.ui.view && stage && stage.view
         && performance.now() - stage.view.openedAt >= 320) closeShowcase();
   });
-  bindSvgPointer(s);
+  // 赏花「送一朵花」→ 送花小面板（预填当前赏花品种）
+  s.ui.viewActions.addEventListener('click', (e) => {
+    const tgt = e.target;
+    const btn = tgt && tgt.closest ? tgt.closest('[data-act="open-send"]') : null;
+    if (!btn) return;
+    const v = stage && stage.view;
+    if (!v) return;
+    openGiftSheet(v.speciesId);
+  });
+  // 四时场景彩蛋：星星 / 蝴蝶 / 萤火虫（碰巧点到才触发，无提示）
+  s.ui.stars.addEventListener('click', onStarClick);
+  s.ui.eggs.addEventListener('click', onEggClick);
+  applyScene(s, true);
+  scheduleSceneTick(s);
 
   document.addEventListener('keydown', onStageKey);
   window.addEventListener('resize', onStageResize);
@@ -4356,6 +5340,8 @@ export function closeBloomStage() {
   if (!stage) return;
   const s = stage;
   const el = s.el;
+  closeGiftSheet();
+  hideGiftReveal();
   track('bloom_closed', { dwell_ms: Math.max(0, Math.round(Date.now() - (s.openedAt || Date.now()))) });
   if (s.raf) cancelAnimationFrame(s.raf);
   if (s.view && s.view.raf) cancelAnimationFrame(s.view.raf);
@@ -4465,6 +5451,12 @@ export function initBloom(options = {}) {
   if (options && typeof options.getCurrentUserId === 'function') {
     getBloomUserId = options.getCurrentUserId;
   }
+  if (options && typeof options.getPartnerId === 'function') {
+    getBloomPartnerId = options.getPartnerId;
+  }
+  if (options && typeof options.displayOf === 'function') {
+    displayOfUser = options.displayOf;
+  }
   const btn = document.getElementById('bloomEntry');
   const art = document.getElementById('bloomEntryArt');
   if (!btn || !art) return;
@@ -4475,6 +5467,8 @@ export function initBloom(options = {}) {
   if (bloomInited) return;
   bloomInited = true;
   subscribeBloomRealtime();
+  // 送花面板/收花卡的 Escape 拦截（捕获阶段，优先于花房自己的 onStageKey）
+  document.addEventListener('keydown', onGiftOverlayKey, true);
   // 每日登录入账（每账号每天 +1 水滴；幂等）+ 首次快照
   db.bloomDailyLogin()
     .then((data) => {
@@ -4488,11 +5482,15 @@ export function initBloom(options = {}) {
     });
   // 回前台补拉（双端共享数据；Realtime 不重放历史）
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') refreshBloomState();
+    if (document.visibilityState === 'visible') {
+      refreshBloomState();
+      if (stage) applyScene(stage, false);
+    }
   });
   window.addEventListener('beforeunload', () => {
     try {
       if (bloomChannel) supabase.removeChannel(bloomChannel);
+      if (giftChannel) supabase.removeChannel(giftChannel);
     } catch (_e) { /* cleanup 失败不应阻塞卸载 */ }
     if (rtTimer) clearTimeout(rtTimer);
   });

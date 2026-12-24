@@ -14,7 +14,7 @@
      差 1~2 点喂花肥溢出为「下一株余粮」+1/+2；满 30 保持盛放不自动重置；
      底部信息区出现主按钮「收进花谱」；降级通道下 g 瞬时到位；阶段文案 6 段（0/5/8/16/23/27）
      与顶栏阈值 5/16/27 同步；进度条文本 / aria-valuenow / 填充比例每步更新
-  6. 一步入谱（降级）：点花与点按钮同一动作、busy 防重入只调一次 bloom_archive；
+  6. 一步入谱（降级）：仅底部按钮触发（点植株不再入谱）、busy 防重入只调一次 bloom_archive；
      不弹确认、不盖章不出花笺、直接进 seedbag；入口气泡「你们的玫瑰开好啦 · 去赏花 ›」+
      书本图标轻亮（仅本机一次）；点气泡直接打开花谱；花谱卡「已盛开 + 盛开于日期 + 赏花 ›」；
      首张已盛开新卡金边高亮；点卡打开赏花弹层（大号盛开图/花名/花语/盛开于日期/「再看一次盛开」），
@@ -66,7 +66,18 @@
      30 养分主按钮可见无预置印章；随后开启 FX 通道（预置其余 28 种已解锁，池中仅剩紫罗兰）实测
      种子袋摇袋→开袋暖光→抛物线落土→落地回弹/涟漪/土屑→揭晓自动收起、种子落点与土堆一致、
      新种子在土堆区域、关闭清理 FX
- 15. 静态源码守卫：bloom.js + 新 25 种模块/kit 无 setInterval/console.error/Math.random、
+ 15. 花房改版（2026-12-24，双账号 Alpha/Beta + 日期替身 + Realtime）：
+     M 动效通道四时场景（春/夏/秋/冬 + 冬夜/夏夜：时段季节属性、清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、
+     212×212@76%/15%、350×184@18%/61.5%，无圆盘 box-shadow none）+ 云带层（3 组 6 路径随时段淡入淡出、夜晚全隐）/
+     弯月 mask/环境光 filter、星星 16 + 顶栏避让、粒子每场景 2–5 个/材质数量、蝴蝶/萤火虫彩蛋点击提示与浮粒）；
+     照料轮播（最近 3 条真实事件、4.2s 切换、喂水/施肥署名 2.4s 收起、B 端经 Realtime 出署名与轮播）；
+     B 降级（空态 16px、场景静默无粒子/无动画、5 个时间桶文案与静态署名、2 条事件不轮播、满 30 入谱清空 care_events）；
+     花礼全链路（重置清空 care/gifts、昨日未拆郁金香、铃铛双形态、收花卡文案/按钮/无 toast、
+     「也送 ta 一朵」先收下再预填送花面板、花谱「X 送的」小标、赏花「送一朵花」面板与高态/降级、
+     送出去→关花房→飞心（五瓣小花+2 尾迹+5 瓣散开+桃心 0.6s 心跳）→今日已送拦截、
+     RPC 直调 6 类拒绝、B 端 Realtime 收花卡收下（降级 heart-flat 无飞心）、
+     收下后花谱小标、重复收下 already_accepted、双形态优先（花礼 > 心里话）收下后回落桃心信封并打开心里话）
+ 16. 静态源码守卫：bloom.js + 新 25 种模块/kit 无 setInterval/console.error/Math.random、
      新模块无 opacity 属性/id/url(# 引用、顶栏入口段无 rAF/setTimeout、
      bloom.js 无旧入谱提示/确认卡片/次数文案与旧 X 裂缝、无「还有 N 种未解锁」/旧提示/
      可见文案无「化肥」（统一「花肥」）、无 choosing/chooser/金点/自选/种这株/newUnlock/book_seen_at/seedfall 残留、
@@ -74,8 +85,11 @@
      土堆 clipPath/土屑/五层叶片钩子/已删旧字段、动态印章/「盛开于」/固定周向角、
      style.css 保留 e2e-stable 冻帧规则与新动效白名单、无旧 bloomhint/bloom-archive/chooser/pick/seedfall 样式、
      终局清理迁移 SQL 契约（DROP 旧 RPC/删 book_seen_at/phase check/6 个 RPC）、
-     两个 SQL 迁移共 30 行花种与 SPECIES_ORDER/中文名严格一致
- 16. 全程零页面错误
+     两个 SQL 迁移共 30 行花种与 SPECIES_ORDER/中文名严格一致；
+     花房改版静态守卫：无节日/天气/节气/碰一碰/旧拖动、F-23 仅 8 个 track、场景/彩蛋/照料/花礼文案与类名、
+     heart-flight.js 共享飞心契约、messages/index/db 双形态与 RPC、style.css 层叠/四时/黄昏/弯月/环境光/
+     粒子 72% 与 56% 静默/降级规则/白名单 19 条、迁移与测试重置 SQL 幂等契约、RLS 探针登记
+ 17. 全程零页面错误
 
 跑法（铁律二：必须连测试库）：
     node scripts/serve-test.mjs
@@ -88,6 +102,7 @@ import re
 import ssl
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 import urllib.error
 import urllib.request
 import urllib.parse
@@ -334,6 +349,12 @@ def get_wallet():
 def get_state_row():
     rows = rest("GET", "bloom_state?select=*&id=eq.1")
     return rows[0] if rows else None
+
+
+def state_core(snapshot):
+    """快照 state 的五项旧核心字段（2026-12-24 花房改版起快照另含 careEvents）。"""
+    st = (snapshot or {}).get("state") or {}
+    return {k: st.get(k) for k in ("phase", "species", "nutrients", "overflow", "fed")}
 
 
 def get_book():
@@ -1170,6 +1191,22 @@ def hints(page):
     return page.evaluate("() => (window.__bloomHints || []).slice()")
 
 
+def css_op_one(value):
+    """computed opacity 是否到位为 1（CSS 过渡末帧可能残留 1e-9 级浮点，不能按字符串 '1' 精确比）。"""
+    try:
+        return float(value) >= 0.99
+    except (TypeError, ValueError):
+        return False
+
+
+def css_op_zero(value):
+    """computed opacity 是否到位为 0（同上：过渡末帧可能是 7.9e-09 而非 '0'）。"""
+    try:
+        return float(value) <= 0.01
+    except (TypeError, ValueError):
+        return False
+
+
 def hint_metrics(page):
     """当前轻提示节点的单行截断/越界体检（360 宽必需 scrollWidth <= clientWidth）。"""
     return page.evaluate("""() => {
@@ -1674,6 +1711,387 @@ def spring_duration(times):
     return (times[-1][0] - times[1][0]) / 1000.0, len(times)
 
 
+# ===== 2026-12-24 花房改版：测试辅助（四时场景 / 照料 / 花礼 / 双端 Realtime）=====
+
+SECOND_USER = os.environ.get("E2E_SECOND_ACCOUNT", "e2e-beta")
+
+# 仅替换 window.Date 的日期替身：无参 new Date() 与 Date.now() 返回固定时间，其余（带参构造 /
+# parse / UTC）仍走真实 Date；不影响 setTimeout / rAF / performance.now 等计时（轮播/动画时长照常真实）。
+DATE_STUB_JS = r"""
+(() => {
+  const RealDate = Date;
+  let fixedNow = null;
+  function FakeDate(...args) {
+    if (!new.target) return new RealDate().toString();
+    if (args.length === 0 && fixedNow != null) return new RealDate(fixedNow);
+    return new RealDate(...args);
+  }
+  FakeDate.prototype = RealDate.prototype;
+  FakeDate.now = () => (fixedNow != null ? fixedNow : RealDate.now());
+  FakeDate.parse = RealDate.parse;
+  FakeDate.UTC = RealDate.UTC;
+  window.Date = FakeDate;
+  window.__bloomRealDate = RealDate;
+  window.__setFixedNow = (ms) => { fixedNow = Math.round(Number(ms) || 0); };
+  window.__clearFixedNow = () => { fixedNow = null; };
+})();
+"""
+
+SCENE_JS = r"""() => {
+  const stage = document.querySelector('.bloom-stage');
+  if (!stage) return null;
+  const q = (s) => stage.querySelector(s);
+  const qa = (s) => [...stage.querySelectorAll(s)];
+  const cs = (el, pseudo) => (el ? getComputedStyle(el, pseudo || null) : null);
+  const orb = q('.bloom-scene__orb');
+  const clouds = q('.bloom-scene__clouds');
+  const cloudGroups = qa('.bloom-clouds__g');
+  const scene = q('.bloom-scene');
+  const sceneKids = scene ? [...scene.children] : [];
+  const orbRect = orb ? orb.getBoundingClientRect() : null;
+  const sky = q('.bloom-scene__sky');
+  const amb = q('.bloom-stage__ambient');
+  const starLayer = q('.bloom-star-layer');
+  const part = qa('.bloom-particle');
+  const eggs = qa('.bloom-egg');
+  const st = cs(stage);
+  const star = q('.bloom-star');
+  const firefly = eggs.find((e) => e.classList.contains('bloom-egg--firefly'));
+  const bfly = eggs.find((e) => e.classList.contains('bloom-egg--butterfly'));
+  const careWrap = q('.bloom-care');
+  const ticker = careWrap ? careWrap.querySelector('.bloom-care__ticker') : null;
+  const sig = q('.bloom-sig');
+  const particlesHost = q('.bloom-particles');
+  const pr = particlesHost ? particlesHost.getBoundingClientRect() : null;
+  const sr = stage.getBoundingClientRect();
+  const vis = (el) => {
+    if (!el) return false;
+    const s = cs(el);
+    if (el.hidden || s.display === 'none' || s.visibility === 'hidden') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  return {
+    time: stage.dataset.time || '',
+    season: stage.dataset.season || '',
+    motion: stage.classList.contains('bloom-stage--motion'),
+    stable: document.documentElement.classList.contains('e2e-stable'),
+    vars: {
+      skyTop: st.getPropertyValue('--sky-top').trim(),
+      skyMid: st.getPropertyValue('--sky-mid').trim(),
+      orbSize: st.getPropertyValue('--orb-size').trim(),
+      orbX: st.getPropertyValue('--orb-x').trim(),
+      orbY: st.getPropertyValue('--orb-y').trim(),
+      wash: st.getPropertyValue('--season-wash').trim(),
+    },
+    skyBg: sky ? cs(sky).backgroundImage : '',
+    orb: orb ? {
+      w: cs(orb).width, h: cs(orb).height,
+      boxShadow: cs(orb).boxShadow,
+      mask: cs(orb).maskImage || cs(orb).webkitMaskImage || '',
+      webkitMask: cs(orb).webkitMaskImage || '',
+      filter: cs(orb).filter,
+      bg: cs(orb).backgroundImage,
+    } : null,
+    orbGeo: orb && orbRect ? {
+      cx: sr.width ? ((orbRect.left + orbRect.width / 2 - sr.left) / sr.width) * 100 : 0,
+      cy: sr.height ? ((orbRect.top + orbRect.height / 2 - sr.top) / sr.height) * 100 : 0,
+      transDur: cs(orb).transitionDuration,
+      transProp: cs(orb).transitionProperty,
+    } : null,
+    clouds: {
+      exists: !!clouds,
+      groups: cloudGroups.length,
+      dawn: cloudGroups[0] ? cs(cloudGroups[0]).opacity : '',
+      day: cloudGroups[1] ? cs(cloudGroups[1]).opacity : '',
+      dusk: cloudGroups[2] ? cs(cloudGroups[2]).opacity : '',
+      paths: clouds ? clouds.querySelectorAll('path').length : 0,
+      transDur: cloudGroups[0] ? cs(cloudGroups[0]).transitionDuration : '',
+      order: sceneKids.map((el) => String(el.className || '').split(' ')[0]),
+    },
+    ambientFilter: amb ? cs(amb).filter : null,
+    ambientCount: qa('.bloom-stage__ambient').length,
+    particles: {
+      total: part.length,
+      petal: part.filter((e) => e.classList.contains('bloom-particle--petal')).length,
+      leaf: part.filter((e) => e.classList.contains('bloom-particle--leaf')).length,
+      snow: part.filter((e) => e.classList.contains('bloom-particle--snow')).length,
+      dust: part.filter((e) => e.classList.contains('bloom-particle--dust')).length,
+      gold: part.filter((e) => e.classList.contains('bloom-particle--gold')).length,
+      far: part.filter((e) => e.classList.contains('bloom-particle--far')).length,
+      near: part.filter((e) => e.classList.contains('bloom-particle--near')).length,
+      displays: part.map((e) => cs(e).display),
+      fallAnim: part[0] ? cs(part[0]).animationName : '',
+      fallDur: part[0] ? cs(part[0]).animationDuration : '',
+      innerAnims: part.map((e) => (e.firstElementChild ? cs(e.firstElementChild).animationName : '')),
+      innerDurs: part.map((e) => (e.firstElementChild ? cs(e.firstElementChild).animationDuration : '')),
+      hostRatio: pr && sr.height ? pr.height / sr.height : 0,
+      html: particlesHost ? particlesHost.innerHTML.slice(0, 200) : '',
+    },
+    eggs: {
+      total: eggs.length,
+      butterfly: eggs.filter((e) => e.classList.contains('bloom-egg--butterfly')).length,
+      firefly: eggs.filter((e) => e.classList.contains('bloom-egg--firefly')).length,
+      fireflyVisible: eggs.filter((e) => e.classList.contains('bloom-egg--firefly') && vis(e)).length,
+      fireflyAnim: firefly ? {
+        anim: cs(firefly).animationName,
+        dur: cs(firefly).animationDuration,
+        pe: cs(firefly).pointerEvents,
+        dotAnim: cs(firefly.querySelector('.bloom-egg__dot')).animationName,
+        dotDur: cs(firefly.querySelector('.bloom-egg__dot')).animationDuration,
+        dotOpacity: cs(firefly.querySelector('.bloom-egg__dot')).opacity,
+      } : null,
+      butterflyAnim: bfly ? {
+        innerAnim: cs(bfly.querySelector('.bloom-egg__inner')).animationName,
+        innerDur: cs(bfly.querySelector('.bloom-egg__inner')).animationDuration,
+        wingsAnim: cs(bfly.querySelector('.bloom-bfly__wings')).animationName,
+        wingsDur: cs(bfly.querySelector('.bloom-bfly__wings')).animationDuration,
+        pe: cs(bfly).pointerEvents,
+        aria: bfly.getAttribute('aria-label') || '',
+      } : null,
+    },
+    starLayer: starLayer ? {
+      opacity: cs(starLayer).opacity,
+      transProp: cs(starLayer).transitionProperty,
+      transDur: cs(starLayer).transitionDuration,
+    } : null,
+    stars: qa('.bloom-star').length,
+    star: star ? {
+      pe: cs(star).pointerEvents,
+      anim: cs(star, '::before').animationName,
+      dur: cs(star, '::before').animationDuration,
+      opacity: cs(star, '::before').opacity,
+    } : null,
+    floats: qa('.bloom-float').length,
+    care: careWrap ? {
+      text: ticker ? ticker.textContent : '',
+      height: cs(careWrap).height,
+      switching: careWrap.classList.contains('is-switching'),
+      dot: ticker ? cs(ticker.querySelector('.bloom-care__dot')).backgroundColor : '',
+      transProp: ticker ? cs(ticker).transitionProperty : '',
+      transDur: ticker ? cs(ticker).transitionDuration : '',
+    } : null,
+    sig: sig ? {
+      show: sig.classList.contains('is-show'),
+      text: (q('[data-role="sigText"]') || {}).textContent || '',
+      anim: cs(sig).animationName,
+      dur: cs(sig).animationDuration,
+      opacity: cs(sig).opacity,
+      dot: cs(sig.querySelector('.bloom-sig__dot')).backgroundColor,
+      rect: (() => { const r = sig.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; })(),
+    } : null,
+  };
+}"""
+
+GIFT_SHEET_JS = r"""() => {
+  const el = document.querySelector('.bloom-sheet');
+  if (!el) return null;
+  const q = (s) => el.querySelector(s);
+  const card = q('.bloom-sheet__card');
+  const notice = q('[data-role="sheetNotice"]');
+  const send = q('[data-role="sheetSend"]');
+  const art = q('[data-role="sheetArt"]');
+  const cs = (n) => getComputedStyle(n);
+  const r = card ? card.getBoundingClientRect() : null;
+  return {
+    exists: true,
+    hidden: el.hidden,
+    show: el.classList.contains('bloom-sheet--show'),
+    motion: el.classList.contains('bloom-motion'),
+    aria: el.getAttribute('aria-label') || '',
+    title: (q('.bloom-sheet__title') || {}).textContent || '',
+    name: (q('[data-role="sheetName"]') || {}).textContent || '',
+    lang: (q('[data-role="sheetLang"]') || {}).textContent || '',
+    quota: (q('[data-role="sheetQuota"]') || {}).textContent || '',
+    noticeHidden: notice ? notice.hidden : null,
+    notice: notice ? notice.textContent : '',
+    sendDisabled: send ? send.disabled : null,
+    cancelText: (q('[data-act="sheet-cancel"]') || {}).textContent || '',
+    sendText: send ? send.textContent : '',
+    artSvgCount: art ? art.querySelectorAll('svg').length : 0,
+    transitionDur: cs(el).transitionDuration,
+    cardTransitionDur: card ? cs(card).transitionDuration : '',
+    cardTransform: card ? cs(card).transform : '',
+    within: !!r && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+  };
+}"""
+
+GIFT_REVEAL_JS = r"""() => {
+  const el = document.querySelector('.bloom-gift');
+  if (!el) return null;
+  const q = (s) => el.querySelector(s);
+  const card = q('[data-role="giftCard"]');
+  const art = q('[data-role="giftArt"]');
+  const btn = q('[data-act="gift-accept"]');
+  const again = q('[data-act="gift-again"]');
+  const cs = (n) => getComputedStyle(n);
+  const r = card ? card.getBoundingClientRect() : null;
+  return {
+    exists: true,
+    hidden: el.hidden,
+    show: el.classList.contains('bloom-gift--show'),
+    motion: el.classList.contains('bloom-motion'),
+    aria: el.getAttribute('aria-label') || '',
+    bowExists: !!q('.bloom-gift__bow'),
+    eyebrow: (q('.bloom-gift__eyebrow') || {}).innerText || '',
+    eyebrowName: (q('.bloom-gift__eyebrow b') || {}).textContent || '',
+    name: (q('.bloom-gift__name') || {}).textContent || '',
+    lang: (q('.bloom-gift__lang') || {}).textContent || '',
+    date: (q('.bloom-gift__date') || {}).textContent || '',
+    acceptText: btn ? btn.textContent : '',
+    againText: again ? again.textContent : '',
+    artSvgCount: art ? art.querySelectorAll('svg').length : 0,
+    transitionDur: cs(el).transitionDuration,
+    cardTransitionDur: card ? cs(card).transitionDuration : '',
+    cardTransform: card ? cs(card).transform : '',
+    within: !!r && r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1,
+  };
+}"""
+
+BELL_JS = r"""() => {
+  const bell = document.getElementById('noteBell');
+  if (!bell) return null;
+  const heart = bell.querySelector('.note-bell__heart-shape');
+  const flower = bell.querySelector('.note-bell__flower-shape');
+  const modal = document.getElementById('noteModal');
+  return {
+    hidden: bell.hidden,
+    kind: bell.dataset.kind || '',
+    aria: bell.getAttribute('aria-label') || '',
+    title: bell.getAttribute('title') || '',
+    glow: bell.classList.contains('note-bell--glow'),
+    heartDisplay: heart ? getComputedStyle(heart).display : '',
+    flowerDisplay: flower ? getComputedStyle(flower).display : '',
+    hasHeartShape: !!heart,
+    hasFlowerShape: !!flower,
+    modalHidden: modal ? modal.hidden : null,
+  };
+}"""
+
+HEART_JS = r"""() => {
+  const h = document.getElementById('anniHeart');
+  if (!h) return null;
+  const cs = getComputedStyle(h);
+  return {
+    cls: [...h.classList],
+    receive: h.classList.contains('topbar__heart--receive'),
+    motion: h.classList.contains('heart-motion'),
+    flat: h.classList.contains('heart-flat'),
+    anim: cs.animationName,
+    dur: cs.animationDuration,
+  };
+}"""
+
+FLYER_JS = r"""() => {
+  const flyer = document.querySelector('.bloom-flyer');
+  const petals = [...document.querySelectorAll('.bloom-fly-petal')];
+  const cs = (el) => getComputedStyle(el);
+  if (!flyer) return null;
+  const svg = flyer.querySelector('.bloom-flyer__flower-svg');
+  const path = svg ? svg.querySelector('path') : null;
+  return {
+    cls: [...flyer.classList],
+    parentIsBody: flyer.parentElement === document.body,
+    anim: cs(flyer).animationName,
+    dur: cs(flyer).animationDuration,
+    z: cs(flyer).zIndex,
+    svgExists: !!svg,
+    svgAnim: svg ? cs(svg).animationName : '',
+    svgDur: svg ? cs(svg).animationDuration : '',
+    svgPathLen: path ? (path.getAttribute('d') || '').length : 0,
+    petalCount: petals.length,
+    petalAnims: petals.map((p) => cs(p).animationName),
+    petalDurs: petals.map((p) => cs(p).animationDuration),
+    petalDelays: petals.map((p) => cs(p).animationDelay),
+    petalCls: petals.map((p) => [...p.classList]),
+    petalMotion: petals.every((p) => p.classList.contains('fly-motion')),
+  };
+}"""
+
+ARRIVAL_JS = r"""() => {
+  const h = document.getElementById('anniHeart');
+  const petals = [...document.querySelectorAll('.bloom-heart-petal')];
+  const hcs = h ? getComputedStyle(h) : null;
+  return {
+    heart: h ? {
+      cls: [...h.classList],
+      receive: h.classList.contains('topbar__heart--receive'),
+      motion: h.classList.contains('heart-motion'),
+      anim: hcs.animationName,
+      dur: hcs.animationDuration,
+    } : null,
+    petals: petals.length,
+    petalAnim: petals[0] ? getComputedStyle(petals[0]).animationName : '',
+    petalDur: petals[0] ? getComputedStyle(petals[0]).animationDuration : '',
+    petalZ: petals[0] ? getComputedStyle(petals[0]).zIndex : '',
+    petalVars: petals.map((p) => p.style.getPropertyValue('--bx') + '/' + p.style.getPropertyValue('--by')),
+  };
+}"""
+
+
+def wait_js(page, expr, arg=None, timeout_ms=6000, desc="DOM 条件", polling=45):
+    """等待页面内条件成立；超时打印而非抛出（交给断言给出证据）。"""
+    try:
+        page.wait_for_function(expr, arg=arg, timeout=timeout_ms, polling=polling)
+        return True
+    except PlaywrightTimeoutError:
+        print(f"    [等待超时] {desc}（{timeout_ms}ms）", flush=True)
+        return False
+
+
+def actor_color(uid):
+    """与 bloom.js hashStr(uid) % CARE_ACTOR_COLORS.length 同源的圆点颜色（rgb）。"""
+    h = 2166136261
+    for ch in str(uid or ""):
+        h ^= ord(ch)
+        h = (h * 16777619) & 0xFFFFFFFF
+    return ["rgb(232, 132, 168)", "rgb(108, 159, 214)", "rgb(201, 149, 63)", "rgb(106, 168, 143)"][h % 4]
+
+
+def shanghai_day_keys():
+    """Asia/Shanghai 自然日：今天 / 昨天 / 前天（与 RPC 的 day_key 口径一致）。"""
+    now_sh = datetime.now(timezone(timedelta(hours=8)))
+    today = now_sh.date()
+    return today.isoformat(), (today - timedelta(days=1)).isoformat(), (today - timedelta(days=2)).isoformat()
+
+
+def set_scene_time(page, y, m, d, h):
+    """设置日期替身并派发 visibilitychange → applyScene 立即按新四时重建粒子/彩蛋；等补拉完成。"""
+    n = rpc_count(page, "bloom_get_state")
+    page.evaluate(
+        """({ y, m, d, h }) => {
+          window.__setFixedNow(new Date(y, m - 1, d, h, 0, 0).getTime());
+          document.dispatchEvent(new Event('visibilitychange'));
+        }""",
+        {"y": y, "m": m, "d": d, "h": h},
+    )
+    return wait_rpc(page, "bloom_get_state", n, timeout_ms=8000)
+
+
+def clear_scene_time(page):
+    n = rpc_count(page, "bloom_get_state")
+    page.evaluate("""() => {
+      if (window.__clearFixedNow) window.__clearFixedNow();
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    return wait_rpc(page, "bloom_get_state", n, timeout_ms=8000)
+
+
+def channel_topics(page):
+    return page.evaluate("""async () => {
+      const { supabase } = await import('/js/supabase.js');
+      if (typeof supabase.getChannels !== 'function') return null;
+      return supabase.getChannels().map((c) => c.topic || '');
+    }""")
+
+
+def toast_showing(page):
+    return page.evaluate("""() => {
+      const t = document.getElementById('toast');
+      return !!(t && t.classList.contains('toast--show'));
+    }""")
+
+
 # ===== 开始 =====
 with sync_playwright() as p:
     cleanup_test_data()
@@ -1695,7 +2113,7 @@ with sync_playwright() as p:
     check(
         "初始快照：水 1 / 肥 0 / 玫瑰 0 养分 / 花谱仅玫瑰待盛开 / lockedCount=29 / 无 newUnlock、无 book_seen_at",
         init_snap["wallet"] == {"water": 1, "fertilizer": 0}
-        and init_snap["state"] == {"phase": "planted", "species": "rose", "nutrients": 0, "overflow": 0, "fed": False}
+        and state_core(init_snap) == {"phase": "planted", "species": "rose", "nutrients": 0, "overflow": 0, "fed": False}
         and len(init_snap["book"]) == 1
         and init_snap["book"][0]["species"] == "rose"
         and init_snap["book"][0]["status"] == "waiting"
@@ -2317,7 +2735,7 @@ with sync_playwright() as p:
         str(st),
     )
 
-    print("== 6. 一步入谱（降级）：点花与按钮同入口/防重入/无花笺无印章 + 花谱首卡 ==", flush=True)
+    print("== 6. 一步入谱（降级）：仅底部按钮触发/防重入/无花笺无印章 + 花谱首卡 ==", flush=True)
     today = local_today(page)
     rose_pre_row = get_book_row("rose")
     check("入谱前花谱 rose 尚未入谱（bloom_count=0）", rose_pre_row["bloom_count"] == 0, str(rose_pre_row))
@@ -2331,23 +2749,46 @@ with sync_playwright() as p:
         and st_pre["archiveNoteStamp"] == "" and st_pre["archiveState"] == "idle",
         str(st_pre),
     )
-    # 点花（pointerdown）触发入谱：同一帧连发两次，验证 busy 守卫只调用一次 bloom_archive
+    # 2026-12-24 改版：去掉花与背景点击互动（无“碰一碰”），点植株/舞台不再入谱，只能点底部「收进花谱」
     rpc_before = rpc_count(page, "bloom_archive")
     page.evaluate("""() => {
       const svg = document.querySelector('.bloom-stage__svg');
-      const fire = () => svg.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1 }));
-      fire(); fire();
+      const stageEl = document.querySelector('.bloom-stage');
+      const fire = (el, type) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1 }));
+      if (svg) {
+        fire(svg, 'pointerdown'); fire(svg, 'pointerdown');
+        fire(svg, 'click'); fire(svg, 'click');
+      }
+      if (stageEl) {
+        fire(stageEl, 'pointerdown'); fire(stageEl, 'click');
+      }
+    }""")
+    page.wait_for_timeout(450)
+    st_no_touch = stage_snap(page)
+    check(
+        "点花/点背景不再入谱（无“碰一碰”互动）：pointerdown/click 植株与舞台后不调 bloom_archive、仍停在 planted 且主按钮可见",
+        rpc_count(page, "bloom_archive") - rpc_before == 0
+        and st_no_touch["phase"] == "planted"
+        and st_no_touch["archiveActionVisible"] is True
+        and st_no_touch["archiveActionHidden"] is False,
+        f"calls={rpc_count(page, 'bloom_archive') - rpc_before} phase={st_no_touch['phase']}",
+    )
+    # 点底部「收进花谱」按钮：同一帧连点两次，验证 busy 守卫只调用一次 bloom_archive
+    rpc_before = rpc_count(page, "bloom_archive")
+    page.evaluate("""() => {
+      const btn = document.querySelector('[data-role="archiveAction"]');
+      btn.click(); btn.click();
     }""")
     wait_rpc(page, "bloom_archive", rpc_before)
-    wait_stage(page, lambda s: s["phase"] == "seedbag" and s["seedbagVisible"] is True, "点花入谱进入种子袋阶段")
+    wait_stage(page, lambda s: s["phase"] == "seedbag" and s["seedbagVisible"] is True, "点按钮入谱进入种子袋阶段")
     check(
-        "点花即入谱：不弹确认、busy 防重入（同帧两次 pointerdown 只调用一次 bloom_archive）",
+        "点「收进花谱」按钮入谱：不弹确认、busy 防重入（同帧两次点击只调用一次 bloom_archive）",
         rpc_count(page, "bloom_archive") - rpc_before == 1,
         f"calls={rpc_count(page, 'bloom_archive') - rpc_before}",
     )
     st = stage_snap(page)
     check(
-        "点花一步入谱（降级）：不出示花笺/不盖章、直接进种子袋；花名/文案/余粮 +2/无植株 g=0/进度隐藏/余量文案",
+        "仅按钮入谱（降级）：不出示花笺/不盖章、直接进种子袋；花名/文案/余粮 +2/无植株 g=0/进度隐藏/余量文案",
         st["archiveNoteVisible"] is False and st["archiveNoteStampExists"] is False
         and st["archiveNoteStamp"] == "" and st["archiveState"] == "idle"
         and st["archiveActionVisible"] is False
@@ -3061,7 +3502,7 @@ with sync_playwright() as p:
     snap_ext2 = bloom_snapshot(page)
     check(
         "终局「新花到了 · 种下新花」调 bloom_open_seedbag：抽中缺失品种并落土（planted/养分 0）、花谱补齐 30 行、lockedCount 归零",
-        snap_ext2["state"] == {"phase": "planted", "species": ext_species, "nutrients": 0, "overflow": 0, "fed": False}
+        state_core(snap_ext2) == {"phase": "planted", "species": ext_species, "nutrients": 0, "overflow": 0, "fed": False}
         and snap_ext2["lockedCount"] == 0 and len(snap_ext2["book"]) == 30,
         f"snap={snap_ext2['state']} locked={snap_ext2['lockedCount']} book={len(snap_ext2['book'])}",
     )
@@ -4056,7 +4497,7 @@ with sync_playwright() as p:
     check(
         "新 context 快照与库一致：钱包 5/5、玫瑰 15 养分、30 张花谱卡（玫瑰1/郁金香2/其余28种1）、lockedCount=0、无 newUnlock/book_seen_at",
         snap_fx["wallet"] == {"water": 5, "fertilizer": 5}
-        and snap_fx["state"] == {"phase": "planted", "species": "rose", "nutrients": 15, "overflow": 0, "fed": False}
+        and state_core(snap_fx) == {"phase": "planted", "species": "rose", "nutrients": 15, "overflow": 0, "fed": False}
         and len(snap_fx["book"]) == 30 and snap_fx["lockedCount"] == 0
         and "newUnlock" not in snap_fx and "book_seen_at" not in snap_fx["wallet"]
         and book_counts == {s_: (2 if s_ == "tulip" else 1) for s_ in SPECIES_ORDER},
@@ -4215,7 +4656,7 @@ with sync_playwright() as p:
       requestAnimationFrame(tick);
     }""")
     rpc_before = rpc_count(page_fx, "bloom_archive")
-    page_fx.locator(".bloom-stage__svg").click()
+    page_fx.locator('[data-role="archiveAction"]').click()
     wait_rpc(page_fx, "bloom_archive", rpc_before)
     wait_stage_js(
         page_fx,
@@ -5018,7 +5459,7 @@ with sync_playwright() as p:
     check(
         "测试重置落库：wallet 60/60、state planted/rose/0/0/false、花谱仅玫瑰（未入谱 0 次）、lockedCount=29、无 newUnlock/book_seen_at；本机引导记录清空重建 baseline",
         snap_rs["wallet"] == {"water": 60, "fertilizer": 60}
-        and snap_rs["state"] == {"phase": "planted", "species": "rose", "nutrients": 0, "overflow": 0, "fed": False}
+        and state_core(snap_rs) == {"phase": "planted", "species": "rose", "nutrients": 0, "overflow": 0, "fed": False}
         and len(snap_rs["book"]) == 1 and snap_rs["book"][0]["species"] == "rose"
         and snap_rs["book"][0]["status"] == "waiting" and snap_rs["book"][0]["bloomCount"] == 0
         and snap_rs["book"][0]["firstBloomAt"] is None
@@ -5565,7 +6006,7 @@ with sync_playwright() as p:
     check(
         "FX 种子袋揭晓：抽中唯一未解锁的紫罗兰并落土、继承余粮 2（养分 2/30、overflow 清零、余粮提示隐藏）、新种子实体落在土堆区域内；种子袋退场、顶栏同步；揭晓「种子袋开出「紫罗兰」」+ 花语、无次数文案、不遮挡",
         drawn_fx == "violet"
-        and snap_rev["state"] == {"phase": "planted", "species": "violet", "nutrients": 2, "overflow": 0, "fed": False}
+        and state_core(snap_rev) == {"phase": "planted", "species": "violet", "nutrients": 2, "overflow": 0, "fed": False}
         and snap_rev["lockedCount"] == 0 and len(snap_rev["book"]) == 30
         and st_rev["name"] == drawn_fx_name and st_rev["plantAria"] == f"一株正在生长的{drawn_fx_name}"
         and st_rev["copy"] == STAGE_COPY[0]
@@ -5648,7 +6089,1257 @@ with sync_playwright() as p:
     )
     ctx_sw.close()
 
-    print("== 15. 静态源码守卫 ==", flush=True)
+    print("== 15. 花房改版：四时场景 / 自然彩蛋 / 照料轮播与署名 / 花礼 / 双端 Realtime / 降级 ==", flush=True)
+    # ---------- 15.1 准备：M（动效通道：保留 e2e-stable 仅移除 __e2e_fx_off + 日期替身）、B（e2e-beta 降级默认） ----------
+    ctx_m, page_m = session_context(browser, ctx)
+    ctx_m.add_init_script(DATE_STUB_JS)
+    page_m.evaluate("() => { localStorage.removeItem('__e2e_fx_off'); }")
+    page_m.reload(wait_until="domcontentloaded")
+    page_m.wait_for_selector("body[data-app-ready='1']", timeout=20000)
+    page_m.wait_for_selector("body[data-list-ready='1']", timeout=20000)
+    page_m.wait_for_selector("#bloomEntry:not([hidden])", timeout=10000)
+    m_env = page_m.evaluate("""() => ({
+      stable: document.documentElement.classList.contains('e2e-stable'),
+      fxOff: localStorage.getItem('__e2e_fx_off'),
+      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      dateStub: typeof window.__setFixedNow === 'function' && typeof window.__clearFixedNow === 'function',
+    })""")
+    check(
+        "花房改版 M（动效）前置：复用已登录会话 + 保留 html.e2e-stable 仅移除 __e2e_fx_off + 日期替身生效、非 reduced-motion",
+        page_m.evaluate("() => document.body.dataset.appReady === '1'") is True
+        and m_env["stable"] is True and m_env["fxOff"] is None and m_env["reduced"] is False
+        and m_env["dateStub"] is True,
+        str(m_env),
+    )
+
+    ctx_b, page_b = new_test_context(browser)
+    ctx_b.add_init_script(DATE_STUB_JS)
+    check("第二账号（e2e-beta）登录成功进入主页", login(page_b, BASE, SECOND_USER, TEST_PASSWORD), page_b.url)
+    b_env = page_b.evaluate("""() => ({
+      stable: document.documentElement.classList.contains('e2e-stable'),
+      fxOff: localStorage.getItem('__e2e_fx_off'),
+      dateStub: typeof window.__setFixedNow === 'function',
+    })""")
+    check(
+        "花房改版 B（降级）前置：html.e2e-stable + __e2e_fx_off=1（降级通道）+ 日期替身就绪",
+        b_env["stable"] is True and b_env["fxOff"] == "1" and b_env["dateStub"] is True,
+        str(b_env),
+    )
+
+    me = page_m.evaluate("""async () => {
+      const m = await import('/js/auth.js');
+      return await m.auth.getCurrentUser();
+    }""")
+    profs = rest("GET", "profiles?select=id,username,display_name") or []
+    prof_by_id = {p["id"]: p for p in profs}
+    alpha_prof = next((p for p in profs if p["username"] == "e2e-alpha"), None)
+    beta_prof = next((p for p in profs if p["username"] == SECOND_USER), None)
+    if not alpha_prof and me and me.get("id") in prof_by_id:
+        alpha_prof = prof_by_id[me["id"]]
+    me_id = (alpha_prof or {}).get("id") or (me or {}).get("id")
+    ALPHA_NAME = (alpha_prof or {}).get("display_name") or (me or {}).get("displayName") or "E2E-Alpha"
+    BETA_ID = (beta_prof or {}).get("id") or ""
+    BETA_NAME = (beta_prof or {}).get("display_name") or "E2E-Beta"
+    check(
+        "测试库账号解析：当前登录为 e2e-alpha（E2E-Alpha）、对方为 e2e-beta（E2E-Beta），并含 admin 分析看板账号（被排除）",
+        bool(me_id) and bool(BETA_ID) and me_id != BETA_ID
+        and ALPHA_NAME == "E2E-Alpha" and BETA_NAME == "E2E-Beta"
+        and any(p.get("username") == "admin" for p in profs),
+        f"me={me and {k: me.get(k) for k in ('id','username','displayName')}} names={ALPHA_NAME}/{BETA_NAME}",
+    )
+
+    rpc_page(page_m, "bloomTestReset")
+    set_planted("rose", 10, 0, False, water=10, fertilizer=10)
+    refresh_bloom(page_m)
+    refresh_bloom(page_b)
+    page_m.wait_for_timeout(150)
+    reset_snap_m = bloom_snapshot(page_m)
+    topics_m = channel_topics(page_m)
+    check(
+        "改版初始快照与频道：快照含 state.careEvents=[] 与 gift:{incoming:null,outgoingUnopened:false,sentToday:false,received:[]}；Realtime 主频道 bloom-changes 与花礼独立频道 bloom-gift-changes 均已订阅",
+        reset_snap_m["state"]["careEvents"] == []
+        and reset_snap_m["gift"] == {"incoming": None, "outgoingUnopened": False, "sentToday": False, "received": []}
+        and topics_m is not None and "realtime:bloom-changes" in topics_m and "realtime:bloom-gift-changes" in topics_m,
+        lambda: f"gift={reset_snap_m.get('gift')} care={reset_snap_m.get('state', {}).get('careEvents')} topics={topics_m}",
+    )
+
+    # ---------- 15.2 M 四时场景 / 粒子 / 彩蛋 / e2e-stable 白名单 ----------
+    open_stage(page_m)
+    wait_stage_js(page_m, "(s) => s.motion === true && s.g === '0.333'", desc="改版 M 花房打开（动效通道，g=0.333）")
+    sc0 = page_m.evaluate(SCENE_JS)
+    check(
+        "花房结构（M 动效）：e2e-stable 下挂 bloom-stage--motion；场景层/星星层（16 颗）/彩蛋层/照料行/署名节点/三层环境光齐全",
+        sc0 and sc0["motion"] is True and sc0["stable"] is True and sc0["stars"] == 16
+        and sc0["care"] is not None and sc0["sig"] is not None and sc0["orb"] is not None
+        and sc0["ambientCount"] == 3,
+        lambda: sc0 and {k: sc0[k] for k in ("time", "season", "motion", "stable", "stars", "ambientCount")},
+    )
+
+    # 春 · 清晨
+    t_ok = set_scene_time(page_m, 2026, 4, 15, 7)
+    wait_js(page_m, """(a) => {
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.time === a.t && st.dataset.season === a.s
+        && st.querySelectorAll('.bloom-particle').length === a.n;
+    }""", arg={"t": "dawn", "s": "spring", "n": 4}, desc="春·清晨场景生效")
+    star_off_ok = wait_js(page_m, """() => {
+      const l = document.querySelector('.bloom-star-layer');
+      return !!l && parseFloat(getComputedStyle(l).opacity) < 0.01;
+    }""", timeout_ms=2500, desc="清晨星星层淡出为 0")
+    dawn_settle = wait_js(page_m, """() => {
+      const st = document.querySelector('.bloom-stage');
+      if (!st) return false;
+      const gs = [...st.querySelectorAll('.bloom-clouds__g')];
+      const op = gs.map((g) => parseFloat(getComputedStyle(g).opacity));
+      const orb = st.querySelector('.bloom-scene__orb');
+      const ocs = getComputedStyle(orb);
+      const sr = st.getBoundingClientRect();
+      const r = orb.getBoundingClientRect();
+      const cx = (r.left + r.width / 2 - sr.left) / sr.width * 100;
+      const cy = (r.top + r.height / 2 - sr.top) / sr.height * 100;
+      return gs.length === 3 && op[0] > 0.99 && op[1] < 0.01 && op[2] < 0.01
+        && ocs.width === '330px' && ocs.height === '176px'
+        && Math.abs(cx - 18.5) < 0.3 && Math.abs(cy - 61) < 0.3;
+    }""", timeout_ms=2500, desc="清晨天光与云带过渡到位")
+    sc_spring = page_m.evaluate(SCENE_JS)
+    sp = sc_spring["particles"]
+    se = sc_spring["eggs"]
+    check(
+        "四时场景·春清晨：data-time=dawn/season=spring；4 片花瓣（3 远 +1 近，远淡近实）无雪/叶/光尘/柔光；蝴蝶 1 只（bloom-hover 4.8s + 翅膀 bloom-bfly-flap 0.34s 白名单实跑）；天光无边界柔光 330×176@18.5%/61%（暖橙朝霞、box-shadow none、0.6s 过渡）+ 云带（3 组 6 路径，仅 dawn 组 opacity 1；orb→clouds→hills 顺序；0.6s 过渡）；环境光 sepia(0.14) brightness(1.02)；粒子容器占舞台约 72%、粒子 bloom-fall/bloom-float-sway 非 1ms；星星层隐藏且星点 pointer-events none",
+        t_ok and star_off_ok and dawn_settle
+        and sc_spring["time"] == "dawn" and sc_spring["season"] == "spring"
+        and sp["total"] == 4 and sp["petal"] == 4 and sp["far"] == 3 and sp["near"] == 1
+        and sp["leaf"] == 0 and sp["snow"] == 0 and sp["dust"] == 0 and sp["gold"] == 0
+        and sp["fallAnim"] == "bloom-fall" and len(sp["innerAnims"]) == 4 and all(a == "bloom-float-sway" for a in sp["innerAnims"])
+        and sp["fallDur"].endswith("s") and float(sp["fallDur"].rstrip("s")) > 5
+        and all(d.endswith("s") and float(d.rstrip("s")) > 1 for d in sp["innerDurs"])
+        and 0.69 <= sp["hostRatio"] <= 0.75
+        and se["total"] == 1 and se["butterfly"] == 1 and se["firefly"] == 0
+        and se["butterflyAnim"] and se["butterflyAnim"]["innerAnim"] == "bloom-hover"
+        and se["butterflyAnim"]["innerDur"] == "4.8s"
+        and se["butterflyAnim"]["wingsAnim"] == "bloom-bfly-flap" and se["butterflyAnim"]["wingsDur"] == "0.34s"
+        and se["butterflyAnim"]["pe"] == "auto" and se["butterflyAnim"]["aria"] == "蝴蝶"
+        and sc_spring["orb"]["w"] == "330px" and sc_spring["orb"]["h"] == "176px"
+        and abs(sc_spring["orbGeo"]["cx"] - 18.5) <= 0.4 and abs(sc_spring["orbGeo"]["cy"] - 61) <= 0.4
+        and (sc_spring["orb"]["boxShadow"] or "none").strip() == "none"
+        and "255, 236, 212" in (sc_spring["orb"]["bg"] or "") and "255, 214, 190" in (sc_spring["orb"]["bg"] or "")
+        and sc_spring["orbGeo"]["transDur"] == "0.6s"
+        and sc_spring["clouds"]["exists"] and sc_spring["clouds"]["groups"] == 3 and sc_spring["clouds"]["paths"] == 6
+        and css_op_one(sc_spring["clouds"]["dawn"]) and css_op_zero(sc_spring["clouds"]["day"]) and css_op_zero(sc_spring["clouds"]["dusk"])
+        and sc_spring["clouds"]["transDur"] == "0.6s"
+        and sc_spring["clouds"]["order"][:5] == ["bloom-scene__sky", "bloom-scene__glow", "bloom-scene__orb", "bloom-scene__clouds", "bloom-scene__hills"]
+        and sc_spring["vars"]["orbSize"] == "" and sc_spring["vars"]["orbX"] == ""
+        and (sc_spring["ambientFilter"] or "").strip() == "sepia(0.14) brightness(1.02)"
+        and sc_spring["stars"] == 16 and sc_spring["star"]["pe"] == "none"
+        and sc_spring["star"]["anim"] == "bloom-twinkle"
+        and css_op_zero(sc_spring["starLayer"]["opacity"])
+        and sc_spring["starLayer"]["transProp"] == "opacity" and sc_spring["starLayer"]["transDur"] == "0.6s",
+        lambda: f"t={t_ok} starOff={star_off_ok} settle={dawn_settle} vars={sc_spring['vars']} orb={sc_spring['orb']} geo={sc_spring['orbGeo']} "
+                f"clouds={sc_spring['clouds']} amb={sc_spring['ambientFilter']} "
+                f"p={ {k: sp[k] for k in ('total','petal','far','near','fallAnim','fallDur','innerAnims','innerDurs','hostRatio')} } "
+                f"eggs={se} star={sc_spring['star']} layer={sc_spring['starLayer']}",
+    )
+
+    # 夏 · 白天 + 蝴蝶点击
+    t_ok = set_scene_time(page_m, 2026, 7, 15, 12)
+    wait_js(page_m, """(a) => {
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.time === a.t && st.dataset.season === a.s
+        && st.querySelectorAll('.bloom-particle').length === a.n;
+    }""", arg={"t": "day", "s": "summer", "n": 4}, desc="夏·白天场景生效")
+    day_settle = wait_js(page_m, """() => {
+      const st = document.querySelector('.bloom-stage');
+      if (!st) return false;
+      const gs = [...st.querySelectorAll('.bloom-clouds__g')];
+      const op = gs.map((g) => parseFloat(getComputedStyle(g).opacity));
+      const orb = st.querySelector('.bloom-scene__orb');
+      const ocs = getComputedStyle(orb);
+      const sr = st.getBoundingClientRect();
+      const r = orb.getBoundingClientRect();
+      const cx = (r.left + r.width / 2 - sr.left) / sr.width * 100;
+      const cy = (r.top + r.height / 2 - sr.top) / sr.height * 100;
+      return gs.length === 3 && op[0] < 0.01 && op[1] > 0.99 && op[2] < 0.01
+        && ocs.width === '212px' && ocs.height === '212px'
+        && Math.abs(cx - 76) < 0.3 && Math.abs(cy - 15) < 0.3;
+    }""", timeout_ms=2500, desc="白天晴光与云带过渡到位")
+    sc_summer = page_m.evaluate(SCENE_JS)
+    sp = sc_summer["particles"]
+    se = sc_summer["eggs"]
+    check(
+        "四时场景·夏白天：2 片叶 + 2 光尘（均远层）；蝴蝶 1 只；粒子 bloom-fall / 叶 bloom-leaf-tumble / 光尘 bloom-float-sway 在白名单下实跑（时长 >1s）；白天晴光 212×212@76%/15%（无圆盘、box-shadow none）+ 云带仅 day 组 opacity 1；星星层 opacity 0 且星点不可点",
+        t_ok and day_settle and sc_summer["time"] == "day" and sc_summer["season"] == "summer"
+        and sp["total"] == 4 and sp["leaf"] == 2 and sp["dust"] == 2 and sp["far"] == 4 and sp["near"] == 0
+        and sp["fallAnim"] == "bloom-fall"
+        and sp["innerAnims"][0] == "bloom-leaf-tumble" and sp["innerAnims"][1] == "bloom-leaf-tumble"
+        and sp["innerAnims"][2] == "bloom-float-sway" and sp["innerAnims"][3] == "bloom-float-sway"
+        and sp["fallDur"].endswith("s") and float(sp["fallDur"].rstrip("s")) > 5
+        and all(d.endswith("s") and float(d.rstrip("s")) > 1 for d in sp["innerDurs"])
+        and se["butterfly"] == 1 and se["firefly"] == 0
+        and sc_summer["orb"]["w"] == "212px" and sc_summer["orb"]["h"] == "212px"
+        and abs(sc_summer["orbGeo"]["cx"] - 76) <= 0.4 and abs(sc_summer["orbGeo"]["cy"] - 15) <= 0.4
+        and (sc_summer["orb"]["boxShadow"] or "none").strip() == "none"
+        and "255, 248, 221" in (sc_summer["orb"]["bg"] or "")
+        and css_op_zero(sc_summer["clouds"]["dawn"]) and css_op_one(sc_summer["clouds"]["day"]) and css_op_zero(sc_summer["clouds"]["dusk"])
+        and sc_summer["star"]["pe"] == "none"
+        and css_op_zero(sc_summer["starLayer"]["opacity"]),
+        lambda: f"t={t_ok} settle={day_settle} orb={sc_summer['orb']} geo={sc_summer['orbGeo']} clouds={sc_summer['clouds']} "
+                f"p={ {k: sp[k] for k in ('total','leaf','dust','far','near','fallAnim','fallDur','innerAnims','innerDurs')} } eggs={se} star={sc_summer['star']}",
+    )
+
+    reset_hints(page_m)
+    bfly_box = page_m.locator(".bloom-egg--butterfly").bounding_box()
+    page_m.locator(".bloom-egg--butterfly").click()
+    bfly_seen = wait_js(page_m, "() => !!document.querySelector('.bloom-egg--butterfly.is-fly')", timeout_ms=2500, desc="蝴蝶点击后 is-fly")
+    bfly_after = page_m.evaluate("""() => {
+      const b = document.querySelector('.bloom-egg--butterfly');
+      const fl = [...document.querySelectorAll('.bloom-float')];
+      if (!b) return null;
+      const cs = getComputedStyle(b);
+      const fcs = fl[0] ? getComputedStyle(fl[0]) : null;
+      return {
+        cls: [...b.classList], anim: cs.animationName, dur: cs.animationDuration, pe: cs.pointerEvents,
+        floats: fl.length,
+        floatAnim: fcs ? fcs.animationName : '', floatDur: fcs ? fcs.animationDuration : '',
+      };
+    }""")
+    hint_bfly = wait_hint(page_m, "蝴蝶扇了扇翅膀，飞走了。")
+    check(
+        "自然彩蛋·蝴蝶（动效）：点击（38×32 命中区）后加 is-fly + bloom-bfly-away 1.6s 飞走（pointer-events none）、3 片花瓣浮粒 bloom-float-fall、彩蛋提示「蝴蝶扇了扇翅膀，飞走了。」（不弹全局 toast）",
+        bfly_box is not None and bfly_box["width"] > 0 and bfly_box["height"] > 0
+        and bfly_seen and hint_bfly and bfly_after is not None
+        and "is-fly" in bfly_after["cls"] and bfly_after["anim"] == "bloom-bfly-away"
+        and bfly_after["dur"] == "1.6s" and bfly_after["pe"] == "none"
+        and bfly_after["floats"] == 3 and bfly_after["floatAnim"] == "bloom-float-fall"
+        and bfly_after["floatDur"].endswith("s") and float(bfly_after["floatDur"].rstrip("s")) >= 0.9
+        and "蝴蝶扇了扇翅膀，飞走了。" in hints(page_m)
+        and toast_showing(page_m) is False,
+        lambda: f"box={bfly_box} seen={bfly_seen} hint={hint_bfly} after={bfly_after} hints={hints(page_m)}",
+    )
+
+    # 秋 · 黄昏
+    t_ok = set_scene_time(page_m, 2026, 10, 15, 18)
+    wait_js(page_m, """(a) => {
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.time === a.t && st.dataset.season === a.s
+        && st.querySelectorAll('.bloom-particle').length === a.n;
+    }""", arg={"t": "dusk", "s": "autumn", "n": 4}, desc="秋·黄昏场景生效")
+    dusk_settle = wait_js(page_m, """() => {
+      const st = document.querySelector('.bloom-stage');
+      if (!st) return false;
+      const gs = [...st.querySelectorAll('.bloom-clouds__g')];
+      const op = gs.map((g) => parseFloat(getComputedStyle(g).opacity));
+      const orb = st.querySelector('.bloom-scene__orb');
+      const ocs = getComputedStyle(orb);
+      const sr = st.getBoundingClientRect();
+      const r = orb.getBoundingClientRect();
+      const cx = (r.left + r.width / 2 - sr.left) / sr.width * 100;
+      const cy = (r.top + r.height / 2 - sr.top) / sr.height * 100;
+      return gs.length === 3 && op[0] < 0.01 && op[1] < 0.01 && op[2] > 0.99
+        && ocs.width === '350px' && ocs.height === '184px'
+        && Math.abs(cx - 18) < 0.3 && Math.abs(cy - 61.5) < 0.3;
+    }""", timeout_ms=2500, desc="黄昏余晖与云带过渡到位")
+    sc_dusk = page_m.evaluate(SCENE_JS)
+    sp = sc_dusk["particles"]
+    se = sc_dusk["eggs"]
+    dusk_shadow = sc_dusk["orb"]["boxShadow"] or ""
+    check(
+        "四时场景·秋黄昏：data-time=dusk/season=autumn；4 片落叶（3 远 +1 近，bloom-leaf-tumble）；无彩蛋；黄昏暖橙余晖 350×184@18%/61.5%（无太阳圆盘、box-shadow none）+ 云带仅 dusk 组 opacity 1；环境光 sepia(0.25) saturate(1.05)",
+        t_ok and dusk_settle and sc_dusk["time"] == "dusk" and sc_dusk["season"] == "autumn"
+        and sp["total"] == 4 and sp["leaf"] == 4 and sp["far"] == 3 and sp["near"] == 1
+        and all(a == "bloom-leaf-tumble" for a in sp["innerAnims"])
+        and se["total"] == 0
+        and sc_dusk["orb"]["w"] == "350px" and sc_dusk["orb"]["h"] == "184px"
+        and abs(sc_dusk["orbGeo"]["cx"] - 18) <= 0.4 and abs(sc_dusk["orbGeo"]["cy"] - 61.5) <= 0.4
+        and (sc_dusk["orb"]["boxShadow"] or "none").strip() == "none"
+        and "255, 192, 132" in (sc_dusk["orb"]["bg"] or "") and "255, 176, 114" in (sc_dusk["orb"]["bg"] or "")
+        and sc_dusk["vars"]["orbSize"] == "" and sc_dusk["vars"]["orbX"] == "" and sc_dusk["vars"]["orbY"] == ""
+        and css_op_zero(sc_dusk["clouds"]["dawn"]) and css_op_zero(sc_dusk["clouds"]["day"]) and css_op_one(sc_dusk["clouds"]["dusk"])
+        and (sc_dusk["ambientFilter"] or "").strip() == "sepia(0.25) saturate(1.05)"
+        and sc_dusk["star"]["pe"] == "none",
+        lambda: f"t={t_ok} settle={dusk_settle} p={ {k: sp[k] for k in ('total','leaf','far','near','innerAnims')} } eggs={se} "
+                f"vars={sc_dusk['vars']} orb={sc_dusk['orb']} geo={sc_dusk['orbGeo']} clouds={sc_dusk['clouds']} shadow={dusk_shadow} amb={sc_dusk['ambientFilter']}",
+    )
+
+    # 冬 · 白天
+    t_ok = set_scene_time(page_m, 2026, 1, 15, 12)
+    wait_js(page_m, """(a) => {
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.time === a.t && st.dataset.season === a.s
+        && st.querySelectorAll('.bloom-particle').length === a.n;
+    }""", arg={"t": "day", "s": "winter", "n": 5}, desc="冬·白天场景生效")
+    sc_wday = page_m.evaluate(SCENE_JS)
+    sp = sc_wday["particles"]
+    se = sc_wday["eggs"]
+    check(
+        "四时场景·冬白天：5 个雪节点（4 远 +1 近）；无彩蛋；环境光无时段滤镜（none）；星星不可点",
+        t_ok and sc_wday["time"] == "day" and sc_wday["season"] == "winter"
+        and sp["total"] == 5 and sp["snow"] == 5 and sp["far"] == 4 and sp["near"] == 1
+        and se["total"] == 0
+        and (sc_wday["ambientFilter"] or "none").strip() == "none"
+        and sc_wday["star"]["pe"] == "none",
+        lambda: f"t={t_ok} p={ {k: sp[k] for k in ('total','snow','far','near')} } eggs={se} amb={sc_wday['ambientFilter']}",
+    )
+
+    # 冬 · 夜晚（星星 / 弯月）
+    t_ok = set_scene_time(page_m, 2026, 1, 15, 22)
+    wait_js(page_m, """(a) => {
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.time === a.t && st.dataset.season === a.s
+        && st.querySelectorAll('.bloom-particle').length === a.n;
+    }""", arg={"t": "night", "s": "winter", "n": 4}, desc="冬·夜晚场景生效")
+    star_on_ok = wait_js(page_m, """() => {
+      const l = document.querySelector('.bloom-star-layer');
+      return !!l && parseFloat(getComputedStyle(l).opacity) > 0.99;
+    }""", timeout_ms=3000, desc="冬夜星星层淡入为 1")
+    night_settle = wait_js(page_m, """() => {
+      const st = document.querySelector('.bloom-stage');
+      if (!st) return false;
+      const gs = [...st.querySelectorAll('.bloom-clouds__g')];
+      const op = gs.map((g) => parseFloat(getComputedStyle(g).opacity));
+      const orb = st.querySelector('.bloom-scene__orb');
+      const ocs = getComputedStyle(orb);
+      return gs.length === 3 && op.every((v) => v < 0.01) && ocs.width === '58px' && ocs.height === '58px';
+    }""", timeout_ms=2500, desc="夜晚云带全隐 + 弯月就位")
+    sc_wnight = page_m.evaluate(SCENE_JS)
+    sp = sc_wnight["particles"]
+    se = sc_wnight["eggs"]
+    moon_mask = sc_wnight["orb"]["mask"] or ""
+    moon_webkit = sc_wnight["orb"]["webkitMask"] or ""
+    check(
+        "四时场景·冬夜晚：4 个雪节点（全远层，无近层）；无彩蛋；16 颗星（pointer-events auto、bloom-twinkle 白名单动画、星星层 opacity 1 + 过渡 0.6s）；弯月 58px 透明 mask（43px 19px / 29px→31px）+ box-shadow none + drop-shadow；云带三组全隐；冬夜天空 --sky-top=#34405f；环境光 brightness(0.72) saturate(0.7) hue-rotate(188deg)",
+        t_ok and star_on_ok and night_settle
+        and sc_wnight["time"] == "night" and sc_wnight["season"] == "winter"
+        and sp["total"] == 4 and sp["snow"] == 4 and sp["far"] == 4 and sp["near"] == 0
+        and se["total"] == 0
+        and sc_wnight["stars"] == 16 and sc_wnight["star"]["pe"] == "auto"
+        and sc_wnight["star"]["anim"] == "bloom-twinkle"
+        and sc_wnight["star"]["dur"].endswith("s") and float(sc_wnight["star"]["dur"].rstrip("s")) > 1
+        and css_op_one(sc_wnight["starLayer"]["opacity"])
+        and sc_wnight["starLayer"]["transProp"] == "opacity" and sc_wnight["starLayer"]["transDur"] == "0.6s"
+        and sc_wnight["vars"]["skyTop"].lower() == "#34405f"
+        and sc_wnight["vars"]["orbSize"] == "58px"
+        and sc_wnight["vars"]["orbX"] == "73%" and sc_wnight["vars"]["orbY"] == "14%"
+        and css_op_zero(sc_wnight["clouds"]["dawn"]) and css_op_zero(sc_wnight["clouds"]["day"]) and css_op_zero(sc_wnight["clouds"]["dusk"])
+        and sc_wnight["orb"]["w"] == "58px" and sc_wnight["orb"]["h"] == "58px"
+        and (sc_wnight["orb"]["boxShadow"] or "none").strip() == "none"
+        and "radial-gradient" in moon_mask and "43px 19px" in moon_mask and "29px" in moon_mask and "31px" in moon_mask
+        and "radial-gradient" in moon_webkit and "43px 19px" in moon_webkit
+        and "drop-shadow" in (sc_wnight["orb"]["filter"] or "")
+        and (sc_wnight["ambientFilter"] or "").strip() == "brightness(0.72) saturate(0.7) hue-rotate(188deg)",
+        lambda: f"t={t_ok} starOn={star_on_ok} settle={night_settle} p={ {k: sp[k] for k in ('total','snow','far','near')} } eggs={se} "
+                f"star={sc_wnight['star']} layer={sc_wnight['starLayer']} vars={sc_wnight['vars']} clouds={sc_wnight['clouds']} "
+                f"orb={sc_wnight['orb']} amb={sc_wnight['ambientFilter']}",
+    )
+
+    # 夏 · 夜晚（柔光 / 萤火虫 / 星星点击）
+    t_ok = set_scene_time(page_m, 2026, 7, 15, 22)
+    wait_js(page_m, """(a) => {
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.time === a.t && st.dataset.season === a.s
+        && st.querySelectorAll('.bloom-particle').length === a.n;
+    }""", arg={"t": "night", "s": "summer", "n": 2}, desc="夏·夜晚场景生效")
+    star_on2_ok = wait_js(page_m, """() => {
+      const l = document.querySelector('.bloom-star-layer');
+      return !!l && parseFloat(getComputedStyle(l).opacity) > 0.99;
+    }""", timeout_ms=2500, desc="夏夜星星层保持可见")
+    sc_snight = page_m.evaluate(SCENE_JS)
+    sp = sc_snight["particles"]
+    se = sc_snight["eggs"]
+    ff_anim = se["fireflyAnim"]
+    check(
+        "四时场景·夏夜晚：2 个柔光节点（全远层，bloom-float-sway）；4 只萤火虫（bloom-wander + 光点 bloom-firefly-glow 2.4s 白名单动画、可点）；无蝴蝶；16 星可见；夏夜天空 --sky-top=#27335a；环境光 brightness(0.72) saturate(0.7) hue-rotate(188deg)",
+        t_ok and star_on2_ok
+        and sc_snight["time"] == "night" and sc_snight["season"] == "summer"
+        and sp["total"] == 2 and sp["gold"] == 2 and sp["far"] == 2 and sp["near"] == 0 and sp["leaf"] == 0
+        and all(not str(d).startswith("none") for d in sp["displays"])
+        and sp["fallAnim"] == "bloom-fall" and all(a == "bloom-float-sway" for a in sp["innerAnims"])
+        and se["total"] == 4 and se["firefly"] == 4 and se["butterfly"] == 0 and se["fireflyVisible"] == 4
+        and ff_anim and ff_anim["anim"] == "bloom-wander" and ff_anim["pe"] == "auto"
+        and ff_anim["dur"].endswith("s") and float(ff_anim["dur"].rstrip("s")) > 5
+        and ff_anim["dotAnim"] == "bloom-firefly-glow" and ff_anim["dotDur"] == "2.4s"
+        and sc_snight["stars"] == 16 and sc_snight["star"]["pe"] == "auto"
+        and sc_snight["vars"]["skyTop"].lower() == "#27335a"
+        and (sc_snight["ambientFilter"] or "").strip() == "brightness(0.72) saturate(0.7) hue-rotate(188deg)",
+        lambda: f"t={t_ok} starOn={star_on2_ok} p={ {k: sp[k] for k in ('total','gold','far','near','displays','innerAnims')} } "
+                f"eggs={se} star={sc_snight['star']} vars={sc_snight['vars']} amb={sc_snight['ambientFilter']}",
+    )
+
+    reset_hints(page_m)
+    page_m.locator(".bloom-star").first.click()
+    star_pop_ok = wait_js(page_m, "() => !!document.querySelector('.bloom-star.is-pop')", timeout_ms=2000, desc="星星点击后 is-pop")
+    star_after = page_m.evaluate("""() => {
+      const s = document.querySelector('.bloom-star');
+      if (!s) return null;
+      const b = getComputedStyle(s, '::before');
+      const fl = [...document.querySelectorAll('.bloom-float')];
+      return {
+        cls: [...s.classList], anim: b.animationName, dur: b.animationDuration,
+        floats: fl.length,
+        floatAnim: fl[0] ? getComputedStyle(fl[0]).animationName : '',
+        floatDur: fl[0] ? getComputedStyle(fl[0]).animationDuration : '',
+      };
+    }""")
+    star_hint1 = wait_hint(page_m, "星星眨了下眼。")
+    page_m.locator(".bloom-star").first.click()
+    star_hint2 = wait_hint(page_m, "今晚的月亮也在听。")
+    star_after2 = page_m.evaluate("""() => {
+      const s = document.querySelector('.bloom-star');
+      return s ? { pop: s.classList.contains('is-pop'), hints: (window.__bloomHints || []).slice() } : null;
+    }""")
+    floats_clear = wait_js(page_m, "() => document.querySelectorAll('.bloom-float').length === 0", timeout_ms=3000, desc="星星金光浮粒 1.7s 内自动清理")
+    check(
+        "自然彩蛋·星星（动效）：点击加 is-pop（::before bloom-star-pop 0.7s 白名单动画）+ 3 粒金色浮粒 bloom-float-fall；彩蛋提示按 4 句轮换（首次「星星眨了下眼。」、再次「今晚的月亮也在听。」）；浮粒自动清理；不弹全局 toast",
+        star_pop_ok and star_hint1 and star_hint2 and star_after and star_after2
+        and "is-pop" in star_after["cls"] and star_after["anim"] == "bloom-star-pop"
+        and star_after["dur"] == "0.7s"
+        and star_after["floats"] == 3 and star_after["floatAnim"] == "bloom-float-fall"
+        and star_after["floatDur"].endswith("s") and float(star_after["floatDur"].rstrip("s")) >= 0.9
+        and "星星眨了下眼。" in star_after2["hints"] and "今晚的月亮也在听。" in star_after2["hints"]
+        and floats_clear and toast_showing(page_m) is False,
+        lambda: f"pop={star_pop_ok} h1={star_hint1} h2={star_hint2} after={star_after} after2={star_after2} clear={floats_clear}",
+    )
+
+    page_m.evaluate("""() => {
+      const f = document.querySelector('.bloom-egg--firefly');
+      if (f) f.click();
+    }""")
+    ff_burst_ok = wait_js(page_m, """() => {
+      const f = document.querySelector('.bloom-egg--firefly');
+      return !!f && f.classList.contains('is-burst');
+    }""", timeout_ms=2000, desc="萤火虫点击后 is-burst")
+    ff_after = page_m.evaluate("""() => {
+      const f = document.querySelector('.bloom-egg--firefly');
+      if (!f) return null;
+      const cs = getComputedStyle(f);
+      const fl = [...document.querySelectorAll('.bloom-float')];
+      return {
+        cls: [...f.classList], anim: cs.animationName, dur: cs.animationDuration, pe: cs.pointerEvents,
+        floats: fl.length, floatAnim: fl[0] ? getComputedStyle(fl[0]).animationName : '',
+      };
+    }""")
+    ff_hint = wait_hint(page_m, "萤火虫亮了一下，像一句没说出口的话。")
+    ff_gone = wait_js(page_m, "() => document.querySelectorAll('.bloom-egg--firefly.is-gone').length === 1", timeout_ms=2500, desc="萤火虫 620ms 后 is-gone")
+    check(
+        "自然彩蛋·萤火虫（动效）：点击加 is-burst（bloom-firefly-burst 0.6s、pointer-events none）+ 4 粒金光浮粒 + 提示「萤火虫亮了一下，像一句没说出口的话。」；约 620ms 后 is-gone 隐藏",
+        ff_burst_ok and ff_gone and ff_hint and ff_after is not None
+        and "is-burst" in ff_after["cls"] and ff_after["anim"] == "bloom-firefly-burst"
+        and ff_after["dur"] == "0.6s" and ff_after["pe"] == "none"
+        and ff_after["floats"] == 4 and ff_after["floatAnim"] == "bloom-float-fall"
+        and toast_showing(page_m) is False,
+        lambda: f"burst={ff_burst_ok} gone={ff_gone} hint={ff_hint} after={ff_after}",
+    )
+
+    close_stage(page_m)
+    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); }")
+
+    # ---------- 15.3 M 动效通道照护轮播 / 署名 / 双端 Realtime ----------
+    now_ms = int(time.time() * 1000)
+    care_seed = [
+        {"actor": BETA_ID, "kind": "fertilizer", "at": now_ms - 3 * 3600 * 1000},
+        {"actor": me_id, "kind": "water", "at": now_ms - 5 * 60 * 1000},
+        {"actor": BETA_ID, "kind": "water", "at": now_ms - 10 * 1000},
+    ]
+    patch_state(care_events=care_seed)
+    refresh_bloom(page_m)
+    open_stage(page_m)
+    wait_stage_js(page_m, "(s) => s.motion === true && s.g === '0.333'", desc="照料测试 M 花房打开（g=0.333）")
+    page_m.wait_for_timeout(180)
+    sc_care0 = page_m.evaluate(SCENE_JS)
+    care0_trans_durs = [x.strip() for x in sc_care0["care"]["transDur"].split(",")]
+    check(
+        "照料轮播基线（M 动效）：进入花房只取基线不重播旧事件、不伪造历史——显示最新一条「E2E-Beta · 刚刚浇了一滴水」与操作者颜色圆点；不显示署名浮条；ticker 白名单过渡 opacity/transform 0.26s；行高 16px",
+        sc_care0 and sc_care0["care"]["text"] == f"{BETA_NAME} · 刚刚浇了一滴水"
+        and sc_care0["care"]["dot"] == actor_color(BETA_ID)
+        and sc_care0["care"]["transProp"] == "opacity, transform"
+        and len(care0_trans_durs) in (1, 2) and all(d == "0.26s" for d in care0_trans_durs)
+        and sc_care0["care"]["height"] == "16px"
+        and sc_care0["sig"]["show"] is False and sc_care0["sig"]["text"] == "",
+        lambda: f"care={sc_care0 and sc_care0['care']} sig={sc_care0 and sc_care0['sig']}",
+    )
+
+    page_m.evaluate("""() => {
+      const care = document.querySelector('.bloom-care');
+      window.__careLog = [];
+      if (!care) return;
+      const rec = () => {
+        const ticker = care.querySelector('.bloom-care__ticker');
+        window.__careLog.push({
+          t: Math.round(performance.now()),
+          switching: care.classList.contains('is-switching'),
+          text: ticker ? ticker.textContent : '',
+        });
+      };
+      rec();
+      if (window.__careObs) window.__careObs.disconnect();
+      window.__careObs = new MutationObserver(rec);
+      window.__careObs.observe(care, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true, characterData: true });
+    }""")
+    t_rot0 = time.monotonic()
+    rot_ok = wait_js(page_m, """(t) => {
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!x && x.textContent === t;
+    }""", arg=f"{ALPHA_NAME} · 5 分钟前浇了一滴水", timeout_ms=8000, desc="照料轮播切到第 2 条")
+    rot_dt = time.monotonic() - t_rot0
+    care_log = page_m.evaluate("() => (window.__careLog || []).slice()")
+    sw_idx = next((i for i, e in enumerate(care_log) if e["switching"]), -1)
+    swap_idx = next((i for i, e in enumerate(care_log) if (not e["switching"]) and e["text"] == f"{ALPHA_NAME} · 5 分钟前浇了一滴水"), -1)
+    check(
+        "照料轮播（M 动效）：≥2 条时约 4.2s 淡出（is-switching + 0.26s 过渡）→ 换字循环，切到第 2 条「E2E-Alpha · 5 分钟前浇了一滴水」；只取最近 3 条真实事件（时间倒序）",
+        rot_ok and 2.6 <= rot_dt <= 7.0 and sw_idx >= 0 and swap_idx > sw_idx,
+        lambda: f"rot={rot_ok} dt={rot_dt:.2f}s sw={sw_idx} swap={swap_idx} log={care_log[:10]}",
+    )
+
+    rpc_before = rpc_count(page_m, "bloom_feed")
+    page_m.locator('.bloom-stage__resbtn[data-res="water"]').click()
+    feed_ok = wait_rpc(page_m, "bloom_feed", rpc_before)
+    sig_show_ok = wait_js(page_m, """(a) => {
+      const s = document.querySelector('.bloom-sig');
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!s && s.classList.contains('is-show')
+        && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
+        && !!x && x.textContent === a.care;
+    }""", arg={"sig": f"{ALPHA_NAME} 给花喂了 1 滴水", "care": f"{ALPHA_NAME} · 刚刚浇了一滴水"}, timeout_ms=5000, desc="喂水后署名与轮播置顶")
+    wait_state(page_m, lambda s: s["state"]["nutrients"] == 11 and len(s["state"]["careEvents"]) == 4, "喂水后快照养分 11 / careEvents 4 条")
+    snap_feed = latest_rpc_snapshot(page_m) or bloom_snapshot(page_m)
+    sc_feed = page_m.evaluate(SCENE_JS)
+    sig_rect = sc_feed["sig"]["rect"]
+    check(
+        "喂水成功（M 动效）：快照 careEvents 追加 1 条（actor=本人/kind=water），轮播立刻置顶「E2E-Alpha · 刚刚浇了一滴水」；署名浮条显示「E2E-Alpha 给花喂了 1 滴水」+ 本人颜色圆点 + bloom-sig-in 2.4s 白名单动画、位于视口内不溢出",
+        feed_ok and sig_show_ok and snap_feed
+        and snap_feed["state"]["nutrients"] == 11 and len(snap_feed["state"]["careEvents"]) == 4
+        and snap_feed["state"]["careEvents"][-1]["kind"] == "water"
+        and snap_feed["state"]["careEvents"][-1]["actor"] == me_id
+        and sc_feed["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了一滴水"
+        and sc_feed["sig"]["show"] is True and sc_feed["sig"]["text"] == f"{ALPHA_NAME} 给花喂了 1 滴水"
+        and sc_feed["sig"]["dot"] == actor_color(me_id)
+        and sc_feed["sig"]["anim"] == "bloom-sig-in" and sc_feed["sig"]["dur"] == "2.4s"
+        and sig_rect is not None and sig_rect["l"] >= -0.5 and sig_rect["r"] <= 390.5,
+        lambda: f"feed={feed_ok} show={sig_show_ok} snap={snap_feed and snap_feed.get('state')} sig={sc_feed and sc_feed['sig']} care={sc_feed and sc_feed['care']}",
+    )
+    sig_hide_ok = wait_js(page_m, """() => {
+      const s = document.querySelector('.bloom-sig');
+      return !!s && !s.classList.contains('is-show');
+    }""", timeout_ms=5000, desc="署名浮条自动收起")
+    check("署名浮条展示约 2.4s 后自动收起（is-show 移除）", sig_hide_ok, "sig still is-show")
+
+    cross_res = rpc_page(page_b, "bloomFeed", "water")
+    cross_ok = wait_js(page_m, """(a) => {
+      const s = document.querySelector('.bloom-sig');
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!s && s.classList.contains('is-show')
+        && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
+        && !!x && x.textContent === a.care;
+    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水", "care": f"{BETA_NAME} · 刚刚浇了一滴水"}, timeout_ms=9000, desc="双端 Realtime：B 喂水后 A 自动更新")
+    sc_cross = page_m.evaluate(SCENE_JS)
+    check(
+        "双端 Realtime 照料（主频道 bloom-changes）：B 端喂水后 A 端不刷新即自动置顶「E2E-Beta · 刚刚浇了一滴水」+ 署名「E2E-Beta 给花喂了 1 滴水」（B 圆点色）；快照 careEvents=5 条、末条 actor=B/kind=water",
+        cross_ok and cross_res and cross_res.get("ok") is True
+        and len(cross_res["state"]["careEvents"]) == 5
+        and cross_res["state"]["careEvents"][-1]["actor"] == BETA_ID
+        and cross_res["state"]["careEvents"][-1]["kind"] == "water"
+        and sc_cross["care"]["text"] == f"{BETA_NAME} · 刚刚浇了一滴水"
+        and sc_cross["sig"]["show"] is True and sc_cross["sig"]["text"] == f"{BETA_NAME} 给花喂了 1 滴水"
+        and sc_cross["sig"]["dot"] == actor_color(BETA_ID),
+        lambda: f"cross={cross_ok} res={cross_res and cross_res.get('state')} care={sc_cross and sc_cross['care']} sig={sc_cross and sc_cross['sig']}",
+    )
+    close_stage(page_m)
+
+    # ---------- 15.4 B 降级通道：四时场景静止 / 照料时间桶 / 无轮播 / 静态署名 / 入谱清空 ----------
+    patch_state(care_events=[])
+    refresh_bloom(page_b)
+    open_stage(page_b)
+    wait_stage_js(page_b, "(s) => s.motion === false && s.g === '0.400'", desc="B 降级花房打开（g=0.400）")
+    # 等快照刷新落地：patch_state(care_events=[]) 触发的 Realtime 回声/刷新可能排在 open 之后，
+    # 否则会读到上一段 cross-feed 的旧轮播文案（时序敏感，非产品缺陷）。
+    care_clear_ok = wait_js(page_b, """() => {
+      const c = document.querySelector('[data-role="care"]');
+      return !!c && c.children.length === 0;
+    }""", timeout_ms=5000, desc="B 降级花房照料事件清空到位")
+    sc_b0 = page_b.evaluate(SCENE_JS)
+    check(
+        "照料轮播空态（B 降级）：0 条真实事件时留空占位（高度 16px、无 ticker、无署名浮条），不伪造历史",
+        care_clear_ok and sc_b0 and sc_b0["motion"] is False
+        and sc_b0["care"]["text"] == "" and sc_b0["care"]["height"] == "16px"
+        and sc_b0["sig"]["show"] is False and sc_b0["sig"]["text"] == "",
+        lambda: f"clear={care_clear_ok} care={sc_b0 and sc_b0['care']} sig={sc_b0 and sc_b0['sig']}",
+    )
+
+    t_ok = set_scene_time(page_b, 2026, 7, 15, 22)
+    wait_js(page_b, """(a) => {
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.time === a.t && st.dataset.season === a.s
+        && st.querySelectorAll('.bloom-particle').length === a.n;
+    }""", arg={"t": "night", "s": "summer", "n": 2}, desc="B 降级夏夜场景生效")
+    sc_bnight = page_b.evaluate(SCENE_JS)
+    bp = sc_bnight["particles"]
+    be = sc_bnight["eggs"]
+    bff = be["fireflyAnim"]
+    check(
+        "降级通道·夏夜场景：舞台无 bloom-stage--motion；2 个柔光节点 DOM 在但 display none（隐藏）；天光/云带无过渡且云带全隐；16 颗星无动画（::before opacity 0.9）且可点；4 只萤火虫无动画（光点 opacity 0.9）且可点；星星层无过渡 opacity 1",
+        t_ok and sc_bnight["time"] == "night" and sc_bnight["season"] == "summer"
+        and sc_bnight["motion"] is False and sc_bnight["stable"] is True
+        and sc_bnight["orbGeo"]["transDur"] == "0s" and sc_bnight["clouds"]["transDur"] == "0s"
+        and css_op_zero(sc_bnight["clouds"]["dawn"]) and css_op_zero(sc_bnight["clouds"]["day"]) and css_op_zero(sc_bnight["clouds"]["dusk"])
+        and bp["total"] == 2 and bp["gold"] == 2 and all(d == "none" for d in bp["displays"])
+        and sc_bnight["stars"] == 16 and sc_bnight["star"]["pe"] == "auto"
+        and sc_bnight["star"]["anim"] == "none" and sc_bnight["star"]["opacity"] == "0.9"
+        and css_op_one(sc_bnight["starLayer"]["opacity"]) and sc_bnight["starLayer"]["transDur"] == "0s"
+        and be["firefly"] == 4 and be["fireflyVisible"] == 4 and bff
+        and bff["anim"] == "none" and bff["dotAnim"] == "none" and bff["dotOpacity"] == "0.9" and bff["pe"] == "auto"
+        and (sc_bnight["ambientFilter"] or "").strip() == "brightness(0.72) saturate(0.7) hue-rotate(188deg)",
+        lambda: f"t={t_ok} p={ {k: bp[k] for k in ('total','gold','displays')} } star={sc_bnight['star']} layer={sc_bnight['starLayer']} ff={bff} amb={sc_bnight['ambientFilter']}",
+    )
+
+    reset_hints(page_b)
+    page_b.evaluate("() => { const s = document.querySelector('.bloom-star'); if (s) s.click(); }")
+    b_star_pop = wait_js(page_b, "() => !!document.querySelector('.bloom-star.is-pop')", timeout_ms=2000, desc="降级星星点击 is-pop")
+    b_star_after = page_b.evaluate("""() => {
+      const s = document.querySelector('.bloom-star');
+      return s ? {
+        floats: document.querySelectorAll('.bloom-float').length,
+        popAnim: getComputedStyle(s, '::before').animationName,
+      } : null;
+    }""")
+    b_star_hint = wait_hint(page_b, "星星眨了下眼。")
+    page_b.evaluate("() => { const f = document.querySelector('.bloom-egg--firefly'); if (f) f.click(); }")
+    b_ff_gone = wait_js(page_b, """() => {
+      const f = document.querySelector('.bloom-egg--firefly');
+      return !!f && f.classList.contains('is-gone');
+    }""", timeout_ms=2000, desc="降级萤火虫点击即时 is-gone")
+    b_ff_after = page_b.evaluate("""() => {
+      const f = document.querySelector('.bloom-egg--firefly');
+      return f ? {
+        floats: document.querySelectorAll('.bloom-float').length,
+        display: getComputedStyle(f).display,
+        burst: f.classList.contains('is-burst'),
+      } : null;
+    }""")
+    b_ff_hint = wait_hint(page_b, "萤火虫亮了一下，像一句没说出口的话。")
+    check(
+        "降级通道·彩蛋：点星/萤火虫仍可点出彩蛋提示（「星星眨了下眼。」/「萤火虫亮了一下，像一句没说出口的话。」），但无任何 .bloom-float 浮粒；星星 ::before 无动画；萤火虫即时 is-gone 隐藏且无 is-burst；不弹全局 toast",
+        b_star_pop and b_star_hint and b_ff_hint and b_ff_gone and b_star_after is not None and b_ff_after is not None
+        and b_star_after["floats"] == 0 and b_star_after["popAnim"] == "none"
+        and b_ff_after["floats"] == 0 and b_ff_after["display"] == "none" and b_ff_after["burst"] is False
+        and "星星眨了下眼。" in hints(page_b) and "萤火虫亮了一下，像一句没说出口的话。" in hints(page_b)
+        and toast_showing(page_b) is False,
+        lambda: f"star={b_star_pop}/{b_star_hint} {b_star_after} ff={b_ff_gone}/{b_ff_hint} {b_ff_after} hints={hints(page_b)}",
+    )
+    clear_ok = clear_scene_time(page_b)
+    check(
+        "降级场景恢复真实时钟：日期替身清除后 Date.now() 回到真实时间（供逐条时间桶断言）",
+        clear_ok is True and page_b.evaluate("() => Math.abs(Date.now() - window.__bloomRealDate.now()) < 5000") is True,
+        f"clear={clear_ok}",
+    )
+
+    now_ms2 = int(time.time() * 1000)
+    bucket_cases = [
+        ("刚刚", {"actor": me_id, "kind": "water", "at": now_ms2 - 5000},
+         f"{ALPHA_NAME} · 刚刚浇了一滴水", f"{ALPHA_NAME} 给花喂了 1 滴水"),
+        ("5 分钟前", {"actor": me_id, "kind": "water", "at": now_ms2 - 305000},
+         f"{ALPHA_NAME} · 5 分钟前浇了一滴水", f"{ALPHA_NAME} 给花喂了 1 滴水"),
+        ("3 小时前", {"actor": BETA_ID, "kind": "fertilizer", "at": now_ms2 - (3 * 3600 + 120) * 1000},
+         f"{BETA_NAME} · 3 小时前施肥一次", f"{BETA_NAME} 给花施了 1 份花肥"),
+        ("昨天", {"actor": BETA_ID, "kind": "water", "at": now_ms2 - 26 * 3600 * 1000},
+         f"{BETA_NAME} · 昨天浇了一滴水", f"{BETA_NAME} 给花喂了 1 滴水"),
+        ("3 天前", {"actor": me_id, "kind": "fertilizer", "at": now_ms2 - (3 * 86400 + 7200) * 1000},
+         f"{ALPHA_NAME} · 3 天前施肥一次", f"{ALPHA_NAME} 给花施了 1 份花肥"),
+    ]
+    bucket_fail = []
+    bucket_seen = []
+    for label, ev, exp_care, exp_sig in bucket_cases:
+        patch_state(care_events=[ev])
+        refresh_bloom(page_b)
+        ok_care = wait_js(page_b, """(t) => {
+          const x = document.querySelector('.bloom-care .bloom-care__text');
+          return !!x && x.textContent === t;
+        }""", arg=exp_care, timeout_ms=5000, desc=f"时间桶 {label}")
+        sc_b = page_b.evaluate(SCENE_JS)
+        ok_sig = bool(
+            sc_b and sc_b["sig"] and sc_b["sig"]["show"] and sc_b["sig"]["text"] == exp_sig
+            and sc_b["sig"]["opacity"] == "1" and sc_b["sig"]["anim"] == "none"
+            and all(x.strip() == "0s" for x in sc_b["care"]["transDur"].split(","))
+        )
+        bucket_seen.append((label, sc_b["care"]["text"] if sc_b else None, sc_b["sig"]["text"] if sc_b else None))
+        if not (ok_care and ok_sig):
+            bucket_fail.append((label, ok_care, sc_b and sc_b["care"], sc_b and sc_b["sig"]))
+    check(
+        "照料时间桶（B 降级，静止显示最新一条）：刚刚（<60s）/ N 分钟前 / N 小时前 / 昨天 / N 天前；浇水「浇了一滴水」、施肥「施肥一次」；署名「… 给花喂了 1 滴水 / … 给花施了 1 份花肥」静态 opacity 1、animation none；ticker 无过渡（0s）",
+        not bucket_fail and len(bucket_seen) == 5,
+        lambda: f"fail={bucket_fail} seen={bucket_seen}",
+    )
+
+    now_ms3 = int(time.time() * 1000)
+    patch_state(care_events=[
+        {"actor": BETA_ID, "kind": "fertilizer", "at": now_ms3 - 3 * 3600 * 1000},
+        {"actor": me_id, "kind": "water", "at": now_ms3 - 5000},
+    ])
+    refresh_bloom(page_b)
+    wait_js(page_b, """(t) => {
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!x && x.textContent === t;
+    }""", arg=f"{ALPHA_NAME} · 刚刚浇了一滴水", timeout_ms=5000, desc="降级无轮播前置")
+    page_b.evaluate("""() => {
+      window.__careSwitchingSeen = false;
+      const c = document.querySelector('.bloom-care');
+      if (!c) return;
+      if (window.__careDegObs) window.__careDegObs.disconnect();
+      window.__careDegObs = new MutationObserver(() => {
+        if (c.classList.contains('is-switching')) window.__careSwitchingSeen = true;
+      });
+      window.__careDegObs.observe(c, { attributes: true, attributeFilter: ['class'] });
+    }""")
+    page_b.wait_for_timeout(4600)
+    sc_b_static = page_b.evaluate(SCENE_JS)
+    sw_seen = page_b.evaluate("() => !!window.__careSwitchingSeen")
+    check(
+        "降级通道无轮播：有 2 条事件也静止不动——等待 >4.2s 仍停在最新一条「E2E-Alpha · 刚刚浇了一滴水」、无 is-switching、ticker 无过渡；署名浮条已按 2.5s 自动收起（静态展示期见上条）",
+        sc_b_static["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了一滴水"
+        and not sw_seen and not sc_b_static["care"]["switching"]
+        and all(x.strip() == "0s" for x in sc_b_static["care"]["transDur"].split(","))
+        and sc_b_static["sig"]["show"] is False,
+        lambda: f"care={sc_b_static and sc_b_static['care']} sw={sw_seen} sig={sc_b_static and sc_b_static['sig']}",
+    )
+
+    rpc_before = rpc_count(page_b, "bloom_feed")
+    page_b.locator('.bloom-stage__resbtn[data-res="water"]').click()
+    bw_ok = wait_rpc(page_b, "bloom_feed", rpc_before)
+    wait_js(page_b, """(a) => {
+      const s = document.querySelector('.bloom-sig');
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!s && s.classList.contains('is-show')
+        && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
+        && !!x && x.textContent === a.care;
+    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水", "care": f"{BETA_NAME} · 刚刚浇了一滴水"}, timeout_ms=6000, desc="B 降级喂水署名/轮播更新")
+    sc_b_water = page_b.evaluate(SCENE_JS)
+    rpc_before = rpc_count(page_b, "bloom_feed")
+    page_b.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
+    bf_ok = wait_rpc(page_b, "bloom_feed", rpc_before)
+    wait_js(page_b, """(a) => {
+      const s = document.querySelector('.bloom-sig');
+      const x = document.querySelector('.bloom-care .bloom-care__text');
+      return !!s && s.classList.contains('is-show')
+        && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
+        && !!x && x.textContent === a.care;
+    }""", arg={"sig": f"{BETA_NAME} 给花施了 1 份花肥", "care": f"{BETA_NAME} · 刚刚施肥一次"}, timeout_ms=6000, desc="B 降级施肥署名/轮播更新")
+    sc_b_fert = page_b.evaluate(SCENE_JS)
+    snap_b_after = bloom_snapshot(page_b)
+    check(
+        "降级通道真实喂水/施肥（B）：RPC 成功、快照 careEvents 追加本人两条（water + fertilizer）；轮播与署名即时更新（喂水「… 刚刚浇了一滴水」/「… 给花喂了 1 滴水」，施肥「… 刚刚施肥一次」/「… 给花施了 1 份花肥」）；署名静态 opacity 1、animation none、ticker 无过渡",
+        bw_ok and bf_ok
+        and sc_b_water["sig"]["show"] is True and sc_b_water["sig"]["text"] == f"{BETA_NAME} 给花喂了 1 滴水"
+        and sc_b_water["sig"]["opacity"] == "1" and sc_b_water["sig"]["anim"] == "none"
+        and sc_b_water["care"]["text"] == f"{BETA_NAME} · 刚刚浇了一滴水"
+        and sc_b_fert["sig"]["show"] is True and sc_b_fert["sig"]["text"] == f"{BETA_NAME} 给花施了 1 份花肥"
+        and sc_b_fert["sig"]["opacity"] == "1" and sc_b_fert["sig"]["anim"] == "none"
+        and sc_b_fert["care"]["text"] == f"{BETA_NAME} · 刚刚施肥一次"
+        and all(x.strip() == "0s" for x in sc_b_fert["care"]["transDur"].split(","))
+        and len(snap_b_after["state"]["careEvents"]) == 4
+        and snap_b_after["state"]["careEvents"][-2]["actor"] == BETA_ID
+        and snap_b_after["state"]["careEvents"][-2]["kind"] == "water"
+        and snap_b_after["state"]["careEvents"][-1]["actor"] == BETA_ID
+        and snap_b_after["state"]["careEvents"][-1]["kind"] == "fertilizer",
+        lambda: f"bw={bw_ok} bf={bf_ok} water={sc_b_water and (sc_b_water['sig'], sc_b_water['care'])} "
+                f"fert={sc_b_fert and (sc_b_fert['sig'], sc_b_fert['care'])} events={snap_b_after and snap_b_after.get('state', {}).get('careEvents')}",
+    )
+
+    now_ms4 = int(time.time() * 1000)
+    patch_state(nutrients=30, fed=True, care_events=[{"actor": me_id, "kind": "water", "at": now_ms4 - 5000}])
+    refresh_bloom(page_b)
+    wait_stage_js(page_b, "(s) => s.phase === 'planted' && s.g === '1.000' && s.archiveActionVisible === true", desc="B 降级满 30 主按钮就绪")
+    rpc_before = rpc_count(page_b, "bloom_archive")
+    page_b.locator('[data-role="archiveAction"]').click()
+    arch_ok = wait_rpc(page_b, "bloom_archive", rpc_before)
+    wait_stage_js(page_b, "(s) => s.phase === 'seedbag' && s.seedbagVisible === true", desc="B 入谱进入种子袋")
+    sc_b_arch = page_b.evaluate(SCENE_JS)
+    arch_snap = wait_state(page_b, lambda s: s["state"]["phase"] == "seedbag" and s["state"]["careEvents"] == [], "入谱后快照 careEvents 清空")
+    row_after_arch = get_state_row()
+    check(
+        "入谱清空照料（B 降级）：满 30 点「收进花谱」→ phase=seedbag、快照与库 care_events=[]；舞台照料行清空（无 ticker、高度 16px）且署名不显示",
+        arch_ok and arch_snap and row_after_arch["care_events"] == []
+        and sc_b_arch["care"]["text"] == "" and sc_b_arch["care"]["height"] == "16px"
+        and sc_b_arch["sig"]["show"] is False,
+        lambda: f"arch={arch_ok} snap={arch_snap and arch_snap.get('state')} row={row_after_arch and row_after_arch.get('care_events')} "
+                f"care={sc_b_arch and sc_b_arch['care']} sig={sc_b_arch and sc_b_arch['sig']}",
+    )
+    close_stage(page_b)
+
+    # ---------- 15.5 花礼（送花 / 收花 / 顶栏双形态 / 归心弧线 / 双端 Realtime） ----------
+    rpc_page(page_m, "bloomTestReset")
+    page_m.evaluate("() => { try { localStorage.removeItem('youai_bloom_hints_v1'); } catch (_e) {} }")
+    page_b.evaluate("() => { try { localStorage.removeItem('youai_bloom_hints_v1'); } catch (_e) {} }")
+    seed_book_rows(["rose", "tulip"], True)
+    seed_book_rows(["peony"], False)
+    set_planted("rose", 10, 0, False, water=10, fertilizer=10)
+    refresh_bloom(page_m)
+    refresh_bloom(page_b)
+    page_m.wait_for_timeout(120)
+    snap_g0_m = bloom_snapshot(page_m)
+    snap_g0_b = bloom_snapshot(page_b)
+    gift_rows0 = rest("GET", "bloom_gifts?select=id")
+    state_row0 = get_state_row()
+    check(
+        "花礼前置：测试重置清空 care_events 与 bloom_gifts（库表空、快照 gift 空结构）；花谱预置 rose/tulip 已盛开 + peony 待盛开；双方快照同步",
+        state_row0["care_events"] == []
+        and (gift_rows0 == [] or gift_rows0 is None)
+        and snap_g0_m["state"]["careEvents"] == []
+        and snap_g0_m["gift"] == {"incoming": None, "outgoingUnopened": False, "sentToday": False, "received": []}
+        and snap_g0_b["gift"] == {"incoming": None, "outgoingUnopened": False, "sentToday": False, "received": []}
+        and {r["species"]: r["status"] for r in snap_g0_m["book"]} == {"rose": "bloomed", "tulip": "bloomed", "peony": "waiting"},
+        lambda: f"row={state_row0 and state_row0.get('care_events')} gifts={gift_rows0} gm={snap_g0_m and snap_g0_m.get('gift')} "
+                f"gb={snap_g0_b and snap_g0_b.get('gift')} book={snap_g0_m and snap_g0_m.get('book')}",
+    )
+
+    today_key, yesterday_key, day2_key = shanghai_day_keys()
+    today_dot = local_today(page_b)
+    yday_rows = rest("POST", "bloom_gifts", {
+        "sender_id": me_id, "recipient_id": BETA_ID, "species": "tulip", "day_key": yesterday_key,
+    }, prefer="return=representation")
+    gift_yday = yday_rows[0] if yday_rows else None
+    refresh_bloom(page_m)
+    refresh_bloom(page_b)
+    snap_m1 = bloom_snapshot(page_m)
+    snap_b1 = bloom_snapshot(page_b)
+    bell_b1 = page_b.evaluate(BELL_JS)
+    check(
+        "花礼状态（跨日未拆）：预置昨日 A→B 郁金香未拆 → A 快照 sentToday=false/outgoingUnopened=true；B 快照 incoming=郁金香(sender=A)、received=[]；B 顶栏心意图标切小花信封（data-kind=flower、aria=收到E2E-Alpha送的一朵郁金香、桃心隐藏/五瓣小花显示）",
+        gift_yday is not None and gift_yday["accepted_at"] is None
+        and snap_m1["gift"]["sentToday"] is False and snap_m1["gift"]["outgoingUnopened"] is True
+        and snap_m1["gift"]["incoming"] is None
+        and snap_b1["gift"]["incoming"] and snap_b1["gift"]["incoming"]["id"] == gift_yday["id"]
+        and snap_b1["gift"]["incoming"]["species"] == "tulip"
+        and snap_b1["gift"]["incoming"]["senderId"] == me_id
+        and snap_b1["gift"]["received"] == []
+        and bell_b1["hidden"] is False and bell_b1["kind"] == "flower"
+        and bell_b1["aria"] == f"收到{ALPHA_NAME}送的一朵郁金香"
+        and bell_b1["title"] == f"收到{ALPHA_NAME}送的郁金香"
+        and bell_b1["glow"] is True
+        and bell_b1["hasHeartShape"] and bell_b1["hasFlowerShape"]
+        and bell_b1["heartDisplay"] == "none" and bell_b1["flowerDisplay"] != "none",
+        lambda: f"gift={gift_yday} gm={snap_m1 and snap_m1.get('gift')} gb={snap_b1 and snap_b1.get('gift')} bell={bell_b1}",
+    )
+
+    topics_b = channel_topics(page_b)
+    check(
+        "花礼 Realtime 独立频道：B 端已订阅 realtime:bloom-gift-changes 与 realtime:bloom-changes（独立频道、快照含 gift 后才建立）",
+        topics_b is not None and "realtime:bloom-gift-changes" in topics_b and "realtime:bloom-changes" in topics_b,
+        str(topics_b),
+    )
+
+    reset_hints(page_b)
+    page_b.locator("#noteBell").click()
+    wait_js(page_b, """() => {
+      const g = document.querySelector('.bloom-gift');
+      return !!g && !g.hidden && g.classList.contains('bloom-gift--show');
+    }""", timeout_ms=3000, desc="B 点击心意图标打开收花卡")
+    rv1 = page_b.evaluate(GIFT_REVEAL_JS)
+    check(
+        "收花卡（B 降级）：点击心意图标直接开收花卡；蝴蝶结 +「E2E-Alpha 送你一朵」+ 大号盛开图 + 郁金香 + 花语「温柔且热烈」+ 日期「YYYY.MM.DD · 来自 E2E-Alpha 的心意」+ 按钮「收 下」「也送 ta 一朵」；dialog、不溢出；无 bloom-motion、过渡 none、卡片无位移",
+        rv1 is not None and rv1["show"] is True and rv1["hidden"] is False and rv1["motion"] is False
+        and rv1["aria"] == "收到一朵花" and rv1["bowExists"] is True and rv1["artSvgCount"] == 1
+        and rv1["eyebrowName"] == ALPHA_NAME and rv1["eyebrow"].strip() == f"{ALPHA_NAME} 送你一朵"
+        and rv1["name"] == "郁金香" and rv1["lang"] == "花语 · 温柔且热烈"
+        and rv1["date"] == f"{today_dot} · 来自 {ALPHA_NAME} 的心意"
+        and rv1["acceptText"] == "收 下" and rv1["againText"] == "也送 ta 一朵"
+        and rv1["transitionDur"] == "0s" and rv1["cardTransform"] == "none" and rv1["within"] is True,
+        str(rv1),
+    )
+
+    rpc_before = rpc_count(page_b, "bloom_accept_gift")
+    page_b.locator('[data-act="gift-again"]').click()
+    try:
+        hh = page_b.wait_for_function("""() => {
+          const h = document.getElementById('anniHeart');
+          if (!h || !h.classList.contains('topbar__heart--receive') || !h.classList.contains('heart-flat')) return null;
+          const cs = getComputedStyle(h);
+          return {
+            cls: [...h.classList], receive: true, flat: true,
+            anim: cs.animationName, dur: cs.animationDuration,
+            flyers: document.querySelectorAll('.bloom-flyer, .bloom-fly-petal, .bloom-heart-petal').length,
+          };
+        }""", timeout=6000, polling=25)
+        heart_flat1 = hh.json_value()
+        hh.dispose()
+    except PlaywrightTimeoutError:
+        heart_flat1 = None
+        print("    [等待超时] 也送 ta 一朵：降级收花桃心 heart-flat", flush=True)
+    wait_rpc(page_b, "bloom_accept_gift", rpc_before)
+    wait_js(page_b, """() => {
+      const s = document.querySelector('.bloom-sheet');
+      return !!s && !s.hidden && s.classList.contains('bloom-sheet--show');
+    }""", timeout_ms=3000, desc="也送 ta 一朵：收下后打开送花面板")
+    sh_b1 = page_b.evaluate(GIFT_SHEET_JS)
+    g_row_yday = rest("GET", f"bloom_gifts?select=id,accepted_at&id=eq.{gift_yday['id']}")
+    snap_b2 = bloom_snapshot(page_b)
+    check(
+        "收花卡「也送 ta 一朵」= 先收下（bloom_accept_gift 写 accepted_at）再打开送花面板并预填该花（郁金香）：标题送 ta 一朵 / 花语 / 额度「今天还可送 1 朵」/ 无拦截提示 / 送出可用；降级不飞心（无 bloom-flyer/petal）桃心以 heart-flat 静态接收（animation none）",
+        heart_flat1 is not None and heart_flat1["flat"] and heart_flat1["receive"]
+        and heart_flat1["anim"] == "none" and heart_flat1["flyers"] == 0
+        and g_row_yday and g_row_yday[0]["accepted_at"] is not None
+        and snap_b2["gift"]["incoming"] is None
+        and any(r["species"] == "tulip" and r["senderId"] == me_id for r in snap_b2["gift"]["received"])
+        and sh_b1 is not None and sh_b1["show"] and sh_b1["hidden"] is False and sh_b1["motion"] is False
+        and sh_b1["title"] == "送 ta 一朵" and sh_b1["name"] == "郁金香" and sh_b1["lang"] == "花语 · 温柔且热烈"
+        and sh_b1["quota"] == "今天还可送 1 朵" and sh_b1["noticeHidden"] is True
+        and sh_b1["sendDisabled"] is False and sh_b1["cancelText"] == "再想想" and sh_b1["sendText"] == "送出去"
+        and sh_b1["transitionDur"] == "0s" and sh_b1["cardTransform"] == "none" and sh_b1["within"] is True
+        and toast_showing(page_b) is False and hints(page_b) == [],
+        lambda: f"heart={heart_flat1} row={g_row_yday} gb={snap_b2 and snap_b2.get('gift')} sheet={sh_b1} hints={hints(page_b)}",
+    )
+    page_b.locator('[data-act="sheet-cancel"]').click()
+    wait_js(page_b, "() => { const s = document.querySelector('.bloom-sheet'); return !!s && s.hidden; }", timeout_ms=2000, desc="B 送花面板取消关闭")
+    bell_b2 = page_b.evaluate(BELL_JS)
+    check(
+        "收下后顶栏心意图标隐藏并回到 note 形态（无未拆花礼/无未读心里话）",
+        bell_b2["hidden"] is True and bell_b2["kind"] == "note",
+        str(bell_b2),
+    )
+
+    open_stage(page_b)
+    open_book(page_b)
+    book_b1 = book_snap(page_b)
+    cards_b1 = {c["species"]: c for c in book_b1["cards"]}
+    chip_tulip = page_b.evaluate("""() => {
+      const c = document.querySelector('.bloom-book__card[data-species="tulip"]');
+      const chip = c ? c.querySelector('.bloom-book__gifted') : null;
+      return chip ? { text: chip.textContent, parent: chip.parentElement ? chip.parentElement.className : '' } : null;
+    }""")
+    rose_chip_b = page_b.evaluate("() => !!document.querySelector('.bloom-book__card[data-species=\"rose\"] .bloom-book__gifted')")
+    check(
+        "收下后花谱卡「X 送的」小标（B 降级）：郁金香卡在花名旁显示 .bloom-book__gifted「E2E-Alpha 送的」，玫瑰卡无此小标",
+        book_b1["open"] is True and cards_b1.get("tulip", {}).get("bloomed") is True
+        and chip_tulip is not None and chip_tulip["text"] == f"{ALPHA_NAME} 送的"
+        and "bloom-book__name" in chip_tulip["parent"] and rose_chip_b is False,
+        lambda: f"chip={chip_tulip} roseChip={rose_chip_b} cards={list(cards_b1.keys())}",
+    )
+    close_book(page_b)
+    close_stage(page_b)
+
+    # A：赏花「送一朵花」→ 面板文案 / Escape / 送出 / 飞心
+    open_stage(page_m)
+    open_book(page_m)
+    open_showcase(page_m, "rose")
+    v_m1 = view_snap(page_m)
+    send_btn_m = page_m.evaluate("""() => {
+      const a = document.querySelector('[data-role="viewActions"]');
+      const b = document.querySelector('[data-act="open-send"]');
+      return a ? {
+        hidden: a.hidden, hasBtn: !!b, text: b ? b.innerText.trim() : '',
+        rect: b ? (() => { const r = b.getBoundingClientRect(); return { w: r.width, h: r.height, l: r.left, r: r.right }; })() : null,
+      } : null;
+    }""")
+    page_m.locator('[data-act="open-send"]').click()
+    wait_js(page_m, """() => {
+      const s = document.querySelector('.bloom-sheet');
+      return !!s && !s.hidden && s.classList.contains('bloom-sheet--show');
+    }""", timeout_ms=3000, desc="A 送花面板打开")
+    sheet_settle = wait_js(page_m, """() => {
+      const s = document.querySelector('.bloom-sheet');
+      const c = s && s.querySelector('.bloom-sheet__card');
+      if (!s || s.hidden || !s.classList.contains('bloom-sheet--show') || !c) return false;
+      const tf = getComputedStyle(c).transform;
+      return tf === 'none' || tf === 'matrix(1, 0, 0, 1, 0, 0)';
+    }""", timeout_ms=2000, desc="A 送花面板卡片入场过渡到位")
+    sh_m1 = page_m.evaluate(GIFT_SHEET_JS)
+    page_m.keyboard.press("Escape")
+    esc_ok = wait_js(page_m, """() => {
+      const s = document.querySelector('.bloom-sheet');
+      const stage = document.querySelector('.bloom-stage');
+      const view = document.querySelector('.bloom-view');
+      const book = document.querySelector('.bloom-book');
+      return !!s && s.hidden && !!stage && !!view && !view.hidden && !!book
+        && !book.hidden && book.classList.contains('bloom-book--show');
+    }""", timeout_ms=2000, desc="Escape 只关送花面板")
+    check(
+        "送花面板（A 动效）：赏花弹层「送一朵花」打开面板——标题/花图/花名/花语/额度「今天还可送 1 朵」/无拦截提示/「再想想」「送出去」可用/带 bloom-motion 白名单过渡（面板 0.2s、卡片 0.28s）；Escape 只关面板，花房/花谱/赏花仍开着",
+        v_m1.get("shown") is True and send_btn_m is not None and send_btn_m["hidden"] is False
+        and send_btn_m["hasBtn"] is True and send_btn_m["text"] == "送一朵花"
+        and send_btn_m["rect"] is not None and send_btn_m["rect"]["w"] > 0
+        and sh_m1 is not None and sh_m1["show"] and sh_m1["hidden"] is False and sh_m1["motion"] is True
+        and sh_m1["title"] == "送 ta 一朵" and sh_m1["name"] == "玫瑰" and sh_m1["lang"] == "花语 · 偏爱 · 爱"
+        and sh_m1["quota"] == "今天还可送 1 朵" and sh_m1["noticeHidden"] is True
+        and sh_m1["sendDisabled"] is False and sh_m1["cancelText"] == "再想想" and sh_m1["sendText"] == "送出去"
+        and sh_m1["artSvgCount"] == 1 and sh_m1["within"] is True
+        and sh_m1["transitionDur"] == "0.2s" and sh_m1["cardTransitionDur"] == "0.28s"
+        and esc_ok,
+        lambda: f"view={v_m1 and v_m1.get('shown')} btn={send_btn_m} sheet={sh_m1} settle={sheet_settle} esc={esc_ok}",
+    )
+
+    page_m.locator('[data-act="open-send"]').click()
+    wait_js(page_m, """() => {
+      const s = document.querySelector('.bloom-sheet');
+      return !!s && !s.hidden && s.classList.contains('bloom-sheet--show');
+    }""", timeout_ms=3000, desc="A 重新打开送花面板")
+    reset_hints(page_m)
+    rpc_before = rpc_count(page_m, "bloom_send_gift")
+    page_m.locator('[data-role="sheetSend"]').click()
+    send_ok = wait_rpc(page_m, "bloom_send_gift", rpc_before, timeout_ms=8000)
+    flyer_ready = wait_js(page_m, """() => {
+      const f = document.querySelector('.bloom-flyer.bloom-flyer--flower');
+      const ps = [...document.querySelectorAll('.bloom-fly-petal')];
+      return !!f && f.classList.contains('bloom-flyer--flying')
+        && !!f.querySelector('.bloom-flyer__flower-svg')
+        && ps.length === 2 && ps.every((p) => p.classList.contains('bloom-fly-petal--flying'));
+    }""", timeout_ms=3000, desc="送花飞心起飞（五瓣小花 + 2 尾迹）", polling=25)
+    flyer_m = page_m.evaluate(FLYER_JS)
+    try:
+        ah = page_m.wait_for_function("""() => {
+          const h = document.getElementById('anniHeart');
+          const petals = document.querySelectorAll('.bloom-heart-petal');
+          if (!h || !h.classList.contains('topbar__heart--receive')
+            || !h.classList.contains('heart-motion') || petals.length !== 5) return null;
+          const cs = getComputedStyle(h);
+          return {
+            heart: { cls: [...h.classList], anim: cs.animationName, dur: cs.animationDuration },
+            petals: petals.length,
+            petalAnim: getComputedStyle(petals[0]).animationName,
+            petalDur: getComputedStyle(petals[0]).animationDuration,
+            petalZ: getComputedStyle(petals[0]).zIndex,
+            petalVars: [...petals].map((p) => p.style.getPropertyValue('--bx') + '/' + p.style.getPropertyValue('--by')),
+            stageCount: document.querySelectorAll('.bloom-stage').length,
+            stageOpen: document.querySelectorAll('.bloom-stage--show').length,
+            sheetHidden: (() => { const s = document.querySelector('.bloom-sheet'); return !s || s.hidden; })(),
+          };
+        }""", timeout=4000, polling=20)
+        arrival_m = ah.json_value()
+        ah.dispose()
+    except PlaywrightTimeoutError:
+        arrival_m = None
+        print("    [等待超时] 送花到达桃心（5 瓣散开 + heart-motion）", flush=True)
+    today_rows = rest("GET", f"bloom_gifts?select=id,sender_id,recipient_id,species,day_key,accepted_at&sender_id=eq.{me_id}&day_key=eq.{today_key}")
+    gift_today = today_rows[0] if today_rows else None
+    snap_m2 = bloom_snapshot(page_m)
+    rose_after = next((r for r in snap_m2["book"] if r["species"] == "rose"), None)
+    check(
+        "送花成功（A 动效）：今日落库 1 条 A→B 玫瑰未拆（day_key=Asia/Shanghai 今天）；花谱玫瑰不消耗；A 快照 sentToday=true/outgoingUnopened=true；自动关闭花房回首页/面板关闭/无 toast 无轻提示；飞心 body 级 .bloom-flyer--flower.fly-motion（z13300，fly-to-heart 0.95s + 五瓣小花 bloom-flower-spin 0.95s）+ 2 片 .bloom-fly-petal.fly-motion（0.78s，延迟 0.072s/0.152s）；到达 5 片 .bloom-heart-petal（0.68s，z13305）+ 桃心 heart-motion（heart-receive 0.6s）",
+        send_ok and gift_today is not None and gift_today["species"] == "rose"
+        and gift_today["recipient_id"] == BETA_ID and gift_today["accepted_at"] is None
+        and gift_today["day_key"] == today_key
+        and snap_m2["gift"]["sentToday"] is True and snap_m2["gift"]["outgoingUnopened"] is True
+        and rose_after is not None and rose_after["status"] == "bloomed" and rose_after["bloomCount"] == 1
+        and flyer_ready and flyer_m is not None and arrival_m is not None
+        and flyer_m["parentIsBody"] is True and "bloom-flyer--flower" in flyer_m["cls"]
+        and "fly-motion" in flyer_m["cls"]
+        and flyer_m["anim"] == "fly-to-heart" and flyer_m["dur"] == "0.95s" and flyer_m["z"] == "13300"
+        and flyer_m["svgExists"] is True and flyer_m["svgAnim"] == "bloom-flower-spin"
+        and flyer_m["svgDur"] == "0.95s" and flyer_m["svgPathLen"] > 200
+        and flyer_m["petalCount"] == 2 and all(a == "fly-to-heart" for a in flyer_m["petalAnims"])
+        and all(d == "0.78s" for d in flyer_m["petalDurs"])
+        and flyer_m["petalDelays"] == ["0.072s", "0.152s"] and flyer_m["petalMotion"] is True
+        and arrival_m["heart"]["cls"] and "topbar__heart--receive" in arrival_m["heart"]["cls"]
+        and "heart-motion" in arrival_m["heart"]["cls"]
+        and arrival_m["heart"]["anim"] == "heart-receive" and arrival_m["heart"]["dur"] == "0.6s"
+        and arrival_m["petals"] == 5 and arrival_m["petalAnim"] == "bloom-heart-petal"
+        and arrival_m["petalDur"] == "0.68s" and arrival_m["petalZ"] == "13305"
+        and len(arrival_m["petalVars"]) == 5 and all(v and "/" in v and v != "/" for v in arrival_m["petalVars"])
+        and arrival_m["stageCount"] == 0 and arrival_m["stageOpen"] == 0 and arrival_m["sheetHidden"] is True
+        and toast_showing(page_m) is False and hints(page_m) == [],
+        lambda: f"send={send_ok} today={today_rows} gift={snap_m2 and snap_m2.get('gift')} rose={rose_after} "
+                f"flyer={flyer_m} arrival={arrival_m} hints={hints(page_m)} toast={toast_showing(page_m)}",
+    )
+
+    open_stage(page_m)
+    open_book(page_m)
+    open_showcase(page_m, "rose")
+    page_m.locator('[data-act="open-send"]').click()
+    wait_js(page_m, """() => {
+      const s = document.querySelector('.bloom-sheet');
+      return !!s && !s.hidden && s.classList.contains('bloom-sheet--show');
+    }""", timeout_ms=3000, desc="A 再开送花面板（今日已送拦截）")
+    sh_m2 = page_m.evaluate(GIFT_SHEET_JS)
+    check(
+        "送花拦截（今日已送）：再次打开面板显示「E2E-Alpha今天已经送过一朵啦，明天再来」、额度「现在送不了」、送出去按钮置灰",
+        sh_m2 is not None and sh_m2["noticeHidden"] is False
+        and sh_m2["notice"] == f"{ALPHA_NAME}今天已经送过一朵啦，明天再来"
+        and sh_m2["quota"] == "现在送不了" and sh_m2["sendDisabled"] is True,
+        str(sh_m2),
+    )
+    page_m.locator('[data-act="sheet-cancel"]').click()
+    wait_js(page_m, "() => { const s = document.querySelector('.bloom-sheet'); return !!s && s.hidden; }", timeout_ms=2000, desc="A 拦截面板关闭")
+    close_showcase(page_m)
+    close_book(page_m)
+    close_stage(page_m)
+
+    r_daily = rpc_page(page_m, "bloomSendGift", "rose", BETA_ID)
+    r_species = rpc_page(page_m, "bloomSendGift", "no_such_flower", BETA_ID)
+    r_notbloom = rpc_page(page_m, "bloomSendGift", "peony", BETA_ID)
+    r_self = rpc_page(page_m, "bloomSendGift", "rose", me_id)
+    r_accept_notmine = rpc_page(page_m, "bloomAcceptGift", gift_today["id"]) if gift_today else None
+    check(
+        "花礼 RPC 规则校验：今日已送→daily_limit；不存在花种→invalid_species；未盛开（牡丹）→not_bloomed；不能送自己→invalid_recipient；非接收者收花→not_found（均 ok=false 不落行）",
+        r_daily and r_daily.get("ok") is False and r_daily.get("reason") == "daily_limit"
+        and r_species and r_species.get("ok") is False and r_species.get("reason") == "invalid_species"
+        and r_notbloom and r_notbloom.get("ok") is False and r_notbloom.get("reason") == "not_bloomed"
+        and r_self and r_self.get("ok") is False and r_self.get("reason") == "invalid_recipient"
+        and r_accept_notmine and r_accept_notmine.get("ok") is False and r_accept_notmine.get("reason") == "not_found",
+        lambda: f"daily={r_daily and (r_daily.get('ok'), r_daily.get('reason'))} "
+                f"species={r_species and r_species.get('reason')} notbloom={r_notbloom and r_notbloom.get('reason')} "
+                f"self={r_self and r_self.get('reason')} accept={r_accept_notmine and r_accept_notmine.get('reason')}",
+    )
+
+    # B：经 Realtime 收到今日玫瑰花礼（不手动刷新）→ 收下 → 花谱小标
+    reset_hints(page_b)
+    rt_bell_ok = wait_js(page_b, """(a) => {
+      const bell = document.getElementById('noteBell');
+      return !!bell && !bell.hidden && bell.dataset.kind === 'flower'
+        && bell.getAttribute('aria-label') === a.aria;
+    }""", arg={"aria": f"收到{ALPHA_NAME}送的一朵玫瑰"}, timeout_ms=9000, desc="B 端 Realtime 收到花礼 → 小花信封")
+    bell_b3 = page_b.evaluate(BELL_JS)
+    page_b.locator("#noteBell").click()
+    wait_js(page_b, """() => {
+      const g = document.querySelector('.bloom-gift');
+      return !!g && !g.hidden && g.classList.contains('bloom-gift--show');
+    }""", timeout_ms=3000, desc="B 打开玫瑰收花卡")
+    rv2 = page_b.evaluate(GIFT_REVEAL_JS)
+    check(
+        "跨端 Realtime 花礼（独立频道 bloom-gift-changes）：B 不刷新自动变小花信封（aria=收到E2E-Alpha送的一朵玫瑰）；点开收花卡为玫瑰（发送者/花名/花语/日期+心意/按钮）；降级无 bloom-motion、过渡 none、卡片无位移",
+        rt_bell_ok and bell_b3["kind"] == "flower"
+        and bell_b3["heartDisplay"] == "none" and bell_b3["flowerDisplay"] != "none"
+        and rv2 is not None and rv2["show"] and rv2["motion"] is False
+        and rv2["name"] == "玫瑰" and rv2["lang"] == "花语 · 偏爱 · 爱"
+        and rv2["eyebrowName"] == ALPHA_NAME
+        and rv2["date"] == f"{today_dot} · 来自 {ALPHA_NAME} 的心意"
+        and rv2["acceptText"] == "收 下" and rv2["againText"] == "也送 ta 一朵"
+        and rv2["transitionDur"] == "0s" and rv2["cardTransform"] == "none" and rv2["within"] is True,
+        lambda: f"rt={rt_bell_ok} bell={bell_b3} reveal={rv2}",
+    )
+    rpc_before = rpc_count(page_b, "bloom_accept_gift")
+    page_b.locator('[data-act="gift-accept"]').click()
+    try:
+        hh2 = page_b.wait_for_function("""() => {
+          const h = document.getElementById('anniHeart');
+          if (!h || !h.classList.contains('topbar__heart--receive') || !h.classList.contains('heart-flat')) return null;
+          const cs = getComputedStyle(h);
+          return {
+            cls: [...h.classList], receive: true, flat: true, anim: cs.animationName,
+            flyers: document.querySelectorAll('.bloom-flyer, .bloom-fly-petal, .bloom-heart-petal').length,
+          };
+        }""", timeout=6000, polling=25)
+        heart_flat2 = hh2.json_value()
+        hh2.dispose()
+    except PlaywrightTimeoutError:
+        heart_flat2 = None
+        print("    [等待超时] B 收下花礼桃心 heart-flat", flush=True)
+    acc2_ok = wait_rpc(page_b, "bloom_accept_gift", rpc_before)
+    wait_js(page_b, """() => {
+      const g = document.querySelector('.bloom-gift');
+      const bell = document.getElementById('noteBell');
+      return !!g && g.hidden && !!bell && bell.hidden && bell.dataset.kind === 'note';
+    }""", timeout_ms=3000, desc="收下后收花卡关闭、铃铛隐藏回 note")
+    bell_b4 = page_b.evaluate(BELL_JS)
+    g_row_today = rest("GET", f"bloom_gifts?select=id,accepted_at&id=eq.{gift_today['id']}")
+    snap_b3 = bloom_snapshot(page_b)
+    check(
+        "收下花礼（B 降级）：bloom_accept_gift 写 accepted_at；收花卡关闭、铃铛隐藏回 note 形态；不弹 toast 无轻提示；降级不飞心（无 bloom-flyer/petal/heart-petal）桃心以 heart-flat 静态接收（animation none）；B 快照收到玫瑰+郁金香",
+        acc2_ok and heart_flat2 is not None and heart_flat2["flat"] and heart_flat2["receive"]
+        and heart_flat2["anim"] == "none" and heart_flat2["flyers"] == 0
+        and g_row_today and g_row_today[0]["accepted_at"] is not None
+        and bell_b4["hidden"] is True and bell_b4["kind"] == "note"
+        and snap_b3["gift"]["incoming"] is None and snap_b3["gift"]["outgoingUnopened"] is False
+        and {r["species"] for r in snap_b3["gift"]["received"]} == {"rose", "tulip"}
+        and all(r["senderId"] == me_id for r in snap_b3["gift"]["received"])
+        and toast_showing(page_b) is False and hints(page_b) == [],
+        lambda: f"acc={acc2_ok} heart={heart_flat2} row={g_row_today} bell={bell_b4} gift={snap_b3 and snap_b3.get('gift')} hints={hints(page_b)}",
+    )
+
+    open_stage(page_b)
+    open_book(page_b)
+    chip_rose = page_b.evaluate("""() => {
+      const c = document.querySelector('.bloom-book__card[data-species="rose"]');
+      const chip = c ? c.querySelector('.bloom-book__gifted') : null;
+      return chip ? { text: chip.textContent, parent: chip.parentElement ? chip.parentElement.className : '' } : null;
+    }""")
+    check(
+        "收下玫瑰后花谱玫瑰卡显示「E2E-Alpha 送的」小标（.bloom-book__gifted 位于花名内）",
+        chip_rose is not None and chip_rose["text"] == f"{ALPHA_NAME} 送的"
+        and "bloom-book__name" in chip_rose["parent"],
+        str(chip_rose),
+    )
+    close_book(page_b)
+    close_stage(page_b)
+    acc_again = rpc_page(page_b, "bloomAcceptGift", gift_yday["id"])
+    check(
+        "重复收下同一花礼被拒：bloom_accept_gift 返回 ok=false / already_accepted（不重复写 accepted_at）",
+        acc_again and acc_again.get("ok") is False and acc_again.get("reason") == "already_accepted",
+        lambda: acc_again and {k: acc_again.get(k) for k in ("ok", "reason")},
+    )
+
+    # 心意图标双形态 / 花礼优先 / 拆完回心里话
+    note_rows = rest("POST", "daily_notes", {"author_id": me_id, "content": "E2E-测试-花礼优先"}, prefer="return=representation")
+    note_id = note_rows[0]["id"] if note_rows else None
+    page_b.evaluate("""async () => {
+      const m = await import('/js/messages.js');
+      await m.refreshNotes();
+    }""")
+    note_bell_ok = wait_js(page_b, """(a) => {
+      const bell = document.getElementById('noteBell');
+      return !!bell && !bell.hidden && bell.dataset.kind === 'note'
+        && bell.getAttribute('aria-label') === a.aria && bell.getAttribute('title') === a.title;
+    }""", arg={"aria": "ta 给你留了 1 条话", "title": "心里话 · 1 条未读"}, timeout_ms=5000, desc="B 补拉留言后铃铛桃心形态")
+    bell_n1 = page_b.evaluate(BELL_JS)
+    p2_rows = rest("POST", "bloom_gifts", {
+        "sender_id": me_id, "recipient_id": BETA_ID, "species": "rose", "day_key": day2_key,
+    }, prefer="return=representation")
+    gift_old2 = p2_rows[0] if p2_rows else None
+    prio_ok = wait_js(page_b, """(a) => {
+      const bell = document.getElementById('noteBell');
+      return !!bell && !bell.hidden && bell.dataset.kind === 'flower'
+        && bell.getAttribute('aria-label') === a.aria;
+    }""", arg={"aria": f"收到{ALPHA_NAME}送的一朵玫瑰"}, timeout_ms=9000, desc="花礼优先：有未读心里话时花礼仍切小花信封（Realtime）")
+    bell_n2 = page_b.evaluate(BELL_JS)
+    reset_hints(page_b)
+    page_b.locator("#noteBell").click()
+    wait_js(page_b, "() => { const g = document.querySelector('.bloom-gift'); return !!g && !g.hidden; }", timeout_ms=3000, desc="花礼优先：点铃铛开收花卡")
+    bell_n3 = page_b.evaluate(BELL_JS)
+    rv3 = page_b.evaluate(GIFT_REVEAL_JS)
+    check(
+        "心意图标双形态与花礼优先：有未读心里话呈桃心信封（data-kind=note，桃心显示/小花隐藏）；再来未拆花礼（Realtime）即切小花信封；点铃铛直接开收花卡、心里话弹窗保持关闭",
+        note_id is not None and gift_old2 is not None
+        and note_bell_ok and bell_n1["kind"] == "note"
+        and bell_n1["heartDisplay"] != "none" and bell_n1["flowerDisplay"] == "none"
+        and bell_n1["aria"] == "ta 给你留了 1 条话" and bell_n1["title"] == "心里话 · 1 条未读"
+        and prio_ok and bell_n2["kind"] == "flower"
+        and bell_n2["heartDisplay"] == "none" and bell_n2["flowerDisplay"] != "none"
+        and bell_n2["aria"] == f"收到{ALPHA_NAME}送的一朵玫瑰"
+        and bell_n3["modalHidden"] is True and rv3 is not None and rv3["show"] and rv3["name"] == "玫瑰",
+        lambda: f"note={note_id} b1={bell_n1} prio={prio_ok} b2={bell_n2} modal={bell_n3 and bell_n3.get('modalHidden')} rv={rv3}",
+    )
+
+    rpc_before = rpc_count(page_b, "bloom_accept_gift")
+    page_b.locator('[data-act="gift-accept"]').click()
+    back_note_ok = wait_js(page_b, """(a) => {
+      const bell = document.getElementById('noteBell');
+      return !!bell && !bell.hidden && bell.dataset.kind === 'note'
+        && bell.getAttribute('aria-label') === a.aria;
+    }""", arg={"aria": "ta 给你留了 1 条话"}, timeout_ms=6000, desc="拆完花礼后铃铛回到桃心信封")
+    wait_rpc(page_b, "bloom_accept_gift", rpc_before)
+    wait_js(page_b, "() => { const g = document.querySelector('.bloom-gift'); return !!g && g.hidden; }", timeout_ms=3000, desc="收下后收花卡关闭（优先流程）")
+    page_b.locator("#noteBell").click()
+    note_modal_ok = wait_js(page_b, """() => {
+      const m = document.getElementById('noteModal');
+      const c = document.getElementById('noteContent');
+      return !!m && !m.hidden && m.classList.contains('note-modal--show')
+        && !!c && (c.textContent || '').includes('E2E-测试-花礼优先');
+    }""", timeout_ms=4000, desc="无花礼后点铃铛打开心里话弹窗")
+    page_b.keyboard.press("Escape")
+    note_closed_ok = wait_js(page_b, "() => { const m = document.getElementById('noteModal'); return !!m && m.hidden; }", timeout_ms=3000, desc="Escape 关闭心里话弹窗")
+    note_del = rest("DELETE", f"daily_notes?id=eq.{note_id}", prefer="return=representation") if note_id else None
+    page_b.evaluate("""async () => {
+      const m = await import('/js/messages.js');
+      await m.refreshNotes();
+    }""")
+    bell_end_ok = wait_js(page_b, "() => { const b = document.getElementById('noteBell'); return !!b && b.hidden; }", timeout_ms=4000, desc="删除留言补拉后铃铛隐藏")
+    check(
+        "花礼拆完自动回到心里话：收下后铃铛仍显示且切回桃心信封（aria=ta 给你留了 1 条话）；点铃铛打开心里话弹窗并显示内容；Escape 关闭；删除留言并补拉后铃铛隐藏、不弹 toast",
+        back_note_ok and note_modal_ok and note_closed_ok and bell_end_ok
+        and note_del is not None and len(note_del) == 1
+        and toast_showing(page_b) is False,
+        lambda: f"back={back_note_ok} modal={note_modal_ok} closed={note_closed_ok} del={note_del} end={bell_end_ok}",
+    )
+
+    ctx_m.close()
+    ctx_b.close()
+
+    print("== 16. 静态源码守卫 ==", flush=True)
     with open(os.path.join(ROOT, "public", "js", "bloom.js"), encoding="utf-8") as f:
         bloom_src = f.read()
     entry_marker = "/* ───────────────────────── 顶栏入口"
@@ -5916,6 +7607,308 @@ with sync_playwright() as p:
         f"rpcs={cleanup_rpcs} grants={cleanup_code.count('GRANT EXECUTE ON FUNCTION bloom_')} "
         f"residualChoosing={'choosing' in cleanup_rpc_code} residualNewUnlock={'newUnlock' in cleanup_rpc_code} "
         f"residualSeen={'book_seen_at' in cleanup_rpc_code}",
+    )
+
+    # ===== 2026-12-24 花房改版静态守卫 =====
+    with open(os.path.join(ROOT, "public", "js", "heart-flight.js"), encoding="utf-8") as f:
+        heart_src = f.read()
+    with open(os.path.join(ROOT, "public", "js", "messages.js"), encoding="utf-8") as f:
+        msg_src = f.read()
+    with open(os.path.join(ROOT, "public", "js", "db.js"), encoding="utf-8") as f:
+        db_src = f.read()
+    with open(os.path.join(ROOT, "public", "index.html"), encoding="utf-8") as f:
+        html_src = f.read()
+
+    redesign_tokens = (
+        "'bloom-changes'", "'bloom-gift-changes'", "'bloom_gifts'",
+        "careEvents", "outgoingUnopened", "sentToday", "incoming", "received",
+        "bloomSendGift", "bloomAcceptGift", "bloom-book__gifted", " 送的",
+        "escapeHtml(from.name)", "送 ta 一朵", "收 下", "也送 ta 一朵",
+        "送一朵花", "再想想", "送出去", "今天还可送 1 朵", "现在送不了",
+        "没有这朵花", "这朵花还没盛开呢", "今天已经送过一朵啦，明天再来",
+        "ta 还有一朵没拆，等 ta 拆开这朵再送吧",
+        "给花喂了 1 滴水", "给花施了 1 份花肥", "浇了一滴水", "施肥一次",
+        "刚刚", "分钟前", "小时前", "昨天", "天前",
+        "星星眨了下眼。", "蝴蝶扇了扇翅膀，飞走了。", "萤火虫亮了一下，像一句没说出口的话。",
+        "STAR_SEED = 20261224", "Math.abs(x - 73) < 10 && Math.abs(y - 14) < 9",
+        "bloom-scene", "bloom-scene__orb", "bloom-scene__clouds", "bloom-scene__scrim", "bloom-star",
+        "bloom-clouds__g--dawn", "bloom-clouds__g--day", "bloom-clouds__g--dusk", 'data-role="clouds"',
+        "bloom-particle", "bloom-egg", "bloom-care__ticker", "bloom-sig",
+        "bloom-float", "bloom-sheet", "bloom-gift", "bloom-floats",
+        "bloom-motion", "bloom-egg--butterfly", "bloom-egg--firefly",
+        "prefers-reduced-motion",
+    )
+    redesign_absent = ("bindSvgPointer", "sv -= 7.5", "节日", "天气", "节气", "碰一碰",
+                       "bloom-festival", "bloom-weather")
+    redesign_missing = [t for t in redesign_tokens if t not in bloom_src]
+    redesign_found = [t for t in redesign_absent if t in bloom_src]
+    check(
+        "花房改版静态守卫（bloom.js）：无节日/实时天气/节气/「碰一碰」/旧拖动痕迹（无 bindSvgPointer、无 sv -= 7.5）；四时场景/自然彩蛋/照料轮播与署名/送花面板/收花卡/花谱礼物标/双频道/降级关键字齐全，含送花拦截文案、5 个时间桶、3 句彩蛋提示、STAR_SEED 与顶栏避让坐标，所有显示名走 escapeHtml(from.name)",
+        not redesign_missing and not redesign_found,
+        lambda: f"missing={redesign_missing} found={redesign_found}",
+    )
+    testreset_expr = 'isTestChannel() ? \'<button class="bloom-stage__testreset" data-role="testReset"'
+    check(
+        "花房改版静态守卫（测试重置按钮）：保留精确表达式 isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\"（测试渠道专用，非测试渠道不渲染）",
+        testreset_expr in bloom_src,
+        f"has={testreset_expr in bloom_src}",
+    )
+    tracks_found = re.findall(r"track\('([a-z0-9_]+)'", bloom_src)
+    tracks_expect = sorted([
+        "bloom_opened", "bloom_closed", "bloom_fed", "bloom_archived",
+        "bloom_seedbag_opened", "bloom_book_opened", "bloom_showcase_viewed",
+        "bloom_showcase_replayed",
+    ])
+    check(
+        "F-23 养花埋点静态守卫：bloom.js 仅 8 个养花主动事件（opened/closed/fed/archived/seedbag_opened/book_opened/showcase_viewed/showcase_replayed），不为花礼新增任何 track",
+        sorted(set(tracks_found)) == tracks_expect
+        and all("gift" not in t for t in tracks_found),
+        lambda: f"tracks={sorted(set(tracks_found))}",
+    )
+
+    heart_required = (
+        "export function flyToHeart", "export function pulseHeart",
+        "export function prefersReducedMotion", "FLIGHT_MS = 950", "PULSE_MS = 600",
+        "'bloom-flyer bloom-flyer--flower'", "bloom-fly-petal", "bloom-heart-petal",
+        "dataset.heartBurst = 'flower'", "FLOWER_PATH", "fly-motion",
+        "'heart-motion'", "'heart-flat'",
+        "pulseHeart(heart, kind === 'flower' ? 'motion' : undefined)",
+        "pulseHeart(heart, kind === 'flower' ? 'flat' : undefined)",
+        "'fly-dot--flying'", "'bloom-flyer--flying'", "bloom-flyer__flower-svg",
+    )
+    heart_missing = [t for t in heart_required if t not in heart_src]
+    check(
+        "归心弧线共享骨架 heart-flight.js：导出 flyToHeart/pulseHeart/prefersReducedMotion；0.95s 飞行 / 0.6s 心跳；花礼=五瓣小花 + 2 尾迹 + 到达 5 瓣散开 + 桃心心跳，note 保持 .fly-dot；降级 heart-flat 不建飞心；无 setInterval/console.error",
+        not heart_missing
+        and re.search(r"\bsetInterval\s*\(", heart_src) is None
+        and "console.error" not in heart_src,
+        lambda: f"missing={heart_missing}",
+    )
+
+    msg_required = (
+        "from './heart-flight.js'", "export function setGiftBell",
+        "giftBell && typeof giftBell.onOpen === 'function'",
+        "bellEl.dataset.kind = hasGift ? 'flower' : 'note'",
+        "`收到${fromName}送的一朵${spName}`",
+        "`ta 给你留了 ${incoming.length} 条话`",
+        "flyToHeartShared(fromEl, { kind: 'note', done })",
+    )
+    msg_missing = [t for t in msg_required if t not in msg_src]
+    html_ok = all(t in html_src for t in ("note-bell__heart-shape", "note-bell__flower-shape", 'id="noteBell"'))
+    db_required = ("bloomSendGift", "bloomAcceptGift", "bloom_send_gift", "bloom_accept_gift",
+                   "p_species", "p_recipient_id", "p_gift_id")
+    db_missing = [t for t in db_required if t not in db_src]
+    check(
+        "心意双形态与共享飞心静态守卫：messages.js 复用 heart-flight.js 且花礼优先（giftBell.onOpen）、data-kind=flower/note、aria 文案含花名/条数；index.html 双 shape；db.js 新增 bloomSendGift/bloomAcceptGift RPC 封装",
+        not msg_missing and html_ok and not db_missing,
+        lambda: f"msgMissing={msg_missing} htmlOk={html_ok} dbMissing={db_missing}",
+    )
+
+    fall_a = css_src.find("@keyframes bloom-fall")
+    fall_b = css_src.find("@keyframes bloom-float-sway", fall_a)
+    fall_seg = css_src[fall_a:fall_b] if 0 <= fall_a < fall_b else ""
+    rm_new_a = css_src.find("@media (prefers-reduced-motion: reduce) {\n  .bloom-sheet,")
+    rm_new_seg = css_src[rm_new_a:] if rm_new_a >= 0 else ""
+    css_scene_checks = [
+        ("top-z9", re.search(r"\.bloom-stage__top\s*\{[^}]*z-index:\s*9\b", css_src) is not None),
+        ("garden-z2", re.search(r"\.bloom-stage__garden\s*\{[^}]*z-index:\s*2\b", css_src) is not None),
+        ("info-z6-pad22", re.search(r"\.bloom-stage__info\s*\{[^}]*z-index:\s*6\b[^}]*padding-left:\s*22px", css_src) is not None),
+        ("svg-cursor-default", re.search(r"\.bloom-stage\s+\.bloom-stage__svg\s*\{[^}]*cursor:\s*default", css_src) is not None),
+        ("scene-z0", re.search(r"\.bloom-scene\s*\{[^}]*z-index:\s*0\b", css_src) is not None),
+        ("star-z4", re.search(r"\.bloom-star-layer\s*\{[^}]*z-index:\s*4\b", css_src) is not None),
+        ("egg-z5", re.search(r"\.bloom-egg-layer\s*\{[^}]*z-index:\s*5\b", css_src) is not None),
+        ("particles-72%", re.search(r"\.bloom-particles\s*\{[^}]*height:\s*72%", css_src) is not None),
+        ("sheet-z13100", re.search(r"\.bloom-sheet\s*\{[^}]*z-index:\s*13100\b", css_src) is not None),
+        ("gift-z13200", re.search(r"\.bloom-gift\s*\{[^}]*z-index:\s*13200\b", css_src) is not None),
+        ("flyer-z13300", re.search(r"\.bloom-flyer\s*\{[^}]*z-index:\s*13300\b", css_src) is not None),
+        ("flypetal-z13299", re.search(r"\.bloom-fly-petal\s*\{[^}]*z-index:\s*13299\b", css_src) is not None),
+        ("heartpetal-z13305", re.search(r"\.bloom-heart-petal\s*\{[^}]*z-index:\s*13305\b", css_src) is not None),
+        ("sun-glow-dawn", re.search(r'\.bloom-stage\[data-time="dawn"\] \.bloom-scene__orb\s*\{[^}]*left:\s*18\.5%;[^}]*top:\s*61%;[^}]*width:\s*330px;[^}]*height:\s*176px;[^}]*box-shadow:\s*none;', css_src) is not None),
+        ("sun-glow-day", re.search(r'\.bloom-stage\[data-time="day"\] \.bloom-scene__orb\s*\{[^}]*left:\s*76%;[^}]*top:\s*15%;[^}]*width:\s*212px;[^}]*height:\s*212px;[^}]*box-shadow:\s*none;', css_src) is not None),
+        ("sun-glow-dusk", re.search(r'\.bloom-stage\[data-time="dusk"\] \.bloom-scene__orb\s*\{[^}]*left:\s*18%;[^}]*top:\s*61\.5%;[^}]*width:\s*350px;[^}]*height:\s*184px;[^}]*box-shadow:\s*none;', css_src) is not None),
+        ("no-sun-disk-shadow", "rgba(255, 174, 112, 0.78)" not in css_src and "255, 171, 108" not in css_src
+         and re.search(r'\.bloom-stage\[data-time="night"\] \.bloom-scene__orb\s*\{[^}]*box-shadow:\s*none;', css_src) is not None),
+        ("no-daypart-orb-vars", re.search(r'\.bloom-stage\[data-time="(?:dawn|day|dusk)"\]\s*\{[^}]*--orb-', css_src) is None),
+        ("night-orb-vars", re.search(r'\.bloom-stage\[data-time="night"\]\s*\{[^}]*--orb-x:\s*73%;[^}]*--orb-y:\s*14%;[^}]*--orb-size:\s*58px;', css_src) is not None),
+        ("clouds-css", all(x in css_src for x in (
+            ".bloom-scene__clouds {\n  position: absolute;\n  inset: 0;\n}",
+            ".bloom-clouds__g { opacity: 0; transition: opacity 0.6s ease; }",
+            '.bloom-stage[data-time="dawn"] .bloom-clouds__g--dawn,',
+            '.bloom-stage[data-time="day"] .bloom-clouds__g--day,',
+            '.bloom-stage[data-time="dusk"] .bloom-clouds__g--dusk { opacity: 1; }',
+        )) is not False),
+        ("clouds-degrade", ".bloom-stage:not(.bloom-stage--motion) .bloom-clouds__g," in css_src),
+        ("night-moon-mask", css_src.count("radial-gradient(circle at 43px 19px, transparent 0, transparent 29px, #000 31px)") >= 2),
+        ("ambient-dawn", '.bloom-stage[data-time="dawn"] .bloom-stage__ambient { filter: sepia(0.14) brightness(1.02); }' in css_src),
+        ("ambient-dusk", '.bloom-stage[data-time="dusk"] .bloom-stage__ambient { filter: sepia(0.25) saturate(1.05); }' in css_src),
+        ("ambient-night", '.bloom-stage[data-time="night"] .bloom-stage__ambient { filter: brightness(0.72) saturate(0.7) hue-rotate(188deg); }' in css_src),
+        ("night-summer-sky", "--sky-top: #27335a;" in css_src),
+        ("night-winter-sky", "--sky-top: #34405f;" in css_src),
+        ("season-spring", '[data-season="spring"]' in css_src),
+        ("season-summer", '[data-season="summer"]' in css_src),
+        ("season-autumn", '[data-season="autumn"]' in css_src),
+        ("season-winter", '[data-season="winter"]' in css_src),
+        ("fall-56-silent", bool(fall_seg) and "0%, 56%" in fall_seg and "61%" in fall_seg
+         and "90%" in fall_seg and "95%, 100%" in fall_seg),
+    ]
+    css_scene_missing = [label for label, ok in css_scene_checks if not ok]
+    check(
+        "style.css 花房改版守卫（层叠/四时/环境光/粒子）：top9 > info6 > garden2，scene0/star4/egg5/info6，sheet13100/gift13200/fly-petal13299/flyer13300/heart-petal13305；植株 SVG cursor default；粒子容器 height 72%、bloom-fall 0%,56% 静默段；清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、212×212@76%/15%、350×184@18%/61.5%，三时与夜晚均 box-shadow none，旧落日暖橙值已移除，--orb-* 仅夜晚）；云带层 3 组随时段 opacity 1 淡入淡出 + 降级无过渡；夜晚弯月 -webkit-mask/mask 透明挖空；dawn/dusk/night 三层环境光 filter 与四季/夜夏/夜冬配色",
+        not css_scene_missing,
+        lambda: f"missing={css_scene_missing}",
+    )
+    cloud_seg_a = bloom_src.find('bloom-scene__clouds')
+    cloud_seg_b = bloom_src.find('bloom-scene__hills', cloud_seg_a) if cloud_seg_a >= 0 else -1
+    cloud_markup = bloom_src[cloud_seg_a:cloud_seg_b] if 0 <= cloud_seg_a < cloud_seg_b else ''
+    orb_pos = bloom_src.find('<div class="bloom-scene__orb"></div>')
+    check(
+        "天光/云带 DOM 顺序与结构守卫（bloom.js）：场景层顺序为 sky→glow→orb→clouds→hills；云带含 3 组（dawn/day/dusk）共 6 条路径；dawn 规则在 day 前、day 在 dusk 前（三时同名结构一致）；无太阳圆盘文案/旧落日 token",
+        orb_pos >= 0 and 0 <= cloud_seg_a and orb_pos < cloud_seg_a
+        and cloud_markup.count('bloom-clouds__g--') == 3 and cloud_markup.count('<path') == 6
+        and all(g in cloud_markup for g in ('bloom-clouds__g--dawn', 'bloom-clouds__g--day', 'bloom-clouds__g--dusk')),
+        lambda: f"orb={orb_pos} cloudsA={cloud_seg_a} groups={cloud_markup.count('bloom-clouds__g--')} paths={cloud_markup.count('<path')}",
+    )
+    wl_new = (
+        "html.e2e-stable .bloom-stage--motion .bloom-particle {",
+        "html.e2e-stable .bloom-stage--motion .bloom-particle > i {",
+        "html.e2e-stable .bloom-stage--motion .bloom-star::before {",
+        "html.e2e-stable .bloom-stage--motion .bloom-star.is-pop::before {",
+        "html.e2e-stable .bloom-stage--motion .bloom-egg--firefly {",
+        "html.e2e-stable .bloom-stage--motion .bloom-egg--firefly.is-burst {",
+        "html.e2e-stable .bloom-stage--motion .bloom-sig.is-show {",
+        "html.e2e-stable .bloom-stage--motion .bloom-float {",
+        "html.e2e-stable .bloom-stage--motion .bloom-care__ticker {",
+        "html.e2e-stable .bloom-stage--motion .bloom-star-layer {",
+        "html.e2e-stable .bloom-stage--motion .bloom-scene__orb {",
+        "html.e2e-stable .bloom-stage--motion .bloom-clouds__g {",
+        "html.e2e-stable .bloom-sheet.bloom-motion {",
+        "html.e2e-stable .bloom-sheet.bloom-motion .bloom-sheet__card {",
+        "html.e2e-stable .bloom-gift.bloom-motion {",
+        "html.e2e-stable .bloom-gift.bloom-motion .bloom-gift__card {",
+        "html.e2e-stable .bloom-flyer.fly-motion {",
+        "html.e2e-stable .bloom-flyer.fly-motion .bloom-flyer__flower-svg {",
+        "html.e2e-stable .bloom-fly-petal.fly-motion {",
+        "html.e2e-stable .bloom-heart-petal {",
+        "html.e2e-stable .topbar__heart--receive.heart-motion {",
+    )
+    css_ui_checks = [
+        ("care-height", re.search(r"\.bloom-care\s*\{[^}]*height:\s*16px", css_src) is not None),
+        ("care-transition", "transition: opacity 0.26s ease, transform 0.26s ease;" in css_src),
+        ("sig-anim", ".bloom-sig.is-show { animation: bloom-sig-in 2.4s ease both; }" in css_src),
+        ("degrade-particles", ".bloom-stage:not(.bloom-stage--motion) .bloom-particle { display: none; }" in css_src),
+        ("degrade-sig-static", re.search(r"\.bloom-stage:not\(\.bloom-stage--motion\) \.bloom-sig\.is-show\s*\{\s*opacity:\s*1;\s*transform:\s*translate\(-50%,\s*0\);\s*\}", css_src) is not None),
+        ("degrade-sheet", ".bloom-sheet:not(.bloom-motion) .bloom-sheet__card," in css_src),
+        ("degrade-gift", ".bloom-gift:not(.bloom-motion) .bloom-gift__card { transform: none !important; }" in css_src),
+        ("flat-heart", ".topbar__heart--receive.heart-flat { animation: none !important; }" in css_src),
+        ("bell-shapes", all(s_ in css_src for s_ in (
+            ".note-bell__flower-shape { display: none; }",
+            '.note-bell[data-kind="flower"] .note-bell__heart-shape { display: none; }',
+            '.note-bell[data-kind="flower"] .note-bell__flower-shape { display: inline; }',
+        ))),
+        ("flower-svg-spin", "animation: bloom-flower-spin 0.95s var(--ease) forwards;" in css_src),
+        ("flyer-flight", ".bloom-flyer--flying { animation: fly-to-heart 0.95s var(--ease) forwards; }" in css_src),
+        ("trail-flight", ".bloom-fly-petal--flying { animation: fly-to-heart 0.78s var(--ease) var(--tr-delay, 0ms) forwards; }" in css_src),
+        ("heart-petal", "animation: bloom-heart-petal 0.68s var(--ease) forwards;" in css_src),
+        ("keyframes-new", all(f"@keyframes {k}" in css_src for k in (
+            "bloom-twinkle", "bloom-star-pop", "bloom-fall", "bloom-float-sway",
+            "bloom-leaf-tumble", "bloom-hover", "bloom-bfly-flap", "bloom-bfly-away",
+            "bloom-wander", "bloom-firefly-glow", "bloom-firefly-burst",
+            "bloom-sig-in", "bloom-float-fall", "bloom-flower-spin", "bloom-heart-petal",
+        ))),
+        ("reduced-motion-new", bool(rm_new_seg)
+         and "animation: none !important;" in rm_new_seg
+         and "transition: none !important;" in rm_new_seg
+         and re.search(r"\.bloom-flyer,\s*\.bloom-fly-petal,\s*\.bloom-heart-petal\s*\{\s*display:\s*none\s*!important;\s*\}", rm_new_seg) is not None),
+        ("whitelist-19", all(sel in css_src for sel in wl_new)),
+        ("whitelist-motion-names", all(s_ in css_src for s_ in (
+            "animation-name: fly-to-heart !important;",
+            "animation-name: bloom-flower-spin !important;",
+            "animation-name: bloom-heart-petal !important;",
+            "animation-name: heart-receive !important;",
+        ))),
+    ]
+    css_ui_missing = [label for label, ok in css_ui_checks if not ok]
+    check(
+        "style.css 花房改版守卫（照料/花礼/飞心/降级/白名单）：照料固定高度 16px 与 0.26s 过渡；署名 bloom-sig-in 2.4s 且降级静态 opacity 1/animation none；降级粒子隐藏、天光/云带无过渡、面板/收花卡 transition none/transform none；心意图标双形态切换规则；飞心 0.95s/尾迹 0.78s 延迟变量/5 瓣 0.68s；15 个新 keyframes；reduced-motion 隐藏飞心与停动画；e2e-stable 白名单 21 条覆盖粒子/星星/天光/云带/萤火虫/署名/浮粒/照料/面板/收花卡/飞心/花瓣散开/桃心心跳",
+        not css_ui_missing,
+        lambda: f"missing={css_ui_missing}",
+    )
+
+    with open(os.path.join(ROOT, "supabase", "migration-bloom-gifts-care.sql"), encoding="utf-8") as f:
+        gifts_sql = f.read()
+    gifts_code = re.sub(r"--[^\n]*", "", gifts_sql)
+    gift_rpcs = re.findall(r"CREATE OR REPLACE FUNCTION\s+(bloom_[a-z_]+)\s*\(", gifts_code)
+    gifts_required = (
+        "ALTER TABLE bloom_state ADD COLUMN IF NOT EXISTS care_events JSONB NOT NULL DEFAULT '[]'::jsonb;",
+        "CREATE TABLE IF NOT EXISTS bloom_gifts",
+        "CHECK (sender_id <> recipient_id)",
+        "uq_bloom_gifts_sender_day",
+        "uq_bloom_gifts_unaccepted_recipient",
+        "idx_bloom_gifts_recipient_accepted",
+        "WHERE accepted_at IS NULL",
+        "ENABLE ROW LEVEL SECURITY",
+        'CREATE POLICY "bloom_gifts_select_auth" ON bloom_gifts',
+        "pg_publication_tables",
+        "ALTER PUBLICATION supabase_realtime ADD TABLE bloom_gifts;",
+        "'careEvents'",
+        "COALESCE(st.care_events, '[]'::jsonb)",
+        "'outgoingUnopened'",
+        "'sentToday'",
+        "'received'",
+        "'incoming'",
+        "jsonb_array_length(v_events) > 30",
+        "LIMIT 30",
+        "AT TIME ZONE 'Asia/Shanghai'",
+        "unique_violation",
+        "invalid_species", "invalid_recipient", "not_bloomed", "daily_limit",
+        "recipient_has_unopened", "already_accepted", "not_found",
+    )
+    gifts_missing = [t for t in gifts_required if t not in gifts_code]
+    gift_rpcs_expect = sorted([
+        "bloom_get_state", "bloom_daily_login", "bloom_todo_reward", "bloom_feed",
+        "bloom_archive", "bloom_open_seedbag", "bloom_send_gift", "bloom_accept_gift",
+    ])
+    check(
+        "花礼与照料迁移 SQL 守卫（migration-bloom-gifts-care.sql）：幂等加 bloom_state.care_events 与 bloom_gifts（sender<>recipient、每日每人唯一、未拆唯一部分索引、accepted 索引）；RLS 仅 authenticated SELECT；Realtime publication 幂等加入 bloom_gifts；8 个 RPC（含 send/accept）均 SECURITY DEFINER 且 REVOKE PUBLIC,anon / GRANT authenticated,service_role；快照含 careEvents/outgoingUnopened/sentToday/received/incoming；care_events 裁剪 LIMIT 30、Asia/Shanghai 日键、6 类原因码与 unique_violation 兜底；禁止 bloat 进 bloom_test_reset（根迁移不含测试重置）",
+        not gifts_missing
+        and sorted(gift_rpcs) == gift_rpcs_expect
+        and gifts_code.count("SECURITY DEFINER") == 8
+        and gifts_code.count("REVOKE ALL ON FUNCTION bloom_") == 8
+        and gifts_code.count("FROM PUBLIC, anon;") == 8
+        and gifts_code.count("GRANT EXECUTE ON FUNCTION bloom_") == 8
+        and gifts_code.count("TO authenticated, service_role;") == 8
+        and gifts_code.count("care_events = '[]'::jsonb") >= 2
+        and "bloom_test_reset" not in gifts_code,
+        lambda: f"missing={gifts_missing} rpcs={sorted(gift_rpcs)} "
+                f"secdef={gifts_code.count('SECURITY DEFINER')} revoke={gifts_code.count('FROM PUBLIC, anon;')} "
+                f"grant={gifts_code.count('TO authenticated, service_role;')}",
+    )
+
+    with open(os.path.join(ROOT, "supabase", "test-only", "bloom-test-reset.sql"), encoding="utf-8") as f:
+        reset_sql = f.read()
+    reset_code = re.sub(r"--[^\n]*", "", reset_sql)
+    reset_required = (
+        "care_events = '[]'::jsonb",
+        "DELETE FROM bloom_gifts WHERE id IS NOT NULL;",
+        "RETURN bloom_get_state()",
+        "REVOKE ALL ON FUNCTION bloom_test_reset() FROM PUBLIC, anon;",
+        "GRANT EXECUTE ON FUNCTION bloom_test_reset() TO authenticated, service_role;",
+    )
+    reset_missing = [t for t in reset_required if t not in reset_code]
+    root_sql_clean = all("bloom_test_reset" not in src_ for src_ in (base_sql, expand_sql, cleanup_sql, gifts_code))
+    with open(os.path.join(ROOT, "app-e2e", "scripts", "check-rls.mjs"), encoding="utf-8") as f:
+        rls_src = f.read()
+    rls_ok = all(t in rls_src for t in (
+        "table: 'bloom_gifts'",
+        "name: 'bloom_send_gift'",
+        "name: 'bloom_accept_gift'",
+        "['bloom_send_gift',",
+        "['bloom_accept_gift',",
+    ))
+    check(
+        "测试重置与 RLS 探针守卫：test-only/bloom-test-reset.sql 清 care_events='[]' + DELETE FROM bloom_gifts WHERE id IS NOT NULL（safeupdate 需 WHERE）+ 返回 bloom_get_state() 快照，并 REVOKE PUBLIC,anon / GRANT authenticated,service_role；根目录迁移均不含 bloom_test_reset；check-rls.mjs 已登记 bloom_gifts 表与 bloom_send_gift/bloom_accept_gift 两个 RPC 探针与白名单",
+        not reset_missing and root_sql_clean and rls_ok,
+        lambda: f"resetMissing={reset_missing} rootClean={root_sql_clean} rlsOk={rls_ok}",
     )
 
     print("\n===== 页面错误 =====", flush=True)

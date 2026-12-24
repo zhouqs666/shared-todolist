@@ -154,6 +154,19 @@ export const PROBES = [
     row: () => ({ user_id: GHOST_UUID, day_key: '2026-01-01', reason: 'login', ref_id: 'rls-probe' }),
     anonReadMustBeEmpty: true,
   },
+  // 你们的花 · 花礼（2026-12-24 花房改版）：只给 authenticated SELECT，写只走 RPC。
+  // 探针同时违反 CHECK（sender_id = recipient_id，23514）与 auth.users 外键（23503）：
+  // 无论 RLS 开没开都不可能落行；RLS 生效时被 42501 拦下。
+  {
+    table: 'bloom_gifts',
+    row: () => ({
+      sender_id: GHOST_UUID,
+      recipient_id: GHOST_UUID,
+      species: 'rose',
+      day_key: '2026-01-01',
+    }),
+    anonReadMustBeEmpty: true,
+  },
 ];
 
 /** RLS 放行时数据库会回报的「约束类」错误码 —— 见到它们就等于「策略没拦住」 */
@@ -193,6 +206,10 @@ export const RPC_PROBES = [
   { name: 'bloom_feed', args: () => ({ p_kind: 'water' }), why: 'SECURITY DEFINER，会扣共享资源并加养分（未登录可改植株）' },
   { name: 'bloom_archive', args: () => ({}), why: 'SECURITY DEFINER，会入谱写花谱（未登录可改共享花谱）' },
   { name: 'bloom_open_seedbag', args: () => ({}), why: 'SECURITY DEFINER，会抽品种并落土（未登录可改共享花谱/植株）' },
+  // 2026-12-24 花房改版：花礼（送花 / 收花）两个新 RPC，同样只授 authenticated / service_role。
+  // 传必然不存在的 UUID / 未盛开品种 + 幽灵收花人 ⇒ 不会落任何行（RLS 外再叠函数内校验）。
+  { name: 'bloom_send_gift', args: () => ({ p_species: 'rose', p_recipient_id: GHOST_UUID }), why: 'SECURITY DEFINER，会写花礼并占每日 1 朵额度（未登录不可送花）' },
+  { name: 'bloom_accept_gift', args: () => ({ p_gift_id: GHOST_UUID }), why: 'SECURITY DEFINER，会改写花礼 accepted_at（未登录不可收花）' },
   // bloom_choose_species / bloom_mark_book_seen 已由 supabase/migration-bloom-terminal-cleanup.sql 删除
   // （移除自选品种与共享金点），不再做 anon 探针；RPC_ALLOWLIST 仍保留历史 SQL 定义条目（脚本静态扫描会检查）。
   // 铁律九 · W5 阶段①（2026-12-17）：回收站单条永久删除 RPC，只授 authenticated/service_role。
@@ -224,6 +241,9 @@ export const RPC_ALLOWLIST = new Map([
   ['bloom_feed', '你们的花：手动浇灌扣资源加养分（原子 RPC，花房资源按钮调用）'],
   ['bloom_archive', '你们的花：盛放入谱（写花谱日期/次数，入谱卡片按钮调用）'],
   ['bloom_open_seedbag', '你们的花：开种子袋随机抽未解锁品种并直接落土'],
+  // 2026-12-24 花房改版：花礼（送花 / 收花），定义见 supabase/migration-bloom-gifts-care.sql
+  ['bloom_send_gift', '你们的花：送 ta 一朵花（已盛开校验 + 每人每天 1 朵 + 对方未拆不可叠送，送花面板「送出去」调用）'],
+  ['bloom_accept_gift', '你们的花：收下对方送的一朵花（写 accepted_at，收花卡「收 下 / 也送 ta 一朵」调用）'],
   // 以下两项仅存在于历史迁移 supabase/migration-bloom-gameplay.sql；
   // supabase/migration-bloom-terminal-cleanup.sql 已 DROP，保留条目供静态白名单扫描（test_rpc_allowlist）。
   ['bloom_choose_species', '你们的花（已下线，仅历史迁移定义）：原全部解锁后自选下一株'],

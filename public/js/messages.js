@@ -17,6 +17,7 @@ import { db } from './db.js';
 import { textToHeart } from './text-to-heart.js';
 import { showToast } from './toast.js';
 import { track } from './track.js';
+import { flyToHeart as flyToHeartShared, pulseHeart } from './heart-flight.js';
 
 /** @type {Object|null} 当前用户 */
 let currentUser = null;
@@ -25,6 +26,14 @@ let userMap = {};
 
 /** 全部留言（自己发的 + 对方发的） */
 let notes = [];
+
+/**
+ * 未拆花礼提醒（2026-12-24 花房改版，由 bloom.js 注入）：
+ *   { senderName, speciesName, onOpen } 或 null。
+ * 同一枚顶栏「心意图标」承载两类提醒：有未拆花礼 → 信封上的小桃心换成五瓣小花（花礼优先，
+ * 因为未拆花礼会挡住对方再送）；否则有未读心里话 → 保持桃心信封。两类都没有 → 隐藏。
+ */
+let giftBell = null;
 /**
  * 「已由 Realtime 落地」的留言变更计数 —— 供 refreshNotes 判断某次补拉的快照是否已过时：
  * 拉取期间若有留言落地，那份快照就比本地旧，整份替换会把它抹掉（反而造成"铃铛不亮"）。
@@ -137,8 +146,12 @@ export async function initMessages({ currentUser: user, userMap: map }) {
   if (!bellEl || !modalEl) return;
 
   // 绑定事件
-  // 顶栏图标：点开 → 有对方未读留言则阅读（取最早一条），否则不响应
+  // 顶栏图标：有未拆花礼 → 先开收花卡（花礼优先）；否则有对方未读留言 → 阅读（取最早一条）
   bellEl.addEventListener('click', () => {
+    if (giftBell && typeof giftBell.onOpen === 'function') {
+      giftBell.onOpen();
+      return;
+    }
     const incoming = getIncomingNotes();
     if (incoming.length > 0) openReadMode(incoming[0]);
   });
@@ -228,26 +241,48 @@ function getIncomingNotes() {
 }
 
 /**
- * 刷新顶栏图标状态：
- *   - 有对方未读留言 → 显示 + 呼吸灯（神秘感）
- *   - 无对方留言 → 隐藏（自己发的不会亮自己的铃铛）
+ * 花礼提醒注入入口（bloom.js 调用）：有未拆花礼时传 { senderName, speciesName, onOpen }，否则 null。
+ * 内部会与未读心里话合并刷新同一枚顶栏心意图标（花礼优先）。
+ */
+export function setGiftBell(info) {
+  giftBell = info && typeof info === 'object' ? info : null;
+  refreshBell();
+}
+
+/**
+ * 刷新顶栏心意图标状态：
+ *   - 有未拆花礼 → 显示 + 呼吸灯，信封上的小桃心换成五瓣小花（data-kind="flower"，花礼优先）
+ *   - 否则有对方未读留言 → 显示 + 呼吸灯，桃心信封（data-kind="note"）
+ *   - 都没有 → 隐藏（自己发的不会亮自己的铃铛）
  */
 function refreshBell() {
   if (!bellEl) return;
   const incoming = getIncomingNotes();
-  if (incoming.length > 0) {
+  const hasGift = !!(giftBell && giftBell.senderName);
+  if (hasGift || incoming.length > 0) {
     const wasHidden = bellEl.hidden; // 首亮才播入场（重复刷新不重播）
     bellEl.hidden = false;
+    bellEl.dataset.kind = hasGift ? 'flower' : 'note';
     bellEl.classList.add('note-bell--glow');
     if (wasHidden) {
       bellEl.classList.remove('note-bell--arrive');
       void bellEl.offsetWidth; // 强制 reflow 重启动画
       bellEl.classList.add('note-bell--arrive');
     }
-    bellEl.setAttribute('aria-label', `ta 给你留了 ${incoming.length} 条话`);
+    if (hasGift) {
+      const fromName = giftBell.senderName || 'ta';
+      const spName = giftBell.speciesName || '花';
+      bellEl.setAttribute('aria-label', `收到${fromName}送的一朵${spName}`);
+      bellEl.title = `收到${fromName}送的${spName}`;
+    } else {
+      bellEl.setAttribute('aria-label', `ta 给你留了 ${incoming.length} 条话`);
+      bellEl.title = `心里话 · ${incoming.length} 条未读`;
+    }
   } else {
     bellEl.hidden = true;
+    bellEl.dataset.kind = 'note';
     bellEl.classList.remove('note-bell--glow', 'note-bell--arrive');
+    bellEl.removeAttribute('title');
   }
 }
 
@@ -634,65 +669,12 @@ function closeModal() {
 
 /**
  * 留言化作光点飞向桃心（爱意送达/珍藏的视觉隐喻）。
+ * 与花礼共用 heart-flight.js 骨架（kind='note' 保持 .fly-dot 柔光点与 950ms 到达节奏）。
  * @param {HTMLElement} fromEl 飞行起点的元素（留言卡片中心）
  * @param {Function} done 飞行结束回调
  */
 function flyToHeart(fromEl, done) {
-  const heart = document.getElementById('anniHeart');
-  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  // 起点坐标（留言中心，屏幕坐标）
-  const startRect = fromEl.getBoundingClientRect();
-  const startX = startRect.left + startRect.width / 2;
-  const startY = startRect.top + startRect.height / 2;
-
-  // 终点坐标（桃心中心）
-  let endX = startX, endY = 40;
-  if (heart) {
-    const endRect = heart.getBoundingClientRect();
-    endX = endRect.left + endRect.width / 2;
-    endY = endRect.top + endRect.height / 2;
-  }
-
-  // reduced-motion：直接结束，无飞行
-  if (reduceMotion || !heart) {
-    pulseHeart();
-    if (done) done();
-    return;
-  }
-
-  // 创建光点（rose 柔光小球，绝不硬边）
-  const dot = document.createElement('div');
-  dot.className = 'fly-dot';
-  dot.style.left = startX + 'px';
-  dot.style.top = startY + 'px';
-  document.body.appendChild(dot);
-
-  // 起点淡入，下一帧开始飞行
-  requestAnimationFrame(() => {
-    dot.classList.add('fly-dot--flying');
-    // 用 CSS 变量传终点 + 弧度（贝塞尔感），通过 transform 位移
-    dot.style.setProperty('--end-x', (endX - startX) + 'px');
-    dot.style.setProperty('--end-y', (endY - startY) + 'px');
-  });
-
-  // 到达时刻（950ms）才触发接收跳动：此时弹窗已淡出（620ms 起关 + 300ms 过渡），
-  // 跳动不再被弹窗遮住 —— P1-8 修的就是「接收动作没人看见」
-  setTimeout(() => {
-    if (dot.parentNode) dot.remove();
-    pulseHeart();
-    if (done) done();
-  }, 950);
-}
-
-/** 桃心接收跳动（爱意送达/珍藏，轻跳一下即停） */
-function pulseHeart() {
-  const heart = document.getElementById('anniHeart');
-  if (!heart) return;
-  heart.classList.remove('topbar__heart--receive');
-  void heart.offsetWidth; // 强制 reflow 重启动画
-  heart.classList.add('topbar__heart--receive');
-  setTimeout(() => heart.classList.remove('topbar__heart--receive'), 600);
+  flyToHeartShared(fromEl, { kind: 'note', done });
 }
 
 // ===== Realtime 回调（由 realtime.js 调用）=====

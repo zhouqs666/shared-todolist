@@ -420,6 +420,7 @@ async function reconcileRemoteState() {
         userMap[p.id] = {
           displayName: p.displayName,
           avatar: p.avatar,
+          username: p.username,
           lastSeenAt: p.lastSeenAt,
         };
       });
@@ -493,7 +494,11 @@ async function reconcileRemoteState() {
   // });
 
   // 你们的花：只绑顶栏入口（DOM 事件，不依赖任何数据）；点开才建全屏花房。
-  initBloom({ getCurrentUserId: () => currentUser && currentUser.id });
+  initBloom({
+    getCurrentUserId: () => currentUser && currentUser.id,
+    getPartnerId: () => (currentUser ? findPartnerId(currentUser.id) : null),
+    displayOf: (id) => displayOf(id),
+  });
 
   // 初始化本地通知（APP 内弹系统通知；网页降级为 no-op）
   // 必须 await：initNotify 内部加载 Capacitor 脚本并确定 isNative，
@@ -597,8 +602,8 @@ async function reconcileRemoteState() {
   applyHeartTint();
   heartTintTimer = setInterval(applyHeartTint, 5 * 60 * 1000);
 
-  // 找对方的 userId（双人 APP：userMap 里除自己外的那一个）
-  const partnerId = Object.keys(userMap).find((id) => id !== currentUser.id) || null;
+  // 找对方的 userId（双人 APP：userMap 里除自己外的另一位真实用户；排除分析看板 admin 账号）
+  const partnerId = findPartnerId(currentUser.id);
 
   // 2. 浮动光点：对方"未读"的打开次数 N → 从爱心飘下 N 个光点，然后清零计数
   //    延迟到开屏淡出后播放，失败静默（是锦上添花，不能影响主流程）
@@ -2341,6 +2346,21 @@ function updateItem(li, todo) {
     const next = buildMetaText(todo);
     if (metaText.textContent !== next) metaText.textContent = next;
   }
+}
+
+/**
+ * 双人空间里的「对方」userId：排除自己与分析看板专用 admin 账号
+ * （生产/测试库都可能存在第三个 profiles 行，不能只按「非自己」任取一个）。
+ */
+function findPartnerId(selfId) {
+  if (!selfId) return null;
+  const ids = Object.keys(userMap).filter((id) => id !== selfId);
+  if (!ids.length) return null;
+  const human = ids.find((id) => {
+    const u = userMap[id];
+    return !u || (u.username || '').toLowerCase() !== 'admin';
+  });
+  return human || ids[0] || null;
 }
 
 /** 根据 userId 返回 {name, avatar}（从 profiles 表查到，避免硬编码） */
