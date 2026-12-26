@@ -122,11 +122,14 @@
   sbp_fc_ 开头——账号级资产，绝不入库/入日志，怀疑泄露即 Dashboard 撤销重发换 `.env` 一行；
   setup 与安全设计见脚本头部注释；端点官方标注 experimental/Beta）
 - **Web E2E 跑批**：`run-web-e2e.mjs`（`--files` / `--keep-data` / `--no-retry` / `--fail-on-flaky`）；
-  依赖钉在 `scripts/requirements-e2e.txt`（CI 与本地同版本）；**夜间清单冻结 12 条**（P1-5），
-  纯逻辑/数值/时序/布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、
-  `test_bloom_logic.mjs` 用静态页 import；分层规则与数据隔离见
-  [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)，
-   由 `test_e2e_layering.mjs` 机器校验）
+  依赖钉在 `scripts/requirements-e2e.txt`（CI 与本地同版本）；**夜间清单冻结 12 条**（P1-5）；
+  **P0（2026-12-27）加场景登记 + 预算棘轮**：`scripts/e2e-nightly-manifest.json` 登记每文件场景、
+  `maxLines` / `maxChecks` / `maxDurationSec` 与 `totalMaxDurationSec`（超行数/`check(` 数即 PR 红；
+  时长预算阶段 0 仅由 `run-web-e2e.mjs` 汇总与 Run Summary 报告，不判失败）；上层归属：纯逻辑/数值/时序/
+  布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、`test_bloom_logic.mjs` 用
+  静态页 import）；分层规则与数据隔离见
+  [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)
+  与 §6.1，由 `test_e2e_layering.mjs` 机器校验（`_lib-e2e-budget.mjs` 供守卫负例与运行器共用）
 - **花房 Canvas 2D 动效（2026-12-26 定稿整合）**：新增 `public/js/bloom-canvas-fx.js`（`createBloomCanvasFxKit`，无状态表现层，不创建节点/不写业务状态/不自动重生），`bloom.js` 通过 `setBloomVisitorFx(makeCanvasVisitorFx(s))` 接入，舞台常驻 4 张 Canvas：`.bloom-particles-canvas`（环境粒子风场）；`.bloom-fx-canvas` z3（喂水/施肥/跨阶段柔光/开袋暖光星点涟漪土屑 FX 池，UI 不再创建 `.bloom-fx--*` DOM 节点）；`.bloom-eggs-canvas` z1 + `.bloom-sparrow-canvas` z2（位于 `.bloom-egg-layer` 内，彩蛋按钮 z3；蝴蝶落花/叶几何采样落点 + 侧边 15–20px/s 慢速飞入悬停 + `BFLY_FLY_MS=2050` 飞走；寒雀待机/尾羽/眨眼/起飞统一同一渲染器，`SPARROW_FLY_MS=1850`、`Path2D`、`SPARROW_SPEED_KEYS` 速度积分、约 6.9Hz 8 拍扑翼 + 远翼滞后 + 下扑残影 + 收翼滑翔，`window.__bloomSparrowFx` 调试钩子；蝴蝶/寒雀 DOM 仅无障碍/命中且内层 `visibility: hidden`）；萤火虫保留 DOM+CSS 光点（共享帧多频正弦漂移、`--glow-dur/--glow-delay` 逐只错开、点击从当前偏移写 `--fx-x/--fx-y` 起爆 0.6s）；`heart-flight.js` 改 Canvas 覆盖层（body 直挂 `.bloom-heart-canvas` fixed 全视口 z13305、`FLIGHT_MS=950/TRAIL_MS=780/BURST_MS=760/PULSE_MS=600/DPR_MAX=2.5`、Path2D 五瓣小花 + 2 尾迹 + 到达 5 瓣散开，保留 `flyToHeart/pulseHeart` 与 `heart-motion/heart-flat`）；`style.css` 同步 4 画布/降级（隐藏粒子与 FX 画布、静态帧/无起爆变量、`reduced-motion` 隐藏归心画布）、38 条 e2e-stable 白名单，清理旧 DOM 动效 keyframes 与 `.bloom-particle`/`.bloom-fx--*` 等；`public/sw.js` `VERSION='v47'`
 - **花房来访者玩法（2026-12-26）**：`public/js/bloom-visitor.js`（纯逻辑/文案，无 DOM/请求/计时器）、`bloom_state` 7 个 `visitor_*` 列 + 2 CHECK、`bloom_visitor_plan`（IMMUTABLE 日骰/概率 35%–51%/月度保底 10 封顶 15/种类）、`bloom_get_state` 快照加 `visitor` 与 24h 余温（放走者不可见）、`bloom_release_visitor` 先点先得、`bloom_visitor_test_set`（test-only）；`bloom.js` 只由 `snap.visitor` + `visitorSlotVisible` 驱动（共享一只、不自动重生、移除 18s 重生/is-respawn）；`bloom_egg_clicked.type` 增 `warmth`
 - **花房测试工具（测试渠道专用，2026-12-27，sw v48）**：新增 `public/js/bloom-test-tools.js`（`TEST_SCENE_STORAGE_KEY='bloom_test_scene'`、`readTestSceneOverride`、`resetTestSceneOverride`、`mountBloomTestTools`；双重门禁 `isTestChannel() && isTestEnv()`——生产渠道包/生产环境不挂载、不读取覆盖、不出网，`test_prod_clean.mjs` 静态 + 实测守卫）；顶栏「场景测试」面板可切季节（真实/春/夏/秋/冬）、时段（真实/清晨/白天/黄昏/夜晚）与今日访客（无/蝴蝶/萤火虫/寒雀，`db.bloomVisitorTestSet` → 测试库 RPC `bloom_visitor_test_set`）；`bloom.js` 的 `effectiveScene()` 合并覆盖与 `openBloomStage` 挂载块、`db.js` 的 `bloomVisitorTestSet`、`style.css` 的 `.bloom-testctl*` 均带 `[测试渠道专用·花房测试工具]` 标记；**发布生产前只须注释 `bloom.js` 顶部 `./bloom-test-tools.js` import 行即可停用（勿删除，后续测试环境复用）**（两处调用以 `typeof ... === 'function'` 兜底）；`public/sw.js` `VERSION='v48'`（新模块首访后按需入缓存，style.css 在预缓存中故必须 bump）

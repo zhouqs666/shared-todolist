@@ -1107,3 +1107,33 @@
     测试脚本与文档；前序 `f1b3332` 已记录 12 文件均有直接通过记录）；`test_sakura_colors.mjs` 固定访问
     `:3000`，本机按铁律一未启动生产静态端口（用 3100 只读副本等价验证，CI required 覆盖）；生产库迁移 /
     生产热更 / APK 不随本任务执行，仅测试通道发布 3.10.32。
+
+[2026-12-27] 夜间 E2E 场景预算棘轮与分层规则（P0，PR #248）：🔴0 🟡0 → 通过
+  · 背景：P1-5 只冻结「12 个文件名」，新功能往已有 `scripts/test_bloom_stage.py` 追加章节即可绕开
+    （冻结时 5,551 行 → #247 合并后 10,307 行 / 322 checks；夜跑 575s 中 bloom 207.6s + blindbox 158.2s）；
+    P0 把「场景登记 + 行数/check( 数预算棘轮」一起机器化，仅改规则与静态守卫，不改产品 / 不改任何
+    `test_*.py` / 不改 workflow。
+  · 维度 A（数据安全）：未触碰生产或测试库、未运行 E2E/release（共享测试库有在途任务，避免并发）；
+    只改静态守卫、文档与纯函数；无凭据；`check-credentials` 0 违规。
+  · 维度 B（正确性）：新增 `scripts/e2e-nightly-manifest.json` 登记 12 文件场景与 `maxLines` / `maxChecks` /
+    `maxDurationSec` / `totalMaxDurationSec`；`test_e2e_layering.mjs` 校验 manifest 解析、文件清单一致、
+    场景 id 唯一/名称完整、行数（`\n` 计数与 `wc -l` 一致）与行首 `check(` 数不超上限，并含行/时长负例自证
+    （超限报违规、等值不算超、`--files` 子集不比较总时长）；`run-web-e2e.mjs` 汇总与 Run Summary 报告
+    时长预算（阶段 0 仅 `::warning` 不参与退出码），判定纯函数抽到 `_lib-e2e-budget.mjs` 供守卫负例与运行器
+    共用。实测：把 `test_undo_complete` 上限降 1 行 → 守卫 exit 1，恢复后 15/15 绿；#247 合并后守卫实测
+    抓到 `test_bloom_stage` 10,307/322 超过旧基线 9,808/313，已按合并后 origin/main 实测值更新基线。
+  · 维度 C（安全）：无新增依赖/凭据/网络请求；manifest 为纯静态 JSON；无生产数据写入路径。
+  · 维度 D（可维护性）：`docs/nightly-regression.md` §6.1（分层归属决策树、棘轮口径、初始基线）、
+    `CODE-REVIEW.md` 维度 F（新功能断言默认不写进 `test_*.py` 的层级归属红线）、`AGENTS.md` 铁律二最小
+    改写（12,271 B ≤ 12,288 目标）、`docs/reference/tech-stack.md` 与本节补记；`check-doc-drift --strict`
+    0 违规，`check-instructions-budget` / `test_instruction_compliance` 通过。
+  · 维度 E（性能）：PR 门禁只增加静态文件读取与少量字符串匹配，秒级；夜跑仅多一次 JSON 读取；无运行时
+    开销、不改缓存/产物。
+  · 维度 F（测试）：本地已运行 `node scripts/test_e2e_layering.mjs` 15/0、`test_quarantine_guard` 17/0、
+    `test_nightly_watchdog` 13/0、`test_instructions_budget_guard` 12/0、`test_guard_registry` 6/0、
+    `check-test-guards`、`check-credentials`、`check-doc-drift --strict`、`node --check` 全部通过；
+    PR #248 在 rebase 到 `481e7ac` 后 required checks 全绿（Node Regression + Version Check / Admin E2E /
+    Analyze / Workflow Lint），随后 squash 合并。
+  · 未验证（硬限制）：`run-web-e2e.mjs` 的夜跑预算报告仅做语法与纯函数负例测试，未在真实夜跑执行
+    （下一次夜间 run 观察汇总 `⏱ 时长预算` 行）；不缩现有 E2E、不改 `test_*.py`（缩容下沉属 P1、时长
+    硬约束属 P2）；`test_bloom_stage` 初始上限为合并后 main 实测基线，P1 迁移后须逐级下调。
