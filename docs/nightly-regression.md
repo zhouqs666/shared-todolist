@@ -137,5 +137,8 @@ node scripts/nightly-stats.mjs --days 14
 - **E2E 只断言**：用户可见结果 + 回读持久化数据（DB/API）+ 双账号 Realtime 同步；数值曲线、关键帧、
   画布尺寸、style 变更次数、CSS 细断言不得新增进 `scripts/test_*.py`。
 - **初始基线（2026-12-27，`481e7ac`）**：`test_bloom_stage` 上限 = 合并 #247 后的 `origin/main` 实测值
-  （10,307 行 / 322 checks）；其余 11 个文件同 main 基线。P1 迁移下沉后逐级下调（方向：总耗时 ≤ 300s、
-  单文件 ≤ 90s 过渡 / 60s 终态）。
+  （10,307 行 / 322 checks）；其余 11 个文件同 main 基线。**显式上调（同日 PR #250）**：测试渠道专用
+  「余温」模拟在 `test_bloom_stage.py` 15.6 节新增 3 个 check（真实测试库 RPC + profiles 另一伴 + DOM
+  快照链路，静态部分已由 `test_prod_clean.mjs` 覆盖，不可下沉至 Node 层），经 PR 评审后
+  `test_bloom_stage` 上限调整为 10,470 行 / 325 checks；其余 11 个文件不变。P1 迁移下沉后逐级下调
+  （方向：总耗时 ≤ 300s、单文件 ≤ 90s 过渡 / 60s 终态）。

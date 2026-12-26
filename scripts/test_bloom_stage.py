@@ -8970,13 +8970,16 @@ with sync_playwright() as p:
         ("visitor", "butterfly", "蝴蝶", "false"),
         ("visitor", "firefly", "萤火虫", "false"),
         ("visitor", "sparrow", "寒雀", "false"),
+        ("warmth", "butterfly", "蝴蝶", "false"),
+        ("warmth", "firefly", "萤火虫", "false"),
+        ("warmth", "sparrow", "寒雀", "false"),
     ]
     panel_chips = [(c["kind"], c["val"], c["label"], c["pressed"]) for c in panel0["chips"]] if panel0 else []
     sc_real_dbg = ({'season': sc_real['season'], 'time': sc_real['time'], 'p': sc_real['particles'],
                     'eggs': sc_real['eggs']['total'], 'warmth': sc_real['warmth']['count']}
                    if sc_real else None)
     check(
-        "测试工具·场景面板基线（测试渠道 + 测试环境）：顶栏出现「场景测试」按钮（aria-label=测试工具：切换季节、时段与访客，aria-expanded=false，不与关闭/测试重置重叠）；面板默认 hidden；三行 chips 顺序/文案/默认按下正确（季节 真实/春/夏/秋/冬，时段 真实/清晨/白天/黄昏/夜晚，访客 无/蝴蝶/萤火虫/寒雀）；提示含访客体感条件；测试重置按钮仍可见；固定 2026-12-26 14:00 基线为 冬·白天（Canvas 5 雪/4 远 1 近、无访客/无余温）",
+        "测试工具·场景面板基线（测试渠道 + 测试环境）：顶栏出现「场景测试」按钮（aria-label=测试工具：切换季节、时段与访客，aria-expanded=false，不与关闭/测试重置重叠）；面板默认 hidden；四行 chips 顺序/文案/默认按下正确（季节 真实/春/夏/秋/冬，时段 真实/清晨/白天/黄昏/夜晚，访客 无/蝴蝶/萤火虫/寒雀，余温 蝴蝶/萤火虫/寒雀 模拟另一伴放走）；提示含访客体感条件与余温说明；测试重置按钮仍可见；固定 2026-12-26 14:00 基线为 冬·白天（Canvas 5 雪/4 远 1 近、无访客/无余温）",
         base_scene_ok and sc_real is not None and panel0 is not None
         and sc_real["season"] == "winter" and sc_real["time"] == "day"
         and sc_real["particles"]["total"] == 5 and sc_real["particles"]["snow"] == 5
@@ -8993,7 +8996,8 @@ with sync_playwright() as p:
         and panel0["testResetVisible"] is True
         and panel_chips == chips_expect
         and "仅测试环境可见" in panel0["note"]
-        and "蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜" in panel0["note"],
+        and "蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜" in panel0["note"]
+        and "余温行模拟另一伴放走（点舞台余温读带名字的话）" in panel0["note"],
         lambda: f"base={base_scene_ok} sc={sc_real_dbg} panel={panel0}",
     )
 
@@ -9226,6 +9230,149 @@ with sync_playwright() as p:
                 f"dom={sp_dom}/{sp_none_dom} sp={sc_sp and sc_sp['eggs']} stored={stored_sp}",
     )
 
+    # ---------- 15.6b 余温行：模拟「另一伴放走了它」（单账号即可验证带名字的话） ----------
+    reset_hints(page_m)
+    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+    click_test_chip(page_m, "warmth", "sparrow")
+    ws_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    ws_state = wait_state_snap(
+        page_m,
+        lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] == "sparrow"
+        and s["visitor"]["releasedBy"] == BETA_ID
+        and isinstance(s["visitor"].get("warmth"), dict)
+        and s["visitor"]["warmth"].get("kind") == "sparrow"
+        and s["visitor"]["warmth"].get("by") == BETA_ID,
+        "余温模拟（寒雀）：服务端 present=false/kind=sparrow/releasedBy=E2E-Beta/warmth.by=E2E-Beta",
+    )
+    ws_dom = wait_js(page_m, """() => {
+      const w = document.querySelector('.bloom-warmth');
+      const st = document.querySelector('.bloom-stage');
+      const p = document.querySelector('[data-role="testPanel"]');
+      const pn = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      const sp = document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch');
+      const wchips = [...document.querySelectorAll('[data-role="testPanel"] [data-test-kind="warmth"]')];
+      if (!w || !st || !p) return false;
+      const r = w.getBoundingClientRect();
+      const cs = getComputedStyle(w);
+      return w.classList.contains('bloom-warmth--sparrow')
+        && w.dataset.warmth === 'sparrow'
+        && w.getAttribute('aria-label') === '寒雀留下的羽毛'
+        && r.width >= 32 && r.height >= 32
+        && cs.display !== 'none' && cs.visibility !== 'hidden'
+        && sp.length === 0
+        && p.hidden === false
+        && !!pn && pn.getAttribute('aria-pressed') === 'true' && pn.disabled === false
+        && wchips.length === 3
+        && wchips.every((c) => c.getAttribute('aria-pressed') === 'false' && c.disabled === false);
+    }""", timeout_ms=4000, desc="余温模拟（寒雀）：舞台出现寒雀余温节点、访客清空")
+    ws_hint = wait_hint(page_m, f"{BETA_NAME} 放走了寒雀", 6000)
+    ws_hints = hints(page_m)
+    sc_ws = page_m.evaluate(SCENE_JS)
+    page_m.locator(".bloom-warmth--sparrow").click(timeout=5000)
+    ws_tap_hint = wait_hint(page_m, f"{BETA_NAME} 放走了寒雀，一根羽毛留在枝头。", 6000)
+    ws_toast = toast_showing(page_m)
+    check(
+        "测试工具·余温模拟（寒雀）：点余温行「寒雀」→ 调 bloom_visitor_test_set（另一伴 E2E-Beta 放走），"
+        "服务端 present=false/kind=sparrow/releasedBy=E2E-Beta/warmth={kind:sparrow,by:E2E-Beta}；"
+        "舞台出现 1 个 .bloom-warmth--sparrow（32×32、aria=寒雀留下的羽毛、无寒雀与枯枝节点）；"
+        "进房轻提示「E2E-Beta 放走了寒雀」；面板保持展开、访客行「无」按下、3 个余温 chip 恢复可点且未按下；"
+        "轻点余温 → 轻提示「E2E-Beta 放走了寒雀，一根羽毛留在枝头。」；无全局 toast",
+        ws_rpc and isinstance(ws_state, dict) and ws_dom and sc_ws is not None
+        and sc_ws["warmth"]["count"] == 1 and sc_ws["warmth"]["kind"] == "sparrow"
+        and sc_ws["warmth"]["aria"] == "寒雀留下的羽毛"
+        and sc_ws["eggs"]["total"] == 0 and sc_ws["eggs"]["sparrow"] == 0
+        and ws_hint and f"{BETA_NAME} 放走了寒雀" in ws_hints
+        and ws_tap_hint and f"{BETA_NAME} 放走了寒雀，一根羽毛留在枝头。" in hints(page_m)
+        and ws_toast is False,
+        lambda: f"rpc={ws_rpc} state={ws_state} dom={ws_dom} sc={sc_ws and sc_ws['warmth']} "
+                f"hints={ws_hints} tap={ws_tap_hint} toast={ws_toast}",
+    )
+
+    # 余温 2/3：蝴蝶、萤火虫（各验证图标 aria、进场轻提示与轻点带名字的话）
+    warm_other_ok = True
+    warm_other_detail = []
+    for wk, wlabel, waria, wline in (
+        ("butterfly", "蝴蝶", "蝴蝶留下的花瓣", "一片花瓣还落在风里。"),
+        ("firefly", "萤火虫", "萤火虫留下的微光", "那一点金光还没熄。"),
+    ):
+        reset_hints(page_m)
+        rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+        click_test_chip(page_m, "warmth", wk)
+        k_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+        k_state = wait_state(
+            page_m,
+            lambda s, k=wk: s["visitor"]["present"] is False and s["visitor"]["kind"] == k
+            and s["visitor"]["releasedBy"] == BETA_ID
+            and isinstance(s["visitor"].get("warmth"), dict)
+            and s["visitor"]["warmth"].get("kind") == k
+            and s["visitor"]["warmth"].get("by") == BETA_ID,
+            f"余温模拟（{wlabel}）：服务端 present=false/kind={wk}/warmth.by=E2E-Beta",
+        )
+        k_dom = wait_js(page_m, """(a) => {
+          const w = document.querySelector('.bloom-warmth');
+          const p = document.querySelector('[data-role="testPanel"]');
+          const pn = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+          const wchips = [...document.querySelectorAll('[data-role="testPanel"] [data-test-kind="warmth"]')];
+          if (!w || !p) return false;
+          const r = w.getBoundingClientRect();
+          return w.classList.contains('bloom-warmth--' + a.k)
+            && w.getAttribute('aria-label') === a.aria
+            && r.width >= 32 && r.height >= 32
+            && document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
+            && p.hidden === false
+            && !!pn && pn.getAttribute('aria-pressed') === 'true' && pn.disabled === false
+            && wchips.every((c) => c.disabled === false);
+        }""", arg={"k": wk, "aria": waria}, timeout_ms=4000, desc=f"余温模拟（{wlabel}）：余温节点与面板状态")
+        k_hint = wait_hint(page_m, f"{BETA_NAME} 放走了{wlabel}", 6000)
+        page_m.locator(f".bloom-warmth--{wk}").click(timeout=5000)
+        k_tap = wait_hint(page_m, f"{BETA_NAME} 放走了{wlabel}，{wline}", 6000)
+        ok_k = bool(k_rpc and k_state and k_dom and k_hint and k_tap)
+        warm_other_ok = warm_other_ok and ok_k
+        warm_other_detail.append(f"{wk}:{ok_k}/rpc={k_rpc}/st={k_state}/dom={k_dom}/hint={k_hint}/tap={k_tap}")
+    check(
+        "测试工具·余温模拟（蝴蝶 / 萤火虫）：分别点余温行「蝴蝶」「萤火虫」→ 服务端 present=false、releasedBy=E2E-Beta、"
+        "warmth.by=E2E-Beta 且 kind 对应；舞台出现 .bloom-warmth--butterfly（aria=蝴蝶留下的花瓣）/ "
+        ".bloom-warmth--firefly（aria=萤火虫留下的微光）；进场轻提示与轻点文案分别为"
+        "「E2E-Beta 放走了蝴蝶」→「E2E-Beta 放走了蝴蝶，一片花瓣还落在风里。」、"
+        "「E2E-Beta 放走了萤火虫」→「E2E-Beta 放走了萤火虫，那一点金光还没熄。」",
+        warm_other_ok,
+        lambda: " | ".join(warm_other_detail),
+    )
+
+    # 清除余温：点访客行「无」→ 服务端 warmth=null、舞台余温节点清空、面板恢复可点
+    reset_hints(page_m)
+    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+    click_test_chip(page_m, "visitor", "none")
+    ws_clear_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    ws_clear_state = wait_state(
+        page_m,
+        lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None
+        and s["visitor"].get("warmth") is None,
+        "余温模拟后清除：服务端 present=false/kind=null/warmth=null",
+    )
+    ws_clear_dom = wait_js(page_m, """() => {
+      const p = document.querySelector('[data-role="testPanel"]');
+      const pn = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      const pv = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="sparrow"]');
+      const wchips = [...document.querySelectorAll('[data-role="testPanel"] [data-test-kind="warmth"]')];
+      return document.querySelectorAll('.bloom-warmth').length === 0
+        && document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
+        && !!p && p.hidden === false
+        && !!pn && pn.getAttribute('aria-pressed') === 'true' && pn.disabled === false
+        && !!pv && pv.getAttribute('aria-pressed') === 'false' && pv.disabled === false
+        && wchips.length === 3
+        && wchips.every((c) => c.getAttribute('aria-pressed') === 'false' && c.disabled === false);
+    }""", timeout_ms=4000, desc="余温模拟后清除：余温节点清空、面板可点")
+    ws_clear_stored = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    check(
+        "测试工具·余温清除：点访客行「无」→ 服务端 present=false/kind=null/warmth=null，舞台 .bloom-warmth 节点清空（无访客/枯枝），"
+        "面板保持展开、访客行「无」按下、余温 chip 3 个均未按下且恢复可点；本地覆盖仍为 winter/day",
+        ws_clear_rpc and ws_clear_state and ws_clear_dom
+        and ws_clear_stored == '{"season":"winter","time":"day"}',
+        lambda: f"rpc={ws_clear_rpc} st={ws_clear_state} dom={ws_clear_dom} stored={ws_clear_stored}",
+    )
+    reset_hints(page_m)
+
     # 覆盖清除：再次点击已选 chip / 每行「真实」
     click_test_chip(page_m, "season", "spring")
     s_spring = wait_test_scene("spring", "day", 4, {"petal": 4})
@@ -9300,7 +9447,7 @@ with sync_playwright() as p:
     hints_end = hints(page_m)
     toast_end = toast_showing(page_m)
     check(
-        "测试工具·关闭重开保持覆盖 + 全部恢复真实：关花房前选夏·夜晚（storage {\"season\":\"summer\",\"time\":\"night\"}，2 金光）；重开花房仍为夏·夜晚且面板重新挂载（仅 1 份、默认收起、夏/夜晚 chip 仍按下、访客=无）；展开后点季节「真实」与时段「真实」→ 舞台回到替身真实冬·白天（5 雪）、storage 键移除（null）、三行 auto 重新按下；再点顶栏按钮收起面板（aria-expanded=false/hidden=true）；全程无轻提示/无全局 toast",
+        "测试工具·关闭重开保持覆盖 + 全部恢复真实：关花房前选夏·夜晚（storage {\"season\":\"summer\",\"time\":\"night\"}，2 金光）；重开花房仍为夏·夜晚且面板重新挂载（仅 1 份、默认收起、夏/夜晚 chip 仍按下、访客=无）；展开后点季节「真实」与时段「真实」→ 舞台回到替身真实冬·白天（5 雪）、storage 键移除（null）、季节/时段 auto 重新按下；再点顶栏按钮收起面板（aria-expanded=false/hidden=true）；全程无轻提示/无全局 toast",
         reopen_ok and reopen_panel_open and s_after_auto and stored_after_auto is None
         and pn_after_auto is not None and pn_after_auto["panelHidden"] is False
         and ap.get(("season", "auto")) == "true" and ap.get(("season", "summer")) == "false"
@@ -9715,6 +9862,15 @@ with sync_playwright() as p:
         "发布生产前",
         "勿删除",
         "蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜",
+        "const WARMTH_ITEMS",
+        "['余温', 'warmth', WARMTH_ITEMS]",
+        "模拟另一伴放走${item.label}",
+        "余温行模拟另一伴放走（点舞台余温读带名字的话）",
+        "function resolvePartnerId",
+        "releasedBy: partnerId",
+        "releasedAt: new Date().toISOString()",
+        "模拟另一伴放走失败，请重试",
+        "未找到另一伴账号，无法模拟",
     )
     test_tools_absent = ("setInterval(", "console.error", "fetch(", "XMLHttpRequest", "Math.random")
     test_tools_missing = [t for t in test_tools_required if t not in test_tools_src]
@@ -9725,12 +9881,19 @@ with sync_playwright() as p:
         "typeof mountBloomTestTools === 'function'",
         "applyTestVisitorSnapshot",
         "[测试渠道专用·花房测试工具]",
+        "getPartnerId: () =>",
+        "getUserId: () =>",
+        "typeof getBloomPartnerId === 'function'",
+        "typeof getBloomUserId === 'function'",
     )
     bloom_tools_missing = [t for t in bloom_tools_required if t not in bloom_src]
     db_tools_required = (
-        "async bloomVisitorTestSet(kind = null)",
+        "async bloomVisitorTestSet(kind = null, opts = {})",
         "if (!IS_TEST_CHANNEL) throw new Error('测试访客切换仅在测试通道可用');",
         "bloom_visitor_test_set",
+        "p_released_by: releasedBy",
+        "p_released_at: releasedAt",
+        "opts.releasedBy / opts.releasedAt",
     )
     db_tools_missing = [t for t in db_tools_required if t not in db_src]
     css_tools_required = (
@@ -9742,7 +9905,7 @@ with sync_playwright() as p:
     )
     css_tools_missing = [t for t in css_tools_required if t not in css_src]
     check(
-        "测试渠道专用花房测试工具静态守卫（bloom-test-tools.js / bloom.js / db.js / style.css）：双重门禁 isTestChannel() && isTestEnv()；导出 TEST_SCENE_STORAGE_KEY='bloom_test_scene'/readTestSceneOverride/resetTestSceneOverride/mountBloomTestTools；访客 chip 走 db.bloomVisitorTestSet（db.js 有 IS_TEST_CHANNEL 兜底 + bloom_visitor_test_set，生产包发请求前拒绝）；面板角色 testSceneToggle/testPanel/data-test-kind/aria-pressed 与访客条件提示齐全；无 setInterval/console.error/fetch/XHR/Math.random；bloom.js 以 typeof 兜底并保留 [测试渠道专用·花房测试工具] 标记块（注释 import 即可停用）；style.css 带标记块与样式（hidden/aria-pressed）；注释声明发布生产前注释且勿删除",
+        "测试渠道专用花房测试工具静态守卫（bloom-test-tools.js / bloom.js / db.js / style.css）：双重门禁 isTestChannel() && isTestEnv()；导出 TEST_SCENE_STORAGE_KEY='bloom_test_scene'/readTestSceneOverride/resetTestSceneOverride/mountBloomTestTools；访客 chip 走 db.bloomVisitorTestSet（db.js 有 IS_TEST_CHANNEL 兜底 + bloom_visitor_test_set，生产包发请求前拒绝）；新增余温行（蝴蝶/萤火虫/寒雀 模拟另一伴放走：resolvePartnerId + getPartnerId/getUserId + db.bloomVisitorTestSet(kind, { releasedBy, releasedAt }) → p_released_by/p_released_at）；面板角色 testSceneToggle/testPanel/data-test-kind/aria-pressed 与访客条件/余温提示齐全；无 setInterval/console.error/fetch/XHR/Math.random；bloom.js 以 typeof 兜底并保留 [测试渠道专用·花房测试工具] 标记块（注释 import 即可停用）；style.css 带标记块与样式（hidden/aria-pressed）；注释声明发布生产前注释且勿删除",
         not test_tools_missing and not test_tools_found and not bloom_tools_missing
         and not db_tools_missing and not css_tools_missing,
         lambda: f"toolsMissing={test_tools_missing} toolsFound={test_tools_found} bloomMissing={bloom_tools_missing} "

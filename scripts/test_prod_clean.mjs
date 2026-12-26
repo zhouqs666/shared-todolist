@@ -107,20 +107,27 @@ check('bloom.js：仅测试渠道包渲染「测试重置」按钮（生产包 D
   bloomSrc.includes("${isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\""));
 check('db.js：bloomTestReset 有生产渠道兜底（非测试包在发请求前拒绝）',
   dbSrc.includes("if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');"));
-check('bloom-test-tools.js：场景测试面板双重门禁（isTestChannel() && isTestEnv()）与导出齐全（存储键/读取/重置/挂载）',
+check('bloom-test-tools.js：场景测试面板双重门禁（isTestChannel() && isTestEnv()）与导出齐全（存储键/读取/重置/挂载）；含「余温」行模拟另一伴放走',
   toolsSrc.includes('isTestChannel() && isTestEnv()')
   && toolsSrc.includes("export const TEST_SCENE_STORAGE_KEY = 'bloom_test_scene'")
   && toolsSrc.includes('export function readTestSceneOverride')
   && toolsSrc.includes('export function resetTestSceneOverride')
-  && toolsSrc.includes('export function mountBloomTestTools'));
+  && toolsSrc.includes('export function mountBloomTestTools')
+  && toolsSrc.includes("['余温', 'warmth', WARMTH_ITEMS]")
+  && toolsSrc.includes('function resolvePartnerId()')
+  && toolsSrc.includes('releasedBy: partnerId')
+  && toolsSrc.includes('releasedAt: new Date().toISOString()')
+  && toolsSrc.includes('模拟另一伴放走失败，请重试'));
 check('bloom.js：场景覆盖与面板挂载以 typeof 兜底（注释 import 即停用）+ 测试渠道专用标记块保留',
   bloomSrc.includes("typeof readTestSceneOverride === 'function'")
   && bloomSrc.includes("typeof mountBloomTestTools === 'function'")
   && bloomSrc.includes('[测试渠道专用·花房测试工具]'));
-check('db.js：bloomVisitorTestSet 有生产渠道兜底（非测试包在发请求前拒绝）',
-  dbSrc.includes('async bloomVisitorTestSet(kind = null)')
+check('db.js：bloomVisitorTestSet 有生产渠道兜底（非测试包在发请求前拒绝）且支持 releasedBy/releasedAt（余温模拟）',
+  dbSrc.includes('async bloomVisitorTestSet(kind = null, opts = {})')
   && dbSrc.includes("if (!IS_TEST_CHANNEL) throw new Error('测试访客切换仅在测试通道可用');")
-  && dbSrc.includes('bloom_visitor_test_set'));
+  && dbSrc.includes('bloom_visitor_test_set')
+  && dbSrc.includes('p_released_by: releasedBy')
+  && dbSrc.includes('p_released_at: releasedAt'));
 
 {
   // 生产契约 supabase/*.sql 不得包含测试专用函数；test-only 文件单独存放
