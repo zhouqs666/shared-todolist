@@ -1050,3 +1050,60 @@
     (javascript-typescript) pass（1m7s）、CodeQL pass、Workflow Lint (actionlint) pass。
   · 未验证（硬限制）：无新增；`:3000` 生产静态端口未在本机启动（只读副本走 3100 测试静态服务，
     扫描的是同一份 `public/` 文件）。
+
+[2026-12-27] 测试渠道专用花房「场景测试」面板（季节 / 时段 / 访客切换，可注释停用）：🔴0 🟡0 → 通过
+  · 背景：业主真机最终验收要求测试环境可切换季节与时段，并能验证已实现的来访者玩法与 Canvas 动效；
+    这些测试专用功能须与生产隔离——发布生产环境前注释即可停用、**不要删除**（后续测试环境仍会复用）；
+    业主已明确本次测试环境发布无需再确认。
+  · 维度 A（数据安全）：新增 `public/js/bloom-test-tools.js`，双重门禁 `isTestChannel() && isTestEnv()`
+    （`testToolsActive()`），生产渠道包 / 生产环境不挂载、不渲染 DOM、不读取 `localStorage['bloom_test_scene']`、
+    不出网；`bloom.js` 顶部 import 与挂载块、`db.js` `bloomVisitorTestSet`（非测试渠道在发请求前抛错）、
+    `style.css` `.bloom-testctl*` 区块均带 `[测试渠道专用·花房测试工具]` 标记，发布生产前注释 `bloom.js`
+    顶部 import 行即可停用（两处调用以 `typeof ... === 'function'` 兜底），不删除代码；访客切换复用既有
+    test-only RPC `bloom_visitor_test_set`（无新增迁移、不改生产库/生产库零写入）；仅在测试库 + 3100
+    测试静态服务验证，测试库每轮前后归零；`check-credentials` 通过。
+  · 维度 B（正确性）：`effectiveScene()` 合并 `readTestSceneOverride()`（季节/时段两维独立覆盖，空值回退
+    `autoSeason`/`autoTime`）；面板三行 chips（季节 真实/春/夏/秋/冬、时段 真实/清晨/白天/黄昏/夜晚、访客
+    无/蝴蝶/萤火虫/寒雀——无 `data-test-kind/val`、`role=group`、`aria-pressed`/`aria-expanded`，默认收起）；
+    再次点击已选 chip 或点「真实」清除该维覆盖，storage 仅在有非空键时写 JSON（全空 `removeItem`，读取返回
+    部分对象或 null）；访客切换期间禁用全部访客 chip 防重入，成功走 `applyTestVisitorSnapshot`（清
+    `localReleased/localKind/localDay` → 离场节点先 `removeVisitorNow` → `applySnapshot(data)` →
+    `applyScene(stage, true)` 重建粒子/氛围光点/访客），失败仅 `showBloomHint('测试访客设置失败，请重试')`；
+    `db.bloomVisitorTestSet(kind=null)` 传 `p_released_by/p_released_at:null` / `p_month_count:0` 钉住今日访客
+    防随机骰；面板提示含访客体感条件（蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜）；关闭重开花房重新挂载
+    且仅 1 份。
+  · 维度 C（安全）：无新增依赖/构建步骤/凭据/用户输入拼接；新模块无 `setInterval`、`console.error`、
+    `fetch`/XHR、`Math.random`；面板全部文案为静态常量；`test_prod_clean.mjs` 新增静态守卫（双重门禁/导出/
+    `bloomVisitorTestSet` 兜底/标记块）与三形态实测（生产默认、生产切测试环境均不挂不读且 RPC 零请求；测试
+    渠道挂载并读取覆盖）；`check-thenable-plugins`、`check-test-guards`、三 preflight 通过。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md`（环境切换行、花房极简行、新增 F-23「测试渠道专用·场景测试」行、
+    模块 `/ 7.3` 行、测试行与变更记录）与 `docs/reference/tech-stack.md`（双环境 gating + 新增「花房测试
+    工具（测试渠道专用，2026-12-27，sw v48）」条目含停用方式）同步；`public/sw.js` `VERSION` v47→v48
+    并注明停用方式；`check-doc-drift --strict` 变更 25 文件、规则触发 1 项已同步；`check-instructions-budget`
+    （AGENTS.md 12269 B）通过；`scripts/test_bloom_stage.py` 新增 `TEST_PANEL_JS`、`click_test_chip`、第 15.6
+    节 8 个面板交互 check（基线/展开几何/4 组季节×时段全映射与 Canvas 风场/3 种访客切换与清理/覆盖清除/
+    关闭重开保持与全部恢复真实，390 宽不溢出、不与关闭/重置重叠）与第 16 章测试工具静态守卫（含将两处超长
+    字符串拆行，规避 CPython 3.9.5 直接执行的伪 UTF-8 解码错误）。
+  · 维度 E（性能）：面板 DOM 仅测试渠道 + 测试环境创建（1 按钮 + 1 面板 + 14 chips，无定时器/动画/网络监听），
+    季节/时段切换只写 localStorage 并触发既有 `applyScene(s, true)` 重建；访客切换复用既有 RPC 与快照链路；
+    无新增轮询、Realtime 订阅或常驻 Canvas。
+  · 维度 F（测试）：静态/Node —— `node --check`（bloom.js / bloom-test-tools.js / db.js / sw.js /
+    test_prod_clean.mjs）、`python3 -m py_compile scripts/test_bloom_stage.py`、`npm run lint -- --max-warnings=0`、
+    `npm run typecheck`、`(cd admin && npx vite build)`、`check-doc-drift --strict`、`check-test-guards`
+    （8 脚本全挂只读守卫）、`check-credentials`（355 文件 0 违规，5 豁免）、`check-thenable-plugins`（53 文件
+    0 违规）、`check-instructions-budget`、`test_prod_clean` **30/0**、`test_bloom_logic` 44/0、
+    `test_bloom_visitor_migration` 33/0、`test_rpc_allowlist` 4/0、三 preflight（18 表 / 30 列 / 16 函数无
+    漂移）全通过；色板守卫 `test_sakura_colors.mjs` 用指向 `:3100` 的只读临时副本验证 **57/0**（新 CSS
+    颜色无需新增白名单，临时副本已删除）。E2E（Playwright 双账号，测试库 3100）：`test_bloom_stage.py`
+    首轮 346 通过 / 1 失败——唯一失败为末尾「全程零页面错误」2 条 `console.error`（`HTTP 409 POST
+    /rest/v1/events`，既有 `track.js` 23505 主键冲突幂等补投，同 `CODE-REVIEW-LOG.md` 2026-12-26 两次
+    记录的测试域既有 flake，本轮未改 `track.js`/上报逻辑）；`node scripts/reset-test-db.mjs` 归零后原样
+    复跑 **347 通过 / 0 失败（EXIT=0，含新增 8 个 15.6 面板 check + 测试工具静态守卫），测试库归零**；
+    未改产品逻辑。提交后 CI required checks 结果见发布记录/最终汇报。
+  · 未验证（硬限制）：Android 真机 / 模拟器 WebView 上「场景测试」面板的真实可点性、390/360 宽观感与
+    Canvas 2D 动效/来访者玩法仍待业主真机验收（仅 Playwright Chromium 390 竖屏验证；360 宽按 CSS 固定
+    右距推导不重叠，未纳入 E2E 断言）；面板交互只在测试渠道 + 测试环境生效（生产渠道包 / 生产环境必须
+    先切到测试渠道包 + 测试环境才能看到）；其余 11 个 E2E 文件本轮未重跑（本轮改动集中在测试渠道专用模块、
+    测试脚本与文档；前序 `f1b3332` 已记录 12 文件均有直接通过记录）；`test_sakura_colors.mjs` 固定访问
+    `:3000`，本机按铁律一未启动生产静态端口（用 3100 只读副本等价验证，CI required 覆盖）；生产库迁移 /
+    生产热更 / APK 不随本任务执行，仅测试通道发布 3.10.32。

@@ -6194,6 +6194,85 @@ html.e2e-stable .bloom-entry * {
   -webkit-tap-highlight-color: transparent;
 }
 .bloom-stage__testreset:active { transform: translateX(-50%) scale(0.96); }
+/* [测试渠道专用·花房测试工具] 季节/时段/访客切换面板（仅测试渠道 + 测试环境挂载；发布生产前注释本区块即可，勿删除） */
+.bloom-testctl__toggle {
+  position: absolute;
+  top: calc(18px + var(--safe-top));
+  right: 50px;
+  padding: 5px 8px;
+  border: 1px dashed rgba(190, 90, 110, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #b0607a;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  z-index: 12;
+}
+.bloom-testctl__toggle.is-on { background: rgba(232, 132, 168, 0.16); }
+.bloom-testctl {
+  position: absolute;
+  top: calc(56px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(330px, calc(100% - 20px));
+  box-sizing: border-box;
+  padding: 9px 10px 8px;
+  border: 1px solid rgba(190, 90, 110, 0.35);
+  border-radius: 14px;
+  background: #fffbfc;
+  box-shadow: 0 6px 18px rgba(90, 70, 50, 0.18);
+  color: #4b4347;
+  z-index: 12;
+}
+.bloom-testctl[hidden] { display: none; }
+.bloom-testctl__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+}
+.bloom-testctl__label {
+  flex: 0 0 26px;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  color: #8a7f82;
+}
+.bloom-testctl__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bloom-testctl__chip {
+  min-width: 34px;
+  padding: 4px 8px;
+  border: 1px solid rgba(190, 90, 110, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #6b5b60;
+  font-family: var(--font-cn);
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bloom-testctl__chip[aria-pressed="true"] {
+  border-color: rgba(190, 90, 110, 0.75);
+  background: rgba(232, 132, 168, 0.18);
+  color: #b0607a;
+}
+.bloom-testctl__chip:disabled { opacity: 0.5; }
+.bloom-testctl__note {
+  margin-top: 5px;
+  font-family: var(--font-cn);
+  font-size: 10px;
+  line-height: 1.4;
+  color: #9a8f92;
+}
+/* [/测试渠道专用·花房测试工具] */
 
 /* 植株舞台：占满剩余高度，底部对齐，底座下方渐隐 */
 .bloom-stage__garden {

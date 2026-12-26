@@ -160,6 +160,8 @@ import {
   VISITOR_KINDS, VISITOR_LEAVE_LINES, visitorPresentKind, visitorWarmthOf,
   visitorWarmthAria, visitorWarmthLine, visitorReleaseHint,
 } from './bloom-visitor.js';
+// [测试渠道专用·花房测试工具] 发布生产前注释本行即可停用场景/访客切换面板（勿删除，后续测试仍需复用）
+import { readTestSceneOverride, mountBloomTestTools } from './bloom-test-tools.js';
 import {
   foliage as blossomFoliage, leafShapes as blossomLeafShapes, flowers as blossomFlowers,
   species as blossomSpecies, showcaseCam as blossomCam,
@@ -2628,6 +2630,10 @@ function autoSeason(d = new Date()) {
 
 function effectiveScene() {
   const d = new Date();
+  // [测试渠道专用·花房测试工具] 季节/时段覆盖（仅测试渠道 + 测试环境生效；发布生产前注释本区块即可）
+  const ov = typeof readTestSceneOverride === 'function' ? readTestSceneOverride() : null;
+  if (ov) return { time: ov.time || autoTime(d), season: ov.season || autoSeason(d) };
+  // [/测试渠道专用·花房测试工具]
   return { time: autoTime(d), season: autoSeason(d) };
 }
 
@@ -5770,6 +5776,25 @@ export function openBloomStage(speciesId = 'rose') {
 
   s.ui.close.addEventListener('click', closeBloomStage);
   if (s.ui.testReset) s.ui.testReset.addEventListener('click', onTestReset);
+  // [测试渠道专用·花房测试工具] 挂载季节/时段/访客切换面板（注释顶部 import 后自动失效；发布生产前注释本区块即可）
+  if (typeof mountBloomTestTools === 'function') {
+    s.testTools = mountBloomTestTools(s.el, {
+      getVisitorKind: () => (snap && snap.visitor && snap.visitor.present ? snap.visitor.kind : ''),
+      onSceneChange: () => { if (stage === s) applyScene(s, true); },
+      applyTestVisitorSnapshot: (data) => {
+        if (!data) return;
+        // 强制置位后清掉本地「已放走」屏蔽与进行中的离场，按服务端快照重建访客（便于反复验收不同种类）
+        s.visitor.localReleased = false;
+        s.visitor.localKind = '';
+        s.visitor.localDay = null;
+        if (s.visitor.phase === 'leaving' && s.visitor.el) removeVisitorNow(s, s.visitor.kind);
+        applySnapshot(data);
+        if (stage === s) applyScene(s, true);
+      },
+      showHint: showBloomHint,
+    });
+  }
+  // [/测试渠道专用·花房测试工具]
   s.ui.bookBtn.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook('icon'); });
   s.ui.bookTip.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook('bubble'); });
   s.ui.bookBack.addEventListener('click', () => { if (stage) closeBook(); });

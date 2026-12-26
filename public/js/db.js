@@ -736,6 +736,24 @@ export const db = {
     return data;
   },
 
+  /**
+   * 测试环境专用：钉死今日访客种类（supabase/test-only/bloom-visitor-test.sql）。
+   * 测试渠道 + 测试环境的花房「场景测试」面板调用；kind = null（今日无访客）| 'butterfly' | 'firefly' | 'sparrow'。
+   * 生产渠道包兜底：即便控制台直调也在发请求前拒绝（生产库也没有该 RPC）；返回 bloom_get_state 同构快照 + ok。
+   * 【测试渠道专用·花房测试工具】发布生产前可随 bloom-test-tools.js 一并注释（勿删除）。
+   */
+  async bloomVisitorTestSet(kind = null) {
+    if (!IS_TEST_CHANNEL) throw new Error('测试访客切换仅在测试通道可用');
+    const { data, error } = await supabase.rpc('bloom_visitor_test_set', {
+      p_kind: kind == null ? null : String(kind),
+      p_released_by: null,
+      p_released_at: null,
+      p_month_count: 0,
+    });
+    if (error) throw wrapError(error);
+    return data;
+  },
+
   // 【成就 F-21 · 2026-12-15 暂停接入】以下成就读写方法整体注释保留（测试环境不加载）。
   // 恢复时解开本段与文件顶部的 ACHIEVEMENTS_START_AT import，并同步解开 app.js / sticker-book.js /
   // index.html 里的同名标记。

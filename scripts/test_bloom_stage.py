@@ -2169,6 +2169,59 @@ SCENE_JS = r"""() => {
   };
 }"""
 
+TEST_PANEL_JS = r"""() => {
+  const stage = document.querySelector('.bloom-stage');
+  if (!stage) return null;
+  const q = (s) => stage.querySelector(s);
+  const rect = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height };
+  };
+  const overlap = (a, b) => {
+    if (!a || !b) return false;
+    return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+  };
+  const toggle = q('[data-role="testSceneToggle"]');
+  const panel = q('[data-role="testPanel"]');
+  const closeBtn = q('.bloom-stage__close');
+  const resetBtn = q('.bloom-stage__testreset');
+  const noteEl = q('.bloom-testctl__note');
+  const chips = [...stage.querySelectorAll('[data-test-kind]')].map((c) => ({
+    kind: c.dataset.testKind, val: c.dataset.testVal, label: c.textContent,
+    pressed: c.getAttribute('aria-pressed'), disabled: c.disabled,
+  }));
+  const toggleRect = rect(toggle);
+  const resetRect = (resetBtn && !resetBtn.hidden) ? rect(resetBtn) : null;
+  const panelRect = rect(panel);
+  const stageRect = rect(stage);
+  const tcs = toggle ? getComputedStyle(toggle) : null;
+  const pcs = panel ? getComputedStyle(panel) : null;
+  const panelVisible = !!panel && panel.hidden === false && pcs.display !== 'none'
+    && panelRect.w > 0 && panelRect.h > 0;
+  return {
+    hasToggle: !!toggle, hasPanel: !!panel,
+    toggleCount: document.querySelectorAll('[data-role="testSceneToggle"]').length,
+    panelCount: document.querySelectorAll('[data-role="testPanel"]').length,
+    toggleVisible: !!toggle && toggle.offsetParent !== null && toggleRect.w > 0 && toggleRect.h > 0,
+    toggleText: toggle ? toggle.textContent : '',
+    toggleAria: toggle ? toggle.getAttribute('aria-label') : '',
+    expanded: toggle ? toggle.getAttribute('aria-expanded') : '',
+    toggleRect, closeRect: rect(closeBtn), resetRect, panelRect, stageRect,
+    toggleOverlapClose: toggle ? overlap(toggleRect, rect(closeBtn)) : null,
+    toggleOverlapReset: toggle && resetRect ? overlap(toggleRect, resetRect) : null,
+    panelOverlapToggle: panel && toggle ? overlap(panelRect, toggleRect) : null,
+    panelHidden: panel ? panel.hidden : null,
+    panelDisplay: pcs ? pcs.display : '',
+    panelVisible,
+    panelZ: pcs ? pcs.zIndex : '',
+    toggleZ: tcs ? tcs.zIndex : '',
+    togglePos: tcs ? tcs.position : '',
+    chips, note: noteEl ? noteEl.textContent : '',
+    testResetVisible: !!resetBtn && !resetBtn.hidden && rect(resetBtn).w > 0,
+  };
+}"""
+
 GIFT_SHEET_JS = r"""() => {
   const el = document.querySelector('.bloom-sheet');
   if (!el) return null;
@@ -2388,6 +2441,13 @@ def clear_scene_time(page):
       document.dispatchEvent(new Event('visibilitychange'));
     }""")
     return wait_rpc(page, "bloom_get_state", n, timeout_ms=8000)
+
+
+def click_test_chip(page, kind, val):
+    """点击测试面板的 chip（真实鼠标事件；顶栏/面板静态元素可直接 click）。"""
+    page.locator(
+        f'[data-role="testPanel"] [data-test-kind="{kind}"][data-test-val="{val}"]'
+    ).click(timeout=5000)
 
 
 def channel_topics(page):
@@ -8867,6 +8927,392 @@ with sync_playwright() as p:
         lambda: f"back={back_note_ok} modal={note_modal_ok} closed={note_closed_ok} del={note_del} end={bell_end_ok}",
     )
 
+    # ---------- 15.6 测试渠道专用：花房「场景测试」面板（季节 / 时段 / 访客；真机验收辅助） ----------
+    def wait_test_scene(season_val, time_val, total, kinds=None):
+        arg = {"s": season_val, "t": time_val, "n": total, "k": kinds or {}}
+        return wait_js(page_m, """(a) => {
+          const st = document.querySelector('.bloom-stage');
+          const fx = window.__bloomCanvasFx;
+          const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
+          if (!st || st.dataset.season !== a.s || st.dataset.time !== a.t) return false;
+          if (!d || !d.env || d.env.season !== a.s || d.env.time !== a.t || d.env.total !== a.n) return false;
+          const kinds = d.env.kinds || {};
+          for (const key of Object.keys(a.k)) {
+            if ((kinds[key] || 0) !== a.k[key]) return false;
+          }
+          return true;
+        }""", arg=arg, timeout_ms=2500, desc=f"面板场景 {season_val}/{time_val} 生效")
+
+    page_m.evaluate("() => { try { localStorage.removeItem('bloom_test_scene'); } catch (_e) {} }")
+    visitor_test_set(page_m, None)
+    refresh_bloom_settled(page_m)
+    wait_state(page_m, lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None,
+               "15.6 前置：今日无访客（测试置位 none）")
+    set_scene_time(page_m, 2026, 12, 26, 14)
+    reset_hints(page_m)
+    open_stage(page_m)
+    wait_stage_js(page_m, "(s) => s.motion === true", desc="15.6 花房打开（动效通道）")
+    base_scene_ok = wait_test_scene("winter", "day", 5, {"snow": 5})
+    sc_real = page_m.evaluate(SCENE_JS)
+    panel0 = page_m.evaluate(TEST_PANEL_JS)
+    chips_expect = [
+        ("season", "auto", "真实", "true"),
+        ("season", "spring", "春", "false"),
+        ("season", "summer", "夏", "false"),
+        ("season", "autumn", "秋", "false"),
+        ("season", "winter", "冬", "false"),
+        ("time", "auto", "真实", "true"),
+        ("time", "dawn", "清晨", "false"),
+        ("time", "day", "白天", "false"),
+        ("time", "dusk", "黄昏", "false"),
+        ("time", "night", "夜晚", "false"),
+        ("visitor", "none", "无", "true"),
+        ("visitor", "butterfly", "蝴蝶", "false"),
+        ("visitor", "firefly", "萤火虫", "false"),
+        ("visitor", "sparrow", "寒雀", "false"),
+    ]
+    panel_chips = [(c["kind"], c["val"], c["label"], c["pressed"]) for c in panel0["chips"]] if panel0 else []
+    sc_real_dbg = ({'season': sc_real['season'], 'time': sc_real['time'], 'p': sc_real['particles'],
+                    'eggs': sc_real['eggs']['total'], 'warmth': sc_real['warmth']['count']}
+                   if sc_real else None)
+    check(
+        "测试工具·场景面板基线（测试渠道 + 测试环境）：顶栏出现「场景测试」按钮（aria-label=测试工具：切换季节、时段与访客，aria-expanded=false，不与关闭/测试重置重叠）；面板默认 hidden；三行 chips 顺序/文案/默认按下正确（季节 真实/春/夏/秋/冬，时段 真实/清晨/白天/黄昏/夜晚，访客 无/蝴蝶/萤火虫/寒雀）；提示含访客体感条件；测试重置按钮仍可见；固定 2026-12-26 14:00 基线为 冬·白天（Canvas 5 雪/4 远 1 近、无访客/无余温）",
+        base_scene_ok and sc_real is not None and panel0 is not None
+        and sc_real["season"] == "winter" and sc_real["time"] == "day"
+        and sc_real["particles"]["total"] == 5 and sc_real["particles"]["snow"] == 5
+        and sc_real["particles"]["far"] == 4 and sc_real["particles"]["near"] == 1
+        and sc_real["eggs"]["total"] == 0 and sc_real["warmth"]["count"] == 0
+        and panel0["hasToggle"] and panel0["hasPanel"] and panel0["toggleVisible"]
+        and panel0["toggleCount"] == 1 and panel0["panelCount"] == 1
+        and panel0["toggleText"] == "场景测试"
+        and panel0["toggleAria"] == "测试工具：切换季节、时段与访客"
+        and panel0["expanded"] == "false" and panel0["togglePos"] == "absolute"
+        and panel0["panelHidden"] is True and panel0["panelVisible"] is False
+        and panel0["toggleRect"]["w"] > 0 and panel0["toggleRect"]["h"] > 0
+        and panel0["toggleOverlapClose"] is False and panel0["toggleOverlapReset"] is False
+        and panel0["testResetVisible"] is True
+        and panel_chips == chips_expect
+        and "仅测试环境可见" in panel0["note"]
+        and "蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜" in panel0["note"],
+        lambda: f"base={base_scene_ok} sc={sc_real_dbg} panel={panel0}",
+    )
+
+    page_m.locator('[data-role="testSceneToggle"]').click(timeout=5000)
+    panel_open = wait_js(page_m, """() => {
+      const t = document.querySelector('[data-role="testSceneToggle"]');
+      const p = document.querySelector('[data-role="testPanel"]');
+      if (!t || !p) return false;
+      const cs = getComputedStyle(p);
+      const r = p.getBoundingClientRect();
+      return p.hidden === false && t.getAttribute('aria-expanded') === 'true'
+        && cs.display !== 'none' && r.width > 100 && r.height > 80;
+    }""", timeout_ms=2500, desc="场景测试面板展开")
+    panel1 = page_m.evaluate(TEST_PANEL_JS)
+    check(
+        "测试工具·面板展开：点「场景测试」→ aria-expanded=true、面板可见（hidden=false、display 非 none、宽高>0）、面板/按钮 z-index=12、位于顶栏下方不与按钮重叠、宽度在舞台内不溢出（Mobile 390 竖屏）",
+        panel_open and panel1 is not None and panel1["expanded"] == "true"
+        and panel1["panelHidden"] is False and panel1["panelVisible"] is True
+        and panel1["panelDisplay"] != "none"
+        and panel1["panelZ"] == "12" and panel1["toggleZ"] == "12"
+        and panel1["panelRect"]["w"] > 100 and panel1["panelRect"]["h"] > 80
+        and panel1["panelOverlapToggle"] is False
+        and panel1["panelRect"]["top"] >= panel1["toggleRect"]["bottom"]
+        and panel1["panelRect"]["left"] >= panel1["stageRect"]["left"] - 0.5
+        and panel1["panelRect"]["right"] <= panel1["stageRect"]["right"] + 0.5
+        and panel1["toggleOverlapClose"] is False,
+        lambda: f"open={panel_open} p={panel1}",
+    )
+
+    scene_combos = [
+        ("spring", "day", {"petal": 4, "leaf": 0, "snow": 0, "dust": 0, "gold": 0}, 4, 3, 1),
+        ("summer", "night", {"petal": 0, "leaf": 0, "snow": 0, "dust": 0, "gold": 2}, 2, 2, 0),
+        ("autumn", "dusk", {"petal": 0, "leaf": 4, "snow": 0, "dust": 0, "gold": 0}, 4, 3, 1),
+        ("winter", "dawn", {"petal": 0, "leaf": 0, "snow": 5, "dust": 0, "gold": 0}, 5, 4, 1),
+    ]
+    combo_ok = True
+    combo_detail = []
+    for season_val, time_val, kinds_exp, total_exp, far_exp, near_exp in scene_combos:
+        click_test_chip(page_m, "season", season_val)
+        click_test_chip(page_m, "time", time_val)
+        scene_ok = wait_test_scene(season_val, time_val, total_exp, kinds_exp)
+        sc_c = page_m.evaluate(SCENE_JS)
+        pn_c = page_m.evaluate(TEST_PANEL_JS)
+        stored_c = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+        pressed = {(c["kind"], c["val"]): c["pressed"] for c in (pn_c or {}).get("chips", [])}
+        season_pressed_ok = (
+            pressed.get(("season", season_val)) == "true"
+            and pressed.get(("season", "auto")) == "false"
+            and all(pressed.get(("season", o)) == "false"
+                    for o in ("spring", "summer", "autumn", "winter") if o != season_val)
+        )
+        time_pressed_ok = (
+            pressed.get(("time", time_val)) == "true"
+            and pressed.get(("time", "auto")) == "false"
+            and all(pressed.get(("time", o)) == "false"
+                    for o in ("dawn", "day", "dusk", "night") if o != time_val)
+        )
+        exp_json = json.dumps({"season": season_val, "time": time_val}, separators=(",", ":"))
+        p = (sc_c or {}).get("particles") or {}
+        ok_c = bool(
+            scene_ok and sc_c is not None and pn_c is not None
+            and sc_c["season"] == season_val and sc_c["time"] == time_val
+            and p.get("envSeason") == season_val and p.get("envTime") == time_val
+            and p.get("total") == total_exp and p.get("far") == far_exp and p.get("near") == near_exp
+            and all(p.get(k) == v for k, v in kinds_exp.items())
+            and stored_c == exp_json
+            and pressed.get(("visitor", "none")) == "true"
+            and season_pressed_ok and time_pressed_ok
+            and pn_c["panelHidden"] is False
+        )
+        combo_ok = combo_ok and ok_c
+        combo_detail.append(
+            f"{season_val}/{time_val} ok={ok_c} scene={(sc_c or {}).get('season')}/{(sc_c or {}).get('time')} "
+            f"p={ {k: p.get(k) for k in ('total','petal','leaf','snow','dust','gold','far','near')} } "
+            f"stored={stored_c} pressed={season_pressed_ok and time_pressed_ok}"
+        )
+    check(
+        "测试工具·季节/时段切换全映射（4 组）：点 chip 即写 localStorage bloom_test_scene、对应 chip aria-pressed=true/其余 false（含 auto=false），舞台 data-season/data-time 与 Canvas 风场环境同步重建：春·白天 4 花瓣(3远1近)/夏·夜晚 2 金光(2远)/秋·黄昏 4 落叶(3远1近)/冬·清晨 5 雪(4远1近)",
+        combo_ok,
+        lambda: " | ".join(combo_detail),
+    )
+
+    # 访客 1：蝴蝶（春·白天）
+    click_test_chip(page_m, "season", "spring")
+    click_test_chip(page_m, "time", "day")
+    bfly_scene_ok = wait_test_scene("spring", "day", 4, {"petal": 4})
+    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+    click_test_chip(page_m, "visitor", "butterfly")
+    bfly_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    bfly_state = wait_state(page_m, lambda s: s["visitor"]["present"] is True and s["visitor"]["kind"] == "butterfly",
+                            "面板置入访客蝴蝶：服务端 present=true/kind=butterfly")
+    bfly_dom = wait_js(page_m, """() => {
+      const p = document.querySelector('[data-role="testPanel"]');
+      const egg = document.querySelector('.bloom-egg--butterfly');
+      const fx = window.__bloomCanvasFx;
+      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
+      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="butterfly"]');
+      const none = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      return !!egg && !!p && p.hidden === false
+        && !!d && d.bfly !== null
+        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
+        && !!none && none.getAttribute('aria-pressed') === 'false';
+    }""", timeout_ms=4000, desc="面板置入蝴蝶：.bloom-egg--butterfly 出现、Canvas bfly 就绪、访客 chip 高亮")
+    sc_bfly = page_m.evaluate(SCENE_JS)
+    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+    click_test_chip(page_m, "visitor", "none")
+    bfly_none_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    bfly_none_state = wait_state(page_m, lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None,
+                                 "面板清除访客：服务端 present=false/kind=null")
+    bfly_none_dom = wait_js(page_m, """() => {
+      const fx = window.__bloomCanvasFx;
+      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
+      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      const bfly = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="butterfly"]');
+      const p = document.querySelector('[data-role="testPanel"]');
+      return document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
+        && !!d && d.bfly === null
+        && !!p && p.hidden === false
+        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
+        && !!bfly && bfly.getAttribute('aria-pressed') === 'false';
+    }""", timeout_ms=4000, desc="面板置无访客：访客 DOM 与 Canvas 清空")
+    stored_bfly = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    check(
+        "测试工具·访客切换（蝴蝶 → 无）：春·白天点「蝴蝶」→ 调 bloom_visitor_test_set（快照 present=true/kind=butterfly），舞台出现 .bloom-egg--butterfly 且 Canvas 适配器 d.bfly 非空（eggs.butterfly=1/total=1）；面板保持展开、蝴蝶 chip aria-pressed=true/无 chip=false 且禁用解除；点「无」→ 再次 RPC 置空，服务端 present=false/kind=null，访客 DOM 全清（0 个 .bloom-egg/枯枝）且 d.bfly=null，面板保持展开、无 chip=true/蝴蝶=false；本地覆盖仍为 spring/day",
+        bfly_scene_ok and bfly_rpc and bfly_state and bfly_dom and sc_bfly is not None
+        and sc_bfly["eggs"]["butterfly"] == 1 and sc_bfly["eggs"]["total"] == 1
+        and sc_bfly["fx"]["bfly"] is not None
+        and bfly_none_rpc and bfly_none_state and bfly_none_dom
+        and stored_bfly == '{"season":"spring","time":"day"}',
+        lambda: f"scene={bfly_scene_ok} rpc={bfly_rpc}/{bfly_none_rpc} st={bfly_state}/{bfly_none_state} "
+                f"dom={bfly_dom}/{bfly_none_dom} sc={sc_bfly and {'eggs': sc_bfly['eggs'], 'bfly': sc_bfly['fx']['bfly']}} "
+                f"stored={stored_bfly}",
+    )
+
+    # 访客 2：萤火虫（夏·夜晚）
+    click_test_chip(page_m, "season", "summer")
+    click_test_chip(page_m, "time", "night")
+    ff_scene_ok = wait_test_scene("summer", "night", 2, {"gold": 2})
+    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+    click_test_chip(page_m, "visitor", "firefly")
+    ff_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    ff_state = wait_state(page_m, lambda s: s["visitor"]["present"] is True and s["visitor"]["kind"] == "firefly",
+                          "面板置入访客萤火虫：服务端 present=true/kind=firefly")
+    ff_dom = wait_js(page_m, """() => {
+      const eggs = document.querySelectorAll('.bloom-egg--firefly');
+      const p = document.querySelector('[data-role="testPanel"]');
+      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="firefly"]');
+      const none = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.season === 'summer' && st.dataset.time === 'night'
+        && eggs.length === 1
+        && !!p && p.hidden === false
+        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
+        && !!none && none.getAttribute('aria-pressed') === 'false';
+    }""", timeout_ms=4000, desc="面板置入萤火虫：夏·夜晚出现 1 只 .bloom-egg--firefly")
+    sc_ff = page_m.evaluate(SCENE_JS)
+    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+    click_test_chip(page_m, "visitor", "none")
+    ff_none_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    ff_none_state = wait_state(page_m, lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None,
+                               "面板清除萤火虫：服务端 present=false/kind=null")
+    ff_none_dom = wait_js(page_m, """() => {
+      const p = document.querySelector('[data-role="testPanel"]');
+      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      return document.querySelectorAll('.bloom-egg').length === 0
+        && !!p && p.hidden === false
+        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false;
+    }""", timeout_ms=4000, desc="面板置无访客：萤火虫节点清空（保留 4 个氛围光点）")
+    sc_ff_none = page_m.evaluate(SCENE_JS)
+    stored_ff = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    check(
+        "测试工具·访客切换（萤火虫 → 无）：夏·夜晚点「萤火虫」→ 调 bloom_visitor_test_set（present=true/kind=firefly），舞台 1 只 .bloom-egg--firefly 可见（eggs.firefly=1/fireflyVisible=1/total=1）且保留 4 个不可点氛围光点 .bloom-ambient-firefly；面板保持展开、萤火虫 chip=true/无=false 且禁用解除；点「无」→ RPC 置空，服务端 present=false/kind=null，真实访客节点清零（eggs.total=0/firefly=0）而 4 氛围光点仍在；本地覆盖仍为 summer/night",
+        ff_scene_ok and ff_rpc and ff_state and ff_dom and sc_ff is not None
+        and sc_ff["eggs"]["firefly"] == 1 and sc_ff["eggs"]["fireflyVisible"] == 1
+        and sc_ff["eggs"]["total"] == 1 and sc_ff["eggs"]["butterfly"] == 0
+        and sc_ff["ambient"]["count"] == 4
+        and ff_none_rpc and ff_none_state and ff_none_dom and sc_ff_none is not None
+        and sc_ff_none["eggs"]["total"] == 0 and sc_ff_none["eggs"]["firefly"] == 0
+        and sc_ff_none["ambient"]["count"] == 4
+        and stored_ff == '{"season":"summer","time":"night"}',
+        lambda: f"scene={ff_scene_ok} rpc={ff_rpc}/{ff_none_rpc} st={ff_state}/{ff_none_state} "
+                f"dom={ff_dom}/{ff_none_dom} ff={sc_ff and {'eggs': sc_ff['eggs'], 'amb': sc_ff['ambient']['count']}} "
+                f"none={sc_ff_none and {'eggs': sc_ff_none['eggs'], 'amb': sc_ff_none['ambient']['count']}} stored={stored_ff}",
+    )
+
+    # 访客 3：寒雀（冬·白天）
+    click_test_chip(page_m, "season", "winter")
+    click_test_chip(page_m, "time", "day")
+    sp_scene_ok = wait_test_scene("winter", "day", 5, {"snow": 5})
+    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+    click_test_chip(page_m, "visitor", "sparrow")
+    sp_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    sp_state = wait_state(page_m, lambda s: s["visitor"]["present"] is True and s["visitor"]["kind"] == "sparrow",
+                          "面板置入访客寒雀：服务端 present=true/kind=sparrow")
+    sp_dom = wait_js(page_m, """() => {
+      const sp = document.querySelectorAll('.bloom-egg--sparrow');
+      const br = document.querySelectorAll('.bloom-egg-prop--branch');
+      const p = document.querySelector('[data-role="testPanel"]');
+      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="sparrow"]');
+      const none = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      const st = document.querySelector('.bloom-stage');
+      return !!st && st.dataset.season === 'winter' && st.dataset.time === 'day'
+        && sp.length === 1 && br.length === 1
+        && !!p && p.hidden === false
+        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
+        && !!none && none.getAttribute('aria-pressed') === 'false';
+    }""", timeout_ms=4000, desc="面板置入寒雀：冬·白天出现寒雀 + 带雪枯枝")
+    sc_sp = page_m.evaluate(SCENE_JS)
+    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
+    click_test_chip(page_m, "visitor", "none")
+    sp_none_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    sp_none_state = wait_state(page_m, lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None,
+                               "面板清除寒雀：服务端 present=false/kind=null")
+    sp_none_dom = wait_js(page_m, """() => {
+      const p = document.querySelector('[data-role="testPanel"]');
+      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      return document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
+        && !!p && p.hidden === false
+        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false;
+    }""", timeout_ms=4000, desc="面板置无访客：寒雀与枯枝清空")
+    stored_sp = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    check(
+        "测试工具·访客切换（寒雀 → 无）：冬·白天点「寒雀」→ 调 bloom_visitor_test_set（present=true/kind=sparrow），舞台出现 1 只 .bloom-egg--sparrow + 1 个 .bloom-egg-prop--branch 带雪枯枝（eggs.sparrow=1/branch=1）；面板保持展开、寒雀 chip=true/无=false 且禁用解除；点「无」→ RPC 置空，服务端 present=false/kind=null，寒雀与枯枝节点清空；本地覆盖仍为 winter/day",
+        sp_scene_ok and sp_rpc and sp_state and sp_dom and sc_sp is not None
+        and sc_sp["eggs"]["sparrow"] == 1 and sc_sp["eggs"]["branch"] == 1
+        and sc_sp["eggs"]["total"] == 1
+        and sp_none_rpc and sp_none_state and sp_none_dom
+        and stored_sp == '{"season":"winter","time":"day"}',
+        lambda: f"scene={sp_scene_ok} rpc={sp_rpc}/{sp_none_rpc} st={sp_state}/{sp_none_state} "
+                f"dom={sp_dom}/{sp_none_dom} sp={sc_sp and sc_sp['eggs']} stored={stored_sp}",
+    )
+
+    # 覆盖清除：再次点击已选 chip / 每行「真实」
+    click_test_chip(page_m, "season", "spring")
+    s_spring = wait_test_scene("spring", "day", 4, {"petal": 4})
+    stored_spring = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    click_test_chip(page_m, "season", "spring")
+    s_toggled = wait_test_scene("winter", "day", 5, {"snow": 5})
+    stored_toggled = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    toggled_panel = page_m.evaluate(TEST_PANEL_JS)
+    tpp = {(c["kind"], c["val"]): c["pressed"] for c in (toggled_panel or {}).get("chips", [])}
+    click_test_chip(page_m, "time", "night")
+    s_wn = wait_test_scene("winter", "night", 4, {"snow": 4})
+    stored_wn = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    click_test_chip(page_m, "time", "auto")
+    s_cleared = wait_test_scene("winter", "day", 5, {"snow": 5})
+    stored_cleared = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    cleared_panel = page_m.evaluate(TEST_PANEL_JS)
+    cp = {(c["kind"], c["val"]): c["pressed"] for c in (cleared_panel or {}).get("chips", [])}
+    check(
+        "测试工具·覆盖清除：再次点击已选中的季节 chip 即取消该维度（春→取消→按替身日期回到冬·白天，storage 变 {\"season\":\"\",\"time\":\"day\"}，季节行 auto=true/春=false）；点时段「夜晚」→ 冬·夜晚 4 雪（storage time=night）；点时段「真实」→ 清除时段覆盖并移除 storage 键（null），回到冬·白天 5 雪，时段行 auto=true/夜晚=false、季节行 auto=true",
+        s_spring and stored_spring == '{"season":"spring","time":"day"}'
+        and s_toggled and stored_toggled == '{"season":"","time":"day"}'
+        and tpp.get(("season", "auto")) == "true" and tpp.get(("season", "spring")) == "false"
+        and s_wn and stored_wn == '{"season":"","time":"night"}'
+        and s_cleared and stored_cleared is None
+        and cp.get(("time", "auto")) == "true" and cp.get(("time", "night")) == "false"
+        and cp.get(("time", "day")) == "false"
+        and cp.get(("season", "auto")) == "true" and cp.get(("season", "spring")) == "false",
+        lambda: f"spring={s_spring}/{stored_spring} toggled={s_toggled}/{stored_toggled} wn={s_wn}/{stored_wn} "
+                f"cleared={s_cleared}/{stored_cleared} tpp={tpp} cp={cp}",
+    )
+
+    # 关闭重开保持覆盖；重新展开后全部恢复真实并收起
+    click_test_chip(page_m, "season", "summer")
+    click_test_chip(page_m, "time", "night")
+    s_summer_before = wait_test_scene("summer", "night", 2, {"gold": 2})
+    stored_before = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    close_stage(page_m)
+    open_stage(page_m)
+    wait_stage_js(page_m, "(s) => s.motion === true", desc="15.6 重开花房（动效通道）")
+    s_reopen = wait_test_scene("summer", "night", 2, {"gold": 2})
+    pn_reopen = page_m.evaluate(TEST_PANEL_JS)
+    stored_reopen = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    rp = {(c["kind"], c["val"]): c["pressed"] for c in (pn_reopen or {}).get("chips", [])}
+    reopen_ok = bool(
+        s_summer_before and s_reopen
+        and stored_before == '{"season":"summer","time":"night"}'
+        and stored_reopen == stored_before
+        and pn_reopen is not None and pn_reopen["hasToggle"] and pn_reopen["hasPanel"]
+        and pn_reopen["toggleCount"] == 1 and pn_reopen["panelCount"] == 1
+        and pn_reopen["panelHidden"] is True and pn_reopen["expanded"] == "false"
+        and rp.get(("season", "summer")) == "true" and rp.get(("season", "auto")) == "false"
+        and rp.get(("time", "night")) == "true" and rp.get(("time", "auto")) == "false"
+        and rp.get(("visitor", "none")) == "true"
+    )
+    page_m.locator('[data-role="testSceneToggle"]').click(timeout=5000)
+    reopen_panel_open = wait_js(page_m, """() => {
+      const p = document.querySelector('[data-role="testPanel"]');
+      return !!p && p.hidden === false;
+    }""", timeout_ms=2500, desc="重开后展开场景测试面板")
+    click_test_chip(page_m, "season", "auto")
+    click_test_chip(page_m, "time", "auto")
+    s_after_auto = wait_test_scene("winter", "day", 5, {"snow": 5})
+    stored_after_auto = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    pn_after_auto = page_m.evaluate(TEST_PANEL_JS)
+    ap = {(c["kind"], c["val"]): c["pressed"] for c in (pn_after_auto or {}).get("chips", [])}
+    page_m.locator('[data-role="testSceneToggle"]').click(timeout=5000)
+    panel_collapsed = wait_js(page_m, """() => {
+      const t = document.querySelector('[data-role="testSceneToggle"]');
+      const p = document.querySelector('[data-role="testPanel"]');
+      return !!t && t.getAttribute('aria-expanded') === 'false' && !!p && p.hidden === true;
+    }""", timeout_ms=2500, desc="再次点击场景测试收起面板")
+    hints_end = hints(page_m)
+    toast_end = toast_showing(page_m)
+    check(
+        "测试工具·关闭重开保持覆盖 + 全部恢复真实：关花房前选夏·夜晚（storage {\"season\":\"summer\",\"time\":\"night\"}，2 金光）；重开花房仍为夏·夜晚且面板重新挂载（仅 1 份、默认收起、夏/夜晚 chip 仍按下、访客=无）；展开后点季节「真实」与时段「真实」→ 舞台回到替身真实冬·白天（5 雪）、storage 键移除（null）、三行 auto 重新按下；再点顶栏按钮收起面板（aria-expanded=false/hidden=true）；全程无轻提示/无全局 toast",
+        reopen_ok and reopen_panel_open and s_after_auto and stored_after_auto is None
+        and pn_after_auto is not None and pn_after_auto["panelHidden"] is False
+        and ap.get(("season", "auto")) == "true" and ap.get(("season", "summer")) == "false"
+        and ap.get(("time", "auto")) == "true" and ap.get(("time", "night")) == "false"
+        and panel_collapsed
+        and toast_end is False and hints_end == [],
+        lambda: f"reopen={reopen_ok} open={reopen_panel_open} auto={s_after_auto}/{stored_after_auto} ap={ap} "
+                f"collapsed={panel_collapsed} hints={hints_end} toast={toast_end}",
+    )
+    close_stage(page_m)
+    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); }")
+
     ctx_m.close()
     ctx_b.close()
 
@@ -9160,6 +9606,8 @@ with sync_playwright() as p:
         db_src = f.read()
     with open(os.path.join(ROOT, "public", "js", "bloom-visitor.js"), encoding="utf-8") as f:
         visitor_src = f.read()
+    with open(os.path.join(ROOT, "public", "js", "bloom-test-tools.js"), encoding="utf-8") as f:
+        test_tools_src = f.read()
     with open(os.path.join(ROOT, "public", "index.html"), encoding="utf-8") as f:
         html_src = f.read()
 
@@ -9211,7 +9659,9 @@ with sync_playwright() as p:
     redesign_missing = [t for t in redesign_tokens if t not in bloom_src]
     redesign_found = [t for t in redesign_absent if t in bloom_src]
     check(
-        "花房改版静态守卫（bloom.js）：无节日/实时天气/节气/「碰一碰」/旧拖动痕迹（无 bindSvgPointer、无 sv -= 7.5、无旧 DOM 寒雀 bloom-sparrow-fly/flap）；无 18 秒重生残留（EGG_RESPAWN_MS/scheduleEggRespawn/is-respawn/bloom-sparrow-snow-in）；无旧飞心 DOM（bloom-flyer/bloom-fly-petal/bloom-heart-petal/fly-dot）；无旧 DOM 粒子/FX 类（bloom-particle--/bloom-fx--）；四时场景/来访者（setBloomVisitorFx 钩子、DEFAULT_VISITOR_FX、visitorFxCall、VISITOR_LEAVE_LINES/visitorPresentKind/visitorWarmthOf/visitorWarmthLine/visitorReleaseHint、氛围光点层与余温层、syncWarmth/startVisitorLeave/releaseVisitorOnServer/onWarmthClick、is-leaving、warmth 埋点）/照料轮播与署名（浇了水/施了肥 + 展示层合并 mergeCareEvents）/送花面板/收花卡/花谱礼物标/双频道/降级关键字齐全；Canvas 动效已迁至 bloom-canvas-fx.js 并在 bloom.js 接入（./bloom-canvas-fx.js、createBloomCanvasFxKit、SPARROW_FLY_MS、4 张常驻画布 particlesCanvas/eggsCanvas/sparrowCanvas/fxCanvas、setMotion(motion)、s.fx.tick/playFeed/playGlow/playSeedBagOpen/buildParticles/resetAll/clearFx、window.__bloomCanvasFx、makeCanvasVisitorFx、s.closing）；含送花拦截文案与 reason 枚举、花礼 4 事件与彩蛋点击埋点、5 个时间桶、STAR_SEED 与顶栏避让坐标，所有显示名走 escapeHtml(from.name)",
+        "花房改版静态守卫（bloom.js）：无节日/实时天气/节气/「碰一碰」/旧拖动痕迹（无 bindSvgPointer、无 sv -= 7.5、无旧 DOM 寒雀 bloom-sparrow-fly/flap）；无 18 秒重生残留（EGG_RESPAWN_MS/scheduleEggRespawn/is-respawn/bloom-sparrow-snow-in）；无旧飞心 DOM（bloom-flyer/bloom-fly-petal/bloom-heart-petal/fly-dot）；无旧 DOM 粒子/FX 类（bloom-particle--/bloom-fx--）；四时场景/来访者（setBloomVisitorFx 钩子、DEFAULT_VISITOR_FX、visitorFxCall、VISITOR_LEAVE_LINES/visitorPresentKind/visitorWarmthOf/visitorWarmthLine/visitorReleaseHint、氛围光点层与余温层、syn"
+        "cWarmth/startVisitorLeave/releaseVisitorOnServer/onWarmthClick、is-leaving、warmth 埋点）/照料轮播与署名（浇了水/施了肥 + 展示层合并 mergeCareEvents）/送花面板/收花卡/花谱礼物标/双频道/降级关键字齐全；Canvas 动效已迁至 bloom-canvas-fx.js 并在 bloom.js 接入（./bloom-canvas-fx.js、createBloomCanvasFxKit、SPARROW_FLY_MS、4 张常驻画布 particlesCanvas/eggsCanvas/sparrowCanvas/fxCanvas、setMotion(motion)、s.fx.tick/playFeed/playGlow/playSeedBagOpen/buildParticles/resetAll/clearFx、window.__bloomCanvasFx、makeCanvasVisitorFx、s.closing）；"
+        "含送花拦截文案与 reason 枚举、花礼 4 事件与彩蛋点击埋点、5 个时间桶、STAR_SEED 与顶栏避让坐标，所有显示名走 escapeHtml(from.name)",
         not redesign_missing and not redesign_found,
         lambda: f"missing={redesign_missing} found={redesign_found}",
     )
@@ -9250,6 +9700,53 @@ with sync_playwright() as p:
         "花房改版静态守卫（测试重置按钮）：保留精确表达式 isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\"（测试渠道专用，非测试渠道不渲染）",
         testreset_expr in bloom_src,
         f"has={testreset_expr in bloom_src}",
+    )
+    test_tools_required = (
+        "export const TEST_SCENE_STORAGE_KEY = 'bloom_test_scene'",
+        "export function readTestSceneOverride",
+        "export function resetTestSceneOverride",
+        "export function mountBloomTestTools",
+        "isTestChannel() && isTestEnv()",
+        "db.bloomVisitorTestSet",
+        "testSceneToggle",
+        "testPanel",
+        "data-test-kind",
+        "aria-pressed",
+        "发布生产前",
+        "勿删除",
+        "蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜",
+    )
+    test_tools_absent = ("setInterval(", "console.error", "fetch(", "XMLHttpRequest", "Math.random")
+    test_tools_missing = [t for t in test_tools_required if t not in test_tools_src]
+    test_tools_found = [t for t in test_tools_absent if t in test_tools_src]
+    bloom_tools_required = (
+        "from './bloom-test-tools.js'",
+        "typeof readTestSceneOverride === 'function'",
+        "typeof mountBloomTestTools === 'function'",
+        "applyTestVisitorSnapshot",
+        "[测试渠道专用·花房测试工具]",
+    )
+    bloom_tools_missing = [t for t in bloom_tools_required if t not in bloom_src]
+    db_tools_required = (
+        "async bloomVisitorTestSet(kind = null)",
+        "if (!IS_TEST_CHANNEL) throw new Error('测试访客切换仅在测试通道可用');",
+        "bloom_visitor_test_set",
+    )
+    db_tools_missing = [t for t in db_tools_required if t not in db_src]
+    css_tools_required = (
+        "[测试渠道专用·花房测试工具]",
+        ".bloom-testctl__toggle",
+        ".bloom-testctl[hidden]",
+        '.bloom-testctl__chip[aria-pressed="true"]',
+        "发布生产前注释本区块即可，勿删除",
+    )
+    css_tools_missing = [t for t in css_tools_required if t not in css_src]
+    check(
+        "测试渠道专用花房测试工具静态守卫（bloom-test-tools.js / bloom.js / db.js / style.css）：双重门禁 isTestChannel() && isTestEnv()；导出 TEST_SCENE_STORAGE_KEY='bloom_test_scene'/readTestSceneOverride/resetTestSceneOverride/mountBloomTestTools；访客 chip 走 db.bloomVisitorTestSet（db.js 有 IS_TEST_CHANNEL 兜底 + bloom_visitor_test_set，生产包发请求前拒绝）；面板角色 testSceneToggle/testPanel/data-test-kind/aria-pressed 与访客条件提示齐全；无 setInterval/console.error/fetch/XHR/Math.random；bloom.js 以 typeof 兜底并保留 [测试渠道专用·花房测试工具] 标记块（注释 import 即可停用）；style.css 带标记块与样式（hidden/aria-pressed）；注释声明发布生产前注释且勿删除",
+        not test_tools_missing and not test_tools_found and not bloom_tools_missing
+        and not db_tools_missing and not css_tools_missing,
+        lambda: f"toolsMissing={test_tools_missing} toolsFound={test_tools_found} bloomMissing={bloom_tools_missing} "
+                f"dbMissing={db_tools_missing} cssMissing={css_tools_missing}",
     )
     tracks_found = re.findall(r"track\('([a-z0-9_]+)'", bloom_src)
     tracks_expect = sorted([
@@ -9476,7 +9973,9 @@ with sync_playwright() as p:
     ]
     css_scene_missing = [label for label, ok in css_scene_checks if not ok]
     check(
-        "style.css 花房改版守卫（层叠/四时/环境光/粒子/Canvas 层/寒雀/蝴蝶/萤火虫/来访者）：top9 > info6 > garden2，scene0/star4/egg5/info6，ambient(z4)/warmth(z7) 与 info6 分层，sheet13100/gift13200/heart13305；植株 SVG cursor default；粒子容器 height 72%；归心 Canvas fixed 全视口 z13305；4 张常驻 Canvas（.bloom-particles-canvas、.bloom-fx-canvas z3、.bloom-eggs-canvas z1 + .bloom-sparrow-canvas z2 + 彩蛋 z3）；蝴蝶/寒雀 DOM 内层 visibility hidden 无动画、.is-fly 仅 pointer-events none（无旧 keyframes/hover）；萤火虫 DOM 光点呼吸用变量 --glow-dur/--glow-delay、起爆用 --fx-x/--fx-y 且从当前偏移亮起、环境光点无 bloom-wander 漂移；旧 DOM 寒雀待机/尾羽/眨眼/飞走规则与 keyframes 已移除，.is-canvas-fly 隐藏 SVG；降级隐藏粒子/FX 画布并停萤火虫/枝雪/氛围光点/余温/署名/浮粒动画（含 firefly burst 停动画），寒雀无降级专条（默认静态/无动画）；清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、212×212@76%/15%、350×184@18%/61.5%，三时与夜晚均 box-shadow none，旧落日暖橙值已移除，--orb-* 仅夜晚）；云带层 3 组随时段 opacity 1 淡入淡出 + 降级无过渡；夜晚弯月 -webkit-mask/mask 透明挖空；dawn/dusk/night 三层环境光 filter 与四季/夜夏/夜冬配色；寒雀雪帽基础无动画（移除 .is-respawn 0.35s 淡入与 bloom-sparrow-snow-in）、枯枝 .is-shake 驱动枝雪 0.6s、.bloom-egg.is-leaving 禁点、.bloom-ambient-layer z4/pointer-events none + .bloom-warmth-layer z7/pointer-events none + 三种余温定位与 bloom-warmth-sway/glow/pop 动画",
+        "style.css 花房改版守卫（层叠/四时/环境光/粒子/Canvas 层/寒雀/蝴蝶/萤火虫/来访者）：top9 > info6 > garden2，scene0/star4/egg5/info6，ambient(z4)/warmth(z7) 与 info6 分层，sheet13100/gift13200/heart13305；植株 SVG cursor default；粒子容器 height 72%；归心 Canvas fixed 全视口 z13305；4 张常驻 Canvas（.bloom-particles-canvas、.bloom-fx-canvas z3、.bloom-eggs-canvas z1 + .bloom-sparrow-canvas z2 + 彩蛋 z3）；蝴蝶/寒雀 DOM 内层 visibility hidden 无动画、.is-fly 仅 pointer-events none（无旧 keyframes/hover）；"
+        "萤火虫 DOM 光点呼吸用变量 --glow-dur/--glow-delay、起爆用 --fx-x/--fx-y 且从当前偏移亮起、环境光点无 bloom-wander 漂移；旧 DOM 寒雀待机/尾羽/眨眼/飞走规则与 keyframes 已移除，.is-canvas-fly 隐藏 SVG；降级隐藏粒子/FX 画布并停萤火虫/枝雪/氛围光点/余温/署名/浮粒动画（含 firefly burst 停动画），寒雀无降级专条（默认静态/无动画）；清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、212×212@76%/15%、350×184@18%/61.5%，三时与夜晚均 box-shadow none，旧落日暖橙值已移除，--orb-* 仅夜晚）；云带层 3 组随时段 opacity 1 淡入淡出 + 降级无过渡；夜晚弯月 -webkit-mask/mask 透明挖空；dawn/dusk/night 三层环境光 filter 与四季/夜夏/夜冬配色；"
+        "寒雀雪帽基础无动画（移除 .is-respawn 0.35s 淡入与 bloom-sparrow-snow-in）、枯枝 .is-shake 驱动枝雪 0.6s、.bloom-egg.is-leaving 禁点、.bloom-ambient-layer z4/pointer-events none + .bloom-warmth-layer z7/pointer-events none + 三种余温定位与 bloom-warmth-sway/glow/pop 动画",
         not css_scene_missing,
         lambda: f"missing={css_scene_missing}",
     )

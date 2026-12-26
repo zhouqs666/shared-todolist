@@ -77,6 +77,7 @@ const envSrc = read('js/env-switch.js');
 const appSrc = read('js/app.js');
 const bloomSrc = read('js/bloom.js');
 const dbSrc = read('js/db.js');
+const toolsSrc = read('js/bloom-test-tools.js');
 
 const lit = (src, name) => {
   const m = src.match(new RegExp(`const ${name} = '([^']*)';`));
@@ -106,6 +107,20 @@ check('bloom.js：仅测试渠道包渲染「测试重置」按钮（生产包 D
   bloomSrc.includes("${isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\""));
 check('db.js：bloomTestReset 有生产渠道兜底（非测试包在发请求前拒绝）',
   dbSrc.includes("if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');"));
+check('bloom-test-tools.js：场景测试面板双重门禁（isTestChannel() && isTestEnv()）与导出齐全（存储键/读取/重置/挂载）',
+  toolsSrc.includes('isTestChannel() && isTestEnv()')
+  && toolsSrc.includes("export const TEST_SCENE_STORAGE_KEY = 'bloom_test_scene'")
+  && toolsSrc.includes('export function readTestSceneOverride')
+  && toolsSrc.includes('export function resetTestSceneOverride')
+  && toolsSrc.includes('export function mountBloomTestTools'));
+check('bloom.js：场景覆盖与面板挂载以 typeof 兜底（注释 import 即停用）+ 测试渠道专用标记块保留',
+  bloomSrc.includes("typeof readTestSceneOverride === 'function'")
+  && bloomSrc.includes("typeof mountBloomTestTools === 'function'")
+  && bloomSrc.includes('[测试渠道专用·花房测试工具]'));
+check('db.js：bloomVisitorTestSet 有生产渠道兜底（非测试包在发请求前拒绝）',
+  dbSrc.includes('async bloomVisitorTestSet(kind = null)')
+  && dbSrc.includes("if (!IS_TEST_CHANNEL) throw new Error('测试访客切换仅在测试通道可用');")
+  && dbSrc.includes('bloom_visitor_test_set'));
 
 {
   // 生产契约 supabase/*.sql 不得包含测试专用函数；test-only 文件单独存放
@@ -236,16 +251,26 @@ const guard = guardReadOnly();
  */
 async function probePage(page) {
   return page.evaluate(async () => {
+    // 预置测试场景覆盖：只有测试渠道 + 测试环境才应读到；生产渠道必须忽略
+    try { localStorage.setItem('bloom_test_scene', '{"season":"spring","time":"day"}'); } catch (_e) { /* ignore */ }
     const sb = await import('/js/supabase.js');
     const env = await import('/js/env-switch.js');
     env.applyEnvBadges();
     const dbMod = await import('/js/db.js');
     let resetErr = '';
     try { await dbMod.db.bloomTestReset(); } catch (e) { resetErr = (e && e.message) || String(e); }
+    let visitorErr = 'skipped_test_channel';
+    if (!sb.IS_TEST_CHANNEL) {
+      try { await dbMod.db.bloomVisitorTestSet('butterfly'); } catch (e) { visitorErr = (e && e.message) || String(e); }
+    }
+    const tools = await import('/js/bloom-test-tools.js');
+    const overrideRead = tools.readTestSceneOverride();
     const bloom = await import('/js/bloom.js');
     bloom.openBloomStage('rose');
     await new Promise((res) => setTimeout(res, 80));
     const resetEl = document.querySelector('[data-role="testReset"]');
+    const toggleEl = document.querySelector('[data-role="testSceneToggle"]');
+    const panelEl = document.querySelector('[data-role="testPanel"]');
     const badgeEl = document.querySelector('[data-env-badge]');
     const out = {
       isTestChannel: sb.IS_TEST_CHANNEL,
@@ -260,6 +285,11 @@ async function probePage(page) {
       hasTestReset: !!resetEl,
       testResetVisible: !!resetEl && resetEl.hidden === false,
       resetErr,
+      hasTestSceneToggle: !!toggleEl,
+      hasTestScenePanel: !!panelEl,
+      testScenePanelHidden: panelEl ? panelEl.hidden : null,
+      overrideRead,
+      visitorErr,
     };
     if (bloom.isBloomStageOpen()) bloom.closeBloomStage();
     const sheet = await import('/js/action-sheet.js');
@@ -287,6 +317,7 @@ async function probePage(page) {
   const detachedBefore = detachedRequests.length;
   const r = await probePage(page);
   const resetReqs = detachedRequests.slice(detachedBefore).filter((u) => u.includes('bloom_test_reset'));
+  const visitorReqs = detachedRequests.slice(detachedBefore).filter((u) => u.includes('bloom_visitor_test_set'));
 
   check('生产渠道默认：IS_TEST_CHANNEL=false / CURRENT_ENV=prod / isTestEnv=false / app_env 缺省',
     r.isTestChannel === false && r.currentEnv === 'prod' && r.envGet === 'prod'
@@ -299,6 +330,11 @@ async function probePage(page) {
   check('生产渠道默认：db.bloomTestReset() 在发请求前被拒绝且不出网',
     typeof r.resetErr === 'string' && r.resetErr.includes('测试重置仅在测试通道可用') && resetReqs.length === 0,
     `${r.resetErr} resetReqs=${resetReqs.length}`);
+  check('生产渠道默认：不挂载场景测试面板、不读取 bloom_test_scene 覆盖；db.bloomVisitorTestSet() 发请求前拒绝且不出网',
+    r.hasTestSceneToggle === false && r.hasTestScenePanel === false && r.overrideRead === null
+    && typeof r.visitorErr === 'string' && r.visitorErr.includes('测试访客切换仅在测试通道可用')
+    && visitorReqs.length === 0,
+    `toggle=${r.hasTestSceneToggle} panel=${r.hasTestScenePanel} override=${JSON.stringify(r.overrideRead)} visitorErr=${r.visitorErr} reqs=${visitorReqs.length}`);
   check('生产渠道默认：账号菜单含回收站 / 切换环境 / 退出登录',
     r.hasSwitchEnv === true && r.menuLabels.includes('回收站') && r.menuLabels.includes('切换环境')
     && r.menuLabels.includes('退出登录'), JSON.stringify(r.menuLabels));
@@ -318,6 +354,7 @@ async function probePage(page) {
   const detachedBefore = detachedRequests.length;
   const r = await probePage(page);
   const resetReqs = detachedRequests.slice(detachedBefore).filter((u) => u.includes('bloom_test_reset'));
+  const visitorReqs = detachedRequests.slice(detachedBefore).filter((u) => u.includes('bloom_visitor_test_set'));
 
   check('生产渠道切测试环境：app_env=test 生效 → CURRENT_ENV=test / isTestEnv=true，但 isTestChannel=false',
     r.storedMarker === 'test' && r.currentEnv === 'test' && r.envGet === 'test'
@@ -332,6 +369,11 @@ async function probePage(page) {
   check('生产渠道切测试环境：db.bloomTestReset() 仍拒绝且不出网',
     typeof r.resetErr === 'string' && r.resetErr.includes('测试重置仅在测试通道可用') && resetReqs.length === 0,
     `${r.resetErr} resetReqs=${resetReqs.length}`);
+  check('生产渠道切测试环境：仍不挂载场景测试面板/不读取场景覆盖；db.bloomVisitorTestSet() 仍拒绝且不出网（渠道门禁不随环境切换放开）',
+    r.hasTestSceneToggle === false && r.hasTestScenePanel === false && r.overrideRead === null
+    && typeof r.visitorErr === 'string' && r.visitorErr.includes('测试访客切换仅在测试通道可用')
+    && visitorReqs.length === 0,
+    `toggle=${r.hasTestSceneToggle} panel=${r.hasTestScenePanel} override=${JSON.stringify(r.overrideRead)} visitorErr=${r.visitorErr} reqs=${visitorReqs.length}`);
   await ctx.close();
 }
 
@@ -349,6 +391,12 @@ async function probePage(page) {
     && r.envIsTestChannel === true && r.stableClass === true && r.badgeHidden === false, JSON.stringify(r));
   check('测试渠道：花房保留「测试重置」按钮且可见（真实测试能力不回归）',
     r.stageOpened === true && r.hasTestReset === true && r.testResetVisible === true, JSON.stringify(r));
+  check('测试渠道：花房挂载「场景测试」按钮与默认收起的面板，并读取 bloom_test_scene 覆盖（spring/day）',
+    r.stageOpened === true && r.hasTestSceneToggle === true && r.hasTestScenePanel === true
+    && r.testScenePanelHidden === true
+    && !!r.overrideRead && r.overrideRead.season === 'spring' && r.overrideRead.time === 'day',
+    JSON.stringify({ toggle: r.hasTestSceneToggle, panel: r.hasTestScenePanel,
+      hidden: r.testScenePanelHidden, override: r.overrideRead }));
   check('测试渠道：账号菜单保留「切换环境」入口', r.hasSwitchEnv === true);
   check('测试渠道：改写后的 supabase.js 确实被页面加载', iso.sbFulfilled >= 1, `fulfilled=${iso.sbFulfilled}`);
   await ctx.close();
@@ -366,4 +414,4 @@ if (failed > 0) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log('全部通过：生产渠道默认生产库 + 所有渠道可切换环境 + 测试重置仅测试渠道 + 测试渠道测试工具保留 OK');
+console.log('全部通过：生产渠道默认生产库 + 所有渠道可切换环境 + 测试重置/场景测试仅测试渠道 + 测试渠道测试工具保留 OK');
