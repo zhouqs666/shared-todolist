@@ -9,6 +9,10 @@
  *   1. **夜间 Web E2E 冻结在 12 条**：新增交互优先写 PR 门禁里的 Node / 组件测试
  *      （scripts/test_*.mjs，fake clock / 静态页 / mock Realtime）；只有「跨页 + 真实库 + Realtime」
  *      这类必须全链路的场景才值得进夜间清单，且必须显式改这里的 EXPECTED_NIGHT_FILES 与本文件。
+ *      【P0 · 2026-12-27】只冻结文件名单不够：往已有文件里追加章节同样会让夜跑膨胀。现在再加
+ *      「场景登记 + 行数/check( 数预算棘轮」（scripts/e2e-nightly-manifest.json）：任一文件超过
+ *      manifest 登记的 maxLines / maxChecks → 本守卫直接红；时长预算由 run-web-e2e.mjs 对照报告
+ *      （阶段 0 仅报告，不判失败）。新增/恢复场景必须显式改 manifest 并走 PR 评审。
  *   2. **暂停清单显式**：scripts/ 下其余 test_*.py 只允许 PAUSED_E2E 里的条目（目前只有
  *      test_achievements，成就入口自 2026-12-15 起暂停接入），防止悄悄新增文件绕过运行器。
  *   3. **数据隔离契约**：每条启用的 E2E 必须：
@@ -25,6 +29,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { collectDurationOverruns } from './_lib-e2e-budget.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = join(ROOT, 'scripts');
@@ -34,6 +39,21 @@ let fail = 0;
 function check(name, cond, detail = '') {
   if (cond) { pass++; console.log(`  OK ${name}`); }
   else { fail++; console.error(`  ✗ ${name}${detail ? ' —— ' + detail : ''}`); }
+}
+
+/** 静态计量：与 wc -l / 行首缩进的 check( 调用一致（不数 `def check(` 定义） */
+function countLines(src) {
+  return (src.match(/\n/g) || []).length;
+}
+function countChecks(src) {
+  return (src.match(/^\s*check\s*\(/gm) || []).length;
+}
+/** 预算判定（纯函数，便于负例自证）：返回违规描述数组 */
+function budgetViolations(metrics, limits) {
+  const out = [];
+  if (typeof limits.maxLines !== 'number' || metrics.lines > limits.maxLines) out.push(`行数 ${metrics.lines} > 上限 ${limits.maxLines}`);
+  if (typeof limits.maxChecks !== 'number' || metrics.checks > limits.maxChecks) out.push(`check( 数 ${metrics.checks} > 上限 ${limits.maxChecks}`);
+  return out;
 }
 
 /** 夜间全量回归冻结清单（顺序与 run-web-e2e.mjs 一致；改它必须同时改这里并走 PR 评审） */
@@ -65,6 +85,94 @@ check('运行器保留 QUARANTINE 校验（_lib-quarantine）', runnerSrc.includ
   && runnerSrc.includes('validateQuarantine(QUARANTINE, ALL_FILES)'));
 check('运行器保留 /__dbinfo 隔离硬闸（无法自证测试库即退出）',
   runnerSrc.includes('/__dbinfo') && runnerSrc.includes("info.project !== 'test'") && runnerSrc.includes('info.isolated !== true'));
+
+// ===== P0（2026-12-27）：场景登记 + 预算棘轮（e2e-nightly-manifest.json）=====
+let manifest = null;
+try {
+  manifest = JSON.parse(readFileSync(join(SCRIPTS, 'e2e-nightly-manifest.json'), 'utf8'));
+} catch {
+  manifest = null;
+}
+check('manifest 可解析且 schemaVersion=1（scripts/e2e-nightly-manifest.json）',
+  manifest && manifest.schemaVersion === 1);
+const manifestFiles = Array.isArray(manifest?.files) ? manifest.files : [];
+const manifestFileList = manifestFiles.map((x) => x.file);
+check('manifest 登记的夜间文件与冻结清单完全一致（顺序也一致）',
+  JSON.stringify(manifestFileList) === JSON.stringify(EXPECTED_NIGHT_FILES),
+  `manifest（${manifestFileList.length}）：${manifestFileList.join(', ')}`);
+
+const scenarioProblems = [];
+const seenScenarioIds = new Set();
+for (const entry of manifestFiles) {
+  const list = Array.isArray(entry.scenarios) ? entry.scenarios : [];
+  if (!list.length) scenarioProblems.push(`${entry.file}:无场景登记`);
+  for (const s of list) {
+    if (!s || !/^[a-z0-9-]+$/.test(s.id || '')) scenarioProblems.push(`${entry.file}:场景 id 非法`);
+    else if (seenScenarioIds.has(s.id)) scenarioProblems.push(`${entry.file}:场景 id 重复 ${s.id}`);
+    else seenScenarioIds.add(s.id);
+    if (!s || !s.name || String(s.name).trim().length < 4) scenarioProblems.push(`${entry.file}:场景名称缺失`);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.lastReviewed || '')) scenarioProblems.push(`${entry.file}:lastReviewed 非法`);
+}
+check('manifest 每个文件至少登记 1 个场景（id 唯一 / 名称完整 / lastReviewed 为 YYYY-MM-DD）',
+  scenarioProblems.length === 0, scenarioProblems.slice(0, 8).join('; '));
+
+const budgetProblems = [];
+for (const entry of manifestFiles) {
+  let src;
+  try {
+    src = readFileSync(join(SCRIPTS, `${entry.file}.py`), 'utf8');
+  } catch {
+    budgetProblems.push(`${entry.file}:文件不存在`);
+    continue;
+  }
+  const metrics = { lines: countLines(src), checks: countChecks(src) };
+  const violations = budgetViolations(metrics, entry);
+  if (violations.length) budgetProblems.push(`${entry.file}: ${violations.join('、')}`);
+}
+check('预算棘轮：12 条 E2E 的行数与 check( 数均未超过 manifest 上限（新增场景须显式改 manifest 走评审）',
+  budgetProblems.length === 0, budgetProblems.slice(0, 8).join('; '));
+
+const durationProblems = [];
+if (!(typeof manifest?.totalMaxDurationSec === 'number' && manifest.totalMaxDurationSec > 0)) {
+  durationProblems.push('totalMaxDurationSec 非法');
+}
+for (const entry of manifestFiles) {
+  if (!(typeof entry.maxDurationSec === 'number' && entry.maxDurationSec > 0)) {
+    durationProblems.push(`${entry.file}:maxDurationSec 非法`);
+  }
+}
+check('manifest 时长预算字段完整（每文件 maxDurationSec 与 totalMaxDurationSec 为正数；阶段 0 仅报告）',
+  durationProblems.length === 0, durationProblems.slice(0, 8).join('; '));
+
+// 负例自证：超上限必须报违规、等于上限不算超（把预算逻辑改坏时本项会红）
+const negLines = budgetViolations({ lines: 11, checks: 1 }, { maxLines: 10, maxChecks: 1 });
+const negChecks = budgetViolations({ lines: 1, checks: 6 }, { maxLines: 10, maxChecks: 5 });
+const negEqual = budgetViolations({ lines: 10, checks: 5 }, { maxLines: 10, maxChecks: 5 });
+check('负例：行数或 check( 数超过 manifest 上限时预算校验必须报违规（等于上限不算超）',
+  negLines.length > 0 && negChecks.length > 0 && negEqual.length === 0,
+  `negLines=${negLines.length} negChecks=${negChecks.length} negEqual=${negEqual.length}`);
+
+// 时长预算判定负例（run-web-e2e.mjs 汇总调用的同一纯函数）：超了要报、等值不算超、子集不比较总时长
+const durFile = collectDurationOverruns(
+  [{ file: 'test_a', attempt1: 'PASS', seconds: 11 }],
+  { perFile: new Map([['test_a', 10]]), totalMax: null },
+  { requested: false, allFiles: ['test_a'] });
+const durTotal = collectDurationOverruns(
+  [{ file: 'test_a', attempt1: 'PASS', seconds: 5 }],
+  { perFile: new Map([['test_a', 10]]), totalMax: 4 },
+  { requested: false, allFiles: ['test_a'] });
+const durEqual = collectDurationOverruns(
+  [{ file: 'test_a', attempt1: 'PASS', seconds: 5 }],
+  { perFile: new Map([['test_a', 10]]), totalMax: 5 },
+  { requested: false, allFiles: ['test_a'] });
+const durSubset = collectDurationOverruns(
+  [{ file: 'test_a', attempt1: 'PASS', seconds: 5 }],
+  { perFile: new Map(), totalMax: 4 },
+  { requested: true, allFiles: ['test_a', 'test_b'] });
+check('负例：时长超预算必须被报告（单文件 / 全量总耗时；等值不算超；--files 子集不比总时长）',
+  durFile.length === 1 && durTotal.length === 1 && durEqual.length === 0 && durSubset.length === 0,
+  `durFile=${durFile.length} durTotal=${durTotal.length} durEqual=${durEqual.length} durSubset=${durSubset.length}`);
 
 const pyFiles = readdirSync(SCRIPTS).filter((f) => /^test_.*\.py$/.test(f)).map((f) => f.replace(/\.py$/, '')).sort();
 const allowed = new Set([...EXPECTED_NIGHT_FILES, ...PAUSED_E2E]);

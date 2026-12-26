@@ -31,10 +31,11 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateQuarantine } from './_lib-quarantine.mjs';
+import { collectDurationOverruns } from './_lib-e2e-budget.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = join(ROOT, 'scripts');
@@ -69,6 +70,21 @@ const ALL_FILES = ['test_undo_complete', 'test_trash', 'test_offline', 'test_pin
  */
 const QUARANTINE = [
 ];
+
+/**
+ * 夜间时长预算（P0 阶段 0，2026-12-27）：读 scripts/e2e-nightly-manifest.json 的 maxDurationSec /
+ * totalMaxDurationSec，只报告不参与退出码（硬约束到 P2 迁移完成后再开；基线见 manifest 注释）。
+ */
+function loadDurationBudgets() {
+  try {
+    const m = JSON.parse(readFileSync(join(SCRIPTS, 'e2e-nightly-manifest.json'), 'utf8'));
+    const perFile = new Map((m.files || []).map((f) => [f.file, f.maxDurationSec]));
+    return { perFile, totalMax: typeof m.totalMaxDurationSec === 'number' ? m.totalMaxDurationSec : null };
+  } catch (e) {
+    console.log(`  ⚠️ 未读取到 e2e-nightly-manifest.json 时长预算（仅跳过预算报告）：${e.message}`);
+    return { perFile: new Map(), totalMax: null };
+  }
+}
 
 const argv = process.argv.slice(2);
 const hasFlag = (f) => argv.includes(f);
@@ -293,6 +309,18 @@ console.log(`总耗时 ${totalSeconds.toFixed(1)}s ｜ ${passed} 直接通过 �
   + (skipped ? ` ／ ${skipped} 未执行` : '')
   + (quarantined.length ? ` ／ ${quarantined.length} 隔离跳过` : ''));
 
+// ===== P0 时长预算（阶段 0：只报告，不判失败）=====
+const budgets = loadDurationBudgets();
+const budgetOverruns = collectDurationOverruns(results, budgets, { requested: Boolean(requested), allFiles: ALL_FILES });
+const budgetLine = budgetOverruns.length
+  ? `⏱ 时长预算（阶段 0 仅报告，不判失败）：⚠️ 超出 ${budgetOverruns.length} 项 —— `
+    + budgetOverruns.map((o) => `${o.name} ${o.actual.toFixed(1)}s > ${o.limit}s`).join('；')
+  : '⏱ 时长预算（阶段 0 仅报告，不判失败）：✅ 全部在 manifest 预算内';
+console.log(budgetLine);
+for (const o of budgetOverruns) {
+  console.log(`::warning title=nightly E2E 超时长预算::${o.name} ${o.actual.toFixed(1)}s > 预算 ${o.limit}s（见 scripts/e2e-nightly-manifest.json）`);
+}
+
 if (flaky) {
   console.log('\n⚠️ flaky 用例（首次失败、重试通过）：');
   for (const r of results.filter((x) => x.attempt1 !== 'PASS' && x.attempt2 === 'PASS')) {
@@ -325,6 +353,8 @@ if (process.env.GITHUB_STEP_SUMMARY) {
       `**${passed} 直接通过 ／ ${flaky} flaky ／ ${failed} 失败**`
         + (quarantined.length ? ` ／ ${quarantined.length} 隔离跳过` : '')
         + `（总耗时 ${totalSeconds.toFixed(1)}s）`,
+      '',
+      budgetLine,
       '',
       '> FLAKY = 首次失败、重试通过。它**不算通过**：每日全量回归的价值在于发现趋势，',
       '> 每次出现 flaky 都应当按「截图 → 复现被测应用的原始请求 → 查环境契约」三步定位根因。',
