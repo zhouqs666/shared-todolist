@@ -2662,6 +2662,8 @@ function partnerId() {
 const CARE_POOL_MAX = 3;
 const CARE_ROTATE_MS = 4200;
 const CARE_FADE_MS = 280;
+// 同一人、同一动作、相邻两条间隔 ≤2 分钟时合并成一条（仅轮播展示层，不写份数）
+const CARE_MERGE_WINDOW_MS = 2 * 60 * 1000;
 
 function normalizeCareEvents(raw) {
   const list = Array.isArray(raw) ? raw : [];
@@ -2695,9 +2697,34 @@ function careTimeLabel(at, now = Date.now()) {
   return `${day} 天前`;
 }
 
+/**
+ * 轮播展示层合并：按 at 倒序，同一人、同一动作、相邻两条间隔 ≤2 分钟合成一条。
+ * 组内展示时间取最新一条的 at；中间夹了别人或另一类动作不合并。
+ * 只在 startCareOnce() 取轮播列表时使用；syncCare() 仍按原始事件判定最新一条与署名浮条。
+ */
+export function mergeCareEvents(list) {
+  const src = Array.isArray(list) ? list : [];
+  const out = [];
+  let i = 0;
+  while (i < src.length) {
+    const first = src[i];
+    let j = i + 1;
+    while (j < src.length) {
+      const prev = src[j - 1];
+      const cur = src[j];
+      if (cur.actor !== first.actor || cur.kind !== first.kind) break;
+      if (prev.at - cur.at > CARE_MERGE_WINDOW_MS) break;
+      j += 1;
+    }
+    out.push({ actor: first.actor, kind: first.kind, at: first.at });
+    i = j;
+  }
+  return out;
+}
+
 function careEventText(ev) {
   const actor = actorInfo(ev.actor);
-  const action = ev.kind === 'water' ? '浇了一滴水' : '施肥一次';
+  const action = ev.kind === 'water' ? '浇了水' : '施了肥';
   return `${actor.name} · ${careTimeLabel(ev.at)}${action}`;
 }
 
@@ -2726,12 +2753,12 @@ function stopCareRotation(s) {
   if (s.ui && s.ui.care) s.ui.care.classList.remove('is-switching');
 }
 
-/** 进入花房时只轮播一次最近 3 条（进入瞬间快照），播完即清空消失；喂水/施肥不触发也不重置 */
+/** 进入花房时只轮播一次最近 3 条（进入瞬间快照，先按同人同动作≤2 分钟合并），播完即清空消失；喂水/施肥不触发也不重置 */
 function startCareOnce(s) {
   if (!s || !s.ui || !s.ui.care) return;
   stopCareRotation(s);
   s.careIdx = 0;
-  const list = careEventsOf().slice(0, CARE_POOL_MAX);
+  const list = mergeCareEvents(careEventsOf()).slice(0, CARE_POOL_MAX);
   if (!list.length) {
     paintCareEvent(s, null);
     return;
@@ -2832,15 +2859,39 @@ function syncCare(s) {
 const EGG_LINES = {
   star: ['星星眨了下眼。', '今晚的月亮也在听。', '许个小愿望吧。', '夜色很轻，花睡得很香。'],
   butterfly: ['蝴蝶扇了扇翅膀，飞走了。', '嘘，它去别处报信了。', '春天停在指尖，又轻轻飞走。'],
-  firefly: ['萤火虫亮了一下，像一句没说出口的话。', '抓不住也没关系，它记得你。', '夏夜的一小盏灯。'],
+  firefly: ['萤火虫亮了一下，像一句没说出口的话。', '抓不住也没关系，它记得你。', '夜色里的一小盏灯。'],
+  sparrow: ['麻雀抖了抖翅膀，飞走了。', '它把冬天叫醒了。', '啾的一声，雪从枝头落下。'],
 };
 
 function pickEggLine(s, kind) {
   const arr = EGG_LINES[kind] || [''];
-  const seen = (s && s.eggSeen) || { star: 0, butterfly: 0, firefly: 0 };
+  const seen = (s && s.eggSeen) || { star: 0, butterfly: 0, firefly: 0, sparrow: 0 };
   const n = Number(seen[kind]) || 0;
   if (s && s.eggSeen) s.eggSeen[kind] = n + 1;
   return arr[n % arr.length];
+}
+
+/** 彩蛋点击埋点：每次打开花房每种彩蛋只记 1 次（星星可无限连点，全记会刷量） */
+function trackEggClick(s, kind) {
+  if (!s || !kind) return;
+  if (!s.eggClickedTypes) s.eggClickedTypes = new Set();
+  if (s.eggClickedTypes.has(kind)) return;
+  s.eggClickedTypes.add(kind);
+  track('bloom_egg_clicked', { type: kind });
+}
+
+/** 彩蛋被点掉后 18 秒原地重新出现（每只独立计时，不再用单一的整场景检查） */
+const EGG_RESPAWN_MS = 18000;
+function scheduleEggRespawn(s, egg) {
+  if (!s || !egg) return;
+  stageTimeout(s, () => {
+    if (!egg.isConnected) return;
+    egg.classList.remove('is-fly', 'is-burst', 'is-gone');
+    if (s.ui && s.ui.eggs) {
+      const branch = s.ui.eggs.querySelector('.bloom-egg-prop--branch');
+      if (branch) branch.classList.remove('is-shake');
+    }
+  }, EGG_RESPAWN_MS);
 }
 
 const STAR_SEED = 20261224;
@@ -2926,8 +2977,6 @@ function buildParticles(s, eff) {
 function buildEggs(s, eff) {
   const host = s && s.ui && s.ui.eggs;
   if (!host) return;
-  cancelStageTimer(s, s.eggRespawnTimer);
-  s.eggRespawnTimer = 0;
   host.innerHTML = '';
   const rng = mulberry32(hashStr('e:' + eff.time + eff.season + s.sceneSig));
   // 蝴蝶：春 / 夏的白天、清晨、黄昏
@@ -2954,6 +3003,69 @@ function buildEggs(s, eff) {
     </svg></span>`;
     host.appendChild(b);
   }
+  // 寒雀：冬 · 白天（清晨 / 白天 / 黄昏），停在右上角从右缘伸出的带雪枯枝上
+  if (eff.season === 'winter' && eff.time !== 'night') {
+    host.insertAdjacentHTML('beforeend', `
+      <div class="bloom-egg-prop bloom-egg-prop--branch" data-prop="branch" aria-hidden="true">
+        <svg viewBox="0 0 174 66" xmlns="${NS}" aria-hidden="true">
+          <ellipse cx="92" cy="39" rx="19" ry="3.6" fill="#5f4630" opacity=".13"/>
+          <path d="M112,40 C106,30 100,22 92,14" fill="none" stroke="#7b5a41" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="92" cy="13" r="2.1" fill="#9b7a59"/>
+          <path d="M158,34 C150,28 142,25 133,24" fill="none" stroke="#7b5a41" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="132" cy="24" r="1.9" fill="#9b7a59"/>
+          <path d="M174,20 C148,20 126,26 104,33 C78,41 50,46 12,51 C7,52 5,55 9,57.5 C14,60 22,59 30,57.5 C62,54 92,49 116,43 C138,38 156,35 174,34 Z" fill="#7b5a41"/>
+          <path d="M170,24 C146,24 124,30 102,37 C78,44 52,49 20,54" fill="none" stroke="#a58462" stroke-width="1.5" stroke-linecap="round" opacity=".62"/>
+          <path d="M160,19.5 C150,13.5 136,14.5 124,20.5 C118,23.5 122,26.5 131,25.5 C141,24.5 152,25.5 160,23.5 Z" fill="#ffffff" opacity=".94"/>
+          <path d="M96,34.5 C86,29.5 70,32.5 58,38.5 C64,41.5 76,40.5 86,39.5 C90,38.5 94,37.5 96,34.5 Z" fill="#ffffff" opacity=".92"/>
+          <path d="M136,24.5 C132,27 132,29 136,29.5" fill="none" stroke="#d7e5f1" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>
+        </svg>
+      </div>
+      <button type="button" class="bloom-egg bloom-egg--sparrow" data-egg="sparrow" aria-label="寒雀" style="left:70%;top:10.7%;">
+        <span class="bloom-egg__inner">
+          <svg viewBox="0 0 64 58" xmlns="${NS}" aria-hidden="true">
+            <!-- 尾巴 -->
+            <g class="bloom-sparrow__tail">
+              <path d="M40,37 C48,38 55,41 61,46 C59,48 57,50 56,51.5 C50,47.5 44,45 38,43 Z" fill="#7c5a3d" stroke="#5e422b" stroke-width="1.5" stroke-linejoin="round"/>
+            </g>
+            <!-- 小爪 -->
+            <g stroke="#9a6239" stroke-width="1.8" stroke-linecap="round" fill="none">
+              <path d="M26,47.5 L25,52 M25,52 L21,53.6 M25,52 L28,53.6"/>
+              <path d="M32,47.5 L32,52 M32,52 L28.6,53.4 M32,52 L35.4,53.4"/>
+            </g>
+            <!-- 身体 -->
+            <path d="M11.5,22 C13.5,13.5 20,8 28,8 C39,8 48,16.5 50,29 C52,40.5 44.5,50 31.5,50 C20.5,50 13.5,44 11.5,35 C10.4,30 10.4,25.5 11.5,22 Z" fill="#c99a6c" stroke="#6b4c33" stroke-width="2" stroke-linejoin="round"/>
+            <!-- 奶白肚皮 -->
+            <path d="M12.8,33 C16.5,28.5 22.5,28 27.5,31 C33,34.5 39,37 40,43.5 C38.5,48 33.5,49.6 28.5,49 C19.5,48 14,41.5 12.8,33 Z" fill="#f7ead3"/>
+            <!-- 深棕头顶与背 -->
+            <path d="M11.8,22 C13.6,13.8 20,8.2 28,8.2 C36.5,8.2 43.5,12.4 47.2,19.5 C42.5,15.8 36.6,14.6 30.5,15.6 C24,16.7 17.5,18.2 13.4,24 Z" fill="#8d6542"/>
+            <!-- 脸颊奶白斑 -->
+            <path d="M12.2,25.5 C14.5,21.5 20.5,20.5 24,23.5 C26.8,26 26.6,31 23.5,33.5 C19.5,36 14,33.5 12.2,29.5 Z" fill="#f7ead3"/>
+            <!-- 颊斑与腮红 -->
+            <ellipse cx="20.3" cy="28.4" rx="2.1" ry="1.7" fill="#4c3a2e" transform="rotate(-14 20.3 28.4)"/>
+            <ellipse cx="14.3" cy="29.8" rx="2.7" ry="1.8" fill="#e88f7e" opacity=".32"/>
+            <!-- 小尖喙 -->
+            <path d="M11.8,23.6 C8.4,24 5.4,25.8 3.6,27.8 C6.2,28.6 9.4,28.5 12,27.6 Z" fill="#5f4b3b" stroke="#3f3227" stroke-width="1.1" stroke-linejoin="round"/>
+            <!-- 眼睛 -->
+            <g class="bloom-sparrow__eye">
+              <circle cx="16.4" cy="22.2" r="2.1" fill="#2f231c"/>
+              <circle cx="15.7" cy="21.5" r="0.72" fill="#fff"/>
+            </g>
+            <!-- 收拢的翅膀 -->
+            <g class="bloom-sparrow__wing-fold">
+              <path d="M30.5,26.5 C38.5,25.5 45.5,30.5 46.5,38.5 C41.5,40.5 35.5,39.5 31.5,36.5 C28.5,33.5 27.8,29.5 30.5,26.5 Z" fill="#9a6f47" stroke="#6b4c33" stroke-width="1.6" stroke-linejoin="round"/>
+              <path d="M32,31.4 C36,32.5 40,34.5 43,37.4" fill="none" stroke="#edddc2" stroke-width="1.5" stroke-linecap="round" opacity=".85"/>
+            </g>
+            <!-- 飞行时展开的双翼（待机隐藏，画在最上层，扑翅更清楚） -->
+            <g class="bloom-sparrow__wings">
+              <path class="bloom-sparrow__wing" d="M34,30 C30,19 26,10 20,4 C27,4 35,11 40,23 Z" fill="#b98a5c" stroke="#6b4c33" stroke-width="1.6" stroke-linejoin="round"/>
+              <path class="bloom-sparrow__wing" d="M36,30 C43,19 51,11 61,7 C59,15 53,25 43,34 Z" fill="#a87b50" stroke="#6b4c33" stroke-width="1.6" stroke-linejoin="round"/>
+            </g>
+            <!-- 头顶一小撮雪 -->
+            <path class="bloom-sparrow__snow" d="M20.5,9.8 C22.4,6.6 26.6,5.4 30.2,6.8 C32,7.5 33.2,8.6 33.6,9.8 C29.4,8.4 24.8,8.5 20.5,9.8 Z" fill="#ffffff" opacity=".92"/>
+          </svg>
+        </span>
+      </button>`);
+  }
   // 萤火虫：夏 / 秋的夜晚 4 个光点
   if (eff.time === 'night' && (eff.season === 'summer' || eff.season === 'autumn')) {
     const spots = [
@@ -2973,12 +3085,6 @@ function buildEggs(s, eff) {
       host.appendChild(f);
     });
   }
-  // 彩蛋全部被点掉后，18 秒后再出现一次（方便反复看；仅当本场景彩蛋全部消失）
-  s.eggRespawnTimer = stageTimeout(s, () => {
-    s.eggRespawnTimer = 0;
-    if (!stage || stage !== s) return;
-    if (!host.querySelector('.bloom-egg:not(.is-gone)')) buildEggs(s, effectiveScene());
-  }, 18000);
 }
 
 function applyScene(s, force = false) {
@@ -3032,6 +3138,12 @@ function spawnFloats(s, x, y, type, n) {
       el.style.background = 'radial-gradient(circle, #fff6cf, #efc463)';
       el.style.boxShadow = '0 0 6px 1px rgba(240, 200, 105, 0.7)';
       dur = 1.35;
+    } else if (type === 'snow') {
+      el.style.width = '6px'; el.style.height = '6px';
+      el.style.borderRadius = '50%';
+      el.style.background = 'radial-gradient(circle at 35% 35%, #ffffff, #dfe9f3)';
+      el.style.boxShadow = '0 0 5px 1px rgba(255, 255, 255, 0.72)';
+      dur = 1.15;
     } else if (type === 'petal') {
       el.style.background = 'linear-gradient(135deg, #fde4eb, #f3a4bd)';
     } else {
@@ -3056,6 +3168,7 @@ function onStarClick(e) {
   if (!star) return;
   const eff = effectiveScene();
   if (eff.time !== 'night') return;
+  trackEggClick(s, 'star');
   star.classList.remove('is-pop');
   void star.offsetWidth;
   star.classList.add('is-pop');
@@ -3072,6 +3185,7 @@ function onEggClick(e) {
   const egg = e.target && e.target.closest ? e.target.closest('.bloom-egg') : null;
   if (!egg || egg.classList.contains('is-gone') || egg.classList.contains('is-fly') || egg.classList.contains('is-burst')) return;
   const kind = egg.dataset.egg;
+  trackEggClick(s, kind);
   const sr = s.el.getBoundingClientRect();
   const r = egg.getBoundingClientRect();
   const cx = r.left + r.width / 2 - sr.left;
@@ -3080,22 +3194,45 @@ function onEggClick(e) {
     if (!s.motion) {
       egg.classList.add('is-gone');
       showBloomHint(pickEggLine(s, 'butterfly'));
+      scheduleEggRespawn(s, egg);
       return;
     }
     egg.classList.add('is-fly');
     stageTimeout(s, () => egg.classList.add('is-gone'), 1600);
     spawnFloats(s, cx, cy, 'petal', 3);
     showBloomHint(pickEggLine(s, 'butterfly'));
+    scheduleEggRespawn(s, egg);
   } else if (kind === 'firefly') {
     if (!s.motion) {
       egg.classList.add('is-gone');
       showBloomHint(pickEggLine(s, 'firefly'));
+      scheduleEggRespawn(s, egg);
       return;
     }
     egg.classList.add('is-burst');
     stageTimeout(s, () => egg.classList.add('is-gone'), 620);
     spawnFloats(s, cx, cy, 'gold', 4);
     showBloomHint(pickEggLine(s, 'firefly'));
+    scheduleEggRespawn(s, egg);
+  } else if (kind === 'sparrow') {
+    if (!s.motion) {
+      egg.classList.add('is-gone');
+      showBloomHint(pickEggLine(s, 'sparrow'));
+      scheduleEggRespawn(s, egg);
+      return;
+    }
+    egg.classList.add('is-fly');
+    const branch = s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null;
+    if (branch) {
+      branch.classList.remove('is-shake');
+      void branch.offsetWidth;
+      branch.classList.add('is-shake');
+    }
+    spawnFloats(s, cx - 4, cy + 24, 'snow', 4);
+    spawnFloats(s, cx, cy - 4, 'gold', 2);
+    showBloomHint(pickEggLine(s, 'sparrow'));
+    stageTimeout(s, () => egg.classList.add('is-gone'), 1580);
+    scheduleEggRespawn(s, egg);
   }
 }
 
@@ -3124,18 +3261,28 @@ function giftReceivedFor(species) {
   return null;
 }
 
+/** 送花拦截原因码（固定枚举，用于埋点 reason 维度；ok 表示可送） */
+function giftBlockCode(speciesId) {
+  if (!SPECIES[speciesId] || !giftReady()) return 'unavailable';
+  const row = Array.isArray(snap.book) ? snap.book.find((r) => r.species === speciesId) : null;
+  if (!row || (row.status || 'waiting') !== 'bloomed') return 'not_bloomed';
+  const g = snap.gift;
+  if (g.sentToday) return 'daily_limit';
+  if (g.outgoingUnopened) return 'unopened';
+  if (!partnerId()) return 'no_partner';
+  return 'ok';
+}
+
 /** 送花拦截原因（与迁移 SQL 校验同序；返回空串表示可送） */
 function giftBlockReason(speciesId) {
-  const sp = SPECIES[speciesId];
-  if (!sp) return '没有这朵花';
-  if (!giftReady()) return '现在送不了';
-  const row = Array.isArray(snap.book) ? snap.book.find((r) => r.species === speciesId) : null;
-  if (!row || (row.status || 'waiting') !== 'bloomed') return '这朵花还没盛开呢';
-  const g = snap.gift;
-  if (g.sentToday) return `${myName()}今天已经送过一朵啦，明天再来`;
-  if (g.outgoingUnopened) return 'ta 还有一朵没拆，等 ta 拆开这朵再送吧';
-  if (!partnerId()) return '现在送不了';
-  return '';
+  switch (giftBlockCode(speciesId)) {
+    case 'unavailable': return SPECIES[speciesId] ? '现在送不了' : '没有这朵花';
+    case 'not_bloomed': return '这朵花还没盛开呢';
+    case 'daily_limit': return `${myName()}今天已经送过一朵啦，明天再来`;
+    case 'unopened': return 'ta 还有一朵没拆，等 ta 拆开这朵再送吧';
+    case 'no_partner': return '现在送不了';
+    default: return '';
+  }
 }
 
 function giftReasonText(reason, speciesId) {
@@ -3231,17 +3378,18 @@ function paintGiftSheetState() {
   if (giftSheetUI.send) giftSheetUI.send.disabled = !!reason || !!giftSheet.busy;
 }
 
-function openGiftSheet(speciesId) {
+function openGiftSheet(speciesId, via = 'showcase') {
   const sp = SPECIES[speciesId];
   if (!sp) return;
   ensureGiftSheet();
-  giftSheet = { speciesId, busy: false };
+  giftSheet = { speciesId, busy: false, via: via === 'gift_reveal' ? 'gift_reveal' : 'showcase' };
   giftSheetEl.classList.toggle('bloom-motion', motionAllowed());
   paintGiftSheetState();
   giftSheetEl.hidden = false;
   giftSheetEl.classList.remove('bloom-sheet--show');
   void giftSheetEl.offsetWidth;
   giftSheetEl.classList.add('bloom-sheet--show');
+  track('bloom_gift_sheet_opened', { species: speciesId, via: giftSheet.via, reason: giftBlockCode(speciesId) });
   if (giftSheetUI && giftSheetUI.cancel) {
     try { giftSheetUI.cancel.focus({ preventScroll: true }); } catch (_e) { /* ignore */ }
   }
@@ -3260,6 +3408,7 @@ function closeGiftSheet() {
 async function submitGiftSheet() {
   if (!giftSheet || giftSheet.busy) return;
   const speciesId = giftSheet.speciesId;
+  const via = giftSheet.via === 'gift_reveal' ? 'gift_reveal' : 'showcase';
   const reason = giftBlockReason(speciesId);
   if (reason) {
     paintGiftSheetState();
@@ -3311,6 +3460,7 @@ async function submitGiftSheet() {
   }
   applySnapshot(data);
   closeGiftSheet();
+  track('bloom_gift_sent', { species: speciesId, via });
   if (giftReveal) hideGiftReveal();
   // 花房（赏花）里送出：自动关闭花房回首页，再让小花飞向顶栏桃心
   if (wasInRoom) closeBloomStage();
@@ -3382,6 +3532,7 @@ function openGiftReveal(gift) {
   giftRevealEl.classList.remove('bloom-gift--show');
   void giftRevealEl.offsetWidth;
   giftRevealEl.classList.add('bloom-gift--show');
+  track('bloom_gift_viewed', { species: sp.id });
   const acceptBtn = card.querySelector('[data-act="gift-accept"]');
   if (acceptBtn) {
     try { acceptBtn.focus({ preventScroll: true }); } catch (_e) { /* ignore */ }
@@ -3398,13 +3549,14 @@ function hideGiftReveal() {
   giftReveal = null;
 }
 
-async function acceptGift(gift, fromEl) {
+async function acceptGift(gift, fromEl, via = 'accept') {
   if (!gift || !gift.id) return false;
   try {
     const data = await db.bloomAcceptGift(gift.id);
     if (!data) return false;
     applySnapshot(data);
     if (data.ok) {
+      track('bloom_gift_accepted', { species: SPECIES[gift.species] ? gift.species : 'rose', via });
       flyToHeart(fromEl, { kind: 'flower', motion: motionAllowed() });
       return true;
     }
@@ -3419,7 +3571,7 @@ async function acceptGift(gift, fromEl) {
 async function onGiftAcceptClick(btn, reveal) {
   if (!reveal || reveal.busy) return;
   reveal.busy = true;
-  const ok = await acceptGift(reveal.gift, btn);
+  const ok = await acceptGift(reveal.gift, btn, 'accept');
   if (giftReveal === reveal) reveal.busy = false;
   if (ok) hideGiftReveal();
 }
@@ -3428,11 +3580,11 @@ async function onGiftAgainClick(btn, reveal) {
   if (!reveal || reveal.busy) return;
   const speciesId = reveal.gift && reveal.gift.species;
   reveal.busy = true;
-  const ok = await acceptGift(reveal.gift, btn);
+  const ok = await acceptGift(reveal.gift, btn, 'again');
   if (giftReveal === reveal) reveal.busy = false;
   if (!ok) return;
   hideGiftReveal();
-  if (speciesId) openGiftSheet(speciesId);
+  if (speciesId) openGiftSheet(speciesId, 'gift_reveal');
 }
 
 /** 捕获阶段拦截 Escape：只关送花面板/收花卡，不连带关掉花房/花谱/赏花 */
@@ -3641,8 +3793,9 @@ function buildStage(speciesId) {
     progressShown: -1,
     careReady: false, careStarted: false, careKey: '', latestCareKey: '', careIdx: 0,
     careRotateTimer: 0, careSwapTimer: 0, sigTimer: 0,
-    sceneSig: '', sceneTimer: 0, eggRespawnTimer: 0,
-    eggSeen: { star: 0, butterfly: 0, firefly: 0 },
+    sceneSig: '', sceneTimer: 0,
+    eggSeen: { star: 0, butterfly: 0, firefly: 0, sparrow: 0 },
+    eggClickedTypes: null,
     timers: new Set(),
     ui: {
       close: q('.bloom-stage__close'),
@@ -3774,8 +3927,8 @@ function clearStageTimers(s) {
   s.careSwapTimer = 0;
   s.sigTimer = 0;
   s.sceneTimer = 0;
-  s.eggRespawnTimer = 0;
   s.sceneSig = '';
+  s.eggClickedTypes = null;
   if (s.ui && s.ui.care) s.ui.care.classList.remove('is-switching');
   if (s.ui && s.ui.sig) s.ui.sig.classList.remove('is-show');
 }
@@ -4759,13 +4912,14 @@ function scrollBookCardIntoView(s, species) {
   }
 }
 
-function openBook() {
+function openBook(via = 'icon') {
   const s = stage;
   if (!s || s.bookOpen) return;
   if (s.archiveState !== 'idle') return;
   if (s.seedbagDraw && s.seedbagDraw !== 'reveal') return;
   dismissSeedReveal(s);
   if (s.view) closeShowcase();
+  const viaKey = via === 'bubble' || via === 'done' ? via : 'icon';
   // 打开花谱：该用户全部待看盛开花朵的入口气泡记为已见（气泡消失、图标取消轻亮）
   const pendingEntry = pendingEntrySpecies();
   if (pendingEntry.length) markEntryHintsSeen(pendingEntry);
@@ -4780,7 +4934,7 @@ function openBook() {
   updateBookTip(s);
   renderBook();
   if (s.bookNewSpecies) scrollBookCardIntoView(s, s.bookNewSpecies);
-  track('bloom_book_opened', { count: Array.isArray(snap && snap.book) ? snap.book.length : 0 });
+  track('bloom_book_opened', { count: Array.isArray(snap && snap.book) ? snap.book.length : 0, via: viaKey });
 }
 
 function closeBook() {
@@ -5257,8 +5411,8 @@ export function openBloomStage(speciesId = 'rose') {
 
   s.ui.close.addEventListener('click', closeBloomStage);
   if (s.ui.testReset) s.ui.testReset.addEventListener('click', onTestReset);
-  s.ui.bookBtn.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook(); });
-  s.ui.bookTip.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook(); });
+  s.ui.bookBtn.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook('icon'); });
+  s.ui.bookTip.addEventListener('click', () => { if (stage && !stage.bookOpen) openBook('bubble'); });
   s.ui.bookBack.addEventListener('click', () => { if (stage) closeBook(); });
   s.ui.seedbagBtn.addEventListener('click', () => onSeedbagOpen());
   s.ui.archiveAction.addEventListener('click', triggerArchive);
@@ -5269,7 +5423,7 @@ export function openBloomStage(speciesId = 'rose') {
     if (snap && snap.state && snap.state.phase === 'done' && (Number(snap.lockedCount) || 0) > 0) {
       onSeedbagOpen({ fromDone: true });
     } else {
-      openBook();
+      openBook('done');
     }
   });
   s.ui.note.addEventListener('click', () => {
@@ -5317,7 +5471,7 @@ export function openBloomStage(speciesId = 'rose') {
     if (!btn) return;
     const v = stage && stage.view;
     if (!v) return;
-    openGiftSheet(v.speciesId);
+    openGiftSheet(v.speciesId, 'showcase');
   });
   // 四时场景彩蛋：星星 / 蝴蝶 / 萤火虫（碰巧点到才触发，无提示）
   s.ui.stars.addEventListener('click', onStarClick);

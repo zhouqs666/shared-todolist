@@ -25,7 +25,7 @@ console.table(data);
 
 ---
 
-## 33 个事件
+## 38 个事件
 
 | 事件 | 触发点 | props | 手动怎么触发 | 期望落库 |
 |---|---|---|---|---|
@@ -59,12 +59,17 @@ console.table(data);
 | `bloom_fed` | `onFeedClick(kind)` 中 `bloomFeed` 返回 `data.ok === true` 后 | `type`（`water` / `fertilizer`）；`grew`（是否跨生长阶段布尔） | 花房点水滴 / 花肥 | 成功 1 条（ok=false/失败不记） |
 | `bloom_archived` | `triggerArchive` 中 `bloomArchive` 返回 `data.ok === true` 后 | `species`（入谱品种 id，await 前捕获） | 满 30 养分点「收进花谱」或点花 | 每个成功动作 1 条（动效/降级均覆盖；失败不记） |
 | `bloom_seedbag_opened` | `onSeedbagOpen` 拿到 `data.ok === true && data.drawn` | `species`（抽中品种 id） | 种子袋阶段点开种子袋 | 成功 1 条（动效/降级/empty_pool 兜底均不重复；empty_pool/失败不记） |
-| `bloom_book_opened` | `openBook` 实际打开花谱（`bookOpen` 守卫后） | `count`（当前花谱已解锁条数） | 花房点左上书本 / 入口气泡 / 终局主按钮「去花谱赏花」 | 每次打开 1 条 |
+| `bloom_book_opened` | `openBook` 实际打开花谱（`bookOpen` 守卫后） | `count`（当前花谱已解锁条数）；`via`（`icon` 花谱图标 / `bubble` 入口气泡 / `done` 终局主按钮） | 花房点左上书本 / 入口气泡 / 终局主按钮「去花谱赏花」 | 每次打开 1 条，`via` 反映入口 |
 | `bloom_showcase_viewed` | `openShowcase` 通过校验打开赏花大图 | `species`（品种 id） | 花谱点已盛开卡片 | 每次打开 1 条（未盛开不可点不记） |
 | `bloom_showcase_replayed` | `onViewReplay` 通过前置校验后（降级/reduced-motion 路径也记，分支前记一次） | `species`（当前 `view.speciesId`） | 赏花弹层点「再看一次盛开」 | 每次点击 1 条 |
+| `bloom_gift_sheet_opened` | `openGiftSheet` 实际打开送花面板（`bloom-sheet--show` 后） | `species`（品种 id）；`via`（`showcase` 赏花页 / `gift_reveal` 收花卡回送）；`reason`（打开当下拦截状态：`ok` / `not_bloomed` / `daily_limit` / `unopened` / `no_partner` / `unavailable`，来自 `giftBlockCode()` 固定枚举） | 赏花弹层点「送一朵花」/ 收花卡点「也送 ta 一朵」 | 每次打开 1 条 |
+| `bloom_gift_sent` | `submitGiftSheet` 中 `bloomSendGift` 返回 `data.ok === true` 后 | `species`（品种 id）；`via`（`showcase` / `gift_reveal`，提交前面板记录的入口） | 送花面板点「送出去」 | 成功 1 条（失败/网络异常/`ok=false` 不记） |
+| `bloom_gift_viewed` | `openGiftReveal` 实际打开收花卡 | `species`（品种 id，无效回退 `rose`） | 有未拆花礼时点顶栏心意图标（小花信封） | 每次看到收花卡 1 条 |
+| `bloom_gift_accepted` | `acceptGift` 中 `data.ok === true` 成功分支内 | `species`（品种 id，无效回退 `rose`）；`via`（`accept` 收下 / `again` 回送） | 收花卡点「收 下」/ 点「也送 ta 一朵」（先收下再开送花面板） | 成功收下 1 条（`already_accepted`/`not_found` 也返回 true，但**不记**） |
+| `bloom_egg_clicked` | `onEggClick` / `onStarClick` 命中可点彩蛋（夜星/蝴蝶/萤火虫/寒雀），`trackEggClick` 按 `s.eggClickedTypes` 去重 | `type`（`star` / `butterfly` / `firefly` / `sparrow`） | 花房点夜晚星星 / 春·夏白天蝴蝶 / 夏·秋夜晚萤火虫 / 冬·白天寒雀 | 每次打开花房每种彩蛋只记 1 条（连点不重复） |
 
 **已停记**：`bloom_species_chosen`（2026-12-24 随自选品种功能下线停记，旧数据仍保留在 `events` 表；看板保留「选种（历史）」中文映射）。
-**养花事件口径**：只记以上 8 个主动动作；不加 `bloom_daily_granted`（自动入账不是主动使用，回访由 `app_opened` 覆盖），也不记测试重置、失败尝试、资源入账。`track()` 只在用户动作成功点同步调用（fire-and-forget，不 await），**绝不在** `applySnapshot` / `refreshBloomState` / Realtime 回调 / `bloomOnTodoCreated` / `bloomOnTodoCompleted` / 渲染重绘中打点——防止双端回声把对方动作重复记到本机账号上。
+**养花事件口径**：只记以上 13 个主动动作（含 4 个花礼事件与 `bloom_egg_clicked`）；不加 `bloom_daily_granted`（自动入账不是主动使用，回访由 `app_opened` 覆盖），也不记测试重置、失败尝试、资源入账。`track()` 只在用户动作成功点同步调用（fire-and-forget，不 await），**绝不在** `applySnapshot` / `refreshBloomState` / Realtime 回调 / `bloomOnTodoCreated` / `bloomOnTodoCompleted` / 渲染重绘中打点——防止双端回声把对方动作重复记到本机账号上；花礼 4 个事件同样不放 `applySnapshot`，`bloom_gift_accepted` 只在 `data.ok` 成功后记。
 
 ---
 

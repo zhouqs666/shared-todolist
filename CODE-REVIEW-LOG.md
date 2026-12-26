@@ -776,3 +776,64 @@
     390/360 降级与人工 FX 通道）；测试域跨境链路间歇丢包，本轮全量通过本机网络旁路完成（不改仓库
     与系统配置；旁路仅在本机临时目录，不进入仓库）；生产库迁移与生产热更/APK 不随本 PR 执行（本 PR
     合并时只发测试通道 3.10.29，生产迁移/热更按追加授权在测试回读通过后另行执行并独立回读）。
+
+[2026-12-26] 花房彩蛋细化：冬日寒雀与枯枝、18s 独立重生、照料 2 分钟合并、花礼 4 事件与花谱 via：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：本轮无 SQL/表结构/凭据/迁移变更，生产数据零写入；仅测试库（3100
+    `serve-test.mjs`，`/__dbinfo` 自证 isolated:true）跑 E2E，测试数据全部 `E2E-测试-` 前缀，每文件
+    前后 `reset-test-db.mjs` 归零；三 preflight（`check-test-env`、`check-test-schema`、`check-rls`）
+    通过；`check-credentials` 扫描 350 文件 0 违规（5 处既有豁免）；未新增本机/原型路径或敏感字眼。
+    审查时点仅测试通道发布 3.10.31（`release-test.mjs` 自带 fail-closed 与发布后回读；生产未执行
+    `release.mjs`，生产 `app_versions` 最高仍为 3.10.30）。
+  · 维度 B（正确性）：`bloom.js` 新增 `mergeCareEvents(list)`（at 倒序、同 actor+kind 相邻链式
+    `prev.at - cur.at <= CARE_MERGE_WINDOW_MS(2min)` 合并、组时间取最新 at、不改原数组），仅用于
+    `startCareOnce()` 展示轮播取合并后前 `CARE_POOL_MAX` 条；`syncCare` 原始列表与署名浮条不变；
+    `careEventText` 改为「浇了水 / 施了肥」；`EGG_LINES` 增 sparrow 三句、firefly 第三句改中性
+    「夜色里的一小盏灯。」；`trackEggClick` 每次打开花房每种蛋 1 条 `bloom_egg_clicked{type}`；
+    `EGG_RESPAWN_MS=18000` + `scheduleEggRespawn(s, egg)` 基于 `stageTimeout` + `egg.isConnected`
+    守卫独立重生（删全局 `eggRespawnTimer`；蝴蝶/萤火虫动效与降级两路、寒雀分支均接入）；
+    `buildEggs` 冬·非夜插入 `.bloom-egg-prop--branch`（带雪枯枝）与 `.bloom-egg--sparrow` 按钮；
+    `spawnFloats` 增 `snow` 型（6×6 白→#dfe9f3）；点击寒雀 = `is-fly` + 枯枝 `is-shake` + 4 雪 + 2 金
+    浮粒 + 提示第三句 + 1580ms `is-gone`；`!motion` 降级即时 `is-gone` + 提示 + `scheduleEggRespawn`；
+    `giftBlockCode/giftBlockReason` 六码映射与原文案等价；`openGiftSheet(speciesId, via='showcase')`
+    记 `bloom_gift_sheet_opened{species,via,reason}`；`submitGiftSheet` 成功后记
+    `bloom_gift_sent{species,via}`；`openGiftReveal` 记 `bloom_gift_viewed{species}`；`acceptGift` 仅
+    `data.ok` 记 `bloom_gift_accepted{species,via}`（`already_accepted/not_found` 不记，入口
+    accept/again）；`openBook(via)` 归一 icon/bubble/done 记 `bloom_book_opened.via`；`clearStageTimers`
+    复位 `eggClickedTypes`；`style.css` 新增 3b 寒雀/枯枝块（6 个 keyframes）、降级列表与
+    `html.e2e-stable` 白名单 7 条；`track.js` `PROP_WHITELIST` 增固定枚举 `reason`；`sw.js` `v43→v44`；
+    `admin/src/components/Analytics.jsx` 同步 5 新事件/标签/维度/枚举中文。
+  · 维度 C（安全）：无新增依赖/构建步骤/凭据/用户输入拼接；寒雀/枯枝为静态模板常量；
+    `reason`/`via`/`type` 进 `track` 前经白名单/归一过滤；静态守卫锁死 21 个 keyframes、28 条白名单
+    与降级 none 清单；`check-thenable-plugins`、`check-credentials` 通过。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md`、`docs/analytics-events.md`、`docs/reference/tech-stack.md`
+    同步 38 事件 / 13 养花主动事件 / 19 白名单键、寒雀/18s 重生/文案/合并/历史行（`check-doc-drift`
+    变更 10 文件，规则触发 0 项）；`check-instructions-budget`（12269 B）通过；`bloom.js` 注释/JSDoc
+    同步；`scripts/test_bloom_stage.py` 第 15 节新增寒雀动效/重生/降级断言并更新老文案（浇了水/施了肥）、
+    第 16 节静态守卫同步（13 事件/21 keyframes/28 白名单）；`scripts/test_bloom_logic.mjs` 新增
+    `mergeCareEvents` 7 条断言（35/0）。测试稳健化（不改产品逻辑）：第 14 节逐档 sweep 单次点击未
+    生效时先 `refreshBloomState()` 回读服务端权威状态，已落库仅响应丢失绝不补点、未到达才补点（最多
+    3 次并留痕），修失败路径 `s["copy"]` KeyError；第 15 节寒雀点击前等上一步蝴蝶浮粒清场（避免 3 粒
+    旧花瓣计入总数）；`INIT_SCRIPT` 增加 `__fetchErrors`/`__warns`/`__resClicks` 诊断留痕（不改请求行为）。
+  · 维度 E（性能）：无新增网络请求/轮询/Realtime 订阅；`mergeCareEvents` O(n) 纯函数；点击寒雀仅
+    6 个临时浮粒 span（1.7s 后 `stageTimeout` 清理）；动画只用 transform/opacity；`trackEggClick`
+    每种蛋每会话最多 1 条埋点。
+  · 维度 F（测试）：`test_bloom_stage.py` 独立运行 321 通过 / 0 失败（第 14 节一次运行中 6 次单点未
+    到达均回读确认未落库后补点成功、`bloom_feed` 恰好 30 次、逐档指标 0 失配；第 15 节寒雀待机/点击/
+    1.58s `is-gone`/18s 独立重生/降级无动画与 0 浮粒/枯枝不抖、老文案与合并；第 16 节静态守卫）；
+    全量 12 文件 E2E（`node scripts/run-web-e2e.mjs --fail-on-flaky`）：11 直接通过 / 1 flaky / 0 失败、
+    总耗时 1353.4s —— flaky 为 `test_bloom_stage.py` 首次 320 通过 / 1 失败（仅「全程零页面错误」：
+    2 条控制台 409 错误 `POST /rest/v1/events`，为网络响应丢失后埋点队列设计内逐行幂等补投、浏览器
+    自动记录的 409；该用例独立运行与全量重试均 321/0 通过；非本 PR 引入）；其余 11 文件（undo 21、
+    trash 11、offline 19、pin 31、blindbox 229、reminder 39、camera_image 16、todo_comments 42、
+    edit_todo 14、note_ceremony 27、env_switch 19）直接通过；Node 回归：`test_bloom_logic` 35/0、
+    `test_toast_component` 20/0、`test_sticker_celebration` 39/0、`test_bloom_entry_icons` 15/0、
+    `test_prod_clean` 24/0、`test_e2e_layering` 8/0；静态：`py_compile`、`npm run lint -- --max-warnings=0`、
+    `npm run typecheck`、`check-doc-drift`、`check-instructions-budget`、`check-credentials`、
+    `check-test-guards`、`check-thenable-plugins`、`check-e2e-env-keys`、`check-icon-assets`、
+    `check-actions-pinned`、admin `npx vite build`；三 preflight 通过；测试库最终归零。
+  · 未验证（硬限制）：Android 真机/模拟器界面与寒雀/枯枝新动效未验证（仅 Playwright Chromium 覆盖
+    390/360 降级与人工 FX 通道）；`test_sakura_colors.mjs` 未运行（脚本固定访问 `:3000` 生产静态服务，
+    按铁律一未启动生产端口；本轮 `style.css` 新增行仅动画/定位规则、无颜色字面量）；测试域链路偶发
+    单次点击未生效与埋点补投 409（run1/run2 各 1 次、run4 6 次、全量首轮 2 条 409，均已回读/补点或
+    重试收敛，产品逻辑未改）；生产库迁移与生产热更/APK 不随本 PR 执行（本轮仅发测试通道 3.10.31，
+    生产待实机验收后另行授权发布）。

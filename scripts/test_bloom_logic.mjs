@@ -16,6 +16,8 @@
  *   ③ SPECIES 目录 30 种：4 形态齐备且 SVG viewBox 一律 0 0 46 46；
  *      与 supabase 两个迁移 SQL 的 species_key / 中文名 / sort_order 1..30 严格一致，
  *      扩充迁移只含 INSERT + ON CONFLICT DO NOTHING（幂等、不改表结构/旧数据）
+ *   ④ mergeCareEvents（照料轮播展示层合并）：同人同动作相邻 ≤2 分钟合成一条、
+ *      组时间取最新一条；超窗/夹别人/夹另一动作不合并；不修改原数组
  *
  * 用法：node scripts/test_bloom_logic.mjs
  * 依赖 Playwright Chromium（CI 在 Node Regression 之前已安装）；只读本地 public/ 与 supabase/。
@@ -139,11 +141,54 @@ try {
     }
     const stages = {};
     for (const n of [0, 4, 5, 7, 8, 15, 16, 22, 23, 26, 27, 30]) stages[n] = m.entryStageOfG(n / 30);
+    const T = 1700000000000;
+    const M = 60000;
+    const careCases = {
+      empty: m.mergeCareEvents([]),
+      nonArr: m.mergeCareEvents(null),
+      // 同人同动作：T 与 T-2min 恰好 2 分钟 → 合并（组时间取 T）；T-3min 间隔 1 分钟 → 链式并入同组
+      chain: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'a', kind: 'water', at: T - 2 * M },
+        { actor: 'a', kind: 'water', at: T - 3 * M },
+      ]),
+      // 超窗（120001ms）不合并成 2 条
+      overWindow: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'a', kind: 'water', at: T - (2 * M + 1) },
+      ]),
+      // 中间夹另一动作不合并
+      otherKind: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'a', kind: 'fertilizer', at: T - 1000 },
+        { actor: 'a', kind: 'water', at: T - 2000 },
+      ]),
+      // 中间夹另一人不合并
+      otherActor: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'b', kind: 'water', at: T - 1000 },
+        { actor: 'a', kind: 'water', at: T - 2000 },
+      ]),
+      // 相邻同人同动作但中间隔了另一人后，后面那组仍可自行合并
+      tailGroup: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'b', kind: 'water', at: T - 30000 },
+        { actor: 'b', kind: 'water', at: T - 90000 },
+        { actor: 'a', kind: 'water', at: T - 10 * M },
+      ]),
+    };
+    const src = [
+      { actor: 'a', kind: 'water', at: T },
+      { actor: 'a', kind: 'water', at: T - 5000 },
+    ];
+    const before = JSON.stringify(src);
+    m.mergeCareEvents(src);
+    const mutated = JSON.stringify(src) !== before;
     return {
       NUTRIENT_MAX: m.NUTRIENT_MAX,
       TH: m.ENTRY_STAGE_THRESHOLDS,
       BLANK_CARD_LINES: m.BLANK_CARD_LINES,
-      growth, series, stages, species, keys,
+      growth, series, stages, species, keys, careCases, mutated,
       gNeg: m.growthAt(-1), gBig: m.growthAt(2), gNaN: m.growthAt(NaN),
     };
   });
@@ -268,6 +313,32 @@ try {
     (expandCode.match(/INSERT INTO bloom_species/g) || []).length === 1
     && expandCode.includes('ON CONFLICT (species_key) DO NOTHING')
     && !/\b(CREATE|ALTER|DROP|DELETE|UPDATE|TRUNCATE|REPLACE)\b/.test(expandCode));
+
+  /* ───────────── ④ mergeCareEvents（照料轮播展示层合并） ───────────── */
+  console.log('=== ④ mergeCareEvents 照料轮播展示层合并 ===');
+  const cc = data.careCases;
+  const T0 = 1700000000000;
+  check('空/非数组输入返回空数组', Array.isArray(cc.empty) && cc.empty.length === 0 && Array.isArray(cc.nonArr) && cc.nonArr.length === 0,
+    JSON.stringify({ empty: cc.empty, nonArr: cc.nonArr }));
+  check('同人同动作相邻 ≤2 分钟合并成 1 条、组时间取最新一条 at（含链式合并）',
+    cc.chain.length === 1 && cc.chain[0].actor === 'a' && cc.chain[0].kind === 'water' && cc.chain[0].at === T0,
+    JSON.stringify(cc.chain));
+  check('同人同动作间隔 2 分钟 + 1ms 不合并（2 条，时间各自保留）',
+    cc.overWindow.length === 2 && cc.overWindow[0].at === T0 && cc.overWindow[1].at === T0 - 120001,
+    JSON.stringify(cc.overWindow));
+  check('中间夹另一动作（浇水→施肥→浇水）不合并（3 条）',
+    cc.otherKind.length === 3 && cc.otherKind.map((e) => e.kind).join(',') === 'water,fertilizer,water',
+    JSON.stringify(cc.otherKind));
+  check('中间夹另一人（A→B→A）不合并（3 条，按原顺序）',
+    cc.otherActor.length === 3 && cc.otherActor.map((e) => e.actor).join(',') === 'a,b,a',
+    JSON.stringify(cc.otherActor));
+  check('跨人分组各自独立：A(1) + B 相邻 60s 合并成 1 + A(1) = 3 条',
+    cc.tailGroup.length === 3
+    && cc.tailGroup[0].actor === 'a' && cc.tailGroup[0].at === T0
+    && cc.tailGroup[1].actor === 'b' && cc.tailGroup[1].at === T0 - 30000
+    && cc.tailGroup[2].actor === 'a' && cc.tailGroup[2].at === T0 - 600000,
+    JSON.stringify(cc.tailGroup));
+  check('纯函数：不修改传入数组', data.mutated === false);
 
   check('页面加载/执行零 pageerror', cleanPageErrors.length === 0, cleanPageErrors.slice(0, 5).join(' | '));
   if (!guardOk) {

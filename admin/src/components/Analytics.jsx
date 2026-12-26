@@ -64,6 +64,11 @@ const KNOWN_EVENTS = [
   'bloom_book_opened',
   'bloom_showcase_viewed',
   'bloom_showcase_replayed',
+  'bloom_gift_sheet_opened',
+  'bloom_gift_sent',
+  'bloom_gift_viewed',
+  'bloom_gift_accepted',
+  'bloom_egg_clicked',
 ];
 
 const EVENT_LABELS = {
@@ -101,6 +106,11 @@ const EVENT_LABELS = {
   bloom_book_opened: '打开花谱',
   bloom_showcase_viewed: '赏花',
   bloom_showcase_replayed: '重播盛开',
+  bloom_gift_sheet_opened: '打开送花面板',
+  bloom_gift_sent: '送出花礼',
+  bloom_gift_viewed: '看到收花卡',
+  bloom_gift_accepted: '收下花礼',
+  bloom_egg_clicked: '点彩蛋',
 };
 
 /**
@@ -122,6 +132,11 @@ const EVENT_DIMENSION = {
   reminder_set: 'scope',
   bloom_fed: 'type',
   bloom_opened: 'phase',
+  bloom_book_opened: 'via',
+  bloom_gift_sheet_opened: 'reason',
+  bloom_gift_sent: 'via',
+  bloom_gift_accepted: 'via',
+  bloom_egg_clicked: 'type',
 };
 
 /** 入口 id → 中文名（id 与 public/ 里 data-track 的值一一对应） */
@@ -148,6 +163,14 @@ const DIM_VALUE_LABELS = {
   reminder_set: { both: '两人都响', self: '只提醒我', partner: '只提醒 ta' },
   bloom_fed: { water: '浇水', fertilizer: '施肥' },
   bloom_opened: { planted: '生长中', seedbag: '待开种子袋', done: '终局' },
+  bloom_book_opened: { icon: '花谱图标', bubble: '入口气泡', done: '终局主按钮' },
+  bloom_gift_sheet_opened: {
+    ok: '可送', not_bloomed: '未盛开', daily_limit: '今日已送',
+    unopened: '对方未拆', no_partner: '未绑定伴侣', unavailable: '不可用',
+  },
+  bloom_gift_sent: { showcase: '赏花页送花', gift_reveal: '收花卡回送' },
+  bloom_gift_accepted: { accept: '收下', again: '回送' },
+  bloom_egg_clicked: { star: '星星', butterfly: '蝴蝶', firefly: '萤火虫', sparrow: '寒雀' },
 };
 
 /** 行分隔符：用不可见字符，避免与事件名/维度值本身冲突 */
