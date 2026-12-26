@@ -1,7 +1,7 @@
 # 技术栈速查（事实清单）
 
 > 事实清单，非行为规则；从 `AGENTS.md` 附二迁出（W4/G10）。规则本体见 [AGENTS.md](../../AGENTS.md)，发布操作见 [docs/release-runbook.md](../release-runbook.md)。
-> 校准：2026-12-26（补花房寒雀 Canvas 2D 动效事实；前次 2026-12-17 W4 迁移 + 修正 CI 静态检查清单）。
+> 校准：2026-12-26（补花房 Canvas 2D 动效定稿整合与来访者事实；前次 2026-12-17 W4 迁移 + 修正 CI 静态检查清单）。
 
 - **前端**：原生 HTML/CSS/JS（无框架），ES Module；**后端**：Supabase（PostgreSQL + Auth + Realtime），无自建服务器
 - **打包**：Capacitor → Android APK（`com.love.todo`）；**PWA**：`manifest.webmanifest` + `sw.js`
@@ -127,7 +127,9 @@
   `test_bloom_logic.mjs` 用静态页 import；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)，
    由 `test_e2e_layering.mjs` 机器校验）
-- **花房寒雀 Canvas 2D 动效（2026-12-26）**：`public/js/bloom.js` 寒雀点击挂 `is-canvas-fly` 隐藏 SVG，在舞台叠加独立 `.bloom-sparrow-canvas`（DPR 尺寸、`position:absolute; inset:0`、`z-index:5`、`pointer-events:none`、`aria-hidden`），`Path2D` 部件 + `SPARROW_SPEED_KEYS` 速度积分映射 `SPARROW_FLY_MS=1850`；`sparrowProgressAt` / `sparrowWingPose`（约 6.9Hz 8 拍扑翼、远翼滞后、下扑残影、收翼滑翔）/ `sparrowPoseAt` / `drawSparrowParts` 由 `startSparrowFx(s, egg, onDone)` 驱动，`stopSparrowFx()` 在 `buildEggs` / `clearStageTimers` / 关花房 / 切季重建清理 Canvas 与 `window.__bloomSparrowFx`（pause/seek/resume/sample）调试钩子（仅动效通道；`__e2e_fx_off=1` / `prefers-reduced-motion` 降级点击即时 `is-gone`，无 Canvas/浮粒/枯枝抖动）；雪帽 `.bloom-sparrow__snow` 与枝雪 `.bloom-branch__snow` 基础样式无动画，仅寒雀 18s 重生 `.is-respawn` 0.35s 淡入（约 500ms 清类），枯枝 `.is-shake` 驱动枝雪 `bloom-branch-snow` 0.6s；`style.css` 降级列表与 e2e-stable 动效白名单（27 条，含上述两条一次性动画）已同步；点击浮粒 11 粒（9 雪 + 2 金）；`public/sw.js` `VERSION='v45'`
+- **花房 Canvas 2D 动效（2026-12-26 定稿整合）**：新增 `public/js/bloom-canvas-fx.js`（`createBloomCanvasFxKit`，无状态表现层，不创建节点/不写业务状态/不自动重生），`bloom.js` 通过 `setBloomVisitorFx(makeCanvasVisitorFx(s))` 接入，舞台常驻 4 张 Canvas：`.bloom-particles-canvas`（环境粒子风场）；`.bloom-fx-canvas` z3（喂水/施肥/跨阶段柔光/开袋暖光星点涟漪土屑 FX 池，UI 不再创建 `.bloom-fx--*` DOM 节点）；`.bloom-eggs-canvas` z1 + `.bloom-sparrow-canvas` z2（位于 `.bloom-egg-layer` 内，彩蛋按钮 z3；蝴蝶落花/叶几何采样落点 + 侧边 15–20px/s 慢速飞入悬停 + `BFLY_FLY_MS=2050` 飞走；寒雀待机/尾羽/眨眼/起飞统一同一渲染器，`SPARROW_FLY_MS=1850`、`Path2D`、`SPARROW_SPEED_KEYS` 速度积分、约 6.9Hz 8 拍扑翼 + 远翼滞后 + 下扑残影 + 收翼滑翔，`window.__bloomSparrowFx` 调试钩子；蝴蝶/寒雀 DOM 仅无障碍/命中且内层 `visibility: hidden`）；萤火虫保留 DOM+CSS 光点（共享帧多频正弦漂移、`--glow-dur/--glow-delay` 逐只错开、点击从当前偏移写 `--fx-x/--fx-y` 起爆 0.6s）；`heart-flight.js` 改 Canvas 覆盖层（body 直挂 `.bloom-heart-canvas` fixed 全视口 z13305、`FLIGHT_MS=950/TRAIL_MS=780/BURST_MS=760/PULSE_MS=600/DPR_MAX=2.5`、Path2D 五瓣小花 + 2 尾迹 + 到达 5 瓣散开，保留 `flyToHeart/pulseHeart` 与 `heart-motion/heart-flat`）；`style.css` 同步 4 画布/降级（隐藏粒子与 FX 画布、静态帧/无起爆变量、`reduced-motion` 隐藏归心画布）、38 条 e2e-stable 白名单，清理旧 DOM 动效 keyframes 与 `.bloom-particle`/`.bloom-fx--*` 等；`public/sw.js` `VERSION='v47'`
+- **花房来访者玩法（2026-12-26）**：`public/js/bloom-visitor.js`（纯逻辑/文案，无 DOM/请求/计时器）、`bloom_state` 7 个 `visitor_*` 列 + 2 CHECK、`bloom_visitor_plan`（IMMUTABLE 日骰/概率 35%–51%/月度保底 10 封顶 15/种类）、`bloom_get_state` 快照加 `visitor` 与 24h 余温（放走者不可见）、`bloom_release_visitor` 先点先得、`bloom_visitor_test_set`（test-only）；`bloom.js` 只由 `snap.visitor` + `visitorSlotVisible` 驱动（共享一只、不自动重生、移除 18s 重生/is-respawn）；`bloom_egg_clicked.type` 增 `warmth`
+
 - **静态与环境检查（CI required job 内，纯静态秒级；另加 ESLint + tsc）**：
   ESLint flat config（`eslint.config.js`，`npm run lint`）取代原 `scripts/check-undefined-refs.mjs`
   （public/js 的 no-undef / import-x named/default/unresolved / no-unused-vars，守卫单测

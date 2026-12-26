@@ -669,7 +669,7 @@ function closeModal() {
 
 /**
  * 留言化作光点飞向桃心（爱意送达/珍藏的视觉隐喻）。
- * 与花礼共用 heart-flight.js 骨架（kind='note' 保持 .fly-dot 柔光点与 950ms 到达节奏）。
+ * 与花礼共用 heart-flight.js Canvas 弧线（kind='note' 为 Canvas 柔光点 + 950ms 到达节奏，无 DOM 飞行元素）。
  * @param {HTMLElement} fromEl 飞行起点的元素（留言卡片中心）
  * @param {Function} done 飞行结束回调
  */

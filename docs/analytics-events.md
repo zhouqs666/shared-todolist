@@ -66,10 +66,10 @@ console.table(data);
 | `bloom_gift_sent` | `submitGiftSheet` 中 `bloomSendGift` 返回 `data.ok === true` 后 | `species`（品种 id）；`via`（`showcase` / `gift_reveal`，提交前面板记录的入口） | 送花面板点「送出去」 | 成功 1 条（失败/网络异常/`ok=false` 不记） |
 | `bloom_gift_viewed` | `openGiftReveal` 实际打开收花卡 | `species`（品种 id，无效回退 `rose`） | 有未拆花礼时点顶栏心意图标（小花信封） | 每次看到收花卡 1 条 |
 | `bloom_gift_accepted` | `acceptGift` 中 `data.ok === true` 成功分支内 | `species`（品种 id，无效回退 `rose`）；`via`（`accept` 收下 / `again` 回送） | 收花卡点「收 下」/ 点「也送 ta 一朵」（先收下再开送花面板） | 成功收下 1 条（`already_accepted`/`not_found` 也返回 true，但**不记**） |
-| `bloom_egg_clicked` | `onEggClick` / `onStarClick` 命中可点彩蛋（夜星/蝴蝶/萤火虫/寒雀），`trackEggClick` 按 `s.eggClickedTypes` 去重 | `type`（`star` / `butterfly` / `firefly` / `sparrow`） | 花房点夜晚星星 / 春·夏白天蝴蝶 / 夏·秋夜晚萤火虫 / 冬·白天寒雀 | 每次打开花房每种彩蛋只记 1 条（连点不重复） |
+| `bloom_egg_clicked` | `onEggClick` 点中当日真访客（`visitor.present` 且处于合适时段：蝴蝶/萤火虫/寒雀）、`onStarClick` 点中夜星、`onWarmthClick` 轻点余温；`trackEggClick` 按 `s.eggClickedTypes` 去重 | `type`（`star` / `butterfly` / `firefly` / `sparrow` / `warmth`） | 花房点夜晚星星 / 点当日访客（春·夏非夜蝴蝶、夏·秋夜萤火虫、冬·白天寒雀） / 轻点余温痕迹 | 每次打开花房每种只记 1 条（连点不重复）；氛围萤火光点不可点不记；被放走/无访客时不记 |
 
 **已停记**：`bloom_species_chosen`（2026-12-24 随自选品种功能下线停记，旧数据仍保留在 `events` 表；看板保留「选种（历史）」中文映射）。
-**养花事件口径**：只记以上 13 个主动动作（含 4 个花礼事件与 `bloom_egg_clicked`）；不加 `bloom_daily_granted`（自动入账不是主动使用，回访由 `app_opened` 覆盖），也不记测试重置、失败尝试、资源入账。`track()` 只在用户动作成功点同步调用（fire-and-forget，不 await），**绝不在** `applySnapshot` / `refreshBloomState` / Realtime 回调 / `bloomOnTodoCreated` / `bloomOnTodoCompleted` / 渲染重绘中打点——防止双端回声把对方动作重复记到本机账号上；花礼 4 个事件同样不放 `applySnapshot`，`bloom_gift_accepted` 只在 `data.ok` 成功后记。
+**养花事件口径**：只记以上 13 个主动动作（含 4 个花礼事件与 `bloom_egg_clicked`；来访者玩法不新增事件，只给 `bloom_egg_clicked.type` 增 `warmth`，访客点击仍按种类记，轻点余温记 `warmth`）；不加 `bloom_daily_granted`（自动入账不是主动使用，回访由 `app_opened` 覆盖），也不记测试重置、失败尝试、资源入账、远端放走/余温出现等 Realtime 侧效果。`track()` 只在用户动作成功点同步调用（fire-and-forget，不 await），**绝不在** `applySnapshot` / `refreshBloomState` / Realtime 回调 / `bloomOnTodoCreated` / `bloomOnTodoCompleted` / 渲染重绘中打点——防止双端回声把对方动作重复记到本机账号上；花礼 4 个事件同样不放 `applySnapshot`，`bloom_gift_accepted` 只在 `data.ok` 成功后记。
 
 ---
 

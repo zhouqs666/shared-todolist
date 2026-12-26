@@ -713,6 +713,17 @@ export const db = {
   },
 
   /**
+   * 放走今天的访客（来访者玩法，2026-12-26，supabase/migration-bloom-visitors.sql）：
+   * 先点先得原子占用（写 released_at/by 与余温）；已放走/无访客返回 ok=false + 最新快照。
+   * 返回快照 + ok/reason/visitorKind/releasedBy。
+   */
+  async bloomReleaseVisitor() {
+    const { data, error } = await supabase.rpc('bloom_release_visitor');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /**
    * 测试环境专用：重置养花进度并补满测试资源（初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60）。
    * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；测试重置仅测试渠道包可用：
    * 生产渠道包即便切到测试环境，也在发请求前被 IS_TEST_CHANNEL 兜底拒绝。

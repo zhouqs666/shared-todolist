@@ -927,3 +927,100 @@
     CI required checks 覆盖）；测试域跨境链路抖动导致的全量单次 flaky/失败根因未全部在代码层修复
     （既有 Realtime 时序、events 409、慢网络 refresh 快照竞态留待后续跟进）；生产库写入/生产热更/
     APK 不随本 PR 执行，合并后仅测试通道发布 3.10.32。
+[2026-12-27] 花房来访者玩法 + Canvas 2D 动效定稿整合：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：新增迁移 `supabase/migration-bloom-visitors.sql`（幂等）：`bloom_state` 增
+    7 个 `visitor_*` 列 + 2 个 CHECK（kind 枚举 / 月计数 ≥0）；`bloom_visitor_plan` IMMUTABLE 纯函数
+    （`Asia/Shanghai` 自然日、日骰 `md5('bloom-visitor-v1:'||day)`、`P=0.35+min(care,3)*0.02+
+    floor(nutrients/3)*0.01` ∈ [35%,51%]、月度保底 10 / 封顶 15、种类按时段与月份）；重建
+    `bloom_get_state`（SECURITY DEFINER + `search_path=public`，行锁懒评估、只到达/跨月 UPDATE，
+    快照 `visitor` 含 today/kind/present/warmth/monthCount）；`bloom_release_visitor`（SECURITY
+    DEFINER + `search_path=public`，先点先得条件 UPDATE、余温约 24h 只留最近 1 条且
+    `released_by IS DISTINCT FROM v_uid`、放走者不可见）；三函数 `REVOKE ALL FROM PUBLIC, anon` +
+    `GRANT EXECUTE TO authenticated, service_role`；测试专用 `supabase/test-only/bloom-visitor-test.sql`
+    （`bloom_visitor_test_set` 校验 `auth.uid()`、pin 今日、写/清 7 列与余温，仅授
+    authenticated/service_role）与 `bloom-test-reset.sql` 清 7 列 + 清 `bloom_gifts`；
+    `app-e2e/scripts/check-rls.mjs` 表清单补 `bloom_gifts`、探针与白名单补 3 个 RPC。迁移仅在测试库
+    执行（`--project test`），生产库零写入零迁移；E2E 仅测试库（3100 `serve-test.mjs`，隔离校验
+    通过），测试数据 `E2E-测试-` 前缀，每轮前后 `reset-test-db.mjs` 归零；三 preflight
+    （`check-test-env`/`check-test-schema` 18 表 30 列 16 函数无漂移/`check-rls`）与
+    `test_rpc_allowlist`（23 个 RPC 均已登记）通过；`check-credentials` 扫描 350 文件 0 违规（5 处
+    既有豁免）；未执行任何生产发布（生产热更/APK 不随本 PR，测试通道在合并 main 后走
+    `release-test.mjs`）。
+  · 维度 B（正确性）：玩法层 `public/js/bloom-visitor.js`（纯逻辑：VISITOR_KINDS/NAMES、
+    visitorName、visitorSlotVisible、三句×三种 VISITOR_LEAVE_LINES、visitorLeaveLine/
+    visitorWarmthAria/visitorWarmthLine/visitorReleaseHint/visitorWarmthHi）接入 `bloom.js`：
+    移除 18s 原地重生（EGG_RESPAWN_MS/scheduleEggRespawn/is-respawn）与按季节无条件生成彩蛋，
+    访客只由快照 `visitor` + `visitorSlotVisible` 驱动；`applyVisitorState` 维护共享一只（先点
+    先得）、`syncWarmth` 渲染余温 DOM（花瓣/羽毛/金光，可在另一伴轻点读带名字的话）、
+    `onEggClick`/`onWarmthClick` 本地乐观退场 + `releaseVisitorOnServer`（`db.js`
+    `bloomReleaseVisitor`）原子占用，`localReleased` 屏蔽旧快照，`already_released`/`no_visitor`
+    权威对账，网络失败 `rollbackVisitorRelease` 回滚重放（幂等 `finish` + `s.visitor.el !== el`
+    守卫防迟到收尾误删），远端放走同框飞走并轻提示；无人点时段结束自行离开不留痕；不显示
+    百分比/图鉴/次数进度/停留计时；降级通道同样共享放走 + 余温 + 不重生。动效层
+    `public/js/bloom-canvas-fx.js`（无状态渲染器，不创建节点、不写业务状态、不自动重生；导出
+    `createBloomCanvasFxKit`）落地 6 项定稿动效：①环境粒子 Canvas 风场
+    （`.bloom-particles-canvas`：春花瓣 4/夏光尘/秋落叶/冬雪，远近层）；②蝴蝶 Canvas 2D
+    （`.bloom-eggs-canvas`，落花/叶几何采样 `bflyCollectPerches`/`sampleSolidSpots`，首次从最近
+    屏幕侧边外 15–20px/s 慢速飞入悬停再落点，点击 2.05s 飞走弧线 `BFLY_FLY_MS=2050`）；③萤火虫
+    保留 DOM+CSS 光点（共享帧多频正弦漂移、呼吸变量 `--glow-dur/--glow-delay` 逐只错开、点击
+    从当前偏移 `--fx-x/--fx-y` 起爆）；④寒雀统一 Canvas（`.bloom-sparrow-canvas` 在
+    `.bloom-egg-layer` 内 z2，待机与起飞同一渲染器，`SPARROW_FLY_MS=1850`）；⑤花房 FX Canvas 池
+    （`.bloom-fx-canvas` z3：喂水/施肥/开袋）；⑥归心弧线 Canvas 覆盖层（`heart-flight.js`，
+    `.bloom-heart-canvas` body 直挂 fixed 全视口 z13305，保留 `flyToHeart`/`pulseHeart`/
+    `prefersReducedMotion` 与 `heart-motion`/`heart-flat`，单 rAF、结束清屏、reduced-motion 立即
+    到达、降级不创建 Canvas；note 柔光点 950ms，flower Path2D 五瓣花 + 2 尾迹 + 到达 5 瓣散开 +
+    心跳 600ms）。`bloom.js` 适配器 `makeCanvasVisitorFx(s)` + `setBloomVisitorFx`（四方法可选，
+    `playLeave` 必须且只调一次 `onDone`；`DEFAULT_VISITOR_FX` 回退）+ `window.__bloomCanvasFx`，
+    `buildStage` 装配，`frame` 共享时钟 `s.fx.tick`，`clearStageTimers` 置 `s.closing=true` +
+    `s.fx.resetAll()`，`closeBloomStage` 清钩子与 `setBloomVisitorFx(null)`；余温不画进 Canvas；
+    不整体复制原型；`messages.js` 仅注释同步（心意双形态与共享飞心已兼容 `heart-flight.js`）；
+    `track.js` 既有白名单含 `type`，`docs/analytics-events.md` 更新 `bloom_egg_clicked.type` 含
+    `warmth`，`admin/src/components/Analytics.jsx` 补 `warmth: '余温'` 维度标签。
+  · 维度 C（安全）：无新增依赖/构建步骤/凭据/用户输入拼接；SQL 全部 `CREATE OR REPLACE`/
+    `ADD COLUMN IF NOT EXISTS`/DO 块幂等，SECURITY DEFINER 函数固定 `search_path=public` 且
+    REVOKE PUBLIC/anon 后最小授权；`visitor_warmth_*` 仅服务端写、不信任客户端参数
+    （`bloom_visitor_test_set` 仅在 test-only SQL 且限 `auth.uid()` 非空 + 测试库执行）；Canvas
+    全 `aria-hidden`、`pointer-events:none`，文字仍走 DOM/aria；无 `setInterval`、无
+    `console.error`；静态守卫（`test_bloom_stage.py` 第 16 章）锁死 4 画布 + 心画布、旧 DOM 动效
+    清理、38 条 e2e-stable 白名单、降级清单与 SQL 幂等/权限；`check-thenable-plugins`、
+    `check-credentials`、`check-test-guards`、`check-rls`、`test_rpc_allowlist` 通过。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md` 升 v3.4——数据模型补 7 个 `visitor_*` 列、
+    `bloom_visitor_plan`/`bloom_release_visitor` 契约与余温/先点先得语义，F-23 补花房来访者玩法
+    与 6 项 Canvas 2D 动效、模块、测试覆盖、迭代历程；`docs/reference/tech-stack.md` 新增
+    「花房 Canvas 2D 动效（2026-12-26 定稿整合）」与「花房来访者玩法（2026-12-26）」；
+    `docs/analytics-events.md` 更新 `bloom_egg_clicked.type` 口径（含 `warmth`）；`public/sw.js`
+    `VERSION` v45→v47（注释记录 v46 来访者玩法 / v47 动效整合，预缓存含 `style.css` 故必须
+    bump）；`.github/workflows/ci.yml` Node Regression 增 `scripts/test_bloom_visitor_migration.mjs`；
+    新增测试脚本 `scripts/test_bloom_visitor_migration.mjs`（33/0）与 `scripts/test_bloom_logic.mjs`
+    扩展（44/0）；E2E `scripts/test_bloom_stage.py` 第 16 章静态守卫重写并同步场景/动效断言；
+    死代码清理（旧 DOM 粒子/飞心/FX/寒雀飞行 keyframes 与 `bloom-fx--*`、18s 重生链路、
+    `bloom-care__dot`/`bloom-sig__dot`）；`check-doc-drift --strict` 变更 22 文件规则触发 1 项且
+    已同步；`check-instructions-budget`（AGENTS.md 12269 B）通过；未引入本机路径或原型依赖；
+    `npm run lint -- --max-warnings=0`、`npm run typecheck`、`node --check`（7 个变更 JS）、
+    `(cd admin && npx vite build)` 通过。
+  · 维度 E（性能）：舞台内所有 Canvas 共享 `s.fx.tick` 单 rAF（`frame` 内驱动），关花房
+    `clearStageTimers`/`resetAll` 取消 rAF 并清屏；Canvas DPR 上限 2.5，尺寸按容器 × DPR 一次性
+    设置；环境粒子仅 4 片、蝴蝶/寒雀按需池、FX 池按事件创建短时粒子、心画布仅飞行/散瓣期间跑
+    rAF 并结束清屏；萤火虫保留 DOM+CSS 共享帧变量（不新增 Canvas）；无新增网络请求/轮询/
+    Realtime 订阅；CSS 动效仅 transform/opacity；残留在窗口 resize 不重算（移动端竖屏为主，
+    已知非阻断）。
+  · 维度 F（测试）：静态与 Node 回归——`py_compile scripts/test_bloom_stage.py`、`node --check`
+    7 个变更 JS、`check-doc-drift --strict`、`check-test-guards`（改动的 8 个脚本全挂只读守卫）、
+    `check-credentials`（350 文件 0 违规、5 处既有豁免）、`check-thenable-plugins`（52 文件 0 违规）、
+    `check-instructions-budget`、`npm run lint -- --max-warnings=0`、`npm run typecheck`、三
+    preflight + `test_rpc_allowlist`、`test_bloom_logic` 44/0、`test_bloom_visitor_migration` 33/0
+    全通过。E2E（Playwright 双账号，测试库，`serve-test` 3100）：`test_bloom_stage.py` 第 1 轮
+    336/2（两失败均为测试采样时序：种子袋揭晓前 `#bl-plantWrap` 首帧 transform 未就位、蝴蝶
+    Canvas 像素在入场途中采样为空）、第 2 轮在蝴蝶命中区 `.click()` 被逐帧 transform 稳定性检查
+    卡死超时（已过 252 项 0 失败）、第 3 轮仅修测试脚本（揭晓后等 plantWrap 首帧；蝴蝶像素采样
+    移至悬停期；命中区 `.click(force=True)` 真实鼠标事件）后 **338 通过 / 0 失败（EXIT=0，约
+    549s，日志 00:14:10→00:23:19），测试库归零**；产品逻辑未因此改动。全量 12 文件回归
+    （`node scripts/run-web-e2e.mjs --fail-on-flaky`）在合并等待期内运行，结果见本条末「补记」。
+  · 未验证（硬限制）：Android 真机/模拟器 WebView 的 Canvas 2D 动效（环境粒子风场/蝴蝶/寒雀
+    统一 Canvas/FX 池/归心覆盖层）、萤火虫 CSS 共享帧漂移与起爆、来访者先点先得与余温在真机
+    字体下的观感未验证（仅 Playwright Chromium 像素采样/钩子采样/降级通道覆盖；待业主真机最终
+    验收）；Canvas 尺寸/蝴蝶寒雀落点在窗口 resize 不重算（移动端竖屏为主）；客户端访客时段按
+    设备本地时间，服务端日界/月份/种类用 `Asia/Shanghai`；`test_sakura_colors.mjs` 等固定访问
+    `:3000` 的脚本未在本机运行（按铁律一未启动生产静态端口，交由 CI）；`test_toast_component.mjs`/
+    `test_sticker_celebration.mjs` 未单独运行（由 CI required checks 覆盖）；生产库迁移/生产热更/
+    APK 不随本 PR 执行；合并后仅测试通道发布。

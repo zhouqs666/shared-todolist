@@ -2408,44 +2408,8 @@ body.cherish-stage-on .topbar {
   transition: opacity 0.5s var(--ease), transform 0.5s var(--ease) !important;
 }
 
-/* 飞行光点（rose 柔光小球，绝不硬边） */
-.fly-dot {
-  position: fixed;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 235, 240, 1) 0%, var(--rose-400) 45%, rgba(232, 132, 168, 0.4) 75%, transparent 100%);
-  box-shadow: 0 0 12px 3px rgba(232, 132, 168, 0.35);
-  transform: translate(-50%, -50%) scale(0.4);
-  opacity: 0;
-  pointer-events: none;
-  z-index: 300;
-  margin: 0;
-}
-/* 飞行中：从起点沿弧线飞向桃心（贝塞尔感：先上扬再收拢）。
-   0.95s 与 messages.js 的两段收点时序对齐（620ms 关弹窗、950ms 到达接收） */
-.fly-dot--flying {
-  animation: fly-to-heart 0.95s var(--ease) forwards;
-}
-@keyframes fly-to-heart {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.4);
-  }
-  15% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  /* 用两层位移模拟弧线：外层 translate 到终点，内层用辅助变量做弧度 */
-  70% {
-    opacity: 1;
-    transform: translate(calc(-50% + var(--end-x) * 0.85), calc(-50% + var(--end-y) * 0.7 - 30px)) scale(0.85);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(calc(-50% + var(--end-x)), calc(-50% + var(--end-y))) scale(0.3);
-  }
-}
+/* 归心弧线改为 Canvas 共享覆盖层（public/js/heart-flight.js，.bloom-heart-canvas）；
+ * 旧 DOM 飞行元素（.fly-dot / .bloom-flyer / 尾迹 / 散瓣）与 CSS fly-to-heart 已移除。 */
 
 /* 桃心接收跳动（爱意送达/珍藏，轻跳一下即停，区别于持续心跳） */
 .topbar__heart--receive {
@@ -2473,7 +2437,6 @@ body.cherish-stage-on .topbar {
 
 @media (prefers-reduced-motion: reduce) {
   .note-read--leaving, .note-write--leaving { transform: none !important; }
-  .fly-dot--flying { animation: none; opacity: 0; }
   .topbar__heart--receive { animation: none; }
   .note-bell--arrive, .mini-heart, .note-read--ceremony .note-read__seal--receive { animation: none; }
   .note-read::before { transition: none; }
@@ -7004,131 +6967,16 @@ html.e2e-stable .bloom-entry * {
 }
 .bloom-view__replay:active { transform: scale(0.97); }
 
-/* --- 小花房特效（仅 motionAllowed 时由 JS 创建；降级时不出现）---
- * 位置由 --fx-x / --fx-y 锚定真实土壤或花头（JS 算相对 garden 的 px）；
- * 动画名/时长走 CSS 变量，测试环境 html.e2e-stable 下只对 .bloom-stage--motion .bloom-fx 放行。 */
-.bloom-fx {
+/* --- 小花房特效已改为单张 Canvas FX 池（.bloom-fx-canvas，public/js/bloom-canvas-fx.js）---
+ * 覆盖整个舞台（舞台内坐标）：喂水/施肥/种子袋开袋/花头柔光统一在共享时钟里绘制；降级时不绘制。 */
+.bloom-fx-canvas {
   position: absolute;
-  left: var(--fx-x, 50%);
-  top: var(--fx-y, 50%);
-  z-index: 4;
-  width: var(--fx-w, 8px);
-  height: var(--fx-h, 8px);
-  margin-left: calc(var(--fx-w, 8px) * -0.5);
-  margin-top: calc(var(--fx-h, 8px) * -0.5);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
   pointer-events: none;
-  animation-name: var(--fx-name);
-  animation-duration: var(--fx-dur, 700ms);
-  animation-timing-function: var(--fx-ease, ease-out);
-  animation-delay: var(--fx-delay, 0ms);
-  animation-iteration-count: 1;
-  animation-fill-mode: forwards;
-}
-.bloom-fx--drop {
-  --fx-name: bloom-fx-drop;
-  --fx-dur: 620ms;
-  --fx-ease: ease-in;
-  --fx-w: 12px;
-  --fx-h: 16px;
-  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-  background: radial-gradient(circle at 35% 30%, #eaf6ff, #9ccbe8 55%, #6ea6c8);
-}
-.bloom-fx--ripple {
-  --fx-name: bloom-fx-ripple;
-  --fx-dur: 760ms;
-  --fx-ease: ease-out;
-  --fx-w: 46px;
-  --fx-h: 14px;
-  border: 1.5px solid rgba(156, 203, 232, 0.85);
-  border-radius: 50%;
-}
-.bloom-fx--goldmain {
-  --fx-name: bloom-fx-goldmain;
-  --fx-dur: 700ms;
-  --fx-ease: cubic-bezier(0.35, 0, 0.65, 1);
-  --fx-w: 15px;
-  --fx-h: 15px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 34% 30%, #fff8dc, #f3c85c 52%, #d9a23c 88%);
-  box-shadow: 0 0 10px rgba(246, 206, 110, 0.9), 0 0 22px rgba(246, 200, 105, 0.55);
-}
-.bloom-fx--grain {
-  --fx-name: bloom-fx-grain;
-  --fx-dur: 780ms;
-  --fx-ease: cubic-bezier(0.35, 0.1, 0.65, 0.9);
-  --fx-w: 6px;
-  --fx-h: 6px;
-  border-radius: 50%;
-  background: #e8bd58;
-  box-shadow: 0 0 0 1px rgba(176, 138, 58, 0.25);
-}
-.bloom-fx--goldring {
-  --fx-name: bloom-fx-goldring;
-  --fx-dur: 680ms;
-  --fx-ease: ease-out;
-  --fx-w: 64px;
-  --fx-h: 18px;
-  border: 1.6px solid rgba(240, 200, 105, 0.85);
-  border-radius: 50%;
-  box-shadow: 0 0 8px rgba(240, 200, 105, 0.45);
-}
-.bloom-fx--spark {
-  --fx-name: bloom-fx-spark;
-  --fx-dur: 720ms;
-  --fx-ease: ease-out;
-  --fx-w: 8px;
-  --fx-h: 8px;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fff7d6, #f0c869);
-  box-shadow: 0 0 6px rgba(240, 200, 105, 0.8);
-}
-.bloom-fx--glow {
-  --fx-name: bloom-fx-glow;
-  --fx-dur: 820ms;
-  --fx-ease: ease-out;
-  --fx-w: var(--fx-size, 180px);
-  --fx-h: var(--fx-size, 180px);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(246, 196, 150, 0.55) 0%, rgba(246, 196, 150, 0) 70%);
-}
-/* 开袋暖光 / 星点 / 落土涟漪与土屑（光效与一次性 FX 允许 opacity；实体种子/袋子始终实色） */
-.bloom-fx--bagglow {
-  --fx-name: bloom-fx-bagglow;
-  --fx-dur: 700ms;
-  --fx-ease: ease-out;
-  --fx-w: var(--fx-size, 96px);
-  --fx-h: var(--fx-size, 96px);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 224, 160, 0.78) 0%, rgba(255, 210, 140, 0.34) 45%, rgba(255, 210, 140, 0) 72%);
-}
-.bloom-fx--bagspark {
-  --fx-name: bloom-fx-bagspark;
-  --fx-dur: 680ms;
-  --fx-ease: ease-out;
-  --fx-w: 7px;
-  --fx-h: 7px;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fff8d8, #f0c869);
-  box-shadow: 0 0 6px rgba(240, 200, 105, 0.85);
-}
-.bloom-fx--soilripple {
-  --fx-name: bloom-fx-soilripple;
-  --fx-dur: 640ms;
-  --fx-ease: ease-out;
-  --fx-w: 42px;
-  --fx-h: 12px;
-  border: 1.5px solid rgba(143, 101, 81, 0.75);
-  border-radius: 50%;
-}
-.bloom-fx--soilcrumb {
-  --fx-name: bloom-fx-soilcrumb;
-  --fx-dur: 560ms;
-  --fx-ease: ease-out;
-  --fx-w: 5px;
-  --fx-h: 5px;
-  border-radius: 50%;
-  background: #8f6551;
-  box-shadow: 0 0 0 1px rgba(94, 63, 48, 0.25);
+  z-index: 3;
 }
 
 @keyframes bloom-seedbag-breathe {
@@ -7170,64 +7018,6 @@ html.e2e-stable .bloom-entry * {
   0% { box-shadow: 0 0 0 2px rgba(217, 178, 111, 0.25), 0 0 0 0 rgba(240, 200, 105, 0.5); }
   45% { box-shadow: 0 0 0 2px rgba(217, 178, 111, 0.45), 0 0 0 6px rgba(240, 200, 105, 0.26); }
   100% { box-shadow: 0 0 0 2px rgba(217, 178, 111, 0.22), 0 6px 18px rgba(190, 150, 80, 0.16); }
-}
-@keyframes bloom-fx-bagglow {
-  0% { transform: scale(0.5); opacity: 0; }
-  25% { opacity: 0.95; }
-  100% { transform: scale(1.25); opacity: 0; }
-}
-@keyframes bloom-fx-bagspark {
-  0% { transform: translate(0, 0) scale(0.45); opacity: 0; }
-  20% { opacity: 1; }
-  100% { transform: translate(var(--fx-dx, 8px), var(--fx-dy, -24px)) scale(0.3); opacity: 0; }
-}
-@keyframes bloom-fx-soilripple {
-  0% { transform: scale(0.35); opacity: 0.9; }
-  100% { transform: scale(1.7); opacity: 0; }
-}
-@keyframes bloom-fx-soilcrumb {
-  0% { transform: translate(0, 0) scale(0.6); }
-  45% { transform: translate(calc(var(--fx-dx, 6px) * 0.8), var(--fx-dy, -12px)) scale(1); }
-  100% { transform: translate(var(--fx-dx, 6px), 2px) scale(0.35); }
-}
-@keyframes bloom-fx-drop {
-  0% { transform: translate(0, -118px) scale(0.65); opacity: 0; }
-  22% { opacity: 1; }
-  80% { transform: translate(0, -2px) scale(1); opacity: 1; }
-  100% { transform: translate(0, 3px) scale(0.55); opacity: 0; }
-}
-@keyframes bloom-fx-ripple {
-  0% { transform: scale(0.35); opacity: 0.9; }
-  100% { transform: scale(1.65); opacity: 0; }
-}
-@keyframes bloom-fx-goldmain {
-  0% { transform: translate(0, -122px) scale(0.7); opacity: 0; }
-  16% { opacity: 1; }
-  76% { transform: translate(0, -3px) scale(1.12); opacity: 1; }
-  88% { transform: translate(0, 1px) scale(0.95); opacity: 0.85; }
-  100% { transform: translate(0, 3px) scale(0.35); opacity: 0; }
-}
-@keyframes bloom-fx-grain {
-  0% { transform: translate(var(--fx-sx, 0px), var(--fx-sy, -40px)) scale(0.65); opacity: 0; }
-  14% { opacity: 1; }
-  52% { transform: translate(var(--fx-mx, 0px), var(--fx-my, -16px)) scale(1); opacity: 1; }
-  84% { transform: translate(0px, -1px) scale(0.92); opacity: 1; }
-  100% { transform: translate(0px, 2px) scale(0.4); opacity: 0; }
-}
-@keyframes bloom-fx-goldring {
-  0% { transform: scale(0.35); opacity: 0.9; }
-  55% { opacity: 0.55; }
-  100% { transform: scale(1.65); opacity: 0; }
-}
-@keyframes bloom-fx-spark {
-  0% { transform: translate(0, 0) scale(0.45); opacity: 0; }
-  22% { opacity: 1; }
-  100% { transform: translate(var(--fx-dx, 0px), var(--fx-dy, -30px)) scale(0.3); opacity: 0; }
-}
-@keyframes bloom-fx-glow {
-  0% { transform: scale(0.55); opacity: 0; }
-  32% { opacity: 0.95; }
-  100% { transform: scale(1.28); opacity: 0; }
 }
 /* 测试环境（html.e2e-stable）：默认新增花房元素全部静止（无动画/过渡） */
 html.e2e-stable .bloom-stage *,
@@ -7355,34 +7145,16 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
   transition-timing-function: cubic-bezier(0.22, 0.9, 0.35, 1.04), ease !important;
   transition-delay: 0s !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-fx {
-  animation-name: var(--fx-name) !important;
-  animation-duration: var(--fx-dur, 700ms) !important;
-  animation-timing-function: var(--fx-ease, ease-out) !important;
-  animation-delay: var(--fx-delay, 0ms) !important;
-  animation-iteration-count: 1 !important;
-  animation-fill-mode: forwards !important;
-  animation-direction: normal !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bloom-hint,
-  .bloom-stage,
-  .bloom-stage *,
-  .bloom-stage *::before,
-  .bloom-stage *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-
 /* ============================================================================
  * 你们的花 · 2026-12-24 花房改版（四时场景 / 自然彩蛋 / 照料轮播与署名 / 花礼）
  *
  * 设计来源：2026-12-24 确认的「花房改版」原型，这里按正式命名空间 bloom-* 落地。
- * 层次：scene z0 → garden z2 → star layer z4 → egg layer z5 → info z6 → top z9
- *       → book z20 → view z30；送花面板 fixed z13100、收花卡 fixed z13200、
- *       飞心 fixed z13300（高于 stage 12000 与浮层，关闭花房淡出期间仍可见）。
+ * 层次：scene z0 → garden z2 → star layer z4 → ambient layer z4 → egg layer z5
+ *       → info z6 → warmth layer z7 → top z9 → book z20 → view z30；
+ *       送花面板 fixed z13100、收花卡 fixed z13200、飞心 fixed z13300
+ *       （高于 stage 12000 与浮层，关闭花房淡出期间仍可见）。
+ * 说明：访客（真实可点）只由 snap.visitor 驱动，不再按季节无条件生成；星星/萤火光点是
+ *       纯氛围、不计次数；余温痕迹是 DOM 层（不画进 Canvas）。
  * ========================================================================== */
 
 /* ---------- 1. 花房层叠与信息区微调 ---------- */
@@ -7554,47 +7326,15 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
     #f3efe7 100%
   );
 }
-/* 坠落物：只铺天空/花园（底部 72% 截断，不落进信息区），远淡近实两层 */
+/* 环境粒子：单张 Canvas 铺满原 .bloom-particles 背景层（植物下方，不挡点击；风场见 bloom-canvas-fx.js） */
 .bloom-particles { position: absolute; left: 0; right: 0; top: 0; height: 72%; overflow: hidden; }
-.bloom-particle {
+.bloom-particles-canvas {
   position: absolute;
-  left: var(--x);
-  top: 0;
-  opacity: 0;
-  animation: bloom-fall var(--dur, 26s) linear var(--delay, 0s) infinite;
-  will-change: transform, opacity;
-}
-.bloom-particle > i {
+  inset: 0;
+  width: 100%;
+  height: 100%;
   display: block;
-  width: var(--w, 6px);
-  height: var(--h, 5px);
-  animation: bloom-float-sway var(--sway-dur, 6s) ease-in-out var(--delay, 0s) infinite;
-  will-change: transform;
-}
-.bloom-particle--leaf > i { animation-name: bloom-leaf-tumble; }
-.bloom-particle--petal > i {
-  border-radius: 70% 30% 65% 35% / 55% 55% 45% 45%;
-  background: linear-gradient(135deg, #fde4eb, #f3a4bd);
-  box-shadow: 0 0 0 0.5px rgba(214, 130, 160, 0.2);
-}
-.bloom-particle--leaf > i {
-  border-radius: 0 72% 0 72%;
-  background: linear-gradient(135deg, #e6b76c, #c98a45);
-}
-.bloom-particle--snow > i {
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #ffffff, #dfe9f3);
-  box-shadow: 0 0 5px 1px rgba(255, 255, 255, 0.65);
-}
-.bloom-particle--dust > i {
-  border-radius: 50%;
-  background: radial-gradient(circle, #fff9dd, rgba(255, 246, 210, 0));
-  box-shadow: 0 0 5px 1px rgba(255, 244, 200, 0.5);
-}
-.bloom-particle--gold > i {
-  border-radius: 50%;
-  background: radial-gradient(circle, #fff2c2, #f1c665);
-  box-shadow: 0 0 6px 1px rgba(246, 206, 110, 0.55);
+  pointer-events: none;
 }
 
 /* 四季/时段配色 */
@@ -7667,25 +7407,9 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   35% { opacity: 1; transform: scale(2.6); box-shadow: 0 0 16px 6px rgba(255, 250, 220, 0.95); }
   100% { opacity: 0.35; transform: scale(1); }
 }
-/* 一个循环里约 56% 是静默段，只在下落段出现，避免“永远在飘、满屏都是” */
-@keyframes bloom-fall {
-  0%, 56% { transform: translate3d(0, -34px, 0); opacity: 0; }
-  61% { opacity: var(--o, 0.4); }
-  90% { transform: translate3d(var(--dx, 18px), var(--fall, 580px), 0); opacity: var(--o, 0.4); }
-  95%, 100% { transform: translate3d(calc(var(--dx, 18px) + var(--dx2, 8px)), var(--fall, 580px), 0); opacity: 0; }
-}
-@keyframes bloom-float-sway {
-  0%, 100% { transform: translate3d(calc(var(--sway, 8px) * -1), 0, 0) rotate(calc(var(--srot, 8deg) * -1)); }
-  50% { transform: translate3d(var(--sway, 8px), 0, 0) rotate(var(--srot, 8deg)); }
-}
-@keyframes bloom-leaf-tumble {
-  0%, 100% { transform: translate3d(calc(var(--sway, 8px) * -1), 0, 0) rotate(-14deg) scaleY(1); }
-  30% { transform: translate3d(0, 0, 0) rotate(2deg) scaleY(0.62); }
-  55% { transform: translate3d(var(--sway, 8px), 0, 0) rotate(14deg) scaleY(1); }
-  80% { transform: translate3d(0, 0, 0) rotate(-2deg) scaleY(0.66); }
-}
-
-/* ---------- 3. 自然彩蛋（蝴蝶 / 萤火虫） ---------- */
+/* ---------- 3. 自然彩蛋（蝴蝶 / 萤火虫） ----------
+ * 蝴蝶与寒雀改由常驻 Canvas 绘制（.bloom-eggs-canvas / .bloom-sparrow-canvas，见 bloom-canvas-fx.js）；
+ * DOM 按钮只留作无障碍语义与透明命中区；萤火虫保留 DOM + CSS 原版光点，漂移由共享时钟 JS 连续正弦驱动。 */
 .bloom-egg-layer {
   position: absolute;
   inset: 0;
@@ -7693,6 +7417,19 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   overflow: hidden;
   pointer-events: none;
 }
+.bloom-eggs-canvas,
+.bloom-sparrow-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.bloom-eggs-canvas { z-index: 1; }
+.bloom-egg-layer .bloom-egg-prop { z-index: 1; }
+.bloom-egg-layer .bloom-sparrow-canvas { z-index: 2; }
+.bloom-egg-layer .bloom-egg { z-index: 3; }
 .bloom-egg {
   position: absolute;
   left: 0;
@@ -7704,22 +7441,25 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
 }
+/* 正在播放退场（本端先点 / 远端先手已放走）：立刻锁点击，防止重复放走 */
+.bloom-egg.is-leaving { pointer-events: none; }
 /* 种子袋阶段：彩蛋不拦截底部种子袋点击 */
 .bloom-stage[data-phase="seedbag"] .bloom-egg { pointer-events: none; }
-.bloom-egg--butterfly { width: 38px; height: 32px; }
+.bloom-egg--butterfly { width: 38px; height: 32px; animation: none; }
 .bloom-egg--butterfly svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.bloom-egg__inner { display: block; width: 100%; height: 100%; animation: bloom-hover 4.8s ease-in-out infinite; }
-.bloom-bfly__wings {
-  transform-box: view-box;
-  transform-origin: 20px 17px;
-  animation: bloom-bfly-flap 0.34s ease-in-out infinite alternate;
+/* 蝴蝶 / 寒雀改由 Canvas 绘制：DOM 里的 SVG 只留作无障碍语义与命中区 */
+.bloom-egg--butterfly .bloom-egg__inner,
+.bloom-egg--sparrow .bloom-egg__inner {
+  visibility: hidden;
+  animation: none;
 }
+.bloom-egg__inner { display: block; width: 100%; height: 100%; }
 .bloom-egg--butterfly.is-fly {
-  animation: bloom-bfly-away 1.6s cubic-bezier(0.3, 0.12, 0.6, 1) both;
+  animation: none;
   pointer-events: none;
 }
 .bloom-egg--butterfly.is-gone { display: none; }
-.bloom-egg--firefly { width: 18px; height: 18px; animation: bloom-wander var(--dur, 9s) ease-in-out var(--delay, 0s) infinite; }
+.bloom-egg--firefly { width: 18px; height: 18px; }
 .bloom-egg--firefly .bloom-egg__dot {
   display: block;
   width: 9px;
@@ -7728,36 +7468,20 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   border-radius: 50%;
   background: radial-gradient(circle, #fffbe0 0%, #f7e27a 46%, rgba(247, 226, 122, 0) 74%);
   box-shadow: 0 0 10px 4px rgba(247, 226, 122, 0.62);
-  animation: bloom-firefly-glow 2.4s ease-in-out infinite;
+  /* 呼吸周期/相位逐只错开（--glow-dur / --glow-delay 由玩法层按落点池写入） */
+  animation: bloom-firefly-glow var(--glow-dur, 2.4s) ease-in-out var(--glow-delay, 0s) infinite;
 }
 .bloom-egg--firefly.is-burst { animation: bloom-firefly-burst 0.6s ease-out both; pointer-events: none; }
 .bloom-egg--firefly.is-gone { display: none; }
-@keyframes bloom-hover {
-  0%, 100% { transform: translateY(0) rotate(-3deg); }
-  50% { transform: translateY(-4px) rotate(3deg); }
-}
-@keyframes bloom-bfly-flap {
-  from { transform: scaleX(1); }
-  to { transform: scaleX(0.42); }
-}
-@keyframes bloom-bfly-away {
-  0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
-  100% { opacity: 0; transform: translate(86px, -150px) rotate(18deg) scale(0.62); }
-}
-@keyframes bloom-wander {
-  0%, 100% { transform: translate(0, 0); }
-  25% { transform: translate(var(--wx, 26px), var(--wy, -18px)); }
-  50% { transform: translate(calc(var(--wx, 26px) * -0.4), calc(var(--wy, -18px) * 0.8)); }
-  75% { transform: translate(calc(var(--wx, 26px) * 0.7), calc(var(--wy, -18px) * 0.3)); }
-}
 @keyframes bloom-firefly-glow {
   0%, 100% { opacity: 0.35; transform: scale(0.85); }
   50% { opacity: 1; transform: scale(1.12); }
 }
+/* 点击起爆从当前漂移偏移处亮起（--fx-x / --fx-y 由 JS 写入），不瞬移回基点 */
 @keyframes bloom-firefly-burst {
-  0% { opacity: 1; transform: scale(1); }
-  40% { opacity: 1; transform: scale(2.2); filter: brightness(1.8); }
-  100% { opacity: 0; transform: scale(0.5) translateY(-10px); }
+  0% { opacity: 1; transform: translate(var(--fx-x, 0px), var(--fx-y, 0px)) scale(1); }
+  40% { opacity: 1; transform: translate(var(--fx-x, 0px), var(--fx-y, 0px)) scale(2.2); filter: brightness(1.8); }
+  100% { opacity: 0; transform: translate(var(--fx-x, 0px), calc(var(--fx-y, 0px) - 10px)) scale(0.5); }
 }
 
 /* ---------- 3b. 自然彩蛋：冬·寒雀（枯枝） ----------
@@ -7765,7 +7489,8 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
  *   顶部 y 0–176 全宽空闲；中段左右各留 ~80–100px 窄条。
  *   寒雀 + 枯枝停右上角（枝 y≈117–165 / 寒雀视觉 276–334 × 97–144）：
  *   与并集零重叠（并集 = 30 花种 × 养分 0–30 × 4 风向全部帧）。
- * 待机只围绕脚爪支点轻晃（脚不离枝），不再整只上下浮动。
+ * 待机围绕脚爪支点轻晃（脚不离枝）+ 尾羽 + 眨眼 与 点击起飞统一由常驻 sparrowCanvas
+ * 同一渲染器绘制（bloom-canvas-fx.js，无切换跳变）。
  * 秋·松鼠 + 落叶堆暂缓（与原型一致，未纳入本次生产代码）。 */
 .bloom-egg-prop {
   position: absolute;
@@ -7781,67 +7506,21 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   transform-origin: 100% 50%;
 }
 .bloom-egg-prop--branch.is-shake { animation: bloom-branch-shake 0.6s ease-out both; }
-/* 枯枝被震：枝上积雪整体下滑并淡出（重生清 is-shake 后回原位） */
+/* 枯枝被震：枝上积雪整体下滑并淡出 */
 .bloom-egg-prop--branch.is-shake .bloom-branch__snow {
   animation: bloom-branch-snow 0.6s ease-in both;
 }
 .bloom-egg--sparrow { width: 64px; height: 58px; }
-.bloom-egg--sparrow .bloom-egg__inner {
-  transform-origin: 50% 92%;
-  animation: bloom-sparrow-idle 4.4s ease-in-out infinite;
-}
-.bloom-sparrow__tail {
-  transform-box: view-box;
-  transform-origin: 40px 40px;
-  animation: bloom-sparrow-tail 3.4s ease-in-out infinite;
-}
-.bloom-sparrow__eye {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: bloom-blink 5.2s ease-in-out infinite;
-}
-/* 头顶雪帽：进花房/切季/重建时直接就是积雪状态（基础样式无动画）；
- * 仅 18s 重生时淡入（.is-respawn），起飞瞬间由 Canvas 绘制雪帽抖散 */
+/* 头顶雪帽：进花房/切季直接就是积雪状态（基础样式无动画）；起飞瞬间由 Canvas 绘制雪帽抖散 */
 .bloom-sparrow__snow {
   transform-box: fill-box;
   transform-origin: 50% 60%;
 }
-.bloom-egg--sparrow.is-respawn .bloom-sparrow__snow {
-  animation: bloom-sparrow-snow-in 0.35s ease-out both;
-}
 .bloom-sparrow__wings { opacity: 0; }
 .bloom-egg--sparrow.is-gone { display: none; }
-/* Canvas 起飞：DOM 寒雀隐藏，飞行由 canvas 绘制 */
+/* 起飞：DOM 寒雀隐藏，飞行由常驻 Canvas 绘制 */
 .bloom-egg--sparrow.is-canvas-fly { pointer-events: none; }
 .bloom-egg--sparrow.is-canvas-fly svg { visibility: hidden; }
-.bloom-egg--sparrow.is-canvas-fly .bloom-egg__inner { animation: none; }
-.bloom-sparrow-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 5;
-  display: block;
-  pointer-events: none;
-}
-/* 待机只围绕脚爪支点轻晃，脚不离枝 */
-@keyframes bloom-sparrow-idle {
-  0%, 100% { transform: rotate(0deg); }
-  28% { transform: rotate(-1deg); }
-  56% { transform: rotate(0.7deg); }
-  78% { transform: rotate(-0.5deg); }
-}
-@keyframes bloom-sparrow-tail {
-  0%, 58%, 100% { transform: rotate(0deg); }
-  66% { transform: rotate(9deg); }
-  72% { transform: rotate(-2deg); }
-  78% { transform: rotate(6deg); }
-  86% { transform: rotate(0deg); }
-}
-@keyframes bloom-sparrow-snow-in {
-  0% { opacity: 0; transform: translateY(-1px) scale(0.9); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
 @keyframes bloom-branch-shake {
   0% { transform: rotate(0deg); }
   24% { transform: rotate(1.2deg); }
@@ -7854,10 +7533,94 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   16% { opacity: 1; transform: translate(0, 2.5px); }
   100% { opacity: 0; transform: translate(-2px, 14px); }
 }
-@keyframes bloom-blink {
-  0%, 90%, 100% { transform: scaleY(1); }
-  93% { transform: scaleY(0.12); }
-  96% { transform: scaleY(1); }
+
+/* ---------- 3c. 氛围光点 / 余温痕迹（DOM，不画进 Canvas） ----------
+ * 萤火光点只是夏/秋夜晚的布景：不可点、不计次数、不写入任何状态；
+ * 余温是放走访客后留给另一伴的痕迹（只保留最近 1 条、约 24h、被下一位替换），
+ * 轻点读一句带放走人名字的话。 */
+.bloom-ambient-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bloom-ambient-firefly {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+}
+.bloom-ambient-firefly > i {
+  display: block;
+  width: 9px;
+  height: 9px;
+  margin: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe0 0%, #f7e27a 46%, rgba(247, 226, 122, 0) 74%);
+  box-shadow: 0 0 10px 4px rgba(247, 226, 122, 0.62);
+  animation: bloom-firefly-glow var(--glow-dur, 2.4s) ease-in-out var(--glow-delay, 0s) infinite;
+  opacity: 0.72;
+}
+.bloom-warmth-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bloom-warmth {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 种子袋阶段：余温不拦截底部种子袋点击（与 .bloom-egg 同规） */
+.bloom-stage[data-phase="seedbag"] .bloom-warmth { pointer-events: none; }
+.bloom-warmth svg { display: block; width: 18px; height: 18px; overflow: visible; }
+.bloom-warmth--butterfly { left: 24%; top: 38%; }
+.bloom-warmth--butterfly svg {
+  animation: bloom-warmth-sway 5.6s ease-in-out infinite;
+  filter: drop-shadow(0 2px 3px rgba(160, 90, 110, 0.18));
+}
+.bloom-warmth--firefly { left: 84%; top: 48%; }
+.bloom-warmth--sparrow { left: 30%; top: 52%; }
+.bloom-warmth--sparrow svg {
+  animation: bloom-warmth-sway 5.6s ease-in-out infinite;
+  filter: drop-shadow(0 1px 2px rgba(120, 90, 60, 0.2));
+}
+.bloom-warmth__glow {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe0 0%, #f7e27a 46%, rgba(247, 226, 122, 0) 74%);
+  box-shadow: 0 0 12px 5px rgba(247, 226, 122, 0.55);
+  animation: bloom-warmth-glow 3.2s ease-in-out infinite;
+}
+.bloom-warmth.is-pop svg,
+.bloom-warmth.is-pop .bloom-warmth__glow {
+  animation: bloom-warmth-pop 0.65s ease-out both;
+}
+@keyframes bloom-warmth-sway {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-3px) rotate(5deg); }
+}
+@keyframes bloom-warmth-glow {
+  0%, 100% { opacity: 0.55; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+@keyframes bloom-warmth-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.3); }
+  100% { transform: scale(1); }
 }
 
 /* ---------- 4. 照料事件轮播 / 署名浮条 / 彩蛋浮粒 ---------- */
@@ -8133,61 +7896,19 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   cursor: pointer;
 }
 
-/* ---------- 8. 心意归心弧线：花礼表情（五瓣小花 + 2 尾迹 + 5 瓣散开 + 桃心 0.6s 心跳） ---------- */
-/* 真实飞心挂 document.body、视口 fixed 坐标；层级高于花房/面板，关闭花房淡出期间仍可见 */
-.bloom-flyer {
+/* ---------- 8. 心意归心弧线：Canvas 共享覆盖层（public/js/heart-flight.js） ----------
+ * 心里话与花礼共用同一张 position:fixed 全视口 Canvas（挂 document.body），
+ * 0.95s 三次贝塞尔弧线 + 2 片尾迹 + 到达 5 瓣散开都由 Canvas 绘制；
+ * 层级高于花房/面板/礼物卡（z13305），永不拦截点击。 */
+.bloom-heart-canvas {
   position: fixed;
-  width: 22px;
-  height: 22px;
-  margin: 0;
-  color: var(--rose-500);
-  pointer-events: none;
-  z-index: 13300;
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(0.4);
-}
-.bloom-flyer__flower-svg {
-  display: block;
+  inset: 0;
   width: 100%;
   height: 100%;
-  overflow: visible;
-  animation: bloom-flower-spin 0.95s var(--ease) forwards;
-}
-@keyframes bloom-flower-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(120deg); }
-}
-.bloom-flyer--flying { animation: fly-to-heart 0.95s var(--ease) forwards; }
-.bloom-fly-petal {
-  position: fixed;
-  width: 6px;
-  height: 9px;
+  display: block;
   margin: 0;
-  border-radius: 60% 60% 60% 60% / 55% 55% 55% 45%;
-  background: var(--rose-400);
-  pointer-events: none;
-  z-index: 13299;
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(0.4);
-}
-.bloom-fly-petal--flying { animation: fly-to-heart 0.78s var(--ease) var(--tr-delay, 0ms) forwards; }
-.bloom-heart-petal {
-  position: fixed;
-  width: 7px;
-  height: 10px;
-  margin: 0;
-  border-radius: 60% 60% 60% 60% / 55% 55% 55% 45%;
-  background: var(--rose-400);
   pointer-events: none;
   z-index: 13305;
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(0.45);
-  animation: bloom-heart-petal 0.68s var(--ease) forwards;
-}
-@keyframes bloom-heart-petal {
-  0% { opacity: 0; transform: translate(-50%, -50%) translate(0, 0) scale(0.45) rotate(0deg); }
-  22% { opacity: 0.95; transform: translate(-50%, -50%) translate(calc(var(--bx) * 0.4), calc(var(--by) * 0.4)) scale(1) rotate(calc(var(--rot) * 0.4)); }
-  100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--bx), calc(var(--by) + 12px)) scale(0.65) rotate(var(--rot)); }
 }
 .topbar__heart--receive.heart-flat { animation: none !important; }
 
@@ -8197,26 +7918,23 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
 .note-bell[data-kind="flower"] .note-bell__flower-shape { display: inline; }
 
 /* ---------- 10. 降级（动效关 / reduced-motion）：全部静态瞬时 ---------- */
-.bloom-stage:not(.bloom-stage--motion) .bloom-particle { display: none; }
-.bloom-stage:not(.bloom-stage--motion) .bloom-particle,
-.bloom-stage:not(.bloom-stage--motion) .bloom-particle > i,
+.bloom-stage:not(.bloom-stage--motion) .bloom-particles-canvas,
+.bloom-stage:not(.bloom-stage--motion) .bloom-fx-canvas { display: none; }
 .bloom-stage:not(.bloom-stage--motion) .bloom-star::before,
-.bloom-stage:not(.bloom-stage--motion) .bloom-egg__inner,
-.bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly,
 .bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly .bloom-egg__dot,
-.bloom-stage:not(.bloom-stage--motion) .bloom-bfly__wings,
-.bloom-stage:not(.bloom-stage--motion) .bloom-egg--sparrow .bloom-egg__inner,
-.bloom-stage:not(.bloom-stage--motion) .bloom-sparrow__tail,
-.bloom-stage:not(.bloom-stage--motion) .bloom-sparrow__eye,
-.bloom-stage:not(.bloom-stage--motion) .bloom-sparrow__snow,
 .bloom-stage:not(.bloom-stage--motion) .bloom-branch__snow,
 .bloom-stage:not(.bloom-stage--motion) .bloom-egg-prop--branch,
+.bloom-stage:not(.bloom-stage--motion) .bloom-ambient-firefly > i,
+.bloom-stage:not(.bloom-stage--motion) .bloom-warmth svg,
+.bloom-stage:not(.bloom-stage--motion) .bloom-warmth__glow,
 .bloom-stage:not(.bloom-stage--motion) .bloom-sig.is-show,
 .bloom-stage:not(.bloom-stage--motion) .bloom-float {
   animation: none !important;
 }
 .bloom-stage:not(.bloom-stage--motion) .bloom-star::before { opacity: 0.9; }
 .bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly .bloom-egg__dot { opacity: 0.9; }
+.bloom-stage:not(.bloom-stage--motion) .bloom-ambient-firefly > i { opacity: 0.72; }
+.bloom-stage:not(.bloom-stage--motion) .bloom-warmth__glow { opacity: 0.95; }
 .bloom-stage:not(.bloom-stage--motion) .bloom-sig.is-show {
   opacity: 1;
   transform: translate(-50%, 0);
@@ -8238,34 +7956,13 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
 .bloom-sheet:not(.bloom-motion) .bloom-sheet__card,
 .bloom-gift:not(.bloom-motion) .bloom-gift__card { transform: none !important; }
 .bloom-stage:not(.bloom-stage--motion) .bloom-pill { transition: none !important; }
-.bloom-stage:not(.bloom-stage--motion) .bloom-egg--butterfly.is-fly,
 .bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly.is-burst { animation: none !important; }
 
 /* ---------- 11. 测试环境（html.e2e-stable）动效白名单 ----------
  * 自动化 E2E 走 __e2e_fx_off=1 降级：motion 关、不挂 .bloom-stage--motion、飞心不创建；
- * 测试渠道人工验收（保留 e2e-stable 且开 FX）才由 .bloom-stage--motion / .bloom-motion /
- * .fly-motion 放行。所有 longhand 显式写全，覆盖 html.e2e-stable * 的 1ms 压缩。 */
-html.e2e-stable .bloom-stage--motion .bloom-particle {
-  animation-name: bloom-fall !important;
-  animation-duration: var(--dur, 26s) !important;
-  animation-timing-function: linear !important;
-  animation-delay: var(--delay, 0s) !important;
-  animation-iteration-count: infinite !important;
-  animation-fill-mode: none !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-stage--motion .bloom-particle > i {
-  animation-name: bloom-float-sway !important;
-  animation-duration: var(--sway-dur, 6s) !important;
-  animation-timing-function: ease-in-out !important;
-  animation-delay: var(--delay, 0s) !important;
-  animation-iteration-count: infinite !important;
-  animation-fill-mode: none !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-stage--motion .bloom-particle--leaf > i {
-  animation-name: bloom-leaf-tumble !important;
-}
+ * 测试渠道人工验收（保留 e2e-stable 且开 FX）才由 .bloom-stage--motion / .bloom-motion
+ * 放行。所有 longhand 显式写全，覆盖 html.e2e-stable * 的 1ms 压缩。
+ * Canvas 2D 动效（粒子/蝴蝶/寒雀/FX/归心弧线）由 JS rAF 驱动，不受 html.e2e-stable 压缩影响。 */
 html.e2e-stable .bloom-stage--motion .bloom-star::before {
   animation-name: bloom-twinkle !important;
   animation-duration: var(--dur, 3.2s) !important;
@@ -8284,47 +7981,11 @@ html.e2e-stable .bloom-stage--motion .bloom-star.is-pop::before {
   animation-fill-mode: both !important;
   animation-direction: normal !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-egg:not(.is-canvas-fly) .bloom-egg__inner {
-  animation-name: bloom-hover !important;
-  animation-duration: 4.8s !important;
-  animation-timing-function: ease-in-out !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: infinite !important;
-  animation-fill-mode: none !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-stage--motion .bloom-bfly__wings {
-  animation-name: bloom-bfly-flap !important;
-  animation-duration: 0.34s !important;
-  animation-timing-function: ease-in-out !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: infinite !important;
-  animation-fill-mode: none !important;
-  animation-direction: alternate !important;
-}
-html.e2e-stable .bloom-stage--motion .bloom-egg--butterfly.is-fly {
-  animation-name: bloom-bfly-away !important;
-  animation-duration: 1.6s !important;
-  animation-timing-function: cubic-bezier(0.3, 0.12, 0.6, 1) !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: 1 !important;
-  animation-fill-mode: both !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-stage--motion .bloom-egg--firefly {
-  animation-name: bloom-wander !important;
-  animation-duration: var(--dur, 9s) !important;
-  animation-timing-function: ease-in-out !important;
-  animation-delay: var(--delay, 0s) !important;
-  animation-iteration-count: infinite !important;
-  animation-fill-mode: none !important;
-  animation-direction: normal !important;
-}
 html.e2e-stable .bloom-stage--motion .bloom-egg--firefly .bloom-egg__dot {
   animation-name: bloom-firefly-glow !important;
-  animation-duration: 2.4s !important;
+  animation-duration: var(--glow-dur, 2.4s) !important;
   animation-timing-function: ease-in-out !important;
-  animation-delay: 0s !important;
+  animation-delay: var(--glow-delay, 0s) !important;
   animation-iteration-count: infinite !important;
   animation-fill-mode: none !important;
   animation-direction: normal !important;
@@ -8338,33 +7999,42 @@ html.e2e-stable .bloom-stage--motion .bloom-egg--firefly.is-burst {
   animation-fill-mode: both !important;
   animation-direction: normal !important;
 }
-/* 寒雀 / 枯枝（冬·白天）：放在通用 .bloom-egg__inner 之后，用更高特异性覆盖；
- * 起飞挂 is-canvas-fly 后不再匹配待机规则，让 `.is-canvas-fly .bloom-egg__inner { animation: none }` 生效 */
-html.e2e-stable .bloom-stage--motion .bloom-egg--sparrow:not(.is-canvas-fly) .bloom-egg__inner {
-  animation-name: bloom-sparrow-idle !important;
-  animation-duration: 4.4s !important;
+html.e2e-stable .bloom-stage--motion .bloom-ambient-firefly > i {
+  animation-name: bloom-firefly-glow !important;
+  animation-duration: var(--glow-dur, 2.4s) !important;
+  animation-timing-function: ease-in-out !important;
+  animation-delay: var(--glow-delay, 0s) !important;
+  animation-iteration-count: infinite !important;
+  animation-fill-mode: none !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-warmth--butterfly svg,
+html.e2e-stable .bloom-stage--motion .bloom-warmth--sparrow svg {
+  animation-name: bloom-warmth-sway !important;
+  animation-duration: 5.6s !important;
   animation-timing-function: ease-in-out !important;
   animation-delay: 0s !important;
   animation-iteration-count: infinite !important;
   animation-fill-mode: none !important;
   animation-direction: normal !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-sparrow__tail {
-  animation-name: bloom-sparrow-tail !important;
-  animation-duration: 3.4s !important;
+html.e2e-stable .bloom-stage--motion .bloom-warmth__glow {
+  animation-name: bloom-warmth-glow !important;
+  animation-duration: 3.2s !important;
   animation-timing-function: ease-in-out !important;
   animation-delay: 0s !important;
   animation-iteration-count: infinite !important;
   animation-fill-mode: none !important;
   animation-direction: normal !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-sparrow__eye {
-  animation-name: bloom-blink !important;
-  animation-duration: 5.2s !important;
-  animation-timing-function: ease-in-out !important;
+html.e2e-stable .bloom-stage--motion .bloom-warmth.is-pop svg,
+html.e2e-stable .bloom-stage--motion .bloom-warmth.is-pop .bloom-warmth__glow {
+  animation-name: bloom-warmth-pop !important;
+  animation-duration: 0.65s !important;
+  animation-timing-function: ease-out !important;
   animation-delay: 0s !important;
-  animation-iteration-count: infinite !important;
-  animation-fill-mode: none !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
   animation-direction: normal !important;
 }
 html.e2e-stable .bloom-stage--motion .bloom-egg-prop--branch.is-shake {
@@ -8380,15 +8050,6 @@ html.e2e-stable .bloom-stage--motion .bloom-egg-prop--branch.is-shake .bloom-bra
   animation-name: bloom-branch-snow !important;
   animation-duration: 0.6s !important;
   animation-timing-function: ease-in !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: 1 !important;
-  animation-fill-mode: both !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-stage--motion .bloom-egg--sparrow.is-respawn .bloom-sparrow__snow {
-  animation-name: bloom-sparrow-snow-in !important;
-  animation-duration: 0.35s !important;
-  animation-timing-function: ease-out !important;
   animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
   animation-fill-mode: both !important;
@@ -8460,42 +8121,6 @@ html.e2e-stable .bloom-gift.bloom-motion .bloom-gift__card {
   transition-timing-function: cubic-bezier(0.22, 0.9, 0.35, 1.06) !important;
   transition-delay: 0s !important;
 }
-html.e2e-stable .bloom-flyer.fly-motion {
-  animation-name: fly-to-heart !important;
-  animation-duration: 0.95s !important;
-  animation-timing-function: var(--ease) !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: 1 !important;
-  animation-fill-mode: forwards !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-flyer.fly-motion .bloom-flyer__flower-svg {
-  animation-name: bloom-flower-spin !important;
-  animation-duration: 0.95s !important;
-  animation-timing-function: var(--ease) !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: 1 !important;
-  animation-fill-mode: forwards !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-fly-petal.fly-motion {
-  animation-name: fly-to-heart !important;
-  animation-duration: 0.78s !important;
-  animation-timing-function: var(--ease) !important;
-  animation-delay: var(--tr-delay, 0ms) !important;
-  animation-iteration-count: 1 !important;
-  animation-fill-mode: forwards !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-heart-petal {
-  animation-name: bloom-heart-petal !important;
-  animation-duration: 0.68s !important;
-  animation-timing-function: var(--ease) !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: 1 !important;
-  animation-fill-mode: forwards !important;
-  animation-direction: normal !important;
-}
 html.e2e-stable .topbar__heart--receive.heart-motion {
   animation-name: heart-receive !important;
   animation-duration: 0.6s !important;
@@ -8511,19 +8136,13 @@ html.e2e-stable .topbar__heart--receive.heart-motion {
   .bloom-sheet,
   .bloom-sheet *,
   .bloom-gift,
-  .bloom-gift *,
-  .bloom-flyer,
-  .bloom-flyer *,
-  .bloom-fly-petal,
-  .bloom-heart-petal {
+  .bloom-gift * {
     animation: none !important;
     transition: none !important;
   }
   .bloom-sheet__card,
   .bloom-gift__card { transform: none !important; }
-  .bloom-flyer,
-  .bloom-fly-petal,
-  .bloom-heart-petal { display: none !important; }
+  .bloom-heart-canvas { display: none !important; }
   .bloom-stage .bloom-sig.is-show {
     animation: none !important;
     opacity: 1;

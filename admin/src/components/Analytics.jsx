@@ -170,7 +170,7 @@ const DIM_VALUE_LABELS = {
   },
   bloom_gift_sent: { showcase: '赏花页送花', gift_reveal: '收花卡回送' },
   bloom_gift_accepted: { accept: '收下', again: '回送' },
-  bloom_egg_clicked: { star: '星星', butterfly: '蝴蝶', firefly: '萤火虫', sparrow: '寒雀' },
+  bloom_egg_clicked: { star: '星星', butterfly: '蝴蝶', firefly: '萤火虫', sparrow: '寒雀', warmth: '余温' },
 };
 
 /** 行分隔符：用不可见字符，避免与事件名/维度值本身冲突 */

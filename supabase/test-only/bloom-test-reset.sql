@@ -59,6 +59,13 @@ BEGIN
         overflow = 0,
         fed = false,
         care_events = '[]'::jsonb,
+        visitor_day = NULL,
+        visitor_kind = NULL,
+        visitor_arrived_at = NULL,
+        visitor_released_at = NULL,
+        visitor_released_by = NULL,
+        visitor_month = NULL,
+        visitor_month_count = 0,
         updated_at = v_now
     WHERE id = 1;
 
