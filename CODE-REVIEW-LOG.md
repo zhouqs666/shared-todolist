@@ -1015,12 +1015,38 @@
     卡死超时（已过 252 项 0 失败）、第 3 轮仅修测试脚本（揭晓后等 plantWrap 首帧；蝴蝶像素采样
     移至悬停期；命中区 `.click(force=True)` 真实鼠标事件）后 **338 通过 / 0 失败（EXIT=0，约
     549s，日志 00:14:10→00:23:19），测试库归零**；产品逻辑未因此改动。全量 12 文件回归
-    （`node scripts/run-web-e2e.mjs --fail-on-flaky`）在合并等待期内运行，结果见本条末「补记」。
+    （`node scripts/run-web-e2e.mjs --fail-on-flaky`，总耗时 1319.2s）为 **10 直接通过 / 1 flaky /
+    1 失败**：直接通过 undo_complete 38.9s、trash 45.3s、offline 36.6s、pin 48.7s、reminder 69.7s、
+    camera_image 43.1s、todo_comments 37.1s、bloom_stage 547.5s（338/0）、note_ceremony 58.2s、
+    env_switch 14.9s；flaky `test_edit_todo` 首次 13/1（仅「全程零页面错误」4 条 console 409，既有
+    `track.js` 幂等补投，重试 14/0，66.4s）；失败 `test_blindbox` 两次均超时（首轮 95.6s 起 t5 未进
+    本地 state——既有全量重拉竞态注释 2026-10-08 已记录，次轮 story 史诗第 4 张开出卡片等待 15s
+    超时，312.8s；本轮未改待办/盲盒/开奖链路）。**补跑** `node scripts/run-web-e2e.mjs --files
+    test_blindbox --fail-on-flaky` → **229 通过 / 0 失败（232.6s，exit 0）**；至此 12 个文件本次
+    均有直接通过记录（全量单次并非全绿，如实记录），每轮结束测试库归零。
   · 未验证（硬限制）：Android 真机/模拟器 WebView 的 Canvas 2D 动效（环境粒子风场/蝴蝶/寒雀
     统一 Canvas/FX 池/归心覆盖层）、萤火虫 CSS 共享帧漂移与起爆、来访者先点先得与余温在真机
     字体下的观感未验证（仅 Playwright Chromium 像素采样/钩子采样/降级通道覆盖；待业主真机最终
     验收）；Canvas 尺寸/蝴蝶寒雀落点在窗口 resize 不重算（移动端竖屏为主）；客户端访客时段按
-    设备本地时间，服务端日界/月份/种类用 `Asia/Shanghai`；`test_sakura_colors.mjs` 等固定访问
-    `:3000` 的脚本未在本机运行（按铁律一未启动生产静态端口，交由 CI）；`test_toast_component.mjs`/
-    `test_sticker_celebration.mjs` 未单独运行（由 CI required checks 覆盖）；生产库迁移/生产热更/
-    APK 不随本 PR 执行；合并后仅测试通道发布。
+    设备本地时间，服务端日界/月份/种类用 `Asia/Shanghai`；`test_sakura_colors.mjs` 固定访问
+    `:3000`，按铁律一未在本机启动生产静态端口（CI 首轮 Node Regression 由其检出
+    `.bloom-warmth--sparrow` 投影 `rgba(120, 90, 60, 0.2)` 未登记暖色相漂移 → 已登记
+    `WARM_HUE_ALLOWLIST` 且用指向 3100 测试服务器的只读副本本地验证 57/0，详见下条）；
+    其余固定访问 `:3000` 的脚本交由 CI；`test_toast_component.mjs`/`test_sticker_celebration.mjs`
+    未单独运行（由 CI required checks 覆盖）；生产库迁移/生产热更/APK 不随本 PR 执行；合并后仅
+    测试通道发布。
+[2026-12-27] 修复：CI 首轮 Node Regression 色板守卫检出寒雀余温投影暖色相漂移（PR #247）：🔴0 🟡0 → 通过
+  · 问题：PR #247 推送后 CI `Node Regression + Version Check` 失败（56 通过 / 1 失败）——
+    `test_sakura_colors.mjs` 扫描 `/css/style.css` 检出 `.bloom-warmth--sparrow svg` 的
+    `drop-shadow` `rgba(120, 90, 60, 0.2)` 为未登记暖色相漂移（hue30° sat33% light35%）。根因：
+    本机按铁律一未启动 `:3000` 生产静态端口，未跑固定访问 `:3000` 的该脚本，遗漏色板守卫。
+  · 修复（维度 B/D）：保留定稿 CSS 颜色不动，按守卫约定在 `scripts/test_sakura_colors.mjs`
+    `WARM_HUE_ALLOWLIST` 登记 `rgba(120, 90, 60, 0.2)` 并写明理由「寒雀余温图标暖棕投影
+    （.bloom-warmth--sparrow svg drop-shadow，2026-12-26 来访者玩法定稿）」；未改产品逻辑/样式。
+  · 验证（维度 F）：用仅把 `BASE` 指向 `http://localhost:3100` 的只读临时副本本地运行
+    `test_sakura_colors.mjs` → **57 通过 / 0 失败**（临时副本已删除）；`check-test-guards` 通过
+    （改动的 8 个脚本全挂只读守卫）；提交 `31c19c2` 推送后 CI 重跑全绿：Node Regression +
+    Version Check pass（2m13s）、Admin E2E (Playwright + Allure) pass（1m19s）、Analyze
+    (javascript-typescript) pass（1m7s）、CodeQL pass、Workflow Lint (actionlint) pass。
+  · 未验证（硬限制）：无新增；`:3000` 生产静态端口未在本机启动（只读副本走 3100 测试静态服务，
+    扫描的是同一份 `public/` 文件）。
