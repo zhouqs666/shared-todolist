@@ -1137,3 +1137,64 @@
   · 未验证（硬限制）：`run-web-e2e.mjs` 的夜跑预算报告仅做语法与纯函数负例测试，未在真实夜跑执行
     （下一次夜间 run 观察汇总 `⏱ 时长预算` 行）；不缩现有 E2E、不改 `test_*.py`（缩容下沉属 P1、时长
     硬约束属 P2）；`test_bloom_stage` 初始上限为合并后 main 实测基线，P1 迁移后须逐级下调。
+
+[2026-12-27] 测试渠道专用「场景测试」面板新增「余温」行（模拟另一伴放走，单账号可读带名字的话）：🔴0 🟡0 → 通过
+  · 背景：业主真机验收时单机单账号无法体验「另一伴放走访客 → 我轻点余温读带名字的话」
+    （定稿规则：放走者本人不可见余温），本地原型 `.probe/bloom-prototype` 亦无来访者玩法；
+    按业主指令在测试面板补「余温」行并重发测试通道 3.10.33（无需另问）。
+  · 维度 A（数据安全）：改动全部位于既有 `[测试渠道专用·花房测试工具]` 标记块与测试文件
+    （`bloom-test-tools.js`、`bloom.js` 挂载选项、`db.js` `bloomVisitorTestSet`，未改 CSS/SQL）；
+    双重门禁不变（`isTestChannel() && isTestEnv()`），生产渠道包 / 生产环境不挂载、不读覆盖、
+    不出网；复用既有 test-only RPC `bloom_visitor_test_set`（已在测试库，无新增迁移/不改生产库）；
+    `db.bloomVisitorTestSet` 保留 `IS_TEST_CHANNEL` 在发请求前拒绝；仅测试库 + 3100 验证，
+    测试库前后归零；`test_prod_clean.mjs` **30/0**（静态守卫 + 三形态实测：生产默认/生产切测试
+    环境均拒绝且 RPC 零请求）。
+  · 维度 B（正确性）：面板新增第四行「余温」chips 蝴蝶/萤火虫/寒雀（`data-test-kind="warmth"`、
+    `aria-label="模拟另一伴放走{蝴蝶|萤火虫|寒雀}"`、`aria-pressed=false`）；点击后禁用访客+余温
+    chip 防重入 → `resolvePartnerId()`（优先 `bloom.js` 注入的 `getPartnerId`/`getUserId`，兜底
+    `db.listProfiles()` 排除自己与 admin）→ `db.bloomVisitorTestSet(kind, { releasedBy: 另一伴 uid,
+    releasedAt: new Date().toISOString() })` → RPC `p_kind/p_released_by/p_released_at/p_month_count:0`；
+    服务端写 `visitor_day=今天/kind/released_at/released_by`；`bloom_get_state` 只对
+    `released_by != 当前查看者` 返回 `warmth`，故本账号快照 `present=false/releasedBy=另一伴/
+    warmth={kind,by,at}`；`applyTestVisitorSnapshot` 清本地放走屏蔽并收尾离场 → `applySnapshot`
+    → `syncWarmth` 创建 `.bloom-warmth--{kind}`（32×32，aria 蝴蝶留下的花瓣 / 萤火虫留下的微光 /
+    寒雀留下的羽毛）→ 进场轻提示「{另一伴名} 放走了X」→ 轻点轻提示
+    「{另一伴名} 放走了X，…」（`visitorWarmthLine` 带放走者名字）；未找到另一伴 / RPC 失败分别
+    轻提示「未找到另一伴账号，无法模拟」/「模拟另一伴放走失败，请重试」；访客行「无」仍可一键
+    清空（`p_kind=null/released_at=null` → `warmth=null` 且清 DOM）。
+  · 维度 C（安全）：无新增依赖/构建步骤/凭据/用户输入拼接；新代码无 `setInterval`/`console.error`/
+    `fetch`/`XMLHttpRequest`/`Math.random`；余温行仅测试渠道 + 测试环境可见且走真实快照与服务端
+    权限；`test_prod_clean.mjs` 静态守卫扩展（WARMTH_ITEMS / resolvePartnerId / releasedBy: partnerId /
+    releasedAt / 失败提示 / db opts 签名与 p_released_by/p_released_at）；`check-credentials` 扫描
+    356 文件 0 违规（5 豁免）、`check-thenable-plugins` 53 文件 0 违规、`check-test-guards` 通过。
+  · 维度 D（可维护性）：`bloom-test-tools.js` 文件头与挂载 API 注释更新（含「余温」行语义与单账号
+    验收说明）；`PRODUCT-SPEC.md` F-23 场景测试行（四行 chips + 余温行）、`bloom-test-tools.js` 模块行、
+    迭代记录；`docs/reference/tech-stack.md`「花房测试工具」条目（sw v49 + 余温行）；`public/sw.js`
+    `VERSION` v48→v49 并更新注释（清旧缓存交付新 `bloom.js`/`db.js`/`bloom-test-tools.js`）；停用方式
+    不变（发布生产前注释 `bloom.js` 顶部 import 即四行全部失效，勿删除）；`check-doc-drift --strict`
+    通过（变更 8 文件，规则触发 0 项）；`check-instructions-budget`（AGENTS.md 12269 B）通过；
+    `scripts/test_bloom_stage.py` 第 15.6 节更新基线 chips 17 项/提示断言，新增 3 个余温 check
+    （寒雀完整链路、蝴蝶+萤火虫图标与带名字文案、点「无」清除余温）并更新静态守卫；
+    `scripts/test_prod_clean.mjs` 静态守卫同步；合并 #248（夜间 E2E 预算棘轮）后按 PR 评审显式上调
+    `scripts/e2e-nightly-manifest.json` 中 `test_bloom_stage` 预算：`maxLines` 10307→10470、`maxChecks`
+    322→325（新增 3 个测试渠道专用余温模拟 check；不可下沉原因：需真实测试库 `bloom_visitor_test_set`
+    RPC + profiles 另一伴查找 + `bloom_get_state` 返回 warmth 与浏览器 DOM 快照链路，静态部分已由
+    `test_prod_clean.mjs` 覆盖），并同步 `docs/nightly-regression.md` §6.1 基线说明。
+  · 维度 E（性能）：面板仅在测试渠道 + 测试环境创建；余温模拟为 1 次测试 RPC + 既有快照重建
+    （无新增轮询/Realtime 订阅/计时器/Canvas/常驻节点）；正常产品路径与数据零变化（用户真实
+    放走 → 对方看余温的逻辑未改）。
+  · 维度 F（测试）：静态/Node —— `node --check`（bloom-test-tools.js / bloom.js / db.js / sw.js /
+    test_prod_clean.mjs）、`python3 -m py_compile scripts/test_bloom_stage.py`、
+    `npm run lint -- --max-warnings=0`、`npm run typecheck`、`check-doc-drift --strict`、
+    `check-test-guards`、`check-credentials`、`check-thenable-plugins`、`check-instructions-budget`、
+    `test_prod_clean` 30/0、`test_bloom_logic` 44/0、`test_bloom_visitor_migration` 33/0、
+    `test_rpc_allowlist` 4/0、`test_e2e_layering` 15/0（manifest 预算
+    棘轮校验通过）全通过。E2E（Playwright 双账号，测试库 3100）：`test_bloom_stage.py`
+    全量 **350 通过 / 0 失败（EXIT=0，测试库归零）**，含新增 3 个余温 check；
+    合并前 PR CI required checks 复核（Node Regression 含 `test_prod_clean` 新守卫）。
+  · 未验证（硬限制）：Android 真机 / 模拟器 WebView 上余温行真实可点性、面板四行高度观感与真实
+    字体下带名字文案未验证（仅 Playwright Chromium 390；待业主真机验收）；余温模拟依赖测试库
+    专用 RPC 与 profiles 中的另一伴（测试库仅 e2e-alpha/e2e-beta/admin，显示名为 E2E-Alpha /
+    E2E-Beta；生产库 / 生产渠道不可用）；其余 11 个 E2E 文件本轮未重跑（改动集中在测试渠道专用
+    模块、测试与文档）；本轮无 CSS 改动，未重跑固定访问 `:3000` 的 `test_sakura_colors.mjs`
+    （由 CI required 覆盖）；仅测试通道发布 3.10.33，生产库零写入/未迁移/未发布。

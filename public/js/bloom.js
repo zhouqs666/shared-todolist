@@ -5780,6 +5780,12 @@ export function openBloomStage(speciesId = 'rose') {
   if (typeof mountBloomTestTools === 'function') {
     s.testTools = mountBloomTestTools(s.el, {
       getVisitorKind: () => (snap && snap.visitor && snap.visitor.present ? snap.visitor.kind : ''),
+      getPartnerId: () => {
+        try { return typeof getBloomPartnerId === 'function' ? getBloomPartnerId() : null; } catch (_e) { return null; }
+      },
+      getUserId: () => {
+        try { return typeof getBloomUserId === 'function' ? getBloomUserId() : null; } catch (_e) { return null; }
+      },
       onSceneChange: () => { if (stage === s) applyScene(s, true); },
       applyTestVisitorSnapshot: (data) => {
         if (!data) return;

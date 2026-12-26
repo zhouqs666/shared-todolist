@@ -739,15 +739,20 @@ export const db = {
   /**
    * 测试环境专用：钉死今日访客种类（supabase/test-only/bloom-visitor-test.sql）。
    * 测试渠道 + 测试环境的花房「场景测试」面板调用；kind = null（今日无访客）| 'butterfly' | 'firefly' | 'sparrow'。
+   * opts.releasedBy / opts.releasedAt（可选）：模拟「另一伴放走了它」——传另一伴 uid 与当前时间，
+   * 服务端只对非放走者返回 warmth（余温），测试面板「余温」行即走此路径在单账号上验收带名字的话。
    * 生产渠道包兜底：即便控制台直调也在发请求前拒绝（生产库也没有该 RPC）；返回 bloom_get_state 同构快照 + ok。
    * 【测试渠道专用·花房测试工具】发布生产前可随 bloom-test-tools.js 一并注释（勿删除）。
    */
-  async bloomVisitorTestSet(kind = null) {
+  async bloomVisitorTestSet(kind = null, opts = {}) {
     if (!IS_TEST_CHANNEL) throw new Error('测试访客切换仅在测试通道可用');
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const releasedBy = o.releasedBy ? String(o.releasedBy) : null;
+    const releasedAt = o.releasedAt ? String(o.releasedAt) : null;
     const { data, error } = await supabase.rpc('bloom_visitor_test_set', {
       p_kind: kind == null ? null : String(kind),
-      p_released_by: null,
-      p_released_at: null,
+      p_released_by: releasedBy,
+      p_released_at: releasedAt,
       p_month_count: 0,
     });
     if (error) throw wrapError(error);

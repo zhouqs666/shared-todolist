@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "note": "夜间 Web E2E 场景登记与预算棘轮（P0 阶段 0，2026-12-27）。maxLines/maxChecks 初始 = origin/main 基线（含 #247 花房来访者玩法与 Canvas 2D 动效合并后的实测值：test_bloom_stage 10307 行 / 322 checks）；上限只降不升，确需新增场景必须显式改本文件并走 PR 评审（P1 迁移后下调，P2 启用时长硬约束）。maxDurationSec 初始 = 最近一次成功夜跑实测（run 51830751681，2026-12-25T18:40:31Z，12 直接通过 / 0 flaky；早于 #247 合并，仅作阶段 0 报告基线），阶段 0 仅报告超预算，不判失败。",
+  "note": "夜间 Web E2E 场景登记与预算棘轮（P0 阶段 0，2026-12-27）。maxLines/maxChecks 初始 = origin/main 基线（含 #247 花房来访者玩法与 Canvas 2D 动效合并后的实测值：test_bloom_stage 10307 行 / 322 checks；2026-12-27 PR #250 测试渠道专用「余温」模拟 3 个 check 经显式评审上调为 10470 行 / 325 checks）；上限只降不升，确需新增场景必须显式改本文件并走 PR 评审（P1 迁移后下调，P2 启用时长硬约束）。maxDurationSec 初始 = 最近一次成功夜跑实测（run 51830751681，2026-12-25T18:40:31Z，12 直接通过 / 0 flaky；早于 #247 合并，仅作阶段 0 报告基线），阶段 0 仅报告超预算，不判失败。",
   "frozenAt": "2026-12-17",
   "reviewedAt": "2026-12-27",
   "baselineRun": 51830751681,
@@ -112,10 +112,10 @@
         { "id": "bloom-stage-core", "name": "登录入账 → 花房舞台 → 喂水/施肥落库 → 阶段推进 → 入谱/赏花" },
         { "id": "bloom-visual-fx-and-static-guards", "name": "真实特效通道 / reduced-motion / 降级与静态守卫（P1 拟下沉组件测试）" },
         { "id": "bloom-care-gift-realtime", "name": "照料轮播与花礼（双端 Realtime）" },
-        { "id": "bloom-visitor", "name": "来访者玩法：今日访客（蝴蝶/萤火虫/寒雀）确定性置位 → 可见/先点先得放走 → 余温与双端同步" }
+        { "id": "bloom-visitor", "name": "来访者玩法：今日访客（蝴蝶/萤火虫/寒雀）确定性置位 → 可见/先点先得放走 → 余温与双端同步（含测试渠道专用「余温」模拟行）" }
       ],
-      "maxLines": 10307,
-      "maxChecks": 322,
+      "maxLines": 10470,
+      "maxChecks": 325,
       "maxDurationSec": 207.6,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-27"

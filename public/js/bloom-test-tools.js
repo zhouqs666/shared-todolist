@@ -5,6 +5,10 @@
  *   · 季节：春 / 夏 / 秋 / 冬（覆盖 bloom.js effectiveScene().season）
  *   · 时段：清晨 / 白天 / 黄昏 / 夜晚（覆盖 effectiveScene().time）
  *   · 访客：无 / 蝴蝶 / 萤火虫 / 寒雀（调用测试库专用 RPC bloom_visitor_test_set 钉死今日访客）
+ *   · 余温：蝴蝶 / 萤火虫 / 寒雀（模拟「另一伴放走了它」：复用 bloom_visitor_test_set 的
+ *     p_released_by / p_released_at，写入另一伴 uid 与当前时间；服务端只对非放走者返回 warmth，
+ *     本账号进花房即看到余温 DOM 与轻提示，轻点余温读到带另一伴名字的话——单机单账号即可验收
+ *     「另一伴轻点读带名字的话」）
  *   · 每行「真实」清空该维度覆盖，跟随设备真实日期时间
  *
  * 生效范围（双重门禁，生产零影响）：
@@ -50,6 +54,14 @@ const VISITOR_ITEMS = [
 const SEASON_IDS = SEASON_ITEMS.map((item) => item.id);
 const TIME_IDS = TIME_ITEMS.map((item) => item.id);
 const VISITOR_IDS = VISITOR_ITEMS.map((item) => item.id);
+
+// 余温行：模拟「另一伴放走了 {蝴蝶|萤火虫|寒雀}」，点击即写 released_by=另一伴 + released_at=当前时间
+const WARMTH_ITEMS = [
+  { id: 'butterfly', label: '蝴蝶' },
+  { id: 'firefly', label: '萤火虫' },
+  { id: 'sparrow', label: '寒雀' },
+];
+const WARMTH_IDS = WARMTH_ITEMS.map((item) => item.id);
 
 function testToolsActive() {
   try {
@@ -128,12 +140,13 @@ function createChip(kind, item) {
   chip.dataset.testKind = kind;
   chip.dataset.testVal = item.id;
   chip.setAttribute('aria-pressed', 'false');
+  if (kind === 'warmth') chip.setAttribute('aria-label', `模拟另一伴放走${item.label}`);
   return chip;
 }
 
 /**
  * 挂载测试面板（仅测试渠道 + 测试环境；返回句柄或 null）。
- * api: { getVisitorKind, onSceneChange, applyTestVisitorSnapshot, showHint }
+ * api: { getVisitorKind, getPartnerId, getUserId, onSceneChange, applyTestVisitorSnapshot, showHint }
  */
 export function mountBloomTestTools(stageEl, api) {
   if (!testToolsActive() || !stageEl) return null;
@@ -157,6 +170,7 @@ export function mountBloomTestTools(stageEl, api) {
     ['季节', 'season', SEASON_ITEMS],
     ['时段', 'time', TIME_ITEMS],
     ['访客', 'visitor', VISITOR_ITEMS],
+    ['余温', 'warmth', WARMTH_ITEMS],
   ];
   rows.forEach(([label, kind, items]) => {
     const row = createEl('div', 'bloom-testctl__row');
@@ -169,7 +183,8 @@ export function mountBloomTestTools(stageEl, api) {
     panel.appendChild(row);
   });
   panel.appendChild(createEl('div', 'bloom-testctl__note',
-    '仅测试环境可见 · 访客需匹配季节/时段：蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜'));
+    '仅测试环境可见 · 访客需匹配季节/时段：蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜'
+    + ' · 余温行模拟另一伴放走（点舞台余温读带名字的话）'));
 
   function currentVisitorKind() {
     try {
@@ -202,6 +217,37 @@ export function mountBloomTestTools(stageEl, api) {
     if (open) refresh();
   }
 
+  function asyncChips() {
+    return [...panel.querySelectorAll('[data-test-kind="visitor"], [data-test-kind="warmth"]')];
+  }
+
+  function setAsyncBusy(busy) {
+    asyncChips().forEach((c) => { c.disabled = !!busy; });
+  }
+
+  async function resolvePartnerId() {
+    try {
+      if (typeof opts.getPartnerId === 'function') {
+        const pid = opts.getPartnerId();
+        if (pid) return String(pid);
+      }
+    } catch (_e) { /* ignore */ }
+    // 兜底：profiles 中排除自己与 admin，取另一人（测试库仅 e2e-alpha / e2e-beta / admin）
+    try {
+      const profs = await db.listProfiles();
+      let meId = '';
+      try {
+        if (typeof opts.getUserId === 'function') meId = String(opts.getUserId() || '');
+      } catch (_e) { meId = ''; }
+      const other = (profs || []).find((p) => p && p.id
+        && String(p.id) !== meId
+        && String(p.username || '').toLowerCase() !== 'admin');
+      return other ? String(other.id) : '';
+    } catch (_e) {
+      return '';
+    }
+  }
+
   toggle.addEventListener('click', () => { setOpen(panel.hidden); });
 
   panel.addEventListener('click', (e) => {
@@ -218,20 +264,49 @@ export function mountBloomTestTools(stageEl, api) {
       if (typeof opts.onSceneChange === 'function') opts.onSceneChange();
       return;
     }
-    if (kind !== 'visitor') return;
-    const visitorChips = [...panel.querySelectorAll('[data-test-kind="visitor"]')];
-    if (visitorChips.some((c) => c.disabled)) return;
-    visitorChips.forEach((c) => { c.disabled = true; });
-    const target = val === 'none' ? null : val;
-    db.bloomVisitorTestSet(target)
-      .then((data) => {
-        if (typeof opts.applyTestVisitorSnapshot === 'function') opts.applyTestVisitorSnapshot(data);
+    if (kind !== 'visitor' && kind !== 'warmth') return;
+    const chips = asyncChips();
+    if (chips.some((c) => c.disabled)) return;
+    chips.forEach((c) => { c.disabled = true; });
+    if (kind === 'visitor') {
+      const target = val === 'none' ? null : val;
+      db.bloomVisitorTestSet(target)
+        .then((data) => {
+          if (typeof opts.applyTestVisitorSnapshot === 'function') opts.applyTestVisitorSnapshot(data);
+        })
+        .catch(() => {
+          if (typeof opts.showHint === 'function') opts.showHint('测试访客设置失败，请重试');
+        })
+        .finally(() => {
+          setAsyncBusy(false);
+          refresh();
+        });
+      return;
+    }
+    if (!WARMTH_IDS.includes(val)) {
+      setAsyncBusy(false);
+      return;
+    }
+    // 余温行：模拟「另一伴放走了 {蝴蝶|萤火虫|寒雀}」——写另一伴 uid + 当前时间；
+    // 服务端 bloom_get_state 只对非放走者返回 warmth，本账号随即看到余温与带名字的话。
+    resolvePartnerId()
+      .then((partnerId) => {
+        if (!partnerId) {
+          if (typeof opts.showHint === 'function') opts.showHint('未找到另一伴账号，无法模拟');
+          return null;
+        }
+        return db.bloomVisitorTestSet(val, {
+          releasedBy: partnerId,
+          releasedAt: new Date().toISOString(),
+        }).then((data) => {
+          if (typeof opts.applyTestVisitorSnapshot === 'function') opts.applyTestVisitorSnapshot(data);
+        });
       })
       .catch(() => {
-        if (typeof opts.showHint === 'function') opts.showHint('测试访客设置失败，请重试');
+        if (typeof opts.showHint === 'function') opts.showHint('模拟另一伴放走失败，请重试');
       })
       .finally(() => {
-        visitorChips.forEach((c) => { c.disabled = false; });
+        setAsyncBusy(false);
         refresh();
       });
   });
