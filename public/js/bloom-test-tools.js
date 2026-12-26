@@ -9,7 +9,8 @@
  *     p_released_by / p_released_at，写入另一伴 uid 与当前时间；服务端只对非放走者返回 warmth，
  *     本账号进花房即看到余温 DOM 与轻提示，轻点余温读到带另一伴名字的话——单机单账号即可验收
  *     「另一伴轻点读带名字的话」）
- *   · 每行「真实」清空该维度覆盖，跟随设备真实日期时间
+ *   · 每行「真实」清空该维度覆盖，跟随设备真实日期时间；再次点击已选中的季节/时段 chip
+ *     保持选中（不清空覆盖）
  *
  * 生效范围（双重门禁，生产零影响）：
  *   · 仅测试渠道包（isTestChannel()：测试包主默认连测试库）且当前处于测试环境（isTestEnv()）——
@@ -258,7 +259,7 @@ export function mountBloomTestTools(stageEl, api) {
     if (kind === 'season' || kind === 'time') {
       const cur = loadOverride();
       const next = { season: cur.season, time: cur.time };
-      next[kind] = (val === 'auto' || next[kind] === val) ? '' : val;
+      next[kind] = val === 'auto' ? '' : val;
       saveOverride(next);
       refresh();
       if (typeof opts.onSceneChange === 'function') opts.onSceneChange();

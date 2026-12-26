@@ -1198,3 +1198,67 @@
     E2E-Beta；生产库 / 生产渠道不可用）；其余 11 个 E2E 文件本轮未重跑（改动集中在测试渠道专用
     模块、测试与文档）；本轮无 CSS 改动，未重跑固定访问 `:3000` 的 `test_sakura_colors.mjs`
     （由 CI required 覆盖）；仅测试通道发布 3.10.33，生产库零写入/未迁移/未发布。
+
+[2026-12-27] 花房坠落物与余温可见性打磨（冬雪/春花瓣/寒雀羽毛/蝴蝶浮粒/余温 40px+halo/测试面板选中保持/「麻雀→寒雀」文案）：🔴0 🟡0 → 通过
+  · 背景：业主试玩结论「冬雪与寒雀坠落物在浅冬背景几乎看不见、春花瓣与蝴蝶浮粒太淡、余温 32px
+    命中区偏小、测试面板已选 chip 再点会回退真实、寒雀文案误写『麻雀』」，业主回复「按建议优化」；
+    本轮只落地 P0–P3（可选打磨：访客萤火虫与氛围光点区分、放走者提示、面板底部提示压短暂不做）。
+  · 维度 A（数据安全）：全部为前端表现层与测试/文档改动（`bloom-canvas-fx.js` / `bloom.js` /
+    `style.css` / `bloom-visitor.js` / `bloom-test-tools.js` / `sw.js`），无 SQL 迁移、不改表/RLS/RPC；
+    仅在 3100 测试服务 + 隔离测试库验证（`/__dbinfo` project=test isolated=true），E2E 与视觉复测后
+    均 `reset-test-db.mjs` 归零，生产库零触碰；测试面板双重门禁 `isTestChannel() && isTestEnv()` 不变
+    （仅改已选 chip 语义，不增网络请求/不读新存储）；`check-credentials` 358 文件 0 违规（5 豁免）。
+  · 维度 B（正确性）：①冬雪/寒雀可见性：`PARTICLE_SHAPES.snow` 远 `[5.4,5.4,0.66]` / 近
+    `[7.8,7.8,0.86]`，`drawEnvParticle` 雪粒改冷色柔光晕径向渐变（`rgba(134,164,198,0.58)`）+ 白芯 +
+    冷蓝描边 `rgba(86,120,160,0.98)` lineWidth `max(0.95, r*0.3)`；寒雀放走新增 3 片羽毛
+    （`SPARROW_FEATHER_OPTS`，不传 dur → 固定 1.35s），与既有 9 雪+2 金合计 14 粒；`.bloom-float--snow`
+    冷蓝 rim+白晕+投影、`.bloom-float--feather` 13×7 / `border-radius:100% 0 100% 0` / 米白渐变 +
+    棕描边 `rgba(141,101,66,0.82)` + 暖棕投影；浮粒清理定时改为
+    `ceil((dur+Number(delay))*1000)+180+i*30` 防早删。②春花瓣/蝴蝶：`envPool` 春 4→6（4 远+2 近）、
+    `petal` 远 `[6.6,5.0,0.46]` / 近 `[11.2,8.4,0.78]`、深粉 `#e97fa9` + 描边
+    `rgba(176,76,118,0.58)` lineWidth 0.9 + 高光 `#fbd6e3`；`BFLY_FLOAT_OPTS` 蝴蝶放走 3→6 片
+    `.bloom-float--petal`（12×9、深粉渐变+描边投影、1.3–1.6s），adapter 与 fallback 同步。③余温：
+    `.bloom-warmth` 32→40px + `margin:-4px 0 0 -4px` 保持中心，svg 18→20px，`syncWarmth` 创建即加
+    `is-arrive`（不移除；halo 动画仅挂 `.bloom-stage--motion`，`fill both` 结束即透明，降级 /
+    reduced-motion 无动画），`bloom-warmth-halo` 0.95s（0.55→1.05→1.55 scale、opacity 0→1→0），
+    寒雀 svg filter 加 `drop-shadow(0 0 4px rgba(255,226,170,0.72))`；`e2e-stable` 白名单 38→39 条。
+    ④测试面板：`next[kind] = val === 'auto' ? '' : val;`——已选季节/时段 chip 再点保持，仅「真实」
+    清该维覆盖。⑤文案：`VISITOR_LEAVE_LINES.sparrow[0]` 改「寒雀抖了抖翅膀，飞走了。」（E2E / 静态
+    / 文档同步）；E2E 断言全部更新并通过（见维度 F）。
+  · 维度 C（安全）：无新增依赖/构建步骤/凭据/网络请求/用户输入拼接；无 `innerHTML`/`eval`；浮粒与
+    粒子样式为静态常量（Canvas 沿用既有参数化随机，不读外部数据）；无新增 `setInterval`/
+    `console.error`；`sw.js` `VERSION` v49→v50（`style.css` 在预缓存故必须 bump）；`check-thenable-plugins`
+    53 文件 0 违规、`check-test-guards` 通过。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md`（F-23 四时场景行 / 场景测试行 / 模块行 / 迭代记录）、
+    `docs/reference/tech-stack.md` 新增「花房可见性打磨（2026-12-27，sw v50）」条目、
+    `docs/nightly-regression.md` §6.1 说明同步；`scripts/e2e-nightly-manifest.json` 中
+    `test_bloom_stage` 经 PR 评审显式上调 `maxLines` 10470→10520（`maxChecks` 325 不变：本轮只扩展
+    既有断言，未新增 `check(`）；`test_sakura_colors.mjs` `WARM_HUE_ALLOWLIST` 登记
+    `rgba(90, 70, 50, 0.28)`（羽毛浮粒暖棕投影理由）；`test_prod_clean.mjs` 静态守卫追加面板 toggle
+    表达式；`test_bloom_stage.py` 10507 行 / 325 checks（≤ 预算），静态 CSS 守卫新增 float-visibility、
+    keyframes/白名单 39 条同步，面板 toggle 块与寒雀文案断言重写；`check-doc-drift --strict` 通过
+    （变更 13 文件，规则触发 0 项）；`check-instructions-budget`（AGENTS.md 12271 B）通过。
+  · 维度 E（性能）：Canvas 风场春多 2 片花瓣（每帧 +2 次 draw）；DOM 浮粒为一次性节点（蝴蝶 6 /
+    寒雀 14，约 1.5s 后清理，无新增常驻节点）；余温 `::before` 为静态伪元素，halo 仅播一次 0.95s 后
+    保持 opacity 0，无新增常驻动画/定时器/轮询/Realtime。
+  · 维度 F（测试）：静态/Node —— `npm run lint -- --max-warnings=0`、`npm run typecheck`、
+    `node --check`（4 个 JS + `sw.js`/守卫）、`python3 -m py_compile scripts/test_bloom_stage.py`、
+    `check-doc-drift --strict`、`check-test-guards`、`check-credentials`、`check-instructions-budget`、
+    `check-thenable-plugins`、`test_e2e_layering` 15/0、`test_prod_clean` 30/0、`test_bloom_logic` 44/0
+    （同轮此前已过 `test_bloom_entry_icons` 15/0、`test_bloom_visitor_migration` 33/0、
+    `test_doc_drift_guard` 25/0、`test_guard_registry` 6/0、`test_credentials_guard` 16/0）。色板守卫：
+    用仅把 `BASE` 指向 `http://localhost:3100` 的只读临时副本运行 `test_sakura_colors.mjs` →
+    **57 通过 / 0 失败**（临时副本已删除）。E2E（Playwright 双账号，测试库 3100）：
+    `test_bloom_stage.py` 全量 **350 通过 / 0 失败（EXIT=0）**，测试库已归零；断言覆盖春 6 花瓣
+    （4 远+2 近）、蝴蝶 6 片花瓣浮粒（12×9、含 `190,84,124` 投影）、寒雀 14 粒（snowRim 9 / featherBorder 3）、
+    余温 `.is-arrive` / 40×40 / svg 20px / halo 动画 / 白名单 39 条、面板选中保持与「真实」清除、
+    寒雀文案。视觉复测（临时脚本在 `/tmp`，不入库；3100 测试库跑完已归零）：冬雪单粒 11×11、
+    alpha 200–241 可见；春花瓣 6 片（远 4.5×7.5 α143 / 近 10×9.5 α116）；蝴蝶放走 6 片 12×9；
+    寒雀放走 14 粒（9 雪 7×7 冷蓝 rim、2 金 6×6、3 羽毛 13×7 棕描边）；余温 40×40 含暖光；全程
+    0 页面错误。合并前 PR CI required checks 结果记录于 PR。
+  · 未验证（硬限制）：仅 Playwright Chromium 390×844 验证；Android 真机/模拟器 WebView 上 Canvas
+    粒子对比度、DOM 浮粒观感、羽毛与雪的区分度、余温 40px 触控热区与 halo 未验证（待业主真机验收）；
+    仅逐帧目检冬/春/夏夜，秋叶与黄昏/夜晚其它组合未逐一目检（参数未改，由既有静态/E2E 断言覆盖）；
+    其余 11 个 E2E 文件未重跑（改动集中在花房表现层与测试）；`test_sakura_colors.mjs` 固定访问
+    `:3000`，本机未启动生产静态端口（3100 只读副本等价验证，CI required 覆盖）；本轮尚未合并 main，
+    未发布测试通道（待业主授权）。

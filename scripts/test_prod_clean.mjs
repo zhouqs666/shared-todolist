@@ -117,7 +117,8 @@ check('bloom-test-tools.js：场景测试面板双重门禁（isTestChannel() &&
   && toolsSrc.includes('function resolvePartnerId()')
   && toolsSrc.includes('releasedBy: partnerId')
   && toolsSrc.includes('releasedAt: new Date().toISOString()')
-  && toolsSrc.includes('模拟另一伴放走失败，请重试'));
+  && toolsSrc.includes('模拟另一伴放走失败，请重试')
+  && toolsSrc.includes("next[kind] = val === 'auto' ? '' : val;"));
 check('bloom.js：场景覆盖与面板挂载以 typeof 兜底（注释 import 即停用）+ 测试渠道专用标记块保留',
   bloomSrc.includes("typeof readTestSceneOverride === 'function'")
   && bloomSrc.includes("typeof mountBloomTestTools === 'function'")
