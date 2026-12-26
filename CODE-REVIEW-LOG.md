@@ -822,8 +822,9 @@
     1.58s `is-gone`/18s 独立重生/降级无动画与 0 浮粒/枯枝不抖、老文案与合并；第 16 节静态守卫）；
     全量 12 文件 E2E（`node scripts/run-web-e2e.mjs --fail-on-flaky`）：11 直接通过 / 1 flaky / 0 失败、
     总耗时 1353.4s —— flaky 为 `test_bloom_stage.py` 首次 320 通过 / 1 失败（仅「全程零页面错误」：
-    2 条控制台 409 错误 `POST /rest/v1/events`，为网络响应丢失后埋点队列设计内逐行幂等补投、浏览器
-    自动记录的 409；该用例独立运行与全量重试均 321/0 通过；非本 PR 引入）；其余 11 文件（undo 21、
+    2 条控制台 409 错误 `POST /rest/v1/events`，对应 PostgREST 23505 主键冲突——同一事件 id 重复投递
+    说明此前已落库但响应未被客户端确认，触发既有 `track.js` 逐行幂等补投、浏览器自动记 409；本轮
+    `track.js` 仅增白名单、未改上报/补投逻辑；该用例独立运行与全量重试均 321/0 通过）；其余 11 文件（undo 21、
     trash 11、offline 19、pin 31、blindbox 229、reminder 39、camera_image 16、todo_comments 42、
     edit_todo 14、note_ceremony 27、env_switch 19）直接通过；Node 回归：`test_bloom_logic` 35/0、
     `test_toast_component` 20/0、`test_sticker_celebration` 39/0、`test_bloom_entry_icons` 15/0、
@@ -834,6 +835,7 @@
   · 未验证（硬限制）：Android 真机/模拟器界面与寒雀/枯枝新动效未验证（仅 Playwright Chromium 覆盖
     390/360 降级与人工 FX 通道）；`test_sakura_colors.mjs` 未运行（脚本固定访问 `:3000` 生产静态服务，
     按铁律一未启动生产端口；本轮 `style.css` 新增行仅动画/定位规则、无颜色字面量）；测试域链路偶发
-    单次点击未生效与埋点补投 409（run1/run2 各 1 次、run4 6 次、全量首轮 2 条 409，均已回读/补点或
-    重试收敛，产品逻辑未改）；生产库迁移与生产热更/APK 不随本 PR 执行（本轮仅发测试通道 3.10.31，
-    生产待实机验收后另行授权发布）。
+    单次点击未生效（run1/run2 各 1 次、run4 6 次；每次 UI 停上一档、服务端未落库、无 RPC 记录，
+    未生效时回读后补点收敛；根因未最终定位，本轮未改 `onFeedClick`/`bloomFeed` 调用链）与埋点补投
+    409（全量首轮 2 条，重试 321/0；见维度 F）；生产库迁移与生产热更/APK 不随本 PR 执行（本轮仅发
+    测试通道 3.10.31，生产待实机验收后另行授权发布）。

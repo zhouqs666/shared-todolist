@@ -5606,7 +5606,8 @@ with sync_playwright() as p:
     for n in range(1, 31):
         # 不逐档 wait_rpc：页面内轮询等待真实 UI 水位/进度/养分变化（同时证明该次 RPC 已落地），
         # 并在命中同一次调用里顺带采 SWEEP_METRICS_JS；循环外统一核对 bloom_feed 恰好 30 次。
-        # 跨境测试链路偶发连接重置（fetch reject，无 HTTP 响应）：点击未生效时先回读服务端权威状态，
+        # 测试运行偶发单次点击未生效（UI 停在上一档、无 bloom_feed 记录；根因未最终定位，既可能是
+        # 点击事件未送达，也可能是请求发出前/传输中失败）：未生效时先回读服务端权威状态，
         # 已落库（仅响应丢失）绝不补点第二次；确实未到达才补点一次（最多 3 次尝试，留痕在 lost_clicks）。
         target_g = f"{min(1.0, n / 30):.3f}"
         out_n = False
