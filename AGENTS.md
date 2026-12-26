@@ -41,7 +41,7 @@
 - 测试库必须归零（软删留行、贴纸 UNIQUE 使首解锁不可测；`E2E_KEEP_DATA=1` 留现场）
 - E2E：Playwright 双账号（`scripts/test_*.py`）；Node 回归 `scripts/test_*.mjs`（连库须挂 `_lib-readonly-guard.mjs`，`check-test-guards.mjs` 检查）
 - 三个 preflight：`node scripts/check-test-env.mjs` / `node app-e2e/scripts/check-test-schema.mjs` / `node app-e2e/scripts/check-rls.mjs`
-- 覆盖核心/边界/错误/Realtime 并断言真实结果；测特效须显式开特效（默认 `__e2e_fx_off=1` 是降级通道）
+- 按 `docs/nightly-regression.md` §6.1 分层：核心旅程 E2E、细断言 Node/组件，受 manifest 棘轮约束；特效显式开
 - 合并前置门 = CI required checks 全绿
 
 **❌ 禁止：** 测试脚本指向 3000（生产库，`e2e_common.py` 退出码 2）；只看"没报错"就算过；只跑降级通道就宣称特效已验证。

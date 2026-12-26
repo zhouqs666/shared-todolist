@@ -113,3 +113,29 @@ node scripts/nightly-stats.mjs --days 14
      upsert），不再新增并发写同一测试库的作业。
 4. **PR/main 稳定 smoke**：第 1 层的组件/契约测试即作为 PR 门禁的稳定 smoke（不依赖 Secrets/测试库），
    不把整套 Python E2E 搬进 PR；三个 preflight 左移已在 P0-1 完成。
+
+### 6.1 夜间 E2E 场景登记与预算棘轮（P0，2026-12-27）
+
+> 背景：P1-5 只冻结了「12 个文件名」；新功能把场景追加进已有文件（`test_bloom_stage.py` 冻结时 5,551 行 →
+> 2026-12-27 #247 合并后达 10,307 行）即可绕开，守卫只比对文件名所以仍全绿。P0 把「场景 + 预算」一起机器化。
+
+- **唯一权威清单**：`scripts/e2e-nightly-manifest.json` 登记 12 个夜间文件的场景（`scenarios`）与预算
+  `maxLines` / `maxChecks` / `maxDurationSec`，以及 `totalMaxDurationSec`；文件顺序与 `ALL_FILES` /
+  `EXPECTED_NIGHT_FILES` 一致。
+- **预算棘轮（硬，PR 门禁红）**：`scripts/test_e2e_layering.mjs` 静态计量每个 `test_*.py` 的行数与行首
+  `check(` 调用数，超过 manifest 上限即失败。**上限只降不升**：确需新增核心场景必须显式改 manifest 并走
+  PR 评审（说明为何不能下沉），不得往已有文件静默追加章节；行数/`check(` 数下降时顺手下调上限。
+- **时长预算（阶段 0 只报告）**：`scripts/run-web-e2e.mjs` 把实测每文件耗时与全量总耗时对照 manifest
+  的 `maxDurationSec` / `totalMaxDurationSec`，超限只在汇总与 Actions Run Summary 打 ⚠️（不参与退出码；
+  硬约束留到 P2 迁移完成、预算下调后再开）。基线：2026-12-25 UTC 成功夜跑（run 51830751681，575.0s）。
+- **分层归属决策树（新增断言先选层）**：
+  1. 纯逻辑 / 数值 / 概率 / 内容表 / 静态一致性 → Node 测试（`scripts/test_*.mjs`，import 真实产品模块，PR 门禁）；
+  2. 组件行为 / 动画时序 / 布局细断言 / 视觉 → 组件测试（真实 `css/style.css` + `page.clock` 假时钟 + 显式开特效 + 视觉快照，PR 门禁）；
+  3. API / DB 语义 / RLS / RPC / 迁移 → PGlite 迁移测试或测试库 API 集成测试（无浏览器）；
+  4. 只有「跨页 + 真实测试库 + Realtime 双账号」用户旅程 → 夜间 E2E；
+  5. GPU 合成 / Capacitor 原生桥 → 真机人工验收（交付时列明未验证项）。
+- **E2E 只断言**：用户可见结果 + 回读持久化数据（DB/API）+ 双账号 Realtime 同步；数值曲线、关键帧、
+  画布尺寸、style 变更次数、CSS 细断言不得新增进 `scripts/test_*.py`。
+- **初始基线（2026-12-27，`481e7ac`）**：`test_bloom_stage` 上限 = 合并 #247 后的 `origin/main` 实测值
+  （10,307 行 / 322 checks）；其余 11 个文件同 main 基线。P1 迁移下沉后逐级下调（方向：总耗时 ≤ 300s、
+  单文件 ≤ 90s 过渡 / 60s 终态）。
