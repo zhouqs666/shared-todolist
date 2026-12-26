@@ -16,6 +16,12 @@
  *   ③ SPECIES 目录 30 种：4 形态齐备且 SVG viewBox 一律 0 0 46 46；
  *      与 supabase 两个迁移 SQL 的 species_key / 中文名 / sort_order 1..30 严格一致，
  *      扩充迁移只含 INSERT + ON CONFLICT DO NOTHING（幂等、不改表结构/旧数据）
+ *   ④ mergeCareEvents（照料轮播展示层合并）：同人同动作相邻 ≤2 分钟合成一条、
+ *      组时间取最新一条；超窗/夹别人/夹另一动作不合并；不修改原数组
+ *   ⑤ bloom-visitor.js 来访者纯逻辑：种类/名称/合适时段矩阵（蝴蝶春夏非夜、萤火虫夏秋夜、
+ *      寒雀冬非夜）、放走文案 3 句轮换与越界索引、余温 aria/带名字文案与兜底、轻提示文案、
+ *      visitorPresentKind（present + 种类 + 时段三重判定）、visitorWarmthOf 规范化；
+ *      bloom.js 导出 setBloomVisitorFx（可注入/可置空、不抛错）
  *
  * 用法：node scripts/test_bloom_logic.mjs
  * 依赖 Playwright Chromium（CI 在 Node Regression 之前已安装）；只读本地 public/ 与 supabase/。
@@ -111,6 +117,7 @@ try {
   /* 在浏览器里加载产品模块并采集纯函数输出（不调用任何 RPC / Realtime） */
   const data = await page.evaluate(async () => {
     const m = await import('/js/bloom.js');
+    const v = await import('/js/bloom-visitor.js');
     const keys = Object.keys(m.SPECIES);
     const species = {};
     for (const k of keys) {
@@ -139,11 +146,144 @@ try {
     }
     const stages = {};
     for (const n of [0, 4, 5, 7, 8, 15, 16, 22, 23, 26, 27, 30]) stages[n] = m.entryStageOfG(n / 30);
+    const T = 1700000000000;
+    const M = 60000;
+    const careCases = {
+      empty: m.mergeCareEvents([]),
+      nonArr: m.mergeCareEvents(null),
+      // 同人同动作：T 与 T-2min 恰好 2 分钟 → 合并（组时间取 T）；T-3min 间隔 1 分钟 → 链式并入同组
+      chain: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'a', kind: 'water', at: T - 2 * M },
+        { actor: 'a', kind: 'water', at: T - 3 * M },
+      ]),
+      // 超窗（120001ms）不合并成 2 条
+      overWindow: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'a', kind: 'water', at: T - (2 * M + 1) },
+      ]),
+      // 中间夹另一动作不合并
+      otherKind: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'a', kind: 'fertilizer', at: T - 1000 },
+        { actor: 'a', kind: 'water', at: T - 2000 },
+      ]),
+      // 中间夹另一人不合并
+      otherActor: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'b', kind: 'water', at: T - 1000 },
+        { actor: 'a', kind: 'water', at: T - 2000 },
+      ]),
+      // 相邻同人同动作但中间隔了另一人后，后面那组仍可自行合并
+      tailGroup: m.mergeCareEvents([
+        { actor: 'a', kind: 'water', at: T },
+        { actor: 'b', kind: 'water', at: T - 30000 },
+        { actor: 'b', kind: 'water', at: T - 90000 },
+        { actor: 'a', kind: 'water', at: T - 10 * M },
+      ]),
+    };
+    const src = [
+      { actor: 'a', kind: 'water', at: T },
+      { actor: 'a', kind: 'water', at: T - 5000 },
+    ];
+    const before = JSON.stringify(src);
+    m.mergeCareEvents(src);
+    const mutated = JSON.stringify(src) !== before;
+
+    /* ⑤ 来访者纯逻辑（bloom-visitor.js）+ 动效钩子导出 */
+    const seasons = ['spring', 'summer', 'autumn', 'winter'];
+    const times = ['dawn', 'day', 'dusk', 'night'];
+    const slot = {};
+    for (const k of v.VISITOR_KINDS) {
+      slot[k] = {};
+      for (const sea of seasons) {
+        slot[k][sea] = {};
+        for (const t of times) slot[k][sea][t] = v.visitorSlotVisible(k, { season: sea, time: t });
+      }
+    }
+    const sceneFor = (kind) => {
+      if (kind === 'butterfly') return { season: 'spring', time: 'day' };
+      if (kind === 'firefly') return { season: 'summer', time: 'night' };
+      return { season: 'winter', time: 'day' };
+    };
+    const wrongSceneFor = (kind) => {
+      if (kind === 'butterfly') return { season: 'winter', time: 'day' };
+      if (kind === 'firefly') return { season: 'summer', time: 'day' };
+      return { season: 'winter', time: 'night' };
+    };
+    const warm = { kind: 'butterfly', by: 'uid-a', at: '1798300000000' };
+    const visitorCases = {
+      kinds: [...v.VISITOR_KINDS],
+      names: { butterfly: v.visitorName('butterfly'), firefly: v.visitorName('firefly'), sparrow: v.visitorName('sparrow'), unknown: v.visitorName('cat') },
+      namesConst: { ...v.VISITOR_NAMES },
+      slot,
+      leaveLines: {
+        butterfly: [...v.VISITOR_LEAVE_LINES.butterfly],
+        firefly: [...v.VISITOR_LEAVE_LINES.firefly],
+        sparrow: [...v.VISITOR_LEAVE_LINES.sparrow],
+        firstButterfly: v.visitorLeaveLine('butterfly', 0),
+        secondFirefly: v.visitorLeaveLine('firefly', 1),
+        wrapSparrow: v.visitorLeaveLine('sparrow', 3),
+        negButterfly: v.visitorLeaveLine('butterfly', -1),
+        badIndex: v.visitorLeaveLine('firefly', 'x'),
+        unknownKind: v.visitorLeaveLine('cat', 0),
+      },
+      aria: {
+        butterfly: v.visitorWarmthAria('butterfly'),
+        firefly: v.visitorWarmthAria('firefly'),
+        sparrow: v.visitorWarmthAria('sparrow'),
+        unknown: v.visitorWarmthAria('cat'),
+      },
+      warmthLine: {
+        butterfly: v.visitorWarmthLine('butterfly', '阿青'),
+        firefly: v.visitorWarmthLine('firefly', '阿青'),
+        sparrow: v.visitorWarmthLine('sparrow', '阿青'),
+        fallback: v.visitorWarmthLine('butterfly', ''),
+        unknown: v.visitorWarmthLine('cat', '阿青'),
+      },
+      hints: {
+        butterfly: v.visitorReleaseHint('butterfly', '阿青'),
+        firefly: v.visitorReleaseHint('firefly', ''),
+        sparrow: v.visitorReleaseHint('sparrow', '阿青'),
+        unknown: v.visitorReleaseHint('cat', '阿青'),
+        warmthHint: v.visitorWarmthHint('butterfly', '阿青'),
+      },
+      presentKind: {
+        nil: v.visitorPresentKind(null, sceneFor('butterfly')),
+        absent: v.visitorPresentKind({ present: false, kind: 'butterfly' }, sceneFor('butterfly')),
+        okButterfly: v.visitorPresentKind({ present: true, kind: 'butterfly' }, sceneFor('butterfly')),
+        badSlotButterfly: v.visitorPresentKind({ present: true, kind: 'butterfly' }, wrongSceneFor('butterfly')),
+        okFirefly: v.visitorPresentKind({ present: true, kind: 'firefly' }, sceneFor('firefly')),
+        okSparrow: v.visitorPresentKind({ present: true, kind: 'sparrow' }, sceneFor('sparrow')),
+        badKind: v.visitorPresentKind({ present: true, kind: 'cat' }, sceneFor('sparrow')),
+        noScene: v.visitorPresentKind({ present: true, kind: 'butterfly' }, null),
+      },
+      warmthOf: {
+        valid: v.visitorWarmthOf({ warmth: warm }),
+        numericAt: v.visitorWarmthOf({ warmth: { kind: 'firefly', by: 'uid-b', at: 1798300000000 } }),
+        nil: v.visitorWarmthOf(null),
+        noWarmth: v.visitorWarmthOf({ present: true, kind: 'butterfly' }),
+        badKind: v.visitorWarmthOf({ warmth: { kind: 'cat', by: 'u', at: 1 } }),
+        noBy: v.visitorWarmthOf({ warmth: { kind: 'butterfly', by: '', at: 1 } }),
+        badAt: v.visitorWarmthOf({ warmth: { kind: 'butterfly', by: 'u', at: 'x' } }),
+      },
+      hookType: typeof m.setBloomVisitorFx,
+    };
+    let hookThrew = '';
+    try {
+      m.setBloomVisitorFx({ appear() {} });
+      m.setBloomVisitorFx(null);
+      m.setBloomVisitorFx('not-an-object');
+      m.setBloomVisitorFx(null);
+    } catch (e) {
+      hookThrew = String(e && e.message ? e.message : e);
+    }
     return {
       NUTRIENT_MAX: m.NUTRIENT_MAX,
       TH: m.ENTRY_STAGE_THRESHOLDS,
       BLANK_CARD_LINES: m.BLANK_CARD_LINES,
-      growth, series, stages, species, keys,
+      growth, series, stages, species, keys, careCases, mutated,
+      visitorCases, hookThrew,
       gNeg: m.growthAt(-1), gBig: m.growthAt(2), gNaN: m.growthAt(NaN),
     };
   });
@@ -268,6 +408,91 @@ try {
     (expandCode.match(/INSERT INTO bloom_species/g) || []).length === 1
     && expandCode.includes('ON CONFLICT (species_key) DO NOTHING')
     && !/\b(CREATE|ALTER|DROP|DELETE|UPDATE|TRUNCATE|REPLACE)\b/.test(expandCode));
+
+  /* ───────────── ④ mergeCareEvents（照料轮播展示层合并） ───────────── */
+  console.log('=== ④ mergeCareEvents 照料轮播展示层合并 ===');
+  const cc = data.careCases;
+  const T0 = 1700000000000;
+  check('空/非数组输入返回空数组', Array.isArray(cc.empty) && cc.empty.length === 0 && Array.isArray(cc.nonArr) && cc.nonArr.length === 0,
+    JSON.stringify({ empty: cc.empty, nonArr: cc.nonArr }));
+  check('同人同动作相邻 ≤2 分钟合并成 1 条、组时间取最新一条 at（含链式合并）',
+    cc.chain.length === 1 && cc.chain[0].actor === 'a' && cc.chain[0].kind === 'water' && cc.chain[0].at === T0,
+    JSON.stringify(cc.chain));
+  check('同人同动作间隔 2 分钟 + 1ms 不合并（2 条，时间各自保留）',
+    cc.overWindow.length === 2 && cc.overWindow[0].at === T0 && cc.overWindow[1].at === T0 - 120001,
+    JSON.stringify(cc.overWindow));
+  check('中间夹另一动作（浇水→施肥→浇水）不合并（3 条）',
+    cc.otherKind.length === 3 && cc.otherKind.map((e) => e.kind).join(',') === 'water,fertilizer,water',
+    JSON.stringify(cc.otherKind));
+  check('中间夹另一人（A→B→A）不合并（3 条，按原顺序）',
+    cc.otherActor.length === 3 && cc.otherActor.map((e) => e.actor).join(',') === 'a,b,a',
+    JSON.stringify(cc.otherActor));
+  check('跨人分组各自独立：A(1) + B 相邻 60s 合并成 1 + A(1) = 3 条',
+    cc.tailGroup.length === 3
+    && cc.tailGroup[0].actor === 'a' && cc.tailGroup[0].at === T0
+    && cc.tailGroup[1].actor === 'b' && cc.tailGroup[1].at === T0 - 30000
+    && cc.tailGroup[2].actor === 'a' && cc.tailGroup[2].at === T0 - 600000,
+    JSON.stringify(cc.tailGroup));
+  check('纯函数：不修改传入数组', data.mutated === false);
+
+  /* ───────────── ⑤ 来访者纯逻辑（bloom-visitor.js）+ 动效钩子导出 ───────────── */
+  console.log('=== ⑤ 来访者纯逻辑 bloom-visitor.js + setBloomVisitorFx 钩子 ===');
+  const vc = data.visitorCases;
+  check('VISITOR_KINDS 固定 3 种（butterfly/firefly/sparrow）且名称映射齐全',
+    vc.kinds.join(',') === 'butterfly,firefly,sparrow'
+    && vc.names.butterfly === '蝴蝶' && vc.names.firefly === '萤火虫'
+    && vc.names.sparrow === '寒雀' && vc.names.unknown === '',
+    JSON.stringify(vc.names));
+  const slotOk = (kind, pred) => ['spring', 'summer', 'autumn', 'winter'].every((sea) =>
+    ['dawn', 'day', 'dusk', 'night'].every((t) => vc.slot[kind][sea][t] === pred(sea, t)));
+  check('合适时段矩阵：蝴蝶=春夏非夜；萤火虫=夏秋夜（秋白天命中夜里出场）；寒雀=冬非夜',
+    slotOk('butterfly', (sea, t) => (sea === 'spring' || sea === 'summer') && t !== 'night')
+    && slotOk('firefly', (sea, t) => (sea === 'summer' || sea === 'autumn') && t === 'night')
+    && slotOk('sparrow', (sea, t) => sea === 'winter' && t !== 'night'),
+    JSON.stringify(vc.slot));
+  check('放走文案每种 3 句（非空且互不重复）；visitorLeaveLine 按索引轮换、越界/负数取模、未知种类空串',
+    ['butterfly', 'firefly', 'sparrow'].every((k) =>
+      vc.leaveLines[k].length === 3 && new Set(vc.leaveLines[k]).size === 3
+      && vc.leaveLines[k].every((x) => typeof x === 'string' && x.length > 0))
+    && vc.leaveLines.firstButterfly === vc.leaveLines.butterfly[0]
+    && vc.leaveLines.secondFirefly === vc.leaveLines.firefly[1]
+    && vc.leaveLines.wrapSparrow === vc.leaveLines.sparrow[0]
+    && vc.leaveLines.negButterfly === vc.leaveLines.butterfly[2]
+    && vc.leaveLines.badIndex === vc.leaveLines.firefly[0]
+    && vc.leaveLines.unknownKind === '',
+    JSON.stringify({ b: vc.leaveLines.butterfly, first: vc.leaveLines.firstButterfly, wrap: vc.leaveLines.wrapSparrow, neg: vc.leaveLines.negButterfly }));
+  check('余温 aria：蝴蝶花瓣 / 萤火虫微光 / 寒雀羽毛 / 未知兜底',
+    vc.aria.butterfly === '蝴蝶留下的花瓣' && vc.aria.firefly === '萤火虫留下的微光'
+    && vc.aria.sparrow === '寒雀留下的羽毛' && vc.aria.unknown === '访客留下的余温',
+    JSON.stringify(vc.aria));
+  check('余温轻点文案（带放走人名字）：蝴蝶/萤火虫/寒雀三句式；名字为空回落 ta；未知种类兜底',
+    vc.warmthLine.butterfly === '阿青 放走了蝴蝶，一片花瓣还落在风里。'
+    && vc.warmthLine.firefly === '阿青 放走了萤火虫，那一点金光还没熄。'
+    && vc.warmthLine.sparrow === '阿青 放走了寒雀，一根羽毛留在枝头。'
+    && vc.warmthLine.fallback === 'ta 放走了蝴蝶，一片花瓣还落在风里。'
+    && vc.warmthLine.unknown === '阿青 来过花房。',
+    JSON.stringify(vc.warmthLine));
+  check('轻提示文案：XX 放走了蝴蝶/萤火虫/寒雀；空名回落 ta；warmthHint 句末带句号不改原 releaseHint',
+    vc.hints.butterfly === '阿青 放走了蝴蝶' && vc.hints.firefly === 'ta 放走了萤火虫'
+    && vc.hints.sparrow === '阿青 放走了寒雀' && vc.hints.unknown === '阿青 来过花房'
+    && vc.hints.warmthHint === '阿青 放走了蝴蝶。',
+    JSON.stringify(vc.hints));
+  check('visitorPresentKind：仅 present=true + 合法种类 + 当前场景合适时段才返回种类；其余一律空串',
+    vc.presentKind.nil === '' && vc.presentKind.absent === ''
+    && vc.presentKind.okButterfly === 'butterfly' && vc.presentKind.badSlotButterfly === ''
+    && vc.presentKind.okFirefly === 'firefly' && vc.presentKind.okSparrow === 'sparrow'
+    && vc.presentKind.badKind === '' && vc.presentKind.noScene === '',
+    JSON.stringify(vc.presentKind));
+  check('visitorWarmthOf 规范化：合法 {kind,by,at} 转字符串 by/数字 at；缺字段/非法种类/非法 at 一律 null',
+    vc.warmthOf.valid && vc.warmthOf.valid.kind === 'butterfly' && vc.warmthOf.valid.by === 'uid-a'
+    && vc.warmthOf.valid.at === 1798300000000
+    && vc.warmthOf.numericAt && vc.warmthOf.numericAt.kind === 'firefly'
+    && vc.warmthOf.nil === null && vc.warmthOf.noWarmth === null
+    && vc.warmthOf.badKind === null && vc.warmthOf.noBy === null && vc.warmthOf.badAt === null,
+    JSON.stringify(vc.warmthOf));
+  check('bloom.js 导出 setBloomVisitorFx 钩子（函数）；注入适配器 / 置空 / 非对象入参均不抛错',
+    vc.hookType === 'function' && data.hookThrew === '',
+    `type=${vc.hookType} threw=${data.hookThrew}`);
 
   check('页面加载/执行零 pageerror', cleanPageErrors.length === 0, cleanPageErrors.slice(0, 5).join(' | '));
   if (!guardOk) {

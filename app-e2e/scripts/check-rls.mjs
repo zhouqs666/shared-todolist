@@ -210,6 +210,14 @@ export const RPC_PROBES = [
   // 传必然不存在的 UUID / 未盛开品种 + 幽灵收花人 ⇒ 不会落任何行（RLS 外再叠函数内校验）。
   { name: 'bloom_send_gift', args: () => ({ p_species: 'rose', p_recipient_id: GHOST_UUID }), why: 'SECURITY DEFINER，会写花礼并占每日 1 朵额度（未登录不可送花）' },
   { name: 'bloom_accept_gift', args: () => ({ p_gift_id: GHOST_UUID }), why: 'SECURITY DEFINER，会改写花礼 accepted_at（未登录不可收花）' },
+  // 2026-12-26 来访者玩法（migration-bloom-visitors.sql）：放走今日访客（写 released_at/by）与
+  // 纯方案函数 bloom_visitor_plan。anon 调用必须被拒（42501）。
+  { name: 'bloom_release_visitor', args: () => ({}), why: 'SECURITY DEFINER，会占用今日访客并写余温（未登录不可放走）' },
+  {
+    name: 'bloom_visitor_plan',
+    args: () => ({ p_day: '2026-01-01', p_hour: 12, p_month: 6, p_month_count: 0, p_care: 0, p_nutrients: 0 }),
+    why: '来访者方案纯函数（概率/骰面/保底封顶/客人种类；无副作用，但不应对未登录暴露）',
+  },
   // bloom_choose_species / bloom_mark_book_seen 已由 supabase/migration-bloom-terminal-cleanup.sql 删除
   // （移除自选品种与共享金点），不再做 anon 探针；RPC_ALLOWLIST 仍保留历史 SQL 定义条目（脚本静态扫描会检查）。
   // 铁律九 · W5 阶段①（2026-12-17）：回收站单条永久删除 RPC，只授 authenticated/service_role。
@@ -218,6 +226,12 @@ export const RPC_PROBES = [
   // 仅测试库（supabase/test-only/bloom-test-reset.sql）：重置养花进度并补满测试水肥。
   // 生产库不应出现该函数；anon 调用必须同样得到 42501。
   { name: 'bloom_test_reset', args: () => ({}), why: '测试专用：SECURITY DEFINER，会重置养花进度并改共享钱包（未登录不可调用）' },
+  // 仅测试库（supabase/test-only/bloom-visitor-test.sql）：按测试意愿置位今日访客（不掷骰），anon 同样必须被拒。
+  {
+    name: 'bloom_visitor_test_set',
+    args: () => ({ p_kind: null, p_released_by: null, p_released_at: null, p_month_count: 0 }),
+    why: '测试专用：SECURITY DEFINER，会改写今日访客/余温状态（未登录不可调用）',
+  },
 ];
 
 /**
@@ -244,6 +258,10 @@ export const RPC_ALLOWLIST = new Map([
   // 2026-12-24 花房改版：花礼（送花 / 收花），定义见 supabase/migration-bloom-gifts-care.sql
   ['bloom_send_gift', '你们的花：送 ta 一朵花（已盛开校验 + 每人每天 1 朵 + 对方未拆不可叠送，送花面板「送出去」调用）'],
   ['bloom_accept_gift', '你们的花：收下对方送的一朵花（写 accepted_at，收花卡「收 下 / 也送 ta 一朵」调用）'],
+  // 2026-12-26 来访者玩法，定义见 supabase/migration-bloom-visitors.sql
+  ['bloom_visitor_plan', '你们的花：来访者方案纯函数（概率/每日骰/种类/月度保底封顶；bloom_get_state 内部调用，迁移见 migration-bloom-visitors.sql）'],
+  ['bloom_release_visitor', '你们的花：放走今日访客（先点先得，写 released_at/by 与余温；花房点击访客调用）'],
+  ['bloom_visitor_test_set', '你们的花：仅测试库的今日访客置位（supabase/test-only/bloom-visitor-test.sql；E2E 用，生产不建此函数）'],
   // 以下两项仅存在于历史迁移 supabase/migration-bloom-gameplay.sql；
   // supabase/migration-bloom-terminal-cleanup.sql 已 DROP，保留条目供静态白名单扫描（test_rpc_allowlist）。
   ['bloom_choose_species', '你们的花（已下线，仅历史迁移定义）：原全部解锁后自选下一株'],

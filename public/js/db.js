@@ -713,6 +713,17 @@ export const db = {
   },
 
   /**
+   * 放走今天的访客（来访者玩法，2026-12-26，supabase/migration-bloom-visitors.sql）：
+   * 先点先得原子占用（写 released_at/by 与余温）；已放走/无访客返回 ok=false + 最新快照。
+   * 返回快照 + ok/reason/visitorKind/releasedBy。
+   */
+  async bloomReleaseVisitor() {
+    const { data, error } = await supabase.rpc('bloom_release_visitor');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /**
    * 测试环境专用：重置养花进度并补满测试资源（初始玫瑰 0 养分、花谱仅玫瑰、水滴/花肥各 60）。
    * 仅测试库存在该 RPC（supabase/test-only/bloom-test-reset.sql）；测试重置仅测试渠道包可用：
    * 生产渠道包即便切到测试环境，也在发请求前被 IS_TEST_CHANNEL 兜底拒绝。
@@ -721,6 +732,24 @@ export const db = {
     // 生产渠道包兜底：即便从控制台直接调用也不出网（生产库也没有该函数）
     if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');
     const { data, error } = await supabase.rpc('bloom_test_reset');
+    if (error) throw wrapError(error);
+    return data;
+  },
+
+  /**
+   * 测试环境专用：钉死今日访客种类（supabase/test-only/bloom-visitor-test.sql）。
+   * 测试渠道 + 测试环境的花房「场景测试」面板调用；kind = null（今日无访客）| 'butterfly' | 'firefly' | 'sparrow'。
+   * 生产渠道包兜底：即便控制台直调也在发请求前拒绝（生产库也没有该 RPC）；返回 bloom_get_state 同构快照 + ok。
+   * 【测试渠道专用·花房测试工具】发布生产前可随 bloom-test-tools.js 一并注释（勿删除）。
+   */
+  async bloomVisitorTestSet(kind = null) {
+    if (!IS_TEST_CHANNEL) throw new Error('测试访客切换仅在测试通道可用');
+    const { data, error } = await supabase.rpc('bloom_visitor_test_set', {
+      p_kind: kind == null ? null : String(kind),
+      p_released_by: null,
+      p_released_at: null,
+      p_month_count: 0,
+    });
     if (error) throw wrapError(error);
     return data;
   },

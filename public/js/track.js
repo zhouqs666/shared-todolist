@@ -59,6 +59,10 @@ const PROP_WHITELIST = new Set([
   // species 只收 SPECIES 注册表的品种 id（固定 30 个英文 id，不放任何用户文本）；
   // phase 只收 planted/seedbag/done；grew 为布尔（是否跨生长阶段）。
   'species', 'phase', 'grew',
+  // reason：固定枚举码（送花面板打开当下的拦截状态，来自 giftBlockCode() 的
+  // ok / not_bloomed / daily_limit / unopened / no_partner / unavailable），
+  // 不是用户输入。
+  'reason',
 ]);
 
 /** 事件名规范：对象_动作，全小写蛇形（只加不改 —— 改名字 = 历史数据断层） */
