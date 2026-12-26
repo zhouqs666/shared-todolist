@@ -1,7 +1,7 @@
 # 技术栈速查（事实清单）
 
 > 事实清单，非行为规则；从 `AGENTS.md` 附二迁出（W4/G10）。规则本体见 [AGENTS.md](../../AGENTS.md)，发布操作见 [docs/release-runbook.md](../release-runbook.md)。
-> 校准：2026-12-17（W4 迁移 + 修正 CI 静态检查清单）。
+> 校准：2026-12-26（补花房寒雀 Canvas 2D 动效事实；前次 2026-12-17 W4 迁移 + 修正 CI 静态检查清单）。
 
 - **前端**：原生 HTML/CSS/JS（无框架），ES Module；**后端**：Supabase（PostgreSQL + Auth + Realtime），无自建服务器
 - **打包**：Capacitor → Android APK（`com.love.todo`）；**PWA**：`manifest.webmanifest` + `sw.js`
@@ -127,6 +127,7 @@
   `test_bloom_logic.mjs` 用静态页 import；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)，
    由 `test_e2e_layering.mjs` 机器校验）
+- **花房寒雀 Canvas 2D 动效（2026-12-26）**：`public/js/bloom.js` 寒雀点击挂 `is-canvas-fly` 隐藏 SVG，在舞台叠加独立 `.bloom-sparrow-canvas`（DPR 尺寸、`position:absolute; inset:0`、`z-index:5`、`pointer-events:none`、`aria-hidden`），`Path2D` 部件 + `SPARROW_SPEED_KEYS` 速度积分映射 `SPARROW_FLY_MS=1850`；`sparrowProgressAt` / `sparrowWingPose`（约 6.9Hz 8 拍扑翼、远翼滞后、下扑残影、收翼滑翔）/ `sparrowPoseAt` / `drawSparrowParts` 由 `startSparrowFx(s, egg, onDone)` 驱动，`stopSparrowFx()` 在 `buildEggs` / `clearStageTimers` / 关花房 / 切季重建清理 Canvas 与 `window.__bloomSparrowFx`（pause/seek/resume/sample）调试钩子（仅动效通道；`__e2e_fx_off=1` / `prefers-reduced-motion` 降级点击即时 `is-gone`，无 Canvas/浮粒/枯枝抖动）；雪帽 `.bloom-sparrow__snow` 与枝雪 `.bloom-branch__snow` 基础样式无动画，仅寒雀 18s 重生 `.is-respawn` 0.35s 淡入（约 500ms 清类），枯枝 `.is-shake` 驱动枝雪 `bloom-branch-snow` 0.6s；`style.css` 降级列表与 e2e-stable 动效白名单（27 条，含上述两条一次性动画）已同步；点击浮粒 11 粒（9 雪 + 2 金）；`public/sw.js` `VERSION='v45'`
 - **静态与环境检查（CI required job 内，纯静态秒级；另加 ESLint + tsc）**：
   ESLint flat config（`eslint.config.js`，`npm run lint`）取代原 `scripts/check-undefined-refs.mjs`
   （public/js 的 no-undef / import-x named/default/unresolved / no-unused-vars，守卫单测
@@ -147,7 +148,7 @@
   纯计算由 `test_dora_metrics.mjs` 用合成夹具钉住（无凭据、进 CI），6 列表结构见 `supabase/migration-dora-metrics.sql`
 - **埋点状态**：✅ **阶段 0 + 阶段 1 已上线**（2026-12-07）：`events` 表（`supabase/migration-analytics-events.sql`，
   RLS：只写自己 / 只给 `service_role` 与 `app_metadata.role='admin'` 的看板账号读 / 无 update-delete 策略）
-  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **33 个事件**（含 `ui_click`，6 个关键入口；含 8 个养花主动事件：打开/关闭花房、浇灌施肥、收进花谱、开种子袋、打开花谱、赏花、重播盛开）
+  + `public/js/track.js`（**全项目唯一上报入口**，fire-and-forget，调用方不得 await）+ **38 个事件**（含 `ui_click`，6 个关键入口；含 13 个养花主动事件：打开/关闭花房、浇灌施肥、收进花谱、开种子袋、打开花谱（`via`）、赏花、重播盛开、打开送花面板（`via`/`reason`）、送出花礼（`via`）、看到收花卡、收下花礼（`via`）、点彩蛋（`type`）；props 白名单含 `reason` 固定拦截码枚举）
   + admin「使用分析」页（Top 20 环比 / 两人功能分布（固定 profiles 两人列）/ 按人按天使用频率（最近 7 天，可筛选事件）/ 按版本 / 零事件清单，表格按事件属性拆行 ——
   否则 `ui_click` 会聚成一行「点击入口 N」，看不出是加待办还是开图鉴）。事件口径与手动触发步骤见
   `docs/analytics-events.md`；看板账号用 `admin/scripts/init-admin-user.mjs` 创建（**别给现有两个账号加 claim**——
