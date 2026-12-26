@@ -839,3 +839,91 @@
     未生效时回读后补点收敛；根因未最终定位，本轮未改 `onFeedClick`/`bloomFeed` 调用链）与埋点补投
     409（全量首轮 2 条，重试 321/0；见维度 F）；生产库迁移与生产热更/APK 不随本 PR 执行（本轮仅发
     测试通道 3.10.31，生产待实机验收后另行授权发布）。
+
+[2026-12-26] 寒雀彩蛋改版：Canvas 2D 起飞 + 雪帽进场修复 + 枯枝雪与 11 浮粒：🔴0 🟡0 → 通过
+  · 维度 A（数据安全）：本轮无 SQL/表结构/迁移/凭据变更，生产数据零写入；仅测试库（3100
+    `serve-test.mjs`，`/__dbinfo` 自证 `project:test, isolated:true`）跑 E2E，测试数据全部
+    `E2E-测试-` 前缀，每文件前后 `reset-test-db.mjs` 归零；三 preflight 通过（`check-test-env`
+    测试库≠生产库、`check-test-schema` 18 表/23 列/14 函数无漂移、`check-rls` 表 RLS 与 RPC 权限
+    最小暴露面）；`check-credentials` 扫描 350 文件 0 违规（5 处既有豁免）；未新增原型/本机路径或
+    敏感字眼；每轮 E2E 结束均核实测试库归零（`reset-test-db.mjs` 输出 ✅ 测试库已是干净初态）。
+    本轮未执行任何生产发布；测试通道 3.10.32 仅在 PR 合并 `main` 后走 `release-test.mjs`（生产
+    不执行 `release.mjs`，生产 `app_versions` 最高仍为 3.10.30）。
+  · 维度 B（正确性）：雪帽进场修复——`buildEggs` 冬·非夜寒雀头顶雪帽改为
+    `<g class="bloom-sparrow__snow">` 2 路径（扁雪帽 + 淡蓝灰下沿阴影），枯枝雪改为
+    `<g class="bloom-branch__snow">` 3 路径；两者基础样式无动画（进花房/切季/重建即静态
+    `opacity:1`），仅寒雀 18s 重生时 `scheduleEggRespawn` 加 `.is-respawn` 播
+    `bloom-sparrow-snow-in` 0.35s（500ms 后 `isConnected` 守卫清类，切季重建不误播），重生同时
+    清 `is-fly/is-burst/is-gone/is-canvas-fly` 与枯枝 `is-shake`；降级通道点击寒雀即时 `is-gone`
+    + 提示 + 18s 重生，无 Canvas/浮粒/枯枝抖动，雪帽与枝雪保持静态。点击起飞改独立 Canvas 2D：
+    `onEggClick` 守卫含 `is-canvas-fly`，点击移除 `is-respawn`、加 `.is-canvas-fly`（隐藏 SVG、
+    禁止指针）、枯枝 `.is-shake` 抖动 0.6s（枝雪 `bloom-branch-snow` 0.6s）、11 粒浮粒（头顶 3
+    雪 `dur:1.05` 竖直偏左、身下 2 雪、金 2、枝上两处各 2 雪 `dur:1.1`，共 9 雪+2 金），
+    `spawnFloats` 新增 opts `jx/jy/fxMin/fxMax/fyMin/fyMax/dur` 且保留旧默认与 `snow/gold`
+    默认时长语义；Canvas 实现 `SPARROW_FLY_MS=1850`、`SPARROW_ART` Path2D 部件、
+    `SPARROW_SPEED_KEYS` + 600 步归一化积分进度、`sparrowPathAt` 三次贝塞尔位移终点
+    `(-152,-82)`、`SPARROW_PITCH_KEYS`、`sparrowWingPose`（0.46/0.54 8 拍，近翼/远翼相位分别
+    +0.94/+4°、远翼展幅 ×0.92、下扑残影、`glideMix` 0.68–0.80 收翼滑翔）、`sparrowPoseAt`、
+    `drawSparrowWing`/`drawSparrowParts`/`drawSparrowFx`、`startSparrowFx`/`stopSparrowFx`、
+    `window.__bloomSparrowFx`（pause/seek/resume/sample）；`stopSparrowFx()` 在 `buildEggs`、
+    `clearStageTimers`、再次点击/关花房与切季重建清理 Canvas 与钩子；`fx.resume` 先取消已有 rAF
+    防重复循环；`onDone` 与 `SPARROW_FLY_MS + 80` 兜底仅在 `egg.isConnected &&
+    is-canvas-fly` 时加 `is-gone`，防后台 rAF 迟到 finish 误藏已重生的寒雀。CSS 移除旧 DOM 寒雀
+    `.is-fly` 飞行规则与 `bloom-sparrow-flap/fly` keyframes、`.bloom-sparrow__wing-fold`，新增
+    `.bloom-sparrow__snow` / `.is-respawn` 0.35s / `.is-canvas-fly` 三条 / `.bloom-sparrow-canvas`
+    （absolute inset 0、z5、pointer-events none、display block）/ 枝雪规则与
+    `bloom-sparrow-snow-in` / `bloom-branch-snow`；降级 none 清单把 `.bloom-sparrow__wing` 换为
+    雪帽/枝雪；`html.e2e-stable` 白名单通用 `.bloom-egg__inner` 与寒雀待机两条均加
+    `:not(.is-canvas-fly)`（起飞后不再匹配 `!important`，让 base `animation:none` 生效），删除旧
+    3 条 is-fly 白名单、新增枝雪/雪帽重生 2 条，白名单仍为 27 条；`public/sw.js` `VERSION` v44→v45。
+  · 维度 C（安全）：无新增依赖/构建步骤/凭据/用户输入拼接；Path2D 与绘制常量为模块内静态常量，
+    寒雀/枯枝雪仍为静态模板字符串；Canvas `aria-hidden`、`pointer-events:none`；无 `setInterval`
+    无 `console.error`；静态守卫锁死旧 DOM 寒雀规则/keyframes 清除、`is-canvas-fly` 隐藏与
+    27 条白名单/降级清单；`check-thenable-plugins`、`check-credentials`、`check-test-guards`、
+    `check-e2e-env-keys` 通过。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md` 同步 F-23 四时场景与自然彩蛋（Canvas 2D 起飞、
+    雪帽/枯枝雪静态与 0.35s 重生淡入、11 浮粒、降级语义）、降级与动效、模块、测试覆盖、`bloom.js`
+    数据表与迭代历程；`docs/reference/tech-stack.md` 校准日期改 2026-12-26 并新增「花房寒雀
+    Canvas 2D 动效」事实条目；`public/sw.js` 版本注释记录变更；`scripts/test_bloom_stage.py`
+    顶部说明与第 15 节重写寒雀断言、第 16 节静态守卫同步；`check-doc-drift --strict` 变更 11
+    文件规则触发 0 项；`check-instructions-budget`（AGENTS.md 12269 B）通过；删除死代码（旧 DOM
+    寒雀飞行 CSS/keyframes、未使用局部变量 `const a`）；npm lint `--max-warnings=0`、typecheck、
+    `node --check`、`py_compile` 通过。
+  · 维度 E（性能）：Canvas 仅在点击起飞后 1.85s 存在，DPR 上限 2.5，单 rAF 循环在 finish/stop
+    取消，finish 移除 Canvas；Path2D 路径与 600 步速度积分表模块加载时预建；每帧一次
+    `clearRect` + 部件绘制，无新增网络请求/轮询/Realtime 订阅；点击产生 11 个临时浮粒 span，沿用
+    `stageTimeout` 自动清理；CSS 新增动画仅 transform/opacity。
+  · 维度 F（测试）：静态与 Node 回归——`py_compile`、`npm run lint -- --max-warnings=0`、
+    `npm run typecheck`、`node --check public/js/bloom.js`、`node --check public/sw.js`、
+    `check-doc-drift --strict`、`check-instructions-budget`、`check-credentials`、
+    `check-test-guards`、`check-thenable-plugins`、`check-e2e-env-keys`、`check-icon-assets`、
+    `check-actions-pinned`、`test_bloom_logic` 35/0、`test_bloom_entry_icons` 15/0、
+    `test_prod_clean` 24/0、`test_e2e_layering` 8/0、`test_instruction_compliance` 8/8、
+    `test_guard_registry` 6/0、三 preflight 通过。E2E（Playwright 双账号，测试库）：最终代码
+    `test_bloom_stage.py` 单独运行 **323 通过 / 0 失败**（412.9s，`--fail-on-flaky` exit 0）；全量
+    12 文件（`node scripts/run-web-e2e.mjs --fail-on-flaky`，exit 1，总耗时 1657.3s）为 **7 直接
+    通过 / 1 flaky / 2 用例失败 / test_note_ceremony 归零中止 / test_env_switch 未执行**：直接通过
+    undo_complete 35.7s、trash 32.1s、offline 36.3s、pin 45.0s、blindbox 211.5s、camera_image
+    37.5s、edit_todo 52.7s；flaky `test_reminder.py` 首次 38/1（「无模块级报错」5 条控制台 409：
+    `POST /rest/v1/events` 主键冲突，既有 `track.js` 幂等补投，重试 39/0，117.6s）；失败
+    `test_todo_comments.py`（首轮 39/3：本端条数变 3（Realtime）10s 超时、对方端软删 Realtime
+    UPDATE 10s 超时、3 条 console 409；次轮 41/1：本端条数变 3 10s 超时，224.6s；本轮未改留言/
+    埋点上报逻辑，判定为测试域网络抖动下 Realtime 时序 + 既有 409 补投）；失败
+    `test_bloom_stage.py`（首轮 264.3s：`seed_book_rows` `POST bloom_book?on_conflict=species`
+    重试 3 次仍 SSL 握手超时；次轮：reduced-motion `gLog=['0.167','0.133']`（期望仅 `['0.167']`）
+    + 冬夜/夏夜 `RPC bloom_get_state 完成（8000ms）` 超时，864.3s；reduced-motion 多值现象与既有
+    `openBloomStage()` 的 `refreshBloomState()` 在途请求在慢网络下晚于 `onFeedClick()` 新快照返回
+    的可能竞态一致，本轮未改该链路，独立复跑 323/0 两次均通过，记为后续跟进）；`test_note_ceremony.py`
+    因 `reset-test-db.mjs` 清理后复查 `读取 events 失败：TypeError: fetch failed` 中止；随后
+    `reset-test-db.mjs` 确认 ✅ 测试库已是干净初态。**补跑**（`--fail-on-flaky`）：
+    `test_todo_comments` 42/0（42.4s）、`test_note_ceremony` 27/0（59.9s）、`test_bloom_stage`
+    323/0（447.1s）三文件一次运行 3 直接通过/0 flaky/0 失败（549.5s，exit 0）；`test_env_switch`
+    19/0（14.6s，exit 0）；至此 12 个文件均至少有一次通过（全量单次并非全绿，如实记录）。测试库
+    每轮结束均归零。
+  · 未验证（硬限制）：Android 真机/模拟器 Canvas 2D 起飞、雪帽重生淡入、枝雪与 11 浮粒未验证
+    （仅 Playwright Chromium 像素多帧签名/钩子采样与降级通道覆盖）；`test_sakura_colors.mjs` 等
+    固定访问 `:3000` 的脚本未在本机运行（按铁律一未启动生产静态端口，交由 CI）；本轮无 admin 改动，
+    `admin` 构建未重跑；`test_toast_component.mjs`/`test_sticker_celebration.mjs` 未单独运行（由
+    CI required checks 覆盖）；测试域跨境链路抖动导致的全量单次 flaky/失败根因未全部在代码层修复
+    （既有 Realtime 时序、events 409、慢网络 refresh 快照竞态留待后续跟进）；生产库写入/生产热更/
+    APK 不随本 PR 执行，合并后仅测试通道发布 3.10.32。

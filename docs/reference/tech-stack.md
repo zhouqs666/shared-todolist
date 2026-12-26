@@ -1,7 +1,7 @@
 # 技术栈速查（事实清单）
 
 > 事实清单，非行为规则；从 `AGENTS.md` 附二迁出（W4/G10）。规则本体见 [AGENTS.md](../../AGENTS.md)，发布操作见 [docs/release-runbook.md](../release-runbook.md)。
-> 校准：2026-12-17（W4 迁移 + 修正 CI 静态检查清单）。
+> 校准：2026-12-26（补花房寒雀 Canvas 2D 动效事实；前次 2026-12-17 W4 迁移 + 修正 CI 静态检查清单）。
 
 - **前端**：原生 HTML/CSS/JS（无框架），ES Module；**后端**：Supabase（PostgreSQL + Auth + Realtime），无自建服务器
 - **打包**：Capacitor → Android APK（`com.love.todo`）；**PWA**：`manifest.webmanifest` + `sw.js`
@@ -127,6 +127,7 @@
   `test_bloom_logic.mjs` 用静态页 import；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)，
    由 `test_e2e_layering.mjs` 机器校验）
+- **花房寒雀 Canvas 2D 动效（2026-12-26）**：`public/js/bloom.js` 寒雀点击挂 `is-canvas-fly` 隐藏 SVG，在舞台叠加独立 `.bloom-sparrow-canvas`（DPR 尺寸、`position:absolute; inset:0`、`z-index:5`、`pointer-events:none`、`aria-hidden`），`Path2D` 部件 + `SPARROW_SPEED_KEYS` 速度积分映射 `SPARROW_FLY_MS=1850`；`sparrowProgressAt` / `sparrowWingPose`（约 6.9Hz 8 拍扑翼、远翼滞后、下扑残影、收翼滑翔）/ `sparrowPoseAt` / `drawSparrowParts` 由 `startSparrowFx(s, egg, onDone)` 驱动，`stopSparrowFx()` 在 `buildEggs` / `clearStageTimers` / 关花房 / 切季重建清理 Canvas 与 `window.__bloomSparrowFx`（pause/seek/resume/sample）调试钩子（仅动效通道；`__e2e_fx_off=1` / `prefers-reduced-motion` 降级点击即时 `is-gone`，无 Canvas/浮粒/枯枝抖动）；雪帽 `.bloom-sparrow__snow` 与枝雪 `.bloom-branch__snow` 基础样式无动画，仅寒雀 18s 重生 `.is-respawn` 0.35s 淡入（约 500ms 清类），枯枝 `.is-shake` 驱动枝雪 `bloom-branch-snow` 0.6s；`style.css` 降级列表与 e2e-stable 动效白名单（27 条，含上述两条一次性动画）已同步；点击浮粒 11 粒（9 雪 + 2 金）；`public/sw.js` `VERSION='v45'`
 - **静态与环境检查（CI required job 内，纯静态秒级；另加 ESLint + tsc）**：
   ESLint flat config（`eslint.config.js`，`npm run lint`）取代原 `scripts/check-undefined-refs.mjs`
   （public/js 的 no-undef / import-x named/default/unresolved / no-unused-vars，守卫单测

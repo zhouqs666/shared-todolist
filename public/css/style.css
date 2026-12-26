@@ -7781,6 +7781,10 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   transform-origin: 100% 50%;
 }
 .bloom-egg-prop--branch.is-shake { animation: bloom-branch-shake 0.6s ease-out both; }
+/* 枯枝被震：枝上积雪整体下滑并淡出（重生清 is-shake 后回原位） */
+.bloom-egg-prop--branch.is-shake .bloom-branch__snow {
+  animation: bloom-branch-snow 0.6s ease-in both;
+}
 .bloom-egg--sparrow { width: 64px; height: 58px; }
 .bloom-egg--sparrow .bloom-egg__inner {
   transform-origin: 50% 92%;
@@ -7796,24 +7800,30 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   transform-origin: center;
   animation: bloom-blink 5.2s ease-in-out infinite;
 }
+/* 头顶雪帽：进花房/切季/重建时直接就是积雪状态（基础样式无动画）；
+ * 仅 18s 重生时淡入（.is-respawn），起飞瞬间由 Canvas 绘制雪帽抖散 */
+.bloom-sparrow__snow {
+  transform-box: fill-box;
+  transform-origin: 50% 60%;
+}
+.bloom-egg--sparrow.is-respawn .bloom-sparrow__snow {
+  animation: bloom-sparrow-snow-in 0.35s ease-out both;
+}
 .bloom-sparrow__wings { opacity: 0; }
-.bloom-sparrow__wing-fold { transition: opacity 0.08s linear; }
-.bloom-egg--sparrow.is-fly .bloom-sparrow__wing-fold { opacity: 0; }
-.bloom-egg--sparrow.is-fly .bloom-sparrow__wings { opacity: 1; }
-.bloom-egg--sparrow.is-fly .bloom-sparrow__wing {
-  transform-box: view-box;
-  transform-origin: 38px 31px;
-  animation: bloom-sparrow-flap 0.14s ease-in-out infinite alternate;
-}
-.bloom-egg--sparrow.is-fly .bloom-egg__inner {
-  animation: none;
-  transform-origin: center;
-}
-.bloom-egg--sparrow.is-fly {
-  animation: bloom-sparrow-fly 1.55s cubic-bezier(0.32, 0.06, 0.6, 1) both;
+.bloom-egg--sparrow.is-gone { display: none; }
+/* Canvas 起飞：DOM 寒雀隐藏，飞行由 canvas 绘制 */
+.bloom-egg--sparrow.is-canvas-fly { pointer-events: none; }
+.bloom-egg--sparrow.is-canvas-fly svg { visibility: hidden; }
+.bloom-egg--sparrow.is-canvas-fly .bloom-egg__inner { animation: none; }
+.bloom-sparrow-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  display: block;
   pointer-events: none;
 }
-.bloom-egg--sparrow.is-gone { display: none; }
 /* 待机只围绕脚爪支点轻晃，脚不离枝 */
 @keyframes bloom-sparrow-idle {
   0%, 100% { transform: rotate(0deg); }
@@ -7828,17 +7838,9 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   78% { transform: rotate(6deg); }
   86% { transform: rotate(0deg); }
 }
-@keyframes bloom-sparrow-flap {
-  from { transform: scaleY(1); }
-  to { transform: scaleY(0.58); }
-}
-/* 朝左飞：先抬头再向左上方飞走（与鸟的朝向一致） */
-@keyframes bloom-sparrow-fly {
-  0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
-  10% { transform: translate(-3px, -10px) rotate(16deg) scale(1.02); opacity: 1; }
-  36% { transform: translate(-24px, -62px) rotate(20deg) scale(0.95); opacity: 1; }
-  70% { transform: translate(-52px, -118px) rotate(14deg) scale(0.78); opacity: 0.95; }
-  100% { transform: translate(-78px, -166px) rotate(8deg) scale(0.56); opacity: 0; }
+@keyframes bloom-sparrow-snow-in {
+  0% { opacity: 0; transform: translateY(-1px) scale(0.9); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes bloom-branch-shake {
   0% { transform: rotate(0deg); }
@@ -7846,6 +7848,11 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
   52% { transform: rotate(-0.8deg); }
   78% { transform: rotate(0.4deg); }
   100% { transform: rotate(0deg); }
+}
+@keyframes bloom-branch-snow {
+  0% { opacity: 1; transform: translate(0, 0); }
+  16% { opacity: 1; transform: translate(0, 2.5px); }
+  100% { opacity: 0; transform: translate(-2px, 14px); }
 }
 @keyframes bloom-blink {
   0%, 90%, 100% { transform: scaleY(1); }
@@ -8201,7 +8208,8 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
 .bloom-stage:not(.bloom-stage--motion) .bloom-egg--sparrow .bloom-egg__inner,
 .bloom-stage:not(.bloom-stage--motion) .bloom-sparrow__tail,
 .bloom-stage:not(.bloom-stage--motion) .bloom-sparrow__eye,
-.bloom-stage:not(.bloom-stage--motion) .bloom-sparrow__wing,
+.bloom-stage:not(.bloom-stage--motion) .bloom-sparrow__snow,
+.bloom-stage:not(.bloom-stage--motion) .bloom-branch__snow,
 .bloom-stage:not(.bloom-stage--motion) .bloom-egg-prop--branch,
 .bloom-stage:not(.bloom-stage--motion) .bloom-sig.is-show,
 .bloom-stage:not(.bloom-stage--motion) .bloom-float {
@@ -8231,8 +8239,7 @@ html.e2e-stable .bloom-stage--motion .bloom-fx {
 .bloom-gift:not(.bloom-motion) .bloom-gift__card { transform: none !important; }
 .bloom-stage:not(.bloom-stage--motion) .bloom-pill { transition: none !important; }
 .bloom-stage:not(.bloom-stage--motion) .bloom-egg--butterfly.is-fly,
-.bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly.is-burst,
-.bloom-stage:not(.bloom-stage--motion) .bloom-egg--sparrow.is-fly { animation: none !important; }
+.bloom-stage:not(.bloom-stage--motion) .bloom-egg--firefly.is-burst { animation: none !important; }
 
 /* ---------- 11. 测试环境（html.e2e-stable）动效白名单 ----------
  * 自动化 E2E 走 __e2e_fx_off=1 降级：motion 关、不挂 .bloom-stage--motion、飞心不创建；
@@ -8277,7 +8284,7 @@ html.e2e-stable .bloom-stage--motion .bloom-star.is-pop::before {
   animation-fill-mode: both !important;
   animation-direction: normal !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-egg__inner {
+html.e2e-stable .bloom-stage--motion .bloom-egg:not(.is-canvas-fly) .bloom-egg__inner {
   animation-name: bloom-hover !important;
   animation-duration: 4.8s !important;
   animation-timing-function: ease-in-out !important;
@@ -8331,8 +8338,9 @@ html.e2e-stable .bloom-stage--motion .bloom-egg--firefly.is-burst {
   animation-fill-mode: both !important;
   animation-direction: normal !important;
 }
-/* 寒雀 / 枯枝（冬·白天）：放在通用 .bloom-egg__inner 之后，用更高特异性覆盖 */
-html.e2e-stable .bloom-stage--motion .bloom-egg--sparrow .bloom-egg__inner {
+/* 寒雀 / 枯枝（冬·白天）：放在通用 .bloom-egg__inner 之后，用更高特异性覆盖；
+ * 起飞挂 is-canvas-fly 后不再匹配待机规则，让 `.is-canvas-fly .bloom-egg__inner { animation: none }` 生效 */
+html.e2e-stable .bloom-stage--motion .bloom-egg--sparrow:not(.is-canvas-fly) .bloom-egg__inner {
   animation-name: bloom-sparrow-idle !important;
   animation-duration: 4.4s !important;
   animation-timing-function: ease-in-out !important;
@@ -8368,32 +8376,23 @@ html.e2e-stable .bloom-stage--motion .bloom-egg-prop--branch.is-shake {
   animation-fill-mode: both !important;
   animation-direction: normal !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-egg--sparrow.is-fly .bloom-egg__inner {
-  animation-name: none !important;
-  animation-duration: 0.01s !important;
-  animation-timing-function: ease !important;
-  animation-delay: 0s !important;
-  animation-iteration-count: 1 !important;
-  animation-fill-mode: none !important;
-  animation-direction: normal !important;
-}
-html.e2e-stable .bloom-stage--motion .bloom-egg--sparrow.is-fly {
-  animation-name: bloom-sparrow-fly !important;
-  animation-duration: 1.55s !important;
-  animation-timing-function: cubic-bezier(0.32, 0.06, 0.6, 1) !important;
+html.e2e-stable .bloom-stage--motion .bloom-egg-prop--branch.is-shake .bloom-branch__snow {
+  animation-name: bloom-branch-snow !important;
+  animation-duration: 0.6s !important;
+  animation-timing-function: ease-in !important;
   animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
   animation-fill-mode: both !important;
   animation-direction: normal !important;
 }
-html.e2e-stable .bloom-stage--motion .bloom-egg--sparrow.is-fly .bloom-sparrow__wing {
-  animation-name: bloom-sparrow-flap !important;
-  animation-duration: 0.14s !important;
-  animation-timing-function: ease-in-out !important;
+html.e2e-stable .bloom-stage--motion .bloom-egg--sparrow.is-respawn .bloom-sparrow__snow {
+  animation-name: bloom-sparrow-snow-in !important;
+  animation-duration: 0.35s !important;
+  animation-timing-function: ease-out !important;
   animation-delay: 0s !important;
-  animation-iteration-count: infinite !important;
-  animation-fill-mode: none !important;
-  animation-direction: alternate !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
 }
 html.e2e-stable .bloom-stage--motion .bloom-sig.is-show {
   animation-name: bloom-sig-in !important;
