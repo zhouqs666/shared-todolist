@@ -3228,6 +3228,9 @@ function buildWarmthEl(w) {
 
 function syncWarmth(s) {
   if (!s || !s.ui || !s.ui.warmthLayer || !s.warmth) return;
+  // 暂时关闭（待恢复，2026-12-27 业主决定）：余温交互/图标仅测试渠道 + 测试环境保留调试，
+  // 生产渠道/生产环境不创建余温 DOM、不弹余温轻提示、不可点击（代码保留，取消本行即可恢复）。
+  if (!(isTestChannel() && isTestEnv())) return;
   const v = visitorFromSnap();
   // 24h 窗口由服务端 bloom_get_state 按 now() 过滤（warmth 为 null 即已淡去或被下一位替换）
   const w = v ? visitorWarmthOf(v) : null;

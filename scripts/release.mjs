@@ -235,6 +235,7 @@ async function main() {
     //       - supabase.js：resolveEnv 以 localStorage['app_env'] 标记优先（'test' | 'prod'），
     //         缺省跟随渠道身份（生产渠道默认 prod）；「切换环境」对所有渠道包可用；
     //       - bloom.js：测试重置按钮仍在 isTestChannel() 条件内渲染（生产包 DOM 无此元素）；
+    //         余温交互/图标受 isTestChannel() && isTestEnv() 门禁保护（生产渠道/生产环境关闭）；
     //       - db.js：bloomTestReset() 以 IS_TEST_CHANNEL 在发请求前拒绝（生产渠道包恒拒绝）；
     //       - app.js：账号菜单始终注入 onSwitchEnv（所有渠道包均可切换环境）。
     //   回退包可能来自旧 ref（没有新契约），只做库指向校验，避免紧急回滚被卡死。
@@ -264,6 +265,7 @@ async function main() {
       if (/if \(!IS_TEST_CHANNEL\)\s*return\s*'prod'/.test(resolveEnvBody)) purityMissing.push('resolveEnv 不得强制 prod');
       const stagedMarkers = [
         ['js/bloom.js', '${isTestChannel() ? \'<button class="bloom-stage__testreset" data-role="testReset"', 'bloom.js 测试重置仅测试渠道渲染'],
+        ['js/bloom.js', 'if (!(isTestChannel() && isTestEnv())) return;', 'bloom.js 余温仅测试渠道+测试环境保留'],
         ['js/db.js', "if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');", 'db.js 测试重置渠道兜底'],
         ['js/app.js', 'onSwitchEnv: requestEnvSwitch,', 'app.js 账号菜单切换环境'],
       ];

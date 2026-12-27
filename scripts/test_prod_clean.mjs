@@ -103,8 +103,9 @@ check('app.js：所有渠道包都向账号菜单注入 onSwitchEnv: requestEnvS
   appSrc.includes("import { requestEnvSwitch, applyEnvBadges } from './env-switch.js';")
   && appSrc.includes('onSwitchEnv: requestEnvSwitch,')
   && !appSrc.includes('isTestChannel() ? requestEnvSwitch'));
-check('bloom.js：仅测试渠道包渲染「测试重置」按钮（生产包 DOM 无此元素）',
-  bloomSrc.includes("${isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\""));
+check('bloom.js：仅测试渠道包渲染「测试重置」按钮（生产包 DOM 无此元素）；余温交互/图标仅测试渠道 + 测试环境保留（生产渠道/生产环境 syncWarmth 提前返回）',
+  bloomSrc.includes("${isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\"")
+  && bloomSrc.includes('if (!(isTestChannel() && isTestEnv())) return;'));
 check('db.js：bloomTestReset 有生产渠道兜底（非测试包在发请求前拒绝）',
   dbSrc.includes("if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');"));
 check('bloom-test-tools.js：场景测试面板双重门禁（isTestChannel() && isTestEnv()）与导出齐全（存储键/读取/重置/挂载）；含「余温」行模拟另一伴放走',
@@ -149,12 +150,14 @@ check('db.js：bloomVisitorTestSet 有生产渠道兜底（非测试包在发请
     && releaseSrc.includes("resolveEnv app_env 标记优先")
     && releaseSrc.includes("resolveEnv 缺省跟随渠道身份")
     && releaseSrc.includes("bloom.js 测试重置仅测试渠道渲染")
+    && releaseSrc.includes("bloom.js 余温仅测试渠道+测试环境保留")
     && releaseSrc.includes("db.js 测试重置渠道兜底")
     && releaseSrc.includes("app.js 账号菜单切换环境")
     && !releaseSrc.includes("resolveEnv 生产强制"));
   const verifySrc = readFileSync(join(REPO_ROOT, 'scripts', 'verify-release.mjs'), 'utf8');
   check('verify-release.mjs：回读校验下载包主默认=生产库 + 新契约文案（默认生产库/可切换环境/测试重置仅测试渠道）',
     verifySrc.includes('包内主默认 URL = 生产库')
+    && verifySrc.includes('if (!(isTestChannel() && isTestEnv())) return;')
     && verifySrc.includes('默认连生产库（app_env 可经确认切换环境）、测试重置仅测试渠道'));
 }
 
