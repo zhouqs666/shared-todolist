@@ -174,6 +174,7 @@ if (innerSupabase) {
     && resolveEnvBody.includes('return BUILD_ENV;')
     && !/if \(!IS_TEST_CHANNEL\)\s*return\s*'prod'/.test(resolveEnvBody);
   const hasTestResetGate = innerBloom.includes("${isTestChannel() ? '<button class=\"bloom-stage__testreset\" data-role=\"testReset\"")
+    && innerBloom.includes('if (!(isTestChannel() && isTestEnv())) return;')
     && innerDb.includes("if (!IS_TEST_CHANNEL) throw new Error('测试重置仅在测试通道可用');");
   if (hasEnvContract && hasTestResetGate) {
     check(true, '生产渠道纯净门禁：默认连生产库（app_env 可经确认切换环境）、测试重置仅测试渠道');

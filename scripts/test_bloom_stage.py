@@ -9801,6 +9801,7 @@ with sync_playwright() as p:
         "visitorWarmthAria", "visitorWarmthLine", "visitorReleaseHint",
         "VISITOR_FIREFLY_SPOTS", "buildAmbientFireflies", "bloom-ambient-layer", "bloom-ambient-firefly",
         "bloom-warmth-layer", "bloom-warmth--", "bloom-warmth__glow", "buildWarmthEl", "syncWarmth",
+        "if (!(isTestChannel() && isTestEnv())) return;",
         "is-arrive", "BFLY_FLOAT_OPTS", "SPARROW_FEATHER_OPTS", "bloom-float--", "feather",
         "暂时注释（待恢复，2026-12-27 业主决定）",
         "startVisitorLeave", "releaseVisitorOnServer", "onWarmthClick", "bloomReleaseVisitor",
@@ -9828,7 +9829,7 @@ with sync_playwright() as p:
     check(
         "花房改版静态守卫（bloom.js）：无节日/实时天气/节气/「碰一碰」/旧拖动痕迹（无 bindSvgPointer、无 sv -= 7.5、无旧 DOM 寒雀 bloom-sparrow-fly/flap）；无 18 秒重生残留（EGG_RESPAWN_MS/scheduleEggRespawn/is-respawn/bloom-sparrow-snow-in）；无旧飞心 DOM（bloom-flyer/bloom-fly-petal/bloom-heart-petal/fly-dot）；无旧 DOM 粒子/FX 类（bloom-particle--/bloom-fx--）；四时场景/来访者（setBloomVisitorFx 钩子、DEFAULT_VISITOR_FX、visitorFxCall、VISITOR_LEAVE_LINES/visitorPresentKind/visitorWarmthOf/visitorWarmthLine/visitorReleaseHint、氛围光点层与余温层、syn"
         "cWarmth/startVisitorLeave/releaseVisitorOnServer/onWarmthClick、is-leaving、warmth 埋点）/照料轮播与署名（浇了水/施了肥 + 展示层合并 mergeCareEvents）/送花面板/收花卡/花谱礼物标/双频道/降级关键字齐全；Canvas 动效已迁至 bloom-canvas-fx.js 并在 bloom.js 接入（./bloom-canvas-fx.js、createBloomCanvasFxKit、SPARROW_FLY_MS、4 张常驻画布 particlesCanvas/eggsCanvas/sparrowCanvas/fxCanvas、setMotion(motion)、s.fx.tick/playFeed/playGlow/playSeedBagOpen/buildParticles/resetAll/clearFx、window.__bloomCanvasFx、makeCanvasVisitorFx、s.closing）；"
-        "含送花拦截文案与 reason 枚举、花礼 4 事件与彩蛋点击埋点、5 个时间桶、STAR_SEED 与顶栏避让坐标，所有显示名走 escapeHtml(from.name)；花瓣/羽毛浮粒调用与 BFLY_FLOAT_OPTS/SPARROW_FEATHER_OPTS 已暂时注释（待恢复，2026-12-27 业主决定），spawnFloats 的 petal/feather 分支保留",
+        "含送花拦截文案与 reason 枚举、花礼 4 事件与彩蛋点击埋点、5 个时间桶、STAR_SEED 与顶栏避让坐标，所有显示名走 escapeHtml(from.name)；花瓣/羽毛浮粒调用与 BFLY_FLOAT_OPTS/SPARROW_FEATHER_OPTS 已暂时注释（待恢复，2026-12-27 业主决定），spawnFloats 的 petal/feather 分支保留；余温交互/图标仅测试渠道 + 测试环境保留（syncWarmth 首行 isTestChannel() && isTestEnv() 门禁，生产渠道/生产环境关闭）",
         not redesign_missing and not redesign_found
         and re.search(r"^\s*spawnFloats\([^\n]*(?:'petal'|'feather')", bloom_src, re.M) is None,
         lambda: f"missing={redesign_missing} found={redesign_found}",

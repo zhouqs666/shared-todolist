@@ -1310,3 +1310,53 @@
     观感与放走无花瓣/羽毛浮粒的实际体验未验证（待业主真机验收）；其余 11 个 E2E 文件未重跑（改动集中
     在花房表现层与测试）；`test_sakura_colors.mjs` 固定访问 `:3000`，本机未启动生产静态端口（3100
     只读副本等价验证，CI required 覆盖）；本轮只发布测试通道（不发布生产、不 APK/原生发布）。
+
+[2026-12-27] 余温交互/图标仅测试渠道 + 测试环境保留、生产渠道/生产环境关闭（sw v52，生产 3.10.36）：🔴0 🟡0 → 通过
+  · 背景：业主确认花房余温交互（点击、蝴蝶花瓣/萤火虫金光/寒雀羽毛图标、进场轻提示）属于测试调试，
+    生产环境应去掉（`syncWarmth` 提前返回关闭，代码与余温服务端字段保留可恢复；测试渠道 + 测试环境
+    调试行为不变）。改动范围极小：仅加渠道 + 环境双门禁与守卫/文档同步，不改余温服务端协议、
+    不改春 6 花瓣/冬雪原版/面板选中保持/寒雀文案等。
+  · 维度 A（数据安全）：纯前端门禁 + 测试/文档/发布守卫改动（`bloom.js` / `sw.js` /
+    `test_prod_clean.mjs` / `test_bloom_stage.py` / `release.mjs` / `verify-release.mjs` /
+    `e2e-nightly-manifest.json` / 文档），无新增 SQL、不改表/RLS/RPC；仅在 3100 测试服务 + 隔离测试库
+    验证（`/__dbinfo` project=test isolated=true），E2E 后 `reset-test-db.mjs` 归零，生产库零触碰；
+    `check-credentials` 358 文件 0 违规（5 豁免）。生产 3.10.36 发布时同步执行既有迁移
+    `supabase/migration-bloom-visitors.sql`（只 ADD COLUMN / CREATE OR REPLACE FUNCTION / GRANT，
+    幂等自证，不改动既有行数据）。
+  · 维度 B（正确性）：`public/js/bloom.js` `syncWarmth(s)` 首行（空参数守卫后）新增
+    `if (!(isTestChannel() && isTestEnv())) return;`（带「暂时关闭（待恢复，2026-12-27 业主决定）」
+    注释）：生产渠道包/生产环境（含生产渠道切测试环境、测试渠道切生产环境）不进入余温分支 →
+    不创建 `.bloom-warmth` DOM、不挂 `.is-arrive`、不弹 `visitorReleaseHint` 进场轻提示、不可点击；
+    测试渠道 + 测试环境保持原行为（余温 DOM 40×40/20px 图标、轻提示、轻点读带名字的话、远端同框清余温）。
+    余温点击监听 `onWarmthClick` 因层内无元素不可达，无需额外守卫；`visitorWarmth*` 等导入仍被引用。
+  · 维度 C（安全）：未新增依赖/构建步骤/凭据/网络请求/用户输入拼接，无新增 `innerHTML`/`eval`；
+    `sw.js` `VERSION` v51→v52（`bloom.js` 变化，首访后按需入缓存故必须 bump）；
+    `release.mjs` 生产包护栏与 `verify-release.mjs` 回读同步加入该门禁 token 校验（fail-closed，
+    防止生产包丢失门禁）；`check-thenable-plugins` 53 文件 0 违规、`check-test-guards` 通过。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md`（F-23 余温段、`bloom.js` 模块行、`bloom.js` 文件表、迭代记录）、
+    `docs/reference/tech-stack.md` 新增「花房余温交互仅测试渠道保留（2026-12-27，sw v52）」条目
+    （含生产 3.10.36 与迁移同步说明）、`scripts/e2e-nightly-manifest.json` note 记录；`test_bloom_stage.py`
+    10506 行 / 325 checks（≤ 10520 / 325，仅静态守卫追加 `if (!(isTestChannel() && isTestEnv())) return;`
+    token 与描述，未新增 `check(`，未改上限）；`test_prod_clean.mjs` 原 30 项检查追加门禁断言（未新增 check）；
+    `check-doc-drift --strict` 通过（变更 10 文件，规则 B 已同步 tech-stack）；`check-instructions-budget`
+    （AGENTS.md 12271 B）通过。`bloom-test-tools.js` 静态 import 保留：面板/覆盖/余温模拟在模块内已有
+    `isTestChannel() && isTestEnv()` 双重门禁，浏览器实测确认生产渠道不挂载/不读覆盖/不出网，
+    注释 import 会使 325 项测试面板断言失效，故不注释。
+  · 维度 E（性能）：生产渠道 `syncWarmth` 在首行即返回，省去余温 DOM 创建/轻提示；测试渠道无变化；
+    无新增常驻节点/定时器/动画/请求/Realtime。
+  · 维度 F（测试）：静态/Node —— `npm run lint -- --max-warnings=0`、`npm run typecheck`、
+    `node --check`（`bloom.js` / `sw.js` / `release.mjs` / `verify-release.mjs`）、`python3 -m py_compile
+    scripts/test_bloom_stage.py`、`check-test-guards`、`check-doc-drift --strict`、`check-credentials`、
+    `check-instructions-budget`、`check-thenable-plugins`、`test_e2e_layering` 15/0、`test_prod_clean` 30/0
+    （静态门禁断言 + 生产渠道默认/生产渠道切测试环境/测试渠道浏览器实测）、`test_bloom_logic` 44/0、
+    `test_bloom_visitor_migration` 33/0 全绿。E2E（Playwright 双账号，测试库 3100，
+    `test_bloom_stage.py` 全量）：**350 通过 / 0 失败（EXIT=0）**，测试库已归零；测试渠道 + 测试环境
+    余温 DOM/进场轻提示/轻点读带名字的话/同框远端余温全部保持通过。生产渠道默认与切测试环境的
+    余温不渲染由静态门禁 + `release.mjs`/`verify-release.mjs` 包校验兜底（见未验证）。
+    合并前 PR CI required checks 结果记录于 PR。
+  · 未验证（硬限制）：仅 Playwright Chromium 390×844 验证；Android 真机/模拟器 WebView 上生产包
+    余温不可见/不可点未做真实账号真机验收（生产渠道 + 真实快照的组合由静态门禁、发布护栏与前端
+    逻辑保证，浏览器测试未注入含 warmth 的伪造快照）；余温点击、蝴蝶花瓣/寒雀羽毛/萤火虫金光图标
+    与进场提示按业主要求从生产渠道/生产环境关闭（测试渠道 + 测试环境仍可调试）；其余 11 个 E2E 文件
+    未重跑（改动仅 `syncWarmth` 首行门禁与守卫/文档）；CSS 未改动故未重跑色板守卫（CI required 覆盖）；
+    生产 3.10.36 发布与 `migration-bloom-visitors.sql` 应用见发布回读记录。
