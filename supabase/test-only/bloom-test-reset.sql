@@ -12,6 +12,7 @@
 --   · bloom_book    → 仅保留玫瑰一行（解锁时间=now，未入谱、次数 0）
 --   · bloom_wallet  → water=60, fertilizer=60（60 水滴 = 2 朵花；60 化肥 = 6 朵花）
 --   · bloom_gifts   → 全清（花礼每日 1 朵 / 对方未拆不可叠送 / 已收小标，残留会让每日限制测不出来）
+--   · bloom_visitor_arrivals → 全清（到达日志仅测试库清理；生产只增不删；reset-test-db 也会按显式 day 清）
 --   · bloom_ledger  → **刻意保留**：每日登录 / 待办入账的幂等与每日上限账本不被重置破坏
 --                     （因此重置后再登录也不会白送 +1 水滴，余额稳定在 60/60）
 --   · 返回 bloom_get_state() 同构快照（wallet / state(含 careEvents) / book / lockedCount / gift）
@@ -84,6 +85,9 @@ BEGIN
   -- 花礼全清（未拆可叠送唯一索引 / 每日 1 朵限制 / 花谱「X 送的」小标都要可反复验证）
   -- 注意：测试库启用了 safeupdate，DELETE 必须带 WHERE（无 WHERE 会 21000 拒绝）
   DELETE FROM bloom_gifts WHERE id IS NOT NULL;
+
+  -- 来访到达日志全清（测试重置只服务于可反复测试；生产只增不删）
+  DELETE FROM bloom_visitor_arrivals WHERE day IS NOT NULL;
 
   -- 快照统一复用 bloom_get_state()（含 careEvents / gift），避免两处字段漂移
   RETURN bloom_get_state() || jsonb_build_object(

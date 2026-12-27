@@ -492,3 +492,114 @@ body {
   padding: 2px 6px;
   font-size: 12px;
 }
+
+/* ===== 花房专属看板：互动点击 / 来访到达 ===== */
+.analytics-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+  margin: -4px 0 12px;
+}
+
+.analytics-note code {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+.analytics-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.analytics-tab {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.analytics-tab:hover {
+  background: #f0f1f3;
+}
+
+.analytics-tab.is-active {
+  background: rgba(51, 112, 255, 0.1);
+  border-color: rgba(51, 112, 255, 0.45);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.analytics-table-wrap {
+  overflow-x: auto;
+}
+
+.analytics-scroll {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.analytics-warning {
+  background: #fff8e6;
+  color: #8a5a00;
+  border: 1px solid #f0d58a;
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.analytics-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.analytics-card {
+  flex: 1 1 150px;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+
+.analytics-card__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.analytics-card__value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-card__value--sm {
+  font-size: 14px;
+  word-break: break-word;
+}
+
+.analytics-card__sub {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.analytics-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin: 14px 0 6px;
+}

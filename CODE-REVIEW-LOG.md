@@ -1360,3 +1360,65 @@
     与进场提示按业主要求从生产渠道/生产环境关闭（测试渠道 + 测试环境仍可调试）；其余 11 个 E2E 文件
     未重跑（改动仅 `syncWarmth` 首行门禁与守卫/文档）；CSS 未改动故未重跑色板守卫（CI required 覆盖）；
     生产 3.10.36 发布与 `migration-bloom-visitors.sql` 应用见发布回读记录。
+
+[2026-12-27] 花房分析看板（按人 × 类型互动点击 + 服务端来访到达日志）：🔴0 🟡0 → 通过
+  · 背景：业主确认按推荐方案实施——①保持 `bloom_egg_clicked` 现有口径（每次打开花房每种互动
+    只记 1 次、精确到人），admin「使用分析」新增「花房互动点击（按人 × 类型）」区（7 天 / 30 天 /
+    累计、按人计数 + 合计 + 最近点击）；②花房来访统计按「服务端判定到达」口径新增到达日志表
+    `bloom_visitor_arrivals`，`bloom_get_state()` 到达分支写入（一天一行、重复读取不重复、未到达
+    不写、不归因个人），admin 新增「花房来访统计」区（累计/最近/覆盖月份、按种类、按月、最近
+    30 条明细）。不改 `public/`、不改 `sw.js` 版本、不新增客户端事件、不新增 RPC。
+  · 维度 A（数据安全）：新增迁移 `supabase/migration-bloom-visitor-arrivals.sql` 全程幂等
+    （`CREATE TABLE/INDEX IF NOT EXISTS`、回填 `ON CONFLICT (day) DO NOTHING`、`CREATE OR REPLACE
+    FUNCTION`、`DROP POLICY IF EXISTS` + `CREATE`、`REVOKE/GRANT`），PGlite 连续执行两遍通过，测试库
+    `apply-sql --project test --apply` 两遍 OK；迁移只新增表 + 重建函数（与 `migration-bloom-visitors.sql`
+    的 `bloom_get_state` 逐行 diff 仅多出到达分支的 `INSERT ... ON CONFLICT (day) DO NOTHING` 一段）+
+    回填当前最近一位访客（`triggered_by=NULL`），不改动既有行数据；新表 `ENABLE RLS`、
+    `REVOKE ALL FROM PUBLIC, anon, authenticated` 后仅 `GRANT SELECT TO authenticated`（策略只放行
+    `app_metadata.role='admin'` 看板账号）与 `GRANT ALL TO service_role`，无任何写策略/写权限；
+    生产库仅只读核对、零写入（生产应用需业主终端执行，见交付卡片）；测试库验证数据按显式
+    id/day 清理（事件 5 条、到达 3 条、临时 admin 1 个），`bloom_visitor_arrivals` 归零；`check-rls`
+    全绿（anon 写 42501、anon 读权限拒绝 42501、普通 authenticated 读 0 行 / 写 42501）、
+    `check-test-schema` 19 表/30 列/16 函数无漂移、`check-credentials` 358 文件 0 违规。
+  · 维度 B（正确性）：`bloom_get_state()` 仅在「今日首次到达」分支追加日志写入（行锁串行 → 一天
+    一行；`ON CONFLICT (day) DO NOTHING` 保证重复读取/双端并发/测试重置后同日重到达不重复；
+    `triggered_by` 记录触发评估者且不被后续读取改写；未到达分支不写）；不用触发器（避免测试库
+    `bloom_visitor_test_set` 置位被误记）、不写 `events`（共享房间事件不归因）；`buildBloomClickSummary`
+    固定 4 种核心行 + 有记录时追加 `warmth`，按人分列/合计/最近点击（人 + 时间），7d/30d/all 按
+    `server_ts` 过滤，忽略未知账号/缺 type/非法时间；`buildArrivalSummary` 按 kind/month 汇总降序 +
+    最近 30 条倒序、忽略非法行；`fetchAllPaged` 分页按实际返回行数推进（每页 1000、最多 50 页），
+    事件查询补 `id` 次序键避免同时间戳分页漂移；两区独立错误态不阻塞主看板（缺表提示执行迁移）；
+    `useEffect` cancelled 标记防卸载/切账号后写状态。
+  · 维度 C（安全）：未新增依赖/环境变量/凭据/网络出口；新表无 PII、无用户文本；admin 仅只读
+    渲染（React 转义，无 `dangerouslySetInnerHTML`/拼接 HTML）；RLS 与表权限在数据库层硬保证
+    （普通 authenticated 无行可读、无写权限），`bloom_get_state` 为唯一写入方（SECURITY DEFINER，
+    函数属主）；`check-rls.mjs` 读探针将 `42501/permission denied` 同样视为不可读（比过滤成 0 行
+    更严格，不放宽写探针）；`check-thenable-plugins` 53 文件 0 违规。
+  · 维度 D（可维护性）：新增纯函数模块 `admin/src/lib/bloom-analytics.js`（无 React/网络依赖）与
+    回归 `scripts/test_bloom_analytics.mjs`（14/0，加入 CI Node Regression 列表）；
+    `scripts/test_bloom_visitor_migration.mjs` 扩至 43/0（第 ⑤ 节）；`supabase/test-only/bloom-test-reset.sql`
+    与 `scripts/reset-test-db.mjs`（含 dry-run 显示、按显式 day 删除、verify 残留判定）同步清空到达日志；
+    文档同步：`PRODUCT-SPEC.md`（§5.22、§5.23、§6.1 表与字段说明、§6.4 RLS、§11 迭代记录、§12.2 测试脚本）、
+    `docs/analytics-events.md`（新增「花房专项看板」与安全边界条目）、`docs/reference/tech-stack.md`
+    （新增条目与埋点状态补充）；`check-doc-drift --strict` 通过（13 文件，规则 A 已同步）。
+  · 维度 E（性能）：新增读取仅在打开 admin「使用分析」时发生：主看板 14 天查询不变；花房点击
+    明细与到达日志各分页最多 50×1000 行（50k 上限并显示截断警告），events `(name, server_ts)` 索引
+    支撑；两路并行且单路失败不影响主看板；生产 App 端仅 `bloom_get_state()` 到达日多一次主键
+    `INSERT ... ON CONFLICT DO NOTHING`（每日最多 1 次真实写入，读取日无额外写入）。
+  · 维度 F（验证）：`node scripts/test_bloom_visitor_migration.mjs` 43/0；`node scripts/test_bloom_analytics.mjs`
+    14/0；CI Node Regression 全部脚本通过（含 `test_bloom_logic`、`test_prod_clean` 30/0、
+    `test_rpc_allowlist`、`test_e2e_layering`、`test_guard_registry`、`test_doc_drift_guard` 等）；
+    `npm run lint -- --max-warnings=0`、`npm run typecheck` 通过；`node app-e2e/scripts/check-test-schema.mjs`
+    无漂移；`node app-e2e/scripts/check-rls.mjs` 通过；`node scripts/check-test-env.mjs` 通过；测试库
+    admin 构建 + Playwright Chromium 实测 15/15（点击表按人计数/7d-30d 累计切换/最近点击、来访累计/
+    最近来访/覆盖月份/按种类/按月/最近 30 条明细、无控制台错误），验证后测试数据已清理；`admin`
+    Playwright E2E `CI=1 npm run test:e2e` 6/6 通过（首轮被遗留 `.probe/bloom-prototype` 占用 4173
+    端口的本地进程干扰导致超时，清理后重跑通过，与本改动无关）；`check-credentials`、
+    `check-instructions-budget`、`check-thenable-plugins`、`check-test-guards`、`check-doc-drift --strict`
+    全部通过。合并前 PR CI required checks 结果记录于 PR。
+  · 未验证（硬限制）：①生产库迁移尚未应用（按规则生产写入需业主在本机终端卡片点 Run；应用后
+    再做只读回读）；②生产 admin dist 构建产物已按生产 `.env` 重新构建，但生产「使用分析」页面需
+    业主用看板账号登录实机核对（本地/CI 无生产看板账号口令，未在生产库上登录）；③admin 花房
+    看板 UI 未新增常驻 Playwright E2E（仅一次性浏览器实测 + 纯函数 Node 回归覆盖聚合）；
+    ④未重跑夜间 `test_bloom_stage.py` 全量（本轮未改 `public/`，`bloom_get_state` 仅追加日志写入，
+    由 PGlite 43 项与测试库 schema/RLS/迁移验证兜底）；⑤Android 真机无关（无原生/前端改动）。

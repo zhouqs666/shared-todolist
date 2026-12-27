@@ -167,6 +167,21 @@ export const PROBES = [
     }),
     anonReadMustBeEmpty: true,
   },
+  // 你们的花 · 来访到达日志（2026-12-27 migration-bloom-visitor-arrivals.sql）：
+  // 只给看板账号与服务端读；写只来自 SECURITY DEFINER 的 bloom_get_state()。
+  // 探针 kind='rls_probe' 必然违反 CHECK（kind IN butterfly/firefly/sparrow）：
+  // 若 RLS/权限没拦住，会拿到 23514 而判红；RLS 生效时被 42501 拦下。
+  {
+    table: 'bloom_visitor_arrivals',
+    row: () => ({
+      day: '2099-01-01',
+      kind: 'rls_probe',
+      arrived_at: new Date().toISOString(),
+      month_key: '2099-01-01',
+    }),
+    readSelect: 'day',
+    anonReadMustBeEmpty: true,
+  },
 ];
 
 /** RLS 放行时数据库会回报的「约束类」错误码 —— 见到它们就等于「策略没拦住」 */
@@ -360,6 +375,9 @@ export async function probeRls({ url, anonKey, serviceKey }) {
     const rows = Array.isArray(body) ? body.length : 0;
     if (status === 404 || code === 'PGRST205') {
       results.push({ label: probe.table, verdict: 'skip', detail: '表不存在（schema 漂移交给 check-test-schema.mjs）' });
+    } else if (code === RLS_VIOLATION || /permission denied/i.test(body?.message || '')) {
+      // 有的表把 anon 的表级 SELECT 权限也回收了（比 RLS 过滤成 0 行更严格）：同样视为不可读。
+      results.push({ label: probe.table, verdict: 'pass', detail: `anon 读被权限拒绝（${code || 'permission denied'}）` });
     } else if (status === 200 && rows > 0) {
       results.push({
         label: probe.table,

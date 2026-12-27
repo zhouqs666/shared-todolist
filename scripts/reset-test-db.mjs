@@ -133,10 +133,12 @@ async function readAchievementProfiles() {
 // 保留 bloom_species 目录（静态 30 行种子：现有 5 种 + migration-bloom-species-expand.sql 新增 25 种）。
 // 2026-12-24 花房改版：bloom_state.care_events 归 []（不伪造照料历史）、bloom_gifts 全清
 // （每日 1 朵 / 对方未拆不可叠送 / 花谱「X 送的」小标残留会让这些路径测不出来）。
+// 2026-12-27 花房来访到达日志：bloom_visitor_arrivals 全清（按显式 day 删除；残留会让
+// 花房来访统计的「累计/最近来访」口径不可信，也让 reset 后状态与日志不一致）。
 const [
   rTodos, rStickers, rNotes,
   allCommentsRaw, allEventsRaw, allAchievementsRaw, allAchievementProgressRaw, achievementProfiles,
-  bloomLedger, bloomBook, bloomState, bloomWallet, bloomGifts,
+  bloomLedger, bloomBook, bloomState, bloomWallet, bloomGifts, bloomArrivals,
 ] = await Promise.all([
   sb.from('todos').select('id, text, deleted_at'),
   sb.from('stickers').select('id, sticker_key, unlocked_at'),
@@ -151,6 +153,7 @@ const [
   readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed, care_events'),
   readTable('bloom_wallet', 'id, water, fertilizer'),
   readTable('bloom_gifts', 'id, species, sender_id, recipient_id, day_key, accepted_at'),
+  readTable('bloom_visitor_arrivals', 'day, kind'),
 ]);
 
 if (rTodos.error) abort(`读取 todos 失败：${rTodos.error.message}`);
@@ -191,10 +194,12 @@ const bloomWalletDefault = !!bloomWallet && bloomWallet.length === 1 && bloomWal
   && Number(bloomWallet[0].water) === 0 && Number(bloomWallet[0].fertilizer) === 0;
 const bloomGiftRows = bloomGifts || [];
 const bloomGiftIds = bloomGiftRows.map((g) => g.id);
-const needsBloomReset = bloomTablesPresent && (
+const bloomArrivalRows = bloomArrivals || [];
+const bloomArrivalDays = bloomArrivalRows.map((a) => a.day);
+const needsBloomReset = (bloomTablesPresent && (
   bloomLedgerRows.length > 0 || bloomBookToDelete.length > 0 || !bloomStateDefault || !bloomWalletDefault
   || bloomGiftRows.length > 0
-);
+)) || bloomArrivalRows.length > 0;
 
 console.log(`待删待办：${targets.length} 条（web 通道，${E2E_PREFIX} 前缀且非 ${APP_PREFIX}）`);
 targets.forEach((t) => console.log(`   ${t.deleted_at ? '[回收站]' : '[活跃  ]'} "${t.text}"  ${t.id}`));
@@ -222,10 +227,11 @@ if (needsProfileReset) {
 }
 
 if (needsBloomReset) {
-  console.log(`\n待清零养花数据（你们的花）：入账账本 ${bloomLedgerRows.length} 条 / 花谱 ${bloomBookToDelete.length} 种需清（初始玫瑰保留） / 植株${bloomStateDefault ? '已是初态' : '需归位'} / 钱包${bloomWalletDefault ? '已是初态' : '需归零'} / 花礼 ${bloomGiftRows.length} 条`);
+  console.log(`\n待清零养花数据（你们的花）：入账账本 ${bloomLedgerRows.length} 条 / 花谱 ${bloomBookToDelete.length} 种需清（初始玫瑰保留） / 植株${bloomStateDefault ? '已是初态' : '需归位'} / 钱包${bloomWalletDefault ? '已是初态' : '需归零'} / 花礼 ${bloomGiftRows.length} 条 / 来访到达日志 ${bloomArrivalRows.length} 条`);
   bloomLedgerRows.forEach((r) => console.log(`   账本[${r.reason}] ${r.day_key}  ${r.id}`));
   bloomBookToDelete.forEach((b) => console.log(`   花谱 ${b.species}（盛开 ${b.bloom_count} 次）`));
   bloomGiftRows.forEach((g) => console.log(`   花礼 ${g.species}（${g.accepted_at ? '已收' : '未拆'}）  ${g.id}`));
+  bloomArrivalRows.forEach((a) => console.log(`   来访日志 ${a.day}（${a.kind}）`));
 }
 
 if (appData.length) {
@@ -318,8 +324,8 @@ const deleteLogs = await Promise.all([
   })(),
   (async () => {
     if (!needsBloomReset) return [];
-    // 五张表各自独立：账本按 id、花礼按 id、花谱按 species、植株/钱包按 id=1 upsert，互不依赖
-    const [rLedger, rGift, rBook, rState, rWallet] = await Promise.all([
+    // 六张表各自独立：账本按 id、花礼按 id、来访日志按 day、花谱按 species、植株/钱包按 id=1 upsert，互不依赖
+    const [rLedger, rGift, rBook, rState, rWallet, rArrival] = await Promise.all([
       bloomLedgerRows.length
         ? sb.from('bloom_ledger').delete().in('id', bloomLedgerRows.map((r) => r.id)).select('id')
         : Promise.resolve(null),
@@ -340,6 +346,9 @@ const deleteLogs = await Promise.all([
           { id: 1, water: 0, fertilizer: 0 },
           { onConflict: 'id' }
         )
+        : Promise.resolve(null),
+      bloomArrivalDays.length
+        ? sb.from('bloom_visitor_arrivals').delete().in('day', bloomArrivalDays).select('day')
         : Promise.resolve(null),
     ]);
     // 按原顺序逐项报错/记日志（错误文案保持与串行版一致）
@@ -364,6 +373,10 @@ const deleteLogs = await Promise.all([
       if (rWallet.error) abort(`归零养花钱包失败：${rWallet.error.message}`);
       out.push('✓ 养花钱包已归零（water=0 / fertilizer=0）');
     }
+    if (rArrival) {
+      if (rArrival.error) abort(`清空花房来访到达日志失败：${rArrival.error.message}`);
+      out.push(`✓ 已清空花房来访到达日志 ${rArrival.data.length} 条`);
+    }
     return out;
   })(),
 ]);
@@ -374,7 +387,7 @@ for (const line of deleteLogs.flat()) console.log(line);
 const [
   vTodos, vStickers, vNotes,
   vComments, vEvents, vAchievements, vAchievementProgress,
-  vBloomLedger, vBloomBook, vBloomState, vBloomWallet, vBloomGifts,
+  vBloomLedger, vBloomBook, vBloomState, vBloomWallet, vBloomGifts, vBloomArrivals,
 ] = await Promise.all([
   sb.from('todos').select('id, text'),
   sb.from('stickers').select('id'),
@@ -388,6 +401,7 @@ const [
   readTable('bloom_state', 'id, phase, species, nutrients, overflow, fed, care_events'),
   readTable('bloom_wallet', 'id, water, fertilizer'),
   readTable('bloom_gifts', 'id'),
+  readTable('bloom_visitor_arrivals', 'day'),
 ]);
 const leftTodos = vTodos.data;
 const leftStickers = vStickers.data;
@@ -401,6 +415,7 @@ const leftBloomBook = vBloomBook || [];
 const leftBloomState = vBloomState;
 const leftBloomWallet = vBloomWallet;
 const leftBloomGifts = vBloomGifts || [];
+const leftBloomArrivals = vBloomArrivals || [];
 const bloomMissingNow = leftBloomState === null || leftBloomWallet === null;
 const leftBloomBookClean = leftBloomBook.length === 0 || (
   leftBloomBook.length === 1 && leftBloomBook[0].species === 'rose'
@@ -416,7 +431,7 @@ const leftBloomStateClean = leftBloomState && leftBloomState.length === 1 && lef
     || (Array.isArray(leftBloomState[0].care_events) && leftBloomState[0].care_events.length === 0));
 const leftBloomClean = bloomMissingNow || (
   leftBloomLedger.length === 0 && leftBloomBookClean && leftBloomStateClean
-  && leftBloomGifts.length === 0
+  && leftBloomGifts.length === 0 && leftBloomArrivals.length === 0
   && leftBloomWallet.length === 1 && leftBloomWallet[0].id === 1
   && Number(leftBloomWallet[0].water) === 0 && Number(leftBloomWallet[0].fertilizer) === 0
 );
@@ -430,7 +445,7 @@ console.log(`  剩余心里话：${leftNotes.length} 条`);
 console.log(`  剩余留言：${leftComments.length} 条`);
 console.log(`  剩余埋点事件：${leftEvents.length} 条`);
 console.log(`  剩余成就：${leftAchievements.length} 条 / 计数 ${leftAchievementProgress.length} 条`);
-console.log(`  剩余养花：入账 ${leftBloomLedger.length} 条 / 花礼 ${leftBloomGifts.length} 条 / 花谱 ${leftBloomBook.length} 种 / 植株 ${leftBloomState && leftBloomState[0] ? `${leftBloomState[0].phase}·${leftBloomState[0].species}·养分${leftBloomState[0].nutrients}·照料${Array.isArray(leftBloomState[0].care_events) ? leftBloomState[0].care_events.length : '—'}` : '—'} / 钱包 ${leftBloomWallet && leftBloomWallet[0] ? `水${leftBloomWallet[0].water}·肥${leftBloomWallet[0].fertilizer}` : '—'}`);
+console.log(`  剩余养花：入账 ${leftBloomLedger.length} 条 / 花礼 ${leftBloomGifts.length} 条 / 到达日志 ${leftBloomArrivals.length} 条 / 花谱 ${leftBloomBook.length} 种 / 植株 ${leftBloomState && leftBloomState[0] ? `${leftBloomState[0].phase}·${leftBloomState[0].species}·养分${leftBloomState[0].nutrients}·照料${Array.isArray(leftBloomState[0].care_events) ? leftBloomState[0].care_events.length : '—'}` : '—'} / 钱包 ${leftBloomWallet && leftBloomWallet[0] ? `水${leftBloomWallet[0].water}·肥${leftBloomWallet[0].fertilizer}` : '—'}`);
 console.log(`  剩余 APP 通道待办：${leftApp.length} 条（不属于本通道，未动）`);
 console.log(`  剩余其它待办：${leftTodos.length - leftE2E.length - leftApp.length} 条（非测试数据，未动）`);
 
