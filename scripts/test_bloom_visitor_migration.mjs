@@ -2,7 +2,8 @@
 /**
  * 你们的花 · 来访者玩法迁移回归（PGlite 真 Postgres，**不连库、不需要凭据**，可进 PR 门禁）
  *
- * 被测文件：supabase/migration-bloom-visitors.sql（以及仅测试库的 bloom_visitor_test_set 语义自检）
+ * 被测文件：supabase/migration-bloom-visitors.sql +
+ *           supabase/migration-bloom-visitor-arrivals.sql（以及仅测试库的 bloom_visitor_test_set 语义自检）
  *
  * 覆盖：
  *   ① 迁移幂等（连跑两遍不报错）与权限：anon 不可执行 bloom_get_state / bloom_visitor_plan /
@@ -21,6 +22,10 @@
  *        他人再点 already_released 且 releasedBy=先放走的人；无访客 no_visitor；
  *        余温只在 24h 内、且对非放走者可见（放走者自己 warmth=null）；超 24h 消失；
  *        下一位客人到达时清空 released_*（替换余温）
+ *   ⑤ 到达日志迁移（migration-bloom-visitor-arrivals.sql）：
+ *        幂等执行、表结构/CHECK 约束、回填 bloom_state 当前访客；
+ *        bloom_get_state 真实到达分支落日志（一天一行、triggered_by=触发评估者）；
+ *        重复读取不重复记；未到达不写；RLS 仅 admin + service_role 可读且表权限最小化
  *
  * 用法：node scripts/test_bloom_visitor_migration.mjs
  * 退出码：0 = 全绿；1 = 有断言失败
@@ -32,6 +37,7 @@ import { PGlite } from '@electric-sql/pglite';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = readFileSync(join(ROOT, 'supabase', 'migration-bloom-visitors.sql'), 'utf8');
+const ARRIVALS_MIGRATION = readFileSync(join(ROOT, 'supabase', 'migration-bloom-visitor-arrivals.sql'), 'utf8');
 
 let passed = 0;
 let failed = 0;
@@ -72,6 +78,9 @@ await db.exec(`
   CREATE TABLE auth.users (id UUID PRIMARY KEY);
   CREATE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS $$
     SELECT NULLIF(current_setting('test.uid', true), '')::UUID
+  $$;
+  CREATE FUNCTION auth.jwt() RETURNS JSONB LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(NULLIF(current_setting('test.jwt', true), ''), '{}')::JSONB
   $$;
 
   CREATE TABLE bloom_species (
@@ -422,6 +431,211 @@ if (todayPlan2.p.arrive) {
     JSON.stringify(afterToday.s.visitor),
   );
 }
+
+/* ───────────── ⑤ 到达日志迁移与落库 ───────────── */
+console.log('\n=== ⑤ 来访到达日志（migration-bloom-visitor-arrivals.sql）===');
+const backDay = (await one("SELECT ($1::date - 2)::text AS d", [todayStr])).d;
+await q(`UPDATE bloom_state SET visitor_day = $1::date, visitor_kind = 'sparrow',
+  visitor_arrived_at = now() - interval '2 days', visitor_released_at = NULL, visitor_released_by = NULL,
+  visitor_month = date_trunc('month', $1::date)::date, visitor_month_count = 1 WHERE id = 1`, [backDay]);
+
+await db.exec(ARRIVALS_MIGRATION);
+let arrivalsSecondErr = null;
+try {
+  await db.exec(ARRIVALS_MIGRATION);
+} catch (e) {
+  arrivalsSecondErr = String(e && e.message ? e.message : e);
+}
+check('到达日志迁移连续执行两遍不报错（幂等）', arrivalsSecondErr === null, arrivalsSecondErr || '');
+
+const arrCols = (await q(`
+  SELECT column_name FROM information_schema.columns
+  WHERE table_name = 'bloom_visitor_arrivals'
+`)).map((r) => r.column_name).sort();
+check(
+  'bloom_visitor_arrivals 表结构完整（day / kind / arrived_at / month_key / triggered_by）',
+  JSON.stringify(arrCols) === JSON.stringify(['arrived_at', 'day', 'kind', 'month_key', 'triggered_by']),
+  JSON.stringify(arrCols),
+);
+
+const backRows = await q(`
+  SELECT day::text AS day, kind, month_key::text AS month_key, triggered_by
+  FROM bloom_visitor_arrivals ORDER BY day
+`);
+const backMonth = `${backDay.slice(0, 8)}01`;
+check(
+  '迁移回填当前 bloom_state 最近访客（1 行、triggered_by=NULL、month_key=当月 1 日）',
+  backRows.length === 1 && backRows[0].day === backDay && backRows[0].kind === 'sparrow'
+  && backRows[0].month_key === backMonth && backRows[0].triggered_by === null,
+  JSON.stringify(backRows),
+);
+
+const rlsOn = (await one("SELECT relrowsecurity FROM pg_class WHERE relname = 'bloom_visitor_arrivals'")).relrowsecurity;
+const policies = await q(`
+  SELECT policyname, cmd, array_to_string(roles, ',') AS roles, qual
+  FROM pg_policies WHERE tablename = 'bloom_visitor_arrivals' ORDER BY policyname
+`);
+const adminPol = policies.find((p) => p.policyname === 'bloom_visitor_arrivals_select_admin');
+const servicePol = policies.find((p) => p.policyname === 'bloom_visitor_arrivals_select_service');
+check(
+  'RLS 启用且仅两条 SELECT 策略（admin 账号 + service_role；无写策略）',
+  rlsOn === true && policies.length === 2
+  && adminPol && adminPol.cmd === 'SELECT' && String(adminPol.roles).includes('authenticated')
+  && String(adminPol.qual).includes('app_metadata') && String(adminPol.qual).includes('admin')
+  && servicePol && servicePol.cmd === 'SELECT' && String(servicePol.roles).includes('service_role')
+  && String(servicePol.qual) === 'true'
+  && policies.every((p) => p.cmd === 'SELECT'),
+  JSON.stringify({ rlsOn, policies }),
+);
+
+const priv = {};
+for (const role of ['anon', 'authenticated', 'service_role']) {
+  priv[role] = {};
+  for (const op of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
+    priv[role][op] = (await one('SELECT has_table_privilege($1, $2, $3) AS ok', [
+      role, 'public.bloom_visitor_arrivals', op,
+    ])).ok;
+  }
+}
+check(
+  '表权限最小化：anon 无任何表权限；authenticated 仅 SELECT；service_role 全部',
+  ['SELECT', 'INSERT', 'UPDATE', 'DELETE'].every((op) => priv.anon[op] === false)
+  && priv.authenticated.SELECT === true
+  && ['INSERT', 'UPDATE', 'DELETE'].every((op) => priv.authenticated[op] === false)
+  && ['SELECT', 'INSERT', 'UPDATE', 'DELETE'].every((op) => priv.service_role[op] === true),
+  JSON.stringify(priv),
+);
+
+let badKindCode = null;
+try {
+  await q("INSERT INTO bloom_visitor_arrivals (day, kind, month_key) VALUES ('2099-02-01', 'cat', '2099-02-01')");
+} catch (e) {
+  badKindCode = e.code || String(e && e.message ? e.message : e);
+}
+check(
+  'kind CHECK 只允许 butterfly / firefly / sparrow（非法值被 23514 拒绝）',
+  badKindCode === '23514',
+  String(badKindCode),
+);
+// 若上面意外插入了非法行（理论不可能），清掉避免污染后续计数
+await q("DELETE FROM bloom_visitor_arrivals WHERE day = '2099-02-01'::date AND kind = 'cat'");
+
+// 真实 plan 评估路径：把照料与养分拉满（P=0.51），验证到达/未到达与日志一致
+const threeCareSql = `jsonb_build_array(
+  jsonb_build_object('actor', '${UID_A}'::uuid, 'kind', 'water', 'at', (extract(epoch from now()) * 1000)::bigint),
+  jsonb_build_object('actor', '${UID_A}'::uuid, 'kind', 'water', 'at', (extract(epoch from now()) * 1000)::bigint),
+  jsonb_build_object('actor', '${UID_A}'::uuid, 'kind', 'fertilizer', 'at', (extract(epoch from now()) * 1000)::bigint))`;
+await q(`UPDATE bloom_state SET visitor_day = $1::date - 1, visitor_kind = 'butterfly',
+  visitor_arrived_at = now() - interval '20 hours', visitor_released_at = NULL, visitor_released_by = NULL,
+  visitor_month = date_trunc('month', $1::date)::date, visitor_month_count = 0,
+  phase = 'planted', species = 'rose', nutrients = 30, fed = true, care_events = ${threeCareSql}
+  WHERE id = 1`, [todayStr]);
+const realPlan = await one(
+  `SELECT bloom_visitor_plan($1::date,
+     EXTRACT(HOUR FROM (now() AT TIME ZONE 'Asia/Shanghai'))::int,
+     EXTRACT(MONTH FROM (now() AT TIME ZONE 'Asia/Shanghai'))::int, 0, 3, 30) AS p`,
+  [todayStr],
+);
+await setUid(UID_A);
+const realSnap = await one('SELECT bloom_get_state() AS s');
+const realTodayRow = await one(
+  'SELECT day::text AS day, kind, triggered_by FROM bloom_visitor_arrivals WHERE day = $1::date',
+  [todayStr],
+);
+if (realPlan.p.arrive) {
+  check(
+    '真实评估到达：写入今日到达日志（kind 与快照一致、triggered_by=触发评估者 A）',
+    realTodayRow && realTodayRow.day === todayStr && realTodayRow.kind === realSnap.s.visitor.kind
+    && String(realTodayRow.triggered_by).toLowerCase() === UID_A
+    && realSnap.s.visitor.present === true,
+    JSON.stringify({ realPlan: realPlan.p, realTodayRow, visitor: realSnap.s.visitor }),
+  );
+} else {
+  check(
+    '真实评估未到达：不写今日到达日志、快照 present=false',
+    !realTodayRow && realSnap.s.visitor.present === false,
+    JSON.stringify({ realPlan: realPlan.p, realTodayRow, visitor: realSnap.s.visitor }),
+  );
+}
+
+// 用可控 plan 确定性覆盖「到达落日志 / 重复读取不重复 / 未到达不写」三个分支
+const originalPlanDef = MIGRATION.match(/CREATE OR REPLACE FUNCTION bloom_visitor_plan\([\s\S]*?\n\$\$;/)[0];
+const overridePlan = async (arrive, kind) => {
+  await db.exec(`
+    CREATE OR REPLACE FUNCTION bloom_visitor_plan(
+      p_day DATE, p_hour INT, p_month INT, p_month_count INT, p_care INT, p_nutrients INT
+    ) RETURNS JSONB LANGUAGE sql IMMUTABLE AS $$
+      SELECT jsonb_build_object(
+        'roll', ${arrive ? 0 : 1}::double precision,
+        'prob', ${arrive ? 1 : 0}::double precision,
+        'kind', '${kind}',
+        'forced', false,
+        'cap', false,
+        'daysRemaining', 1,
+        'arrive', ${arrive ? 'true' : 'false'},
+        'nextCount', ${arrive ? 1 : 0})
+    $$;
+  `);
+};
+const resetForEval = async (uid) => {
+  await setUid(uid);
+  await q(`UPDATE bloom_state SET visitor_day = $1::date - 1, visitor_kind = 'butterfly',
+    visitor_arrived_at = now() - interval '20 hours', visitor_released_at = NULL, visitor_released_by = NULL,
+    visitor_month = date_trunc('month', $1::date)::date, visitor_month_count = 0,
+    phase = 'planted', species = 'rose', nutrients = 0, fed = false, care_events = '[]'::jsonb
+    WHERE id = 1`, [todayStr]);
+};
+
+await overridePlan(true, 'firefly');
+await q('DELETE FROM bloom_visitor_arrivals WHERE day = $1::date', [todayStr]);
+await resetForEval(UID_B);
+const forcedSnap = await one('SELECT bloom_get_state() AS s');
+const forcedRow = await one(
+  'SELECT day::text AS day, kind, arrived_at IS NOT NULL AS has_at, month_key::text AS month_key, triggered_by FROM bloom_visitor_arrivals WHERE day = $1::date',
+  [todayStr],
+);
+const todayMonth = `${todayStr.slice(0, 8)}01`;
+check(
+  '到达分支直接落日志：kind=firefly、month_key=当月 1 日、arrived_at 非空、triggered_by=调用者 B',
+  forcedSnap.s.visitor.present === true && forcedSnap.s.visitor.kind === 'firefly'
+  && forcedRow && forcedRow.day === todayStr && forcedRow.kind === 'firefly'
+  && forcedRow.has_at === true && forcedRow.month_key === todayMonth
+  && String(forcedRow.triggered_by).toLowerCase() === UID_B,
+  JSON.stringify({ forcedRow, visitor: forcedSnap.s.visitor }),
+);
+
+await setUid(UID_A);
+const repeatSnap = await one('SELECT bloom_get_state() AS s');
+const todayCount = (await one(
+  'SELECT count(*)::int AS c FROM bloom_visitor_arrivals WHERE day = $1::date',
+  [todayStr],
+)).c;
+const afterRepeatRow = await one(
+  'SELECT triggered_by FROM bloom_visitor_arrivals WHERE day = $1::date',
+  [todayStr],
+);
+check(
+  '同一天重复读取不重复记（仍 1 行，triggered_by 保持 B，不因另一账号读取改写）',
+  todayCount === 1 && repeatSnap.s.visitor.present === true
+  && String(afterRepeatRow.triggered_by).toLowerCase() === UID_B,
+  JSON.stringify({ todayCount, triggered_by: afterRepeatRow && afterRepeatRow.triggered_by, visitor: repeatSnap.s.visitor }),
+);
+
+await overridePlan(false, 'sparrow');
+await q('DELETE FROM bloom_visitor_arrivals WHERE day = $1::date', [todayStr]);
+await resetForEval(UID_A);
+const missSnap = await one('SELECT bloom_get_state() AS s');
+const missRow = await one(
+  'SELECT day FROM bloom_visitor_arrivals WHERE day = $1::date',
+  [todayStr],
+);
+check(
+  '未到达日不写日志（无今日行、快照 present=false、不落 visitor_day）',
+  !missRow && missSnap.s.visitor.present === false && missSnap.s.visitor.day !== todayStr,
+  JSON.stringify({ missRow, visitor: missSnap.s.visitor }),
+);
+// 恢复真实 plan 函数定义（供后续扩展测试使用）
+await db.exec(originalPlanDef);
 
 /* ───────────── 汇总 ───────────── */
 console.log('\n===== 汇总 =====');

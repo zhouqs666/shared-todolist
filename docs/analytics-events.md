@@ -73,6 +73,26 @@ console.table(data);
 
 ---
 
+## 花房专项看板（2026-12-27）
+
+admin「使用分析」在 Top 20 之前新增两个专门区块，分别回答「互动元素有没有被点（精确到人）」与「来访动物到底来了多少次」：
+
+### 1. 花房互动点击（按人 × 类型）
+
+- **数据源**：`events` 表的 `bloom_egg_clicked`（`props.type` = `star` / `butterfly` / `firefly` / `sparrow` / `warmth`），**沿用现有埋点口径**：每次打开花房每种互动只记 1 条（`trackEggClick` 按本次打开去重），蝴蝶/萤火虫/寒雀只在点中当日真访客时记，生产渠道余温交互已关闭故生产不再产生 `warmth`（仅测试/历史数据可能出现）。
+- **看板口径**：`data-testid="bloom-egg-clicks"`。按 `profiles` 的账号分列（排除当前登录的看板账号自己）+ 合计 + 最近点击（点击者 + 时间）；支持近 7 天 / 近 30 天 / 累计切换（按 `server_ts` 过滤）；固定展示星星/蝴蝶/萤火虫/寒雀四种，额外类型（如 `warmth`）仅在有记录时追加；「0 表示未点」，不伪造数据。
+- **实现**：纯函数聚合 `admin/src/lib/bloom-analytics.js`（`buildBloomClickSummary`），由 `scripts/test_bloom_analytics.mjs` 回归并纳入 CI；累计通过分页逐页拉取（每页 1000 行、最多 50 页，超出在区块内显示截断警告）。
+
+### 2. 花房来访统计（服务端判定到达）
+
+- **数据源**：`bloom_visitor_arrivals` 表（`supabase/migration-bloom-visitor-arrivals.sql`），**不是** `events` 埋点。
+- **口径**：来访者玩法是服务端懒评估——只有客户端调用 `bloom_get_state()`（登录 / 回前台 / 打开花房等刷新养花状态）时才按当日骰面与月度保底/封顶判断今天是否来客；**到达才落库**（`day` 为 Asia/Shanghai 自然日、主键保证一天最多 1 位访客，重复读取/双端并发/同一天再次到达均 `ON CONFLICT (day) DO NOTHING` 一天一行）；**未到达不写**；当天没人打开 App / 未触发读取则不评估、不补记；来访属于两人共享的花房，**不归因到个人**（`triggered_by` 只记录触发这次服务端评估的登录用户备查）；迁移会回填 `bloom_state` 当前最近一位访客（`triggered_by = NULL`）。
+- **看板口径**：`data-testid="bloom-visitor-arrivals"`。展示累计来访天数 / 最近来访 / 覆盖月份、按种类累计与占比 + 最近来访日期、按月统计（蝴蝶 / 萤火虫 / 寒雀 / 合计，月份降序）、最近 30 条到达明细（到达日 / 种类 / 服务端到达时间）；不含个人归因。
+- **实现**：纯函数聚合 `buildArrivalSummary`（同 `admin/src/lib/bloom-analytics.js`）；读取失败或表尚未创建时只在该区块提示（缺表提示执行迁移），不阻塞主看板。
+- **测试库清理**：`scripts/reset-test-db.mjs` 归零与 test-only `bloom_test_reset()` 都会清空到达日志；生产表只增不删。
+
+---
+
 ## `ui_click` 的 6 个入口
 
 `element_id` 一律用 `shared/testids.json` 的 key，不另起一套。
@@ -127,6 +147,10 @@ console.table(data);
 
 - 两人**互相看不到**对方的行为数据：`events` 的 `SELECT` 只给 `service_role`，
   外加一条 `app_metadata.role = 'admin'` 的看板账号策略（`migration-analytics-admin-role.sql`）。
+- **花房到达日志**（`bloom_visitor_arrivals`，`migration-bloom-visitor-arrivals.sql`）读取渠道同看板：
+  `REVOKE ALL FROM PUBLIC, anon, authenticated` 后仅 `GRANT SELECT TO authenticated`（RLS 只放行
+  `app_metadata.role = 'admin'`）与 `GRANT ALL TO service_role`；无 INSERT/UPDATE/DELETE 权限或策略，
+  写入只发生在 `SECURITY DEFINER` 的 `bloom_get_state()` 到达分支；表中不含个人信息与待办内容。
 - `props` 落库前过白名单：`from / via / count / dwell_ms / element_id / success /
   with_reminder / rarity / series / type / duration_ms / from_version / to_version /
   scope / todo_id / species / phase / grew`。
