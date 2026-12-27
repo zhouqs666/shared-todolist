@@ -430,17 +430,21 @@ function sparrowKeyAt(keys, u) {
 }
 
 /* ───────────────────────── 环境粒子（Canvas 风场） ───────────────────────── */
+/* 2026-12-27 可见性打磨：春花瓣加深/加描边并增至 6 片（4 远+2 近）；冬雪加冷蓝描边、
+   提亮与放大（浅冬米白背景不再白上白）；夏夜金色与秋叶参数不变。 */
 const PARTICLE_SHAPES = {
-  petal: { far: [5.5, 4.2, 0.34], near: [9.5, 7.2, 0.62] },
+  petal: { far: [6.6, 5.0, 0.46], near: [11.2, 8.4, 0.78] },
   leaf: { far: [7.5, 4.2, 0.36], near: [12, 6.6, 0.62] },
-  snow: { far: [3.8, 3.8, 0.36], near: [6.6, 6.6, 0.62] },
+  snow: { far: [5.4, 5.4, 0.66], near: [7.8, 7.8, 0.86] },
   dust: { far: [3.2, 3.2, 0.32] },
   gold: { far: [4.2, 4.2, 0.38] },
 };
-/** 与原 DOM 粒子规则一致：春 4 花瓣 / 夏昼 2 叶+2 光尘 / 夏夜 2 柔光 / 秋 4 叶 / 冬昼 5 雪 / 冬夜 4 雪 */
+/** 春 6 花瓣（4 远+2 近）/ 夏昼 2 叶+2 光尘 / 夏夜 2 柔光 / 秋 4 叶 / 冬昼 5 雪 / 冬夜 4 雪 */
 function envPool(eff) {
   const { time, season } = eff;
-  if (season === 'spring') return [['petal', 'far'], ['petal', 'far'], ['petal', 'far'], ['petal', 'near']];
+  if (season === 'spring') {
+    return [['petal', 'far'], ['petal', 'far'], ['petal', 'far'], ['petal', 'far'], ['petal', 'near'], ['petal', 'near']];
+  }
   if (season === 'summer') {
     if (time === 'night') return [['gold', 'far'], ['gold', 'far']];
     return [['leaf', 'far'], ['leaf', 'far'], ['dust', 'far'], ['dust', 'far']];
@@ -468,14 +472,18 @@ function drawEnvParticle(ctx, p, sec) {
     const flip = 0.26 + 0.74 * Math.abs(Math.cos(p.tumble * 1.12 + p.ph));
     ctx.scale(1, flip);
     const w = p.w; const h = p.h;
-    ctx.fillStyle = '#f3a8c1';
+    ctx.fillStyle = '#e97fa9';
     ctx.beginPath();
     ctx.moveTo(-w * 0.5, 0);
     ctx.bezierCurveTo(-w * 0.46, -h * 0.74, w * 0.46, -h * 0.74, w * 0.5, 0);
     ctx.bezierCurveTo(w * 0.46, h * 0.74, -w * 0.46, h * 0.74, -w * 0.5, 0);
     ctx.fill();
+    // 深粉描边：浅色天空/花丛前都能读出花瓣轮廓
+    ctx.strokeStyle = 'rgba(176, 76, 118, 0.58)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
     ctx.globalAlpha = alpha * 0.58;
-    ctx.fillStyle = '#fde4eb';
+    ctx.fillStyle = '#fbd6e3';
     ctx.beginPath();
     ctx.ellipse(-w * 0.13, -h * 0.12, w * 0.24, h * 0.28, -0.4, 0, TAU);
     ctx.fill();
@@ -501,11 +509,12 @@ function drawEnvParticle(ctx, p, sec) {
     ctx.stroke();
   } else if (p.kind === 'snow') {
     const r = p.w * 0.5;
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.1);
+    // 冷色柔光晕 + 白芯 + 冷蓝描边：浅冬米白背景上靠轮廓读出来
+    const g = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 2.1);
     g.addColorStop(0, 'rgba(255,255,255,0.98)');
-    g.addColorStop(0.42, 'rgba(255,255,255,0.86)');
-    g.addColorStop(0.56, 'rgba(223,233,243,0.56)');
-    g.addColorStop(1, 'rgba(223,233,243,0)');
+    g.addColorStop(0.48, 'rgba(255,255,255,0.84)');
+    g.addColorStop(0.72, 'rgba(134,164,198,0.58)');
+    g.addColorStop(1, 'rgba(134,164,198,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, r * 2.1, 0, TAU);
@@ -514,6 +523,11 @@ function drawEnvParticle(ctx, p, sec) {
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, TAU);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(86, 120, 160, 0.98)';
+    ctx.lineWidth = Math.max(0.95, r * 0.3);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.stroke();
   } else {
     // dust（夏昼光尘）/ gold（夏夜柔光）
     const r = p.w * 0.5;

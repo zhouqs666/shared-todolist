@@ -7652,8 +7652,9 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
+  margin: -4px 0 0 -4px; /* 命中区 32→40，负外边距保持图标中心不变 */
   padding: 0;
   border: none;
   background: transparent;
@@ -7661,9 +7662,22 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
   pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
 }
+/* 进场轻 halo：只播一次（.bloom-warmth.is-arrive 由 bloom.js 创建余温时挂上，fill both 结束后保持透明） */
+.bloom-warmth::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 244, 214, 0.9) 0%, rgba(255, 244, 214, 0.34) 44%, rgba(255, 244, 214, 0) 72%);
+  opacity: 0;
+  pointer-events: none;
+}
+.bloom-stage--motion .bloom-warmth.is-arrive::before {
+  animation: bloom-warmth-halo 0.95s ease-out both;
+}
 /* 种子袋阶段：余温不拦截底部种子袋点击（与 .bloom-egg 同规） */
 .bloom-stage[data-phase="seedbag"] .bloom-warmth { pointer-events: none; }
-.bloom-warmth svg { display: block; width: 18px; height: 18px; overflow: visible; }
+.bloom-warmth svg { display: block; width: 20px; height: 20px; overflow: visible; }
 .bloom-warmth--butterfly { left: 24%; top: 38%; }
 .bloom-warmth--butterfly svg {
   animation: bloom-warmth-sway 5.6s ease-in-out infinite;
@@ -7673,7 +7687,8 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
 .bloom-warmth--sparrow { left: 30%; top: 52%; }
 .bloom-warmth--sparrow svg {
   animation: bloom-warmth-sway 5.6s ease-in-out infinite;
-  filter: drop-shadow(0 1px 2px rgba(120, 90, 60, 0.2));
+  /* 浅冬背景里给米白羽毛一点暖色微光，避免和雪景融在一起 */
+  filter: drop-shadow(0 0 4px rgba(255, 226, 170, 0.72)) drop-shadow(0 1px 2px rgba(120, 90, 60, 0.2));
 }
 .bloom-warmth__glow {
   display: block;
@@ -7700,6 +7715,11 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
   0% { transform: scale(1); }
   35% { transform: scale(1.3); }
   100% { transform: scale(1); }
+}
+@keyframes bloom-warmth-halo {
+  0% { opacity: 0; transform: scale(0.55); }
+  35% { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 0; transform: scale(1.55); }
 }
 
 /* ---------- 4. 照料事件轮播 / 署名浮条 / 彩蛋浮粒 ---------- */
@@ -7759,16 +7779,38 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
   100% { opacity: 0; transform: translate(-50%, -6px); }
 }
 
-/* 彩蛋点击后的一次性浮粒（花瓣 / 金光） */
+/* 彩蛋点击后的一次性浮粒（花瓣 / 金光 / 雪粒 / 寒雀羽毛）：样式按类型放修饰类，
+ * 浅色背景可见性：花瓣加深粉+描边投影、雪粒冷蓝 rim、羽毛米白+棕描边。 */
 .bloom-floats { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
 .bloom-float {
   position: absolute;
   width: 10px;
   height: 8px;
   border-radius: 70% 30% 65% 35% / 55% 55% 45% 45%;
-  background: linear-gradient(135deg, #fde4eb, #f3a4bd);
+  background: linear-gradient(135deg, #fde4eb, #e97fa9);
   pointer-events: none;
   animation: bloom-float-fall var(--fd, 1.15s) cubic-bezier(0.2, 0.6, 0.5, 1) var(--fdelay, 0s) both;
+}
+.bloom-float--petal {
+  width: 12px;
+  height: 9px;
+  background: linear-gradient(135deg, #fde4eb, #e97fa9);
+  box-shadow: 0 0 0 1px rgba(190, 84, 124, 0.5), 0 1px 2px rgba(160, 90, 110, 0.22);
+}
+.bloom-float--snow {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffffff, #dfe9f3);
+  box-shadow: 0 0 0 1px rgba(122, 152, 186, 0.65), 0 0 5px 1px rgba(255, 255, 255, 0.55), 0 1px 2px rgba(90, 120, 150, 0.28);
+}
+.bloom-float--feather {
+  width: 13px;
+  height: 7px;
+  border-radius: 100% 0 100% 0;
+  background: linear-gradient(135deg, #fdf6e7 0%, #f2e1c2 58%, #dcc08f 100%);
+  border: 1px solid rgba(141, 101, 66, 0.82);
+  box-shadow: 0 1px 2px rgba(90, 70, 50, 0.28);
 }
 @keyframes bloom-float-fall {
   0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
@@ -8110,6 +8152,15 @@ html.e2e-stable .bloom-stage--motion .bloom-warmth.is-pop svg,
 html.e2e-stable .bloom-stage--motion .bloom-warmth.is-pop .bloom-warmth__glow {
   animation-name: bloom-warmth-pop !important;
   animation-duration: 0.65s !important;
+  animation-timing-function: ease-out !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-fill-mode: both !important;
+  animation-direction: normal !important;
+}
+html.e2e-stable .bloom-stage--motion .bloom-warmth.is-arrive::before {
+  animation-name: bloom-warmth-halo !important;
+  animation-duration: 0.95s !important;
   animation-timing-function: ease-out !important;
   animation-delay: 0s !important;
   animation-iteration-count: 1 !important;

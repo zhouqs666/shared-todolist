@@ -3013,7 +3013,7 @@ const DEFAULT_VISITOR_FX = {
     const cy = r.top + r.height / 2 - sr.top;
     if (kind === 'butterfly') {
       el.classList.add('is-fly');
-      spawnFloats(s, cx, cy, 'petal', 3);
+      spawnFloats(s, cx, cy, 'petal', 6, BFLY_FLOAT_OPTS);
       stageTimeout(s, finish, 1600);
       return;
     }
@@ -3024,10 +3024,11 @@ const DEFAULT_VISITOR_FX = {
       return;
     }
     if (kind === 'sparrow') {
-      // 内建兜底（未注册 Canvas 适配器时）：无画布可画，直接收起并留雪帽/金点浮粒
+      // 内建兜底（未注册 Canvas 适配器时）：无画布可画，直接收起并留雪帽/金点/羽毛浮粒
       el.classList.add('is-canvas-fly', 'is-gone');
       spawnFloats(s, cx, cy - 4, 'snow', 3);
       spawnFloats(s, cx, cy - 4, 'gold', 2);
+      spawnFloats(s, cx, cy - 4, 'feather', 3, SPARROW_FEATHER_OPTS);
       stageTimeout(s, finish, 260);
       return;
     }
@@ -3208,14 +3209,14 @@ function buildWarmthEl(w) {
   btn.dataset.warmth = w.kind;
   btn.setAttribute('aria-label', visitorWarmthAria(w.kind));
   if (w.kind === 'butterfly') {
-    btn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" xmlns="${NS}" aria-hidden="true">
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" xmlns="${NS}" aria-hidden="true">
       <path d="M12 21 C5.5 16 3 10.5 6.8 6.6 C9.6 4 12 7 12 9 C12 7 14.4 4 17.2 6.6 C21 10.5 18.5 16 12 21 Z" fill="#f7b7cd" stroke="#c9708f" stroke-width="1.2" stroke-linejoin="round"/>
       <path d="M12 9 C12 13 12 17 12 20" fill="none" stroke="#d98aa3" stroke-width="0.9" stroke-linecap="round" opacity=".7"/>
     </svg>`;
   } else if (w.kind === 'firefly') {
     btn.innerHTML = '<span class="bloom-warmth__glow" aria-hidden="true"></span>';
   } else if (w.kind === 'sparrow') {
-    btn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" xmlns="${NS}" aria-hidden="true">
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" xmlns="${NS}" aria-hidden="true">
       <path d="M19 4 C12 5 6.5 10 5 19 C10 17 12 14 13 11 C14 14 17 15 20 13 C18 11 18 7 19 4 Z" fill="#f7ead3" stroke="#8d6542" stroke-width="1.1" stroke-linejoin="round"/>
       <path d="M19 4 C15 8 11 12 6 18" fill="none" stroke="#b08a63" stroke-width="0.9" stroke-linecap="round"/>
     </svg>`;
@@ -3235,6 +3236,8 @@ function syncWarmth(s) {
     s.warmth.key = key;
     if (w) {
       const el = buildWarmthEl(w);
+      // 进场一次轻 halo（0.95s，仅动效开启时由 CSS 播放；fill both 结束后保持透明，类无需移除）
+      el.classList.add('is-arrive');
       s.ui.warmthLayer.appendChild(el);
       s.warmth.el = el;
     }
@@ -3463,6 +3466,11 @@ function scheduleSceneTick(s) {
   }, 60000);
 }
 
+/* 2026-12-27 坠落物可见性：蝴蝶 6 片花瓣 1.3–1.6s 更醒目；寒雀混入 3 片米白棕描边羽毛
+   （与余温羽毛呼应）；雪浮粒冷蓝描边/羽毛/花瓣的视觉样式见 style.css `.bloom-float--*`。 */
+const BFLY_FLOAT_OPTS = { dur: 1.45, jx: 22, jy: 16, fxMin: -42, fxMax: 42, fyMin: 34, fyMax: 78 };
+const SPARROW_FEATHER_OPTS = { jx: 10, jy: 8, fxMin: -18, fxMax: 18, fyMin: 30, fyMax: 56 };
+
 function spawnFloats(s, x, y, type, n, opts) {
   if (!s || !s.motion) return;
   const host = s.ui && s.ui.floats;
@@ -3476,7 +3484,8 @@ function spawnFloats(s, x, y, type, n, opts) {
   const fyMax = o.fyMax != null ? o.fyMax : 68;
   for (let i = 0; i < n; i++) {
     const el = document.createElement('span');
-    el.className = 'bloom-float';
+    el.className = `bloom-float bloom-float--${type}`;
+    el.dataset.float = type;
     el.setAttribute('aria-hidden', 'true');
     const jx = (Math.random() * 2 - 1) * spreadX;
     const jy = (Math.random() * 2 - 1) * spreadY;
@@ -3498,13 +3507,11 @@ function spawnFloats(s, x, y, type, n, opts) {
       el.style.boxShadow = '0 0 6px 1px rgba(240, 200, 105, 0.7)';
       if (o.dur == null) dur = 1.35;
     } else if (type === 'snow') {
-      el.style.width = '6px'; el.style.height = '6px';
-      el.style.borderRadius = '50%';
-      el.style.background = 'radial-gradient(circle at 35% 35%, #ffffff, #dfe9f3)';
-      el.style.boxShadow = '0 0 5px 1px rgba(255, 255, 255, 0.72)';
       if (o.dur == null) dur = 1.15;
+    } else if (type === 'feather') {
+      if (o.dur == null) dur = 1.35;
     } else if (type === 'petal') {
-      el.style.background = 'linear-gradient(135deg, #fde4eb, #f3a4bd)';
+      el.style.background = 'linear-gradient(135deg, #fde4eb, #e97fa9)';
     } else {
       el.style.width = '6px'; el.style.height = '6px';
       el.style.borderRadius = '50%';
@@ -3516,7 +3523,7 @@ function spawnFloats(s, x, y, type, n, opts) {
     el.style.setProperty('--fd', `${dur.toFixed(2)}s`);
     el.style.setProperty('--fdelay', `${delay}s`);
     host.appendChild(el);
-    stageTimeout(s, () => el.remove(), 1700 + i * 40);
+    stageTimeout(s, () => el.remove(), Math.ceil((dur + Number(delay)) * 1000) + 180 + i * 30);
   }
 }
 
@@ -3554,7 +3561,7 @@ function makeCanvasVisitorFx(s) {
       const cy = r.top + r.height / 2 - sr.top;
       if (kind === 'butterfly') {
         el.classList.add('is-fly');
-        spawnFloats(s, cx, cy, 'petal', 3);
+        spawnFloats(s, cx, cy, 'petal', 6, BFLY_FLOAT_OPTS);
         if (!fx.butterflyLeave(el, finish)) {
           fx.eggForceGone(el);
           finish();
@@ -3585,6 +3592,8 @@ function makeCanvasVisitorFx(s) {
         spawnFloats(s, headX, headY, 'snow', 3, { jx: 4, jy: 2, fxMin: -9, fxMax: -1, fyMin: 20, fyMax: 30, dur: 1.05 });
         spawnFloats(s, cx - 4, cy + 24, 'snow', 2);
         spawnFloats(s, cx, cy - 4, 'gold', 2);
+        // 米白+棕描边羽毛：与余温羽毛呼应，浅冬背景里比白上白更醒目
+        spawnFloats(s, cx + 2, cy - 2, 'feather', 3, SPARROW_FEATHER_OPTS);
         // 枯枝两团积雪被震落：4 粒从枝上雪团位置下落（枝从右缘伸出，略偏左）
         if (branch) {
           const br = branch.getBoundingClientRect();

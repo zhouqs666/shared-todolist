@@ -57,7 +57,7 @@ export const VISITOR_LEAVE_LINES = Object.freeze({
     '夜色里的一小盏灯。',
   ]),
   sparrow: Object.freeze([
-    '麻雀抖了抖翅膀，飞走了。',
+    '寒雀抖了抖翅膀，飞走了。',
     '它把冬天叫醒了。',
     '啾的一声，雪从枝头落下。',
   ]),
