@@ -7780,7 +7780,8 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
 }
 
 /* 彩蛋点击后的一次性浮粒（花瓣 / 金光 / 雪粒 / 寒雀羽毛）：样式按类型放修饰类，
- * 浅色背景可见性：花瓣加深粉+描边投影、雪粒冷蓝 rim、羽毛米白+棕描边。 */
+ * 浅色背景可见性：花瓣加深粉+描边投影、羽毛米白+棕描边；雪粒按业主反馈恢复 #250 原样式
+ * （6×6 白晕、无冷蓝 rim）。花瓣/羽毛浮粒暂时注释（待恢复，2026-12-27 业主决定），规则保留。 */
 .bloom-floats { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
 .bloom-float {
   position: absolute;
@@ -7798,11 +7799,11 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
   box-shadow: 0 0 0 1px rgba(190, 84, 124, 0.5), 0 1px 2px rgba(160, 90, 110, 0.22);
 }
 .bloom-float--snow {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #ffffff, #dfe9f3);
-  box-shadow: 0 0 0 1px rgba(122, 152, 186, 0.65), 0 0 5px 1px rgba(255, 255, 255, 0.55), 0 1px 2px rgba(90, 120, 150, 0.28);
+  box-shadow: 0 0 5px 1px rgba(255, 255, 255, 0.72);
 }
 .bloom-float--feather {
   width: 13px;

@@ -1262,3 +1262,51 @@
     其余 11 个 E2E 文件未重跑（改动集中在花房表现层与测试）；`test_sakura_colors.mjs` 固定访问
     `:3000`，本机未启动生产静态端口（3100 只读副本等价验证，CI required 覆盖）；本轮尚未合并 main，
     未发布测试通道（待业主授权）。
+
+[2026-12-27] 冬雪回退 #250 原版 + 暂时注释放走花瓣/羽毛浮粒（按业主真机反馈，测试通道 3.10.35）：🔴0 🟡0 → 通过
+  · 背景：PR #251（sw v50，测试通道 3.10.34）业主真机看后反馈「雪变得很假」，确认范围：雪两处回退
+    到 #250 / commit 530b7e8 原样；暂时注释放走访客（留下余温）时掉落的花瓣与羽毛（保留代码便于恢复）；
+    其余（春 6 花瓣、余温 40×40/20px/`.is-arrive` halo/寒雀暖光、面板已选 chip 保持、寒雀文案、
+    萤火虫/星点/花礼等）不变。
+  · 维度 A（数据安全）：纯前端表现层 + 测试/文档改动（`bloom-canvas-fx.js` / `bloom.js` / `style.css` /
+    `sw.js` / `test_bloom_stage.py` / 文档），无 SQL 迁移、不改表/RLS/RPC；仅在 3100 测试服务 +
+    隔离测试库验证（`/__dbinfo` project=test isolated=true），E2E 后 `reset-test-db.mjs` 归零，
+    生产库零触碰；`check-credentials` 358 文件 0 违规（5 豁免）。
+  · 维度 B（正确性）：①`PARTICLE_SHAPES.snow` 回退 `{ far:[3.8,3.8,0.36], near:[6.6,6.6,0.62] }`；
+    `drawEnvParticle` 雪分支回退 `createRadialGradient(0,0,0,0,0,r*2.1)` + stops
+    0/0.42/0.56/1（`223,233,243` 淡蓝收尾）+ `#ffffff` 白芯半径 r，删除冷蓝描边
+    `rgba(86,120,160,0.98)`、冷色晕与 `lineWidth`；②`.bloom-float--snow` 恢复 `6×6` + 径向渐变 +
+    `box-shadow: 0 0 5px 1px rgba(255,255,255,0.72)`，去除冷蓝 rim/投影；③`bloom.js` 4 处放走调用
+    注释：`DEFAULT_VISITOR_FX.playLeave` 与 `makeCanvasVisitorFx.playLeave` 的蝴蝶 `'petal' 6`、
+    寒雀 `'feather' 3`（均带「暂时注释（待恢复，2026-12-27 业主决定）」标注），常量
+    `BFLY_FLOAT_OPTS` / `SPARROW_FEATHER_OPTS` 同步注释（避免 no-unused-vars）；`.bloom-float--petal/
+    --feather` CSS、`spawnFloats` 的 petal/feather 分支、`data-float`/修饰类保留；寒雀剩 9 雪 + 2 金，
+    蝴蝶 0 浮粒；④spring 6 花瓣、petal 深粉描边、余温 halo/尺寸、面板选中保持、寒雀文案不变。
+  · 维度 C（安全）：无新增依赖/构建步骤/凭据/网络请求/用户输入拼接，无 `innerHTML`/`eval`；无新增
+    `setInterval`/`console.error`；`sw.js` `VERSION` v50→v51（`style.css` 在预缓存故必须 bump）；
+    `check-thenable-plugins` 53 文件 0 违规、`check-test-guards` 通过。
+  · 维度 D（可维护性）：`PRODUCT-SPEC.md`（F-23 四时场景/自然彩蛋行、`bloom-canvas-fx.js` 模块行、
+    迭代记录）、`docs/reference/tech-stack.md` 新增「花房冬雪回退与浮粒暂时注释（2026-12-27，sw v51）」
+    条目、`scripts/e2e-nightly-manifest.json` note 记录本次同步；`test_bloom_stage.py` 10505 行 /
+    325 checks（≤ 10520 / 325，未新增 `check(`，未改上限）；静态守卫同步：蝴蝶无 `.bloom-float--petal`、
+    寒雀 11 粒（snowWhite 9 / snowRim 0 / feather 0）、Canvas 雪形状与原版渐变必需且冷蓝描边/冷色晕
+    禁止、CSS `.bloom-float--snow` 原版块精确匹配且 `122,152,186` 不再出现、bloom.js 行首无活跃
+    `spawnFloats(... 'petal'|'feather'` 调用；`check-doc-drift --strict` 通过（变更 8 文件，规则触发 0 项）；
+    `check-instructions-budget`（AGENTS.md 12271 B）通过；`check-test-guards` 通过。
+  · 维度 E（性能）：雪粒子回退更小/更淡（远 3.8/近 6.6，α0.36/0.62），Canvas 绘制少 1 次 stroke；
+    放走 DOM 浮粒减少（蝴蝶 6→0、寒雀 14→11，均为一次性节点），无新增常驻节点/定时器/动画/Realtime。
+  · 维度 F（测试）：静态/Node —— `npm run lint -- --max-warnings=0`、`npm run typecheck`、
+    `node --check`（`bloom.js` / `bloom-canvas-fx.js` / `sw.js`）、`python3 -m py_compile
+    scripts/test_bloom_stage.py`、`check-test-guards`、`check-doc-drift --strict`、`check-credentials`、
+    `check-instructions-budget`、`check-thenable-plugins`、`test_e2e_layering` 15/0、`test_prod_clean` 30/0、
+    `test_bloom_logic` 44/0、`test_bloom_visitor_migration` 33/0 全绿。色板守卫：仅把 `BASE` 指向
+    `http://localhost:3100` 的只读临时副本运行 `test_sakura_colors.mjs` → **57 通过 / 0 失败**（临时
+    副本已删除；`rgba(90,70,50,0.28)` 羽毛投影允许清单因 CSS 规则保留而仍需保留）。E2E（Playwright
+    双账号，测试库 3100，`test_bloom_stage.py` 全量）：**350 通过 / 0 失败（EXIT=0）**，测试库已归零；
+    断言覆盖春 6 花瓣（4 远+2 近）、蝴蝶放走 0 浮粒且无 `.bloom-float--petal`、寒雀 11 粒（9 雪原版
+    6px 白晕无冷蓝 rim + 2 金、无 feather）、余温 40×40/20px/halo、面板选中保持、寒雀文案。
+    合并前 PR CI required checks 结果记录于 PR。
+  · 未验证（硬限制）：仅 Playwright Chromium 390×844 验证；Android 真机/模拟器 WebView 上冬雪原版
+    观感与放走无花瓣/羽毛浮粒的实际体验未验证（待业主真机验收）；其余 11 个 E2E 文件未重跑（改动集中
+    在花房表现层与测试）；`test_sakura_colors.mjs` 固定访问 `:3000`，本机未启动生产静态端口（3100
+    只读副本等价验证，CI required 覆盖）；本轮只发布测试通道（不发布生产、不 APK/原生发布）。

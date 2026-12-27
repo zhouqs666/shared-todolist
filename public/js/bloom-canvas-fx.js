@@ -430,12 +430,12 @@ function sparrowKeyAt(keys, u) {
 }
 
 /* ───────────────────────── 环境粒子（Canvas 风场） ───────────────────────── */
-/* 2026-12-27 可见性打磨：春花瓣加深/加描边并增至 6 片（4 远+2 近）；冬雪加冷蓝描边、
-   提亮与放大（浅冬米白背景不再白上白）；夏夜金色与秋叶参数不变。 */
+/* 2026-12-27 可见性打磨：春花瓣加深/加描边并增至 6 片（4 远+2 近）；冬雪按业主反馈
+   恢复 #250 原版样式（尺寸/透明度回原值，无冷蓝描边与冷色晕）；夏夜金色与秋叶参数不变。 */
 const PARTICLE_SHAPES = {
   petal: { far: [6.6, 5.0, 0.46], near: [11.2, 8.4, 0.78] },
   leaf: { far: [7.5, 4.2, 0.36], near: [12, 6.6, 0.62] },
-  snow: { far: [5.4, 5.4, 0.66], near: [7.8, 7.8, 0.86] },
+  snow: { far: [3.8, 3.8, 0.36], near: [6.6, 6.6, 0.62] },
   dust: { far: [3.2, 3.2, 0.32] },
   gold: { far: [4.2, 4.2, 0.38] },
 };
@@ -509,12 +509,11 @@ function drawEnvParticle(ctx, p, sec) {
     ctx.stroke();
   } else if (p.kind === 'snow') {
     const r = p.w * 0.5;
-    // 冷色柔光晕 + 白芯 + 冷蓝描边：浅冬米白背景上靠轮廓读出来
-    const g = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 2.1);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.1);
     g.addColorStop(0, 'rgba(255,255,255,0.98)');
-    g.addColorStop(0.48, 'rgba(255,255,255,0.84)');
-    g.addColorStop(0.72, 'rgba(134,164,198,0.58)');
-    g.addColorStop(1, 'rgba(134,164,198,0)');
+    g.addColorStop(0.42, 'rgba(255,255,255,0.86)');
+    g.addColorStop(0.56, 'rgba(223,233,243,0.56)');
+    g.addColorStop(1, 'rgba(223,233,243,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, r * 2.1, 0, TAU);
@@ -523,11 +522,6 @@ function drawEnvParticle(ctx, p, sec) {
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(86, 120, 160, 0.98)';
-    ctx.lineWidth = Math.max(0.95, r * 0.3);
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, TAU);
-    ctx.stroke();
   } else {
     // dust（夏昼光尘）/ gold（夏夜柔光）
     const r = p.w * 0.5;

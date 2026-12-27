@@ -3013,7 +3013,8 @@ const DEFAULT_VISITOR_FX = {
     const cy = r.top + r.height / 2 - sr.top;
     if (kind === 'butterfly') {
       el.classList.add('is-fly');
-      spawnFloats(s, cx, cy, 'petal', 6, BFLY_FLOAT_OPTS);
+      // 暂时注释（待恢复，2026-12-27 业主决定）：放走蝴蝶不再掉花瓣浮粒
+      // spawnFloats(s, cx, cy, 'petal', 6, BFLY_FLOAT_OPTS);
       stageTimeout(s, finish, 1600);
       return;
     }
@@ -3024,11 +3025,12 @@ const DEFAULT_VISITOR_FX = {
       return;
     }
     if (kind === 'sparrow') {
-      // 内建兜底（未注册 Canvas 适配器时）：无画布可画，直接收起并留雪帽/金点/羽毛浮粒
+      // 内建兜底（未注册 Canvas 适配器时）：无画布可画，直接收起并留雪帽/金点浮粒
       el.classList.add('is-canvas-fly', 'is-gone');
       spawnFloats(s, cx, cy - 4, 'snow', 3);
       spawnFloats(s, cx, cy - 4, 'gold', 2);
-      spawnFloats(s, cx, cy - 4, 'feather', 3, SPARROW_FEATHER_OPTS);
+      // 暂时注释（待恢复，2026-12-27 业主决定）：放走寒雀不再掉羽毛浮粒
+      // spawnFloats(s, cx, cy - 4, 'feather', 3, SPARROW_FEATHER_OPTS);
       stageTimeout(s, finish, 260);
       return;
     }
@@ -3466,10 +3468,12 @@ function scheduleSceneTick(s) {
   }, 60000);
 }
 
-/* 2026-12-27 坠落物可见性：蝴蝶 6 片花瓣 1.3–1.6s 更醒目；寒雀混入 3 片米白棕描边羽毛
-   （与余温羽毛呼应）；雪浮粒冷蓝描边/羽毛/花瓣的视觉样式见 style.css `.bloom-float--*`。 */
-const BFLY_FLOAT_OPTS = { dur: 1.45, jx: 22, jy: 16, fxMin: -42, fxMax: 42, fyMin: 34, fyMax: 78 };
-const SPARROW_FEATHER_OPTS = { jx: 10, jy: 8, fxMin: -18, fxMax: 18, fyMin: 30, fyMax: 56 };
+/* 2026-12-27 坠落物可见性：雪浮粒样式回 #250 原版（见 style.css `.bloom-float--snow`）。
+ * 暂时注释（待恢复，2026-12-27 业主决定）：放走访客暂不掉落花瓣/羽毛浮粒——下方常量与
+ * playLeave 内对应 spawnFloats 调用已注释，恢复时取消注释即可（CSS 修饰类与 spawnFloats
+ * 的 petal/feather 分支保留）。 */
+// const BFLY_FLOAT_OPTS = { dur: 1.45, jx: 22, jy: 16, fxMin: -42, fxMax: 42, fyMin: 34, fyMax: 78 };
+// const SPARROW_FEATHER_OPTS = { jx: 10, jy: 8, fxMin: -18, fxMax: 18, fyMin: 30, fyMax: 56 };
 
 function spawnFloats(s, x, y, type, n, opts) {
   if (!s || !s.motion) return;
@@ -3561,7 +3565,8 @@ function makeCanvasVisitorFx(s) {
       const cy = r.top + r.height / 2 - sr.top;
       if (kind === 'butterfly') {
         el.classList.add('is-fly');
-        spawnFloats(s, cx, cy, 'petal', 6, BFLY_FLOAT_OPTS);
+        // 暂时注释（待恢复，2026-12-27 业主决定）：放走蝴蝶不再掉花瓣浮粒
+        // spawnFloats(s, cx, cy, 'petal', 6, BFLY_FLOAT_OPTS);
         if (!fx.butterflyLeave(el, finish)) {
           fx.eggForceGone(el);
           finish();
@@ -3592,8 +3597,8 @@ function makeCanvasVisitorFx(s) {
         spawnFloats(s, headX, headY, 'snow', 3, { jx: 4, jy: 2, fxMin: -9, fxMax: -1, fyMin: 20, fyMax: 30, dur: 1.05 });
         spawnFloats(s, cx - 4, cy + 24, 'snow', 2);
         spawnFloats(s, cx, cy - 4, 'gold', 2);
-        // 米白+棕描边羽毛：与余温羽毛呼应，浅冬背景里比白上白更醒目
-        spawnFloats(s, cx + 2, cy - 2, 'feather', 3, SPARROW_FEATHER_OPTS);
+        // 暂时注释（待恢复，2026-12-27 业主决定）：放走寒雀不再掉羽毛浮粒
+        // spawnFloats(s, cx + 2, cy - 2, 'feather', 3, SPARROW_FEATHER_OPTS);
         // 枯枝两团积雪被震落：4 粒从枝上雪团位置下落（枝从右缘伸出，略偏左）
         if (branch) {
           const br = branch.getBoundingClientRect();

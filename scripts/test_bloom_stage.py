@@ -71,8 +71,8 @@
      212×212@76%/15%、350×184@18%/61.5%，无圆盘 box-shadow none）+ 云带层（3 组 6 路径随时段淡入淡出、夜晚全隐）/
      弯月 mask/环境光 filter、星星 16 + 顶栏避让、粒子每场景 2–5 个/材质数量、夏秋夜 4 个不可点氛围光点）；
      来访者玩法（快照+时段驱动、共享一只、先点先得：测试置位今日无访客时四时均无彩蛋；置位蝴蝶→春晨/夏白可见、
-     点击 is-fly + is-leaving 1.6s 飞走 + 6 浮粒 + 首句文案、服务端原子占用 present=false/releasedBy=本人/warmth=null、
-     移除后不重生；置位寒雀→冬白寒雀+枯枝、点击 Canvas 2D 起飞 + 14 浮粒（9 雪 2 金 3 羽毛）+ 多帧像素互异、约 1.85s 移除寒雀/枯枝/
+     点击 is-fly + is-leaving 1.6s 飞走 + 0 浮粒（花瓣浮粒暂时注释待恢复）+ 首句文案、服务端原子占用 present=false/releasedBy=本人/warmth=null、
+     移除后不重生；置位寒雀→冬白寒雀+枯枝、点击 Canvas 2D 起飞 + 11 浮粒（9 雪 2 金，羽毛浮粒暂时注释待恢复）+ 多帧像素互异、约 1.85s 移除寒雀/枯枝/
      Canvas/调试钩子、不重生、中途关花房清理且重开不重建；置位萤火虫→冬夜/夏白不匹配时段静默不显示，
      夏夜 4 氛围光点 + 真访客萤火虫 1 只、点击 is-burst + 4 浮粒 + 移除不重生；时段不匹配保留 present 等合适时段）；
      照料轮播（进入花房一次性快照最近 3 条、逐条约 4.2s 淡出淡入、最后一条播完清空且保留 16px 占位；
@@ -90,7 +90,7 @@
      收下后花谱小标、重复收下 already_accepted、双形态优先（花礼 > 心里话）收下后回落桃心信封并打开心里话）；
      寒雀 Canvas 起飞（雪帽基础无动画静态 opacity 1、移除 18s 重生 is-respawn 与雪帽淡入；
      点击 is-canvas-fly + is-leaving + 独立 canvas 附着舞台 DPR 尺寸 + 枯枝 shake 0.6s/枝雪 bloom-branch-snow +
-     14 浮粒（9 雪 2 金 3 羽毛，自定义时长）+ __bloomSparrowFx 1850ms 采样/多帧真实像素互异；
+     11 浮粒（9 雪 2 金，自定义时长；羽毛浮粒暂时注释待恢复）+ __bloomSparrowFx 1850ms 采样/多帧真实像素互异；
      飞走移除寒雀/枯枝并清 canvas 与钩子；中途关花房/切季清理且重开不重建；降级无 Canvas/浮粒/枝雪动画即时移除）
  16. 静态源码守卫：bloom.js + bloom-visitor.js + 新 25 种模块/kit 无 setInterval/console.error/Math.random、
      新模块无 opacity 属性/id/url(# 引用、顶栏入口段无 rAF/setTimeout、
@@ -6893,35 +6893,28 @@ with sync_playwright() as p:
     }""", timeout_ms=2500, desc="蝴蝶点击后 is-fly + Canvas 飞走（mode=fly/hasOnDone）")
     bfly_after = page_m.evaluate("""() => {
       const b = document.querySelector('.bloom-egg--butterfly');
-      const fl = [...document.querySelectorAll('.bloom-float')];
       if (!b) return null;
       const cs = getComputedStyle(b);
-      const fcs = fl[0] ? getComputedStyle(fl[0]) : null;
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       const bf = d && d.bfly ? d.bfly : null;
       return {
         cls: [...b.classList], anim: cs.animationName, dur: cs.animationDuration, pe: cs.pointerEvents,
-        floats: fl.length,
-        floatAnim: fcs ? fcs.animationName : '', floatDur: fcs ? fcs.animationDuration : '',
-        floatW: fcs ? fcs.width : '', floatH: fcs ? fcs.height : '',
-        floatShadow: fcs ? fcs.boxShadow : '',
+        floats: document.querySelectorAll('.bloom-float').length,
+        petalFloats: document.querySelectorAll('.bloom-float--petal').length,
         state: bf ? { mode: bf.mode, hasOnDone: bf.hasOnDone, flyDur: bf.flyDur, placed: bf.placed } : null,
       };
     }""")
     hint_bfly = wait_hint(page_m, "蝴蝶扇了扇翅膀，飞走了。")
     check(
-        "来访者·蝴蝶放走（动效，先点先得）：点击（38×32 命中区）后加 is-fly + is-leaving（pointer-events none、无 CSS 飞走动画，动画 none）+ Canvas 2.05s 飞走弧线（mode=fly/flyDur=2050/hasOnDone）、6 片花瓣浮粒（12×9、1.3–1.6s、深粉描边投影）bloom-float-fall、轻提示「蝴蝶扇了扇翅膀，飞走了。」（不弹全局 toast）；服务端 bloom_release_visitor 原子占用 present=false/releasedBy=本人/warmth=null",
+        "来访者·蝴蝶放走（动效，先点先得）：点击（38×32 命中区）后加 is-fly + is-leaving（pointer-events none、无 CSS 飞走动画，动画 none）+ Canvas 2.05s 飞走弧线（mode=fly/flyDur=2050/hasOnDone）、无浮粒（0 片且无 .bloom-float--petal，花瓣浮粒暂时注释待恢复）、轻提示「蝴蝶扇了扇翅膀，飞走了。」（不弹全局 toast）；服务端 bloom_release_visitor 原子占用 present=false/releasedBy=本人/warmth=null",
         bfly_box is not None and bfly_box["width"] > 0 and bfly_box["height"] > 0
         and bfly_seen and hint_bfly and bfly_after is not None
         and "is-fly" in bfly_after["cls"] and "is-leaving" in bfly_after["cls"]
         and bfly_after["anim"] == "none" and bfly_after["dur"] == "0s" and bfly_after["pe"] == "none"
         and bfly_after["state"] is not None and bfly_after["state"]["mode"] == "fly"
         and bfly_after["state"]["hasOnDone"] is True and bfly_after["state"]["flyDur"] == 2050
-        and bfly_after["floats"] == 6 and bfly_after["floatAnim"] == "bloom-float-fall"
-        and bfly_after["floatW"] == "12px" and bfly_after["floatH"] == "9px"
-        and "190, 84, 124" in bfly_after["floatShadow"]
-        and bfly_after["floatDur"].endswith("s") and 1.3 <= float(bfly_after["floatDur"].rstrip("s")) <= 1.6
+        and bfly_after["floats"] == 0 and bfly_after["petalFloats"] == 0
         and "蝴蝶扇了扇翅膀，飞走了。" in hints(page_m)
         and toast_showing(page_m) is False,
         lambda: f"box={bfly_box} seen={bfly_seen} hint={hint_bfly} after={bfly_after} hints={hints(page_m)}",
@@ -7072,7 +7065,7 @@ with sync_playwright() as p:
     )
 
     reset_hints(page_m)
-    # 上一步蝴蝶点击的 6 粒花瓣浮粒约 1.8s 后才自动清理；先等浮粒清场，保证下面只统计寒雀这一次的 14 粒
+    # 上一步蝴蝶放走不再有花瓣浮粒（暂时注释）；仍等浮粒清场，保证下面只统计寒雀这一次的 11 粒
     wait_js(page_m, "() => document.querySelectorAll('.bloom-float').length === 0", timeout_ms=3000, desc="蝴蝶浮粒清场")
     sparrow_box = page_m.locator(".bloom-egg--sparrow").bounding_box()
     page_m.locator(".bloom-egg--sparrow").click()
@@ -7134,6 +7127,7 @@ with sync_playwright() as p:
         goldFloats: fl.filter((e) => (getComputedStyle(e).backgroundImage || '').includes('239, 196, 99')).length,
         featherFloats: fl.filter((e) => e.classList.contains('bloom-float--feather')).length,
         snowRim: fl.filter((e) => e.classList.contains('bloom-float--snow') && (getComputedStyle(e).boxShadow || '').includes('122, 152, 186')).length,
+        snowWhite: fl.filter((e) => e.classList.contains('bloom-float--snow') && (getComputedStyle(e).boxShadow || '').includes('255, 255, 255') && getComputedStyle(e).width === '6px').length,
         featherBorder: fl.filter((e) => e.classList.contains('bloom-float--feather') && (getComputedStyle(e).borderTopColor || '').includes('141, 101, 66')).length,
       };
     }""")
@@ -7173,7 +7167,7 @@ with sync_playwright() as p:
     scd = sparrow_canvas_draw or {}
     scd_frames = scd.get("frames") or [{}, {}, {}, {}]
     check(
-        "来访者·寒雀放走（动效·Canvas 2D，先点先得）：点击（64×58 命中区）后加 is-canvas-fly + is-leaving（pointer-events none、SVG visibility hidden、待机动画 none，mode=fly/fx=true）；沿用 .bloom-egg-layer 内常驻 .bloom-sparrow-canvas（absolute inset 0 / z2 / pointer-events none / aria-hidden，像素尺寸=舞台×DPR）；枯枝 is-shake + bloom-branch-shake 0.6s 且枝雪 bloom-branch-snow 0.6s；14 粒浮粒（9 雪 223,233,243+冷蓝描边 + 2 金 239,196,99 + 3 米白棕描边羽毛，bloom-float-fall，其中头顶/枝雪用 1.05/1.1s 自定义时长）；轻提示「寒雀抖了抖翅膀，飞走了。」（不弹全局 toast）",
+        "来访者·寒雀放走（动效·Canvas 2D，先点先得）：点击（64×58 命中区）后加 is-canvas-fly + is-leaving（pointer-events none、SVG visibility hidden、待机动画 none，mode=fly/fx=true）；沿用 .bloom-egg-layer 内常驻 .bloom-sparrow-canvas（absolute inset 0 / z2 / pointer-events none / aria-hidden，像素尺寸=舞台×DPR）；枯枝 is-shake + bloom-branch-shake 0.6s 且枝雪 bloom-branch-snow 0.6s；11 粒浮粒（9 雪 223,233,243 原版 6px 白晕无冷蓝 rim + 2 金 239,196,99，无 .bloom-float--feather 羽毛浮粒，bloom-float-fall，其中头顶/枝雪用 1.05/1.1s 自定义时长）；轻提示「寒雀抖了抖翅膀，飞走了。」（不弹全局 toast）",
         sparrow_box is not None and sparrow_box["width"] > 0 and sparrow_box["height"] > 0
         and sparrow_seen and hint_sparrow and sparrow_after is not None
         and "is-canvas-fly" in sa.get("cls", []) and "is-leaving" in sa.get("cls", []) and "is-fly" not in sa.get("cls", [])
@@ -7192,12 +7186,13 @@ with sync_playwright() as p:
         and sa_cv.get("aria") == "true"
         and (sa.get("fxDbg") or {}).get("mode") == "fly"
         and (sa.get("fxDbg") or {}).get("fx") is True
-        and sa.get("floats") == 14 and sa.get("snowFloats") == 9 and sa.get("goldFloats") == 2
-        and sa.get("featherFloats") == 3 and sa.get("snowRim") == 9 and sa.get("featherBorder") == 3
+        and sa.get("floats") == 11 and sa.get("snowFloats") == 9 and sa.get("goldFloats") == 2
+        and sa.get("featherFloats") == 0 and sa.get("snowRim") == 0 and sa.get("snowWhite") == 9
+        and sa.get("featherBorder") == 0
         and sa.get("floatAnim") == "bloom-float-fall"
-        and len(sa_durs) == 14
+        and len(sa_durs) == 11
         and sum(1 for d in sa_durs if 0.98 <= d <= 1.17) >= 9
-        and sum(1 for d in sa_durs if abs(d - 1.35) <= 0.01) == 5
+        and sum(1 for d in sa_durs if abs(d - 1.35) <= 0.01) == 2
         and sa_fx.get("duration") == 1850
         and abs(sa_fx0.get("dx", 99)) < 0.01 and abs(sa_fx0.get("dy", 99)) < 0.01
         and abs(sa_fx0.get("pitch", 99)) < 0.01 and sa_fx0.get("opacity") == 1
@@ -9807,6 +9802,7 @@ with sync_playwright() as p:
         "VISITOR_FIREFLY_SPOTS", "buildAmbientFireflies", "bloom-ambient-layer", "bloom-ambient-firefly",
         "bloom-warmth-layer", "bloom-warmth--", "bloom-warmth__glow", "buildWarmthEl", "syncWarmth",
         "is-arrive", "BFLY_FLOAT_OPTS", "SPARROW_FEATHER_OPTS", "bloom-float--", "feather",
+        "暂时注释（待恢复，2026-12-27 业主决定）",
         "startVisitorLeave", "releaseVisitorOnServer", "onWarmthClick", "bloomReleaseVisitor",
         "is-leaving", "trackEggClick(s, 'warmth')",
         "giftBlockCode", "'not_bloomed'", "'daily_limit'", "'unopened'", "'no_partner'", "'unavailable'",
@@ -9832,8 +9828,9 @@ with sync_playwright() as p:
     check(
         "花房改版静态守卫（bloom.js）：无节日/实时天气/节气/「碰一碰」/旧拖动痕迹（无 bindSvgPointer、无 sv -= 7.5、无旧 DOM 寒雀 bloom-sparrow-fly/flap）；无 18 秒重生残留（EGG_RESPAWN_MS/scheduleEggRespawn/is-respawn/bloom-sparrow-snow-in）；无旧飞心 DOM（bloom-flyer/bloom-fly-petal/bloom-heart-petal/fly-dot）；无旧 DOM 粒子/FX 类（bloom-particle--/bloom-fx--）；四时场景/来访者（setBloomVisitorFx 钩子、DEFAULT_VISITOR_FX、visitorFxCall、VISITOR_LEAVE_LINES/visitorPresentKind/visitorWarmthOf/visitorWarmthLine/visitorReleaseHint、氛围光点层与余温层、syn"
         "cWarmth/startVisitorLeave/releaseVisitorOnServer/onWarmthClick、is-leaving、warmth 埋点）/照料轮播与署名（浇了水/施了肥 + 展示层合并 mergeCareEvents）/送花面板/收花卡/花谱礼物标/双频道/降级关键字齐全；Canvas 动效已迁至 bloom-canvas-fx.js 并在 bloom.js 接入（./bloom-canvas-fx.js、createBloomCanvasFxKit、SPARROW_FLY_MS、4 张常驻画布 particlesCanvas/eggsCanvas/sparrowCanvas/fxCanvas、setMotion(motion)、s.fx.tick/playFeed/playGlow/playSeedBagOpen/buildParticles/resetAll/clearFx、window.__bloomCanvasFx、makeCanvasVisitorFx、s.closing）；"
-        "含送花拦截文案与 reason 枚举、花礼 4 事件与彩蛋点击埋点、5 个时间桶、STAR_SEED 与顶栏避让坐标，所有显示名走 escapeHtml(from.name)",
-        not redesign_missing and not redesign_found,
+        "含送花拦截文案与 reason 枚举、花礼 4 事件与彩蛋点击埋点、5 个时间桶、STAR_SEED 与顶栏避让坐标，所有显示名走 escapeHtml(from.name)；花瓣/羽毛浮粒调用与 BFLY_FLOAT_OPTS/SPARROW_FEATHER_OPTS 已暂时注释（待恢复，2026-12-27 业主决定），spawnFloats 的 petal/feather 分支保留",
+        not redesign_missing and not redesign_found
+        and re.search(r"^\s*spawnFloats\([^\n]*(?:'petal'|'feather')", bloom_src, re.M) is None,
         lambda: f"missing={redesign_missing} found={redesign_found}",
     )
     visitor_tokens = (
@@ -9980,6 +9977,7 @@ with sync_playwright() as p:
         "SPARROW_IDLE_ROT_KEYS", "SPARROW_IDLE_TAIL_KEYS", "SPARROW_BLINK_KEYS",
         "Path2D(", "__bloomSparrowFx",
         "buildParticles", "envPool", "drawEnvParticle", "tickEnv",
+        "snow: { far: [3.8, 3.8, 0.36], near: [6.6, 6.6, 0.62] }", "ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.1)", "g.addColorStop(0.56, 'rgba(223,233,243,0.56)')",
         "BFLY_FLY_MS = 2050", "butterflyAppear", "butterflyLeave",
         "bflyAirPoint", "bflyCollectPerches", "sampleSolidSpots", "bflyStartWander",
         "fireflyApplyDrift", "fireflyBurst", "fireflyClearAmbient", "fireflySettleStatic",
@@ -9997,11 +9995,12 @@ with sync_playwright() as p:
         "setInterval(", "console.error", "document.createElement", "localStorage",
         "fetch(", "XMLHttpRequest", "innerHTML",
         "EGG_RESPAWN_MS", "scheduleEggRespawn", "is-respawn", "import ",
+        "rgba(86, 120, 160, 0.98)", "rgba(134,164,198,", "snow: { far: [5.4, 5.4, 0.66]",
     )
     canvas_fx_missing = [t for t in canvas_fx_required if t not in canvas_fx_src]
     canvas_fx_found = [t for t in canvas_fx_absent if t in canvas_fx_src]
     check(
-        "Canvas 动效运行时静态守卫（bloom-canvas-fx.js）：导出 createBloomCanvasFxKit；环境粒子风场（buildParticles/envPool/drawEnvParticle/tickEnv）；蝴蝶（BFLY_FLY_MS=2050、butterflyAppear/Leave、bflyAirPoint、bflyCollectPerches/sampleSolidSpots/bflyStartWander）；萤火虫 DOM+CSS 光点共享帧漂移（fireflyApplyDrift）、点击从当前偏移起爆（--fx-x/--fx-y、fireflyBurst）、环境光点静态化（fireflySettleStatic/fireflyClearAmbient）；寒雀统一 Canvas（SPARROW_FLY_MS=1850、Path2D、SPARROW_ART/COLORS/SPEED_KEYS、sparrowProgressAt/WingPose/PoseAt/drawSparrowParts、待机/尾羽/眨眼键、sparrowAppear/Leave/ForceRemove、__bloomSparrowFx）；花房 FX 池（playFeed/playGlow/playSeedBagOpen 与各自绘制函数、lastFeed/lastSeedbag/publicFxItem/resetFxLog）；静态降级帧（paintEggsStatic/resetAll/eggForceGone）；无 setInterval/console.error/DOM 创建/localStorage/网络/innerHTML/18s 重生/ES import（Math.random 仅用于表现层抖动）",
+        "Canvas 动效运行时静态守卫（bloom-canvas-fx.js）：导出 createBloomCanvasFxKit；环境粒子风场（buildParticles/envPool/drawEnvParticle/tickEnv；春 6 花瓣不变，冬雪按业主反馈恢复 #250 原版：远 [3.8,3.8,0.36]/近 [6.6,6.6,0.62]、createRadialGradient(0,0,0,0,0,r*2.1) 白芯渐变，无冷蓝描边/冷色晕）；蝴蝶（BFLY_FLY_MS=2050、butterflyAppear/Leave、bflyAirPoint、bflyCollectPerches/sampleSolidSpots/bflyStartWander）；萤火虫 DOM+CSS 光点共享帧漂移（fireflyApplyDrift）、点击从当前偏移起爆（--fx-x/--fx-y、fireflyBurst）、环境光点静态化（fireflySettleStatic/fireflyClearAmbient）；寒雀统一 Canvas（SPARROW_FLY_MS=1850、Path2D、SPARROW_ART/COLORS/SPEED_KEYS、sparrowProgressAt/WingPose/PoseAt/drawSparrowParts、待机/尾羽/眨眼键、sparrowAppear/Leave/ForceRemove、__bloomSparrowFx）；花房 FX 池（playFeed/playGlow/playSeedBagOpen 与各自绘制函数、lastFeed/lastSeedbag/publicFxItem/resetFxLog）；静态降级帧（paintEggsStatic/resetAll/eggForceGone）；无 setInterval/console.error/DOM 创建/localStorage/网络/innerHTML/18s 重生/ES import（Math.random 仅用于表现层抖动）",
         not canvas_fx_missing and not canvas_fx_found,
         lambda: f"missing={canvas_fx_missing} found={canvas_fx_found}",
     )
@@ -10130,13 +10129,12 @@ with sync_playwright() as p:
         )) and re.search(r"\.bloom-egg--firefly \.bloom-egg__dot \{[\s\S]{0,700}?animation:\s*bloom-firefly-glow var\(--glow-dur, 2\.4s\) ease-in-out var\(--glow-delay, 0s\) infinite;", css_src) is not None),
         ("float-visibility", all(x in css_src for x in (
             ".bloom-float--petal {",
-            ".bloom-float--snow {",
+            ".bloom-float--snow {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: radial-gradient(circle at 35% 35%, #ffffff, #dfe9f3);\n  box-shadow: 0 0 5px 1px rgba(255, 255, 255, 0.72);\n}",
             ".bloom-float--feather {",
-            "box-shadow: 0 0 0 1px rgba(122, 152, 186, 0.65)",
             "border: 1px solid rgba(141, 101, 66, 0.82)",
             "width: 40px;\n  height: 40px;\n  margin: -4px 0 0 -4px;",
             ".bloom-warmth svg { display: block; width: 20px; height: 20px; overflow: visible; }",
-        ))),
+        )) and "rgba(122, 152, 186, 0.65)" not in css_src),
         ("firefly-burst-vars", bool(firefly_burst_seg)
          and "translate(var(--fx-x, 0px), var(--fx-y, 0px))" in firefly_burst_seg
          and "calc(var(--fx-y, 0px) - 10px)" in firefly_burst_seg),
@@ -10173,7 +10171,7 @@ with sync_playwright() as p:
     check(
         "style.css 花房改版守卫（层叠/四时/环境光/粒子/Canvas 层/寒雀/蝴蝶/萤火虫/来访者）：top9 > info6 > garden2，scene0/star4/egg5/info6，ambient(z4)/warmth(z7) 与 info6 分层，sheet13100/gift13200/heart13305；植株 SVG cursor default；粒子容器 height 72%；归心 Canvas fixed 全视口 z13305；4 张常驻 Canvas（.bloom-particles-canvas、.bloom-fx-canvas z3、.bloom-eggs-canvas z1 + .bloom-sparrow-canvas z2 + 彩蛋 z3）；蝴蝶/寒雀 DOM 内层 visibility hidden 无动画、.is-fly 仅 pointer-events none（无旧 keyframes/hover）；"
         "萤火虫 DOM 光点呼吸用变量 --glow-dur/--glow-delay、起爆用 --fx-x/--fx-y 且从当前偏移亮起、环境光点无 bloom-wander 漂移；旧 DOM 寒雀待机/尾羽/眨眼/飞走规则与 keyframes 已移除，.is-canvas-fly 隐藏 SVG；降级隐藏粒子/FX 画布并停萤火虫/枝雪/氛围光点/余温/署名/浮粒动画（含 firefly burst 停动画），寒雀无降级专条（默认静态/无动画）；清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、212×212@76%/15%、350×184@18%/61.5%，三时与夜晚均 box-shadow none，旧落日暖橙值已移除，--orb-* 仅夜晚）；云带层 3 组随时段 opacity 1 淡入淡出 + 降级无过渡；夜晚弯月 -webkit-mask/mask 透明挖空；dawn/dusk/night 三层环境光 filter 与四季/夜夏/夜冬配色；"
-        "寒雀雪帽基础无动画（移除 .is-respawn 0.35s 淡入与 bloom-sparrow-snow-in）、枯枝 .is-shake 驱动枝雪 0.6s、.bloom-egg.is-leaving 禁点、.bloom-ambient-layer z4/pointer-events none + .bloom-warmth-layer z7/pointer-events none + 三种余温定位与 bloom-warmth-sway/glow/pop/halo 动画；浮粒可见性修饰类（花瓣深粉描边/雪粒冷蓝 rim/羽毛米白棕描边）与余温 40px 命中区/20px 图标",
+        "寒雀雪帽基础无动画（移除 .is-respawn 0.35s 淡入与 bloom-sparrow-snow-in）、枯枝 .is-shake 驱动枝雪 0.6s、.bloom-egg.is-leaving 禁点、.bloom-ambient-layer z4/pointer-events none + .bloom-warmth-layer z7/pointer-events none + 三种余温定位与 bloom-warmth-sway/glow/pop/halo 动画；浮粒修饰类（花瓣深粉描边/羽毛米白棕描边保留但暂未调用；雪粒恢复 #250 原版 6px 白晕、无冷蓝 rim）与余温 40px 命中区/20px 图标",
         not css_scene_missing,
         lambda: f"missing={css_scene_missing}",
     )
