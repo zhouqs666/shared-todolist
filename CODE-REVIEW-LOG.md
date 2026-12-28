@@ -1507,7 +1507,7 @@
   · 背景：PR #258（合入 8d06ff5）只完成了 P1 首批（bloom §9/§16、blindbox §4/§11.1、undo toast、
     camera 图源、env 离线队列）与 P2 `--enforce-budget`，其余 7 个夜间文件仍夹带纯组件/契约断言，
     且临时时长预算 `totalMaxDurationSec=664.1` 全部高于旧基线 5c56de6（run 51830751681）的 574.8s。
-    本分支（3b2b07f..9a2ed5c + 预算/文档提交）补完 P1 剩余下沉、压缩固定等待与轮询开销，按当天两轮
+    本分支（3b2b07f..1e797a5 + 预算重校准提交）补完 P1 剩余下沉、压缩固定等待与轮询开销，按当天三轮
     CI 实测重校准预算并确保逐项 ≤ 旧基线；方向仍为总耗时 ≤300s、单文件 ≤90s 过渡 / ≤60s 终态。
   · 维度 A（数据安全）：无新增/修改 SQL，不触碰生产库；新增 Node 组件测试通过 `scripts/bloom_harness.mjs`
     或本地静态台架加载产品真实模块 + `style.css`，仅把 `db.js`/`supabase.js` 或数据源依赖注入为内存
@@ -1569,13 +1569,15 @@
       reminder 挂 `page.on("response")` 记录 `/rest/v1/events` 409 条数，通过 `strip_events_409_noise`
       仅抵扣等量的 console 409（reload 打断 track.js 在途批量上报 → 23505 幂等补投逐行恢复，浏览器网络层
       仍记 console error；其它 409/页面异常照红，未改 `public/`、未删断言）。
-    ④P2 预算重校准：`totalMaxDurationSec` 664.1→339.3s，逐文件 undo 30→9.0、trash 24→10.1、offline
-      25→13.5、pin 33→15.0、blindbox 172→76.4、reminder 32.5→26.9、camera 12.5→10.3、comments 19→15.2、
-      edit 10.8→8.0、bloom 260→121.3、note 40.5→30.5、env 4.8→3.1；以 2026-12-28 两轮 CI
-      （run 52237012506 各文件首次运行耗时、其中 reminder 首次因 409 报错但全部步骤跑完按 24.9s 计，
-      与 run 52283910114）逐文件较慢值为锚 ×1.08 向上取整到 0.1s，且逐项不超过旧基线 5c56de6
-      （run 51830751681）预算（camera 10.0×1.08=10.8 被旧基线 10.3 封顶）；`totalMaxDurationSec = 逐文件
-      预算之和 339.3s < 旧基线 574.8s`；`baselineRun=52283910114`、`baselineRunAt=2026-12-28T11:18:34Z`。
+    ④P2 预算重校准：`totalMaxDurationSec` 664.1→363.5s，逐文件 undo 30→11.0、trash 24→11.5、offline
+      25→14.4、pin 33→16.5、blindbox 172→81.4、reminder 32.5→28.7、camera 12.5→10.3、comments 19→16.1、
+      edit 10.8→8.6、bloom 260→129.2、note 40.5→32.5、env 4.8→3.3；以 2026-12-28 三轮 CI
+      （run 52237012506 各文件首次运行耗时、其中 reminder 首次因 409 报错但全部步骤跑完按 24.9s 计；
+      run 52283910114；run 52286259723 12/12 直接通过 0 flaky 总耗时 276.6s，仅 undo 9.5s 超初版 9.0s
+      预算 1 项——同代码 undo 在 52237012506/52283910114 为 8.3s，CI 摆动 14.5% 击穿 8% 余量）逐文件较慢
+      值为锚 ×1.15（约 15% 抖动余量）向上取整到 0.1s，且逐项不超过旧基线 5c56de6（run 51830751681）预算
+      （camera 10.0×1.15=11.5 被旧基线 10.3 封顶）；`totalMaxDurationSec = 逐文件预算之和 363.5s < 旧基线
+      574.8s`；`baselineRun=52286259723`、`baselineRunAt=2026-12-28T11:33:14Z`。
     ⑤manifest 行数/check 上限按实测逐项收紧（只降不升），12 文件合计 12,143→9,158 行（-2,985）/
       657→563 checks（-94），逐文件行数/check 均 ≤ maxLines/maxChecks。
   · 维度 C（安全）：未新增依赖、构建步骤、凭据、网络出口或用户输入拼接；新测试无 `innerHTML`/`eval`，
@@ -1589,16 +1591,17 @@
     Regression；`e2e-nightly-manifest.json` 更新 note（下沉映射、压缩项、校准依据、方向）、
     `reviewedAt/lastReviewed`、`baselineRun/baselineRunAt`、逐文件上限/预算与 total；`docs/nightly-regression.md`
     重写「预算校准（2026-12-28 收口）」与「现状与下一步」、新增「轮询与等待开销再压缩（2026-12-28）」；
-    `docs/reference/tech-stack.md` 同步 P1/P2 状态；`check-doc-drift --strict` 通过（29 文件变更、规则
+    `docs/reference/tech-stack.md` 同步 P1/P2 状态；`check-doc-drift --strict` 通过（30 文件变更、规则
     触发 0 项）、`check-instructions-budget`（AGENTS.md 12271 B / 32768 B）、`test_instruction_compliance`
     8/8、`test_guard_registry` 6/0、`check-test-guards`（17 个改动脚本全部挂 guardReadOnly）；审查中
     修正文档/manifest 合计行数笔误（9,175→9,158 与减量 2,968→2,985，与逐文件实测一致）。
   · 维度 E（性能）：夜间 12 文件净减 2,985 行 / 94 checks（较 origin/main 12,143/657）；CI 全量运行
-    run 52283910114 实测总耗时 277.0s（12/12 直接通过、0 flaky，较 run 52237012506 含重试 333.1s 降
-    56.1s / 较旧基线 574.8s 降 297.8s），已达成快跑总耗时 ≤300s；时长预算按两轮较慢值 ×1.08 保守校准为
-    339.3s（低于旧基线 574.8s 与临时 664.1s）。单文件 bloom 实测 91.6–112.3s（预算 121.3s）、blindbox
-    67.5–70.7s（预算 76.4s）仍高于单文件 ≤90s 过渡 / ≤60s 终态目标，下一步继续下沉 bloom §11–§12
-    视觉/动效断言与 blindbox 等待步骤，再按 CI 实测逐级下调（只降不升）。
+    run 52283910114 实测总耗时 277.0s、run 52286259723 实测 276.6s（均 12/12 直接通过、0 flaky，较
+    run 52237012506 含重试 333.1s 降 56.5s / 较旧基线 574.8s 降 298.2s），已达成快跑总耗时 ≤300s；
+    时长预算按三轮较慢值 ×1.15 保守校准为 363.5s（低于旧基线 574.8s 与临时 664.1s）。单文件 bloom
+    实测 91.6–112.3s（预算 129.2s）、blindbox 65.2–70.7s（预算 81.4s）仍高于单文件 ≤90s 过渡 / ≤60s
+    终态目标，下一步继续下沉 bloom §11–§12 视觉/动效断言与 blindbox 等待步骤，再按 CI 实测逐级下调
+    （只降不升）。
   · 维度 F（测试）：静态/Node —— `test_e2e_layering` 18/0、`test_bloom_static_guards` 33/0、
     `test_bloom_registry` 15/0、`test_bloom_visual_probe` 10/0、`test_bloom_scene_component` 27/0、
     `test_bloom_care_tools_component` 22/0、`test_bloom_fx_sweep_component` 35/0、
@@ -1616,10 +1619,14 @@
     报错」因 5 条浏览器 console 409（track.js 幂等补投 events 主键冲突）失败、重试通过记 FLAKY，且首次
     43.9s>旧临时预算 32.5s 致 `--enforce-budget` exit 1（首次尝试本身 24.9s），据此在 9a2ed5c 加 response
     实锤精确抵扣并压到 426 行；run 52283910114（9a2ed5c）success，12/12 直接通过、0 flaky、总 277.0s，
-    旧临时预算下 `--enforce-budget` 通过。新预算 339.3s 的全量 CI 实跑与 PR required checks 结果记录于 PR；
+    旧临时预算下 `--enforce-budget` 通过；run 52286259723（1e797a5，初版预算 339.3s）12 项测试全部通过、
+    12 直接通过 0 flaky、总 276.6s，但 `--enforce-budget` 判 1 项超限失败（undo 9.5s > 9.0s），据此把抖动
+    余量由 8% 扩至 15% 并按三轮较慢值重校准为 363.5s（逐项仍 ≤ 旧基线）。PR #259（1e797a5）required CI
+    全绿：Node Regression + Version Check 2m31s、Admin E2E 1m29s、Workflow Lint 9s、Analyze 59s、
+    CodeQL 6s，PR 状态 MERGEABLE/CLEAN；重校准提交后 PR CI 与全量 `e2e-web-full.yml` 重跑结果记录于 PR；
     合并需业主明确授权，本分支不自行 merge。
   · 未验证（硬限制）：①仅本地/CI Playwright Chromium 390×844 无头验证；新组件测试为同引擎离屏静态台架
-    （假时钟/stub 数据层），Android 真机/模拟器 WebView 上的花房渲染、动效与手势未验证；②新校准预算
-    339.3s（及逐文件上限）尚未在 CI 全量 `--enforce-budget` 下实跑，需推送最终提交后手动触发
-    `e2e-web-full.yml` 验证通过后方可合并；③PR required CI（Node Regression/Version Check/Workflow Lint/
-    Admin E2E/CodeQL 等）待创建 PR 后运行记录；④本 PR 不改 `public/`，无需发布/热更/APK，生产库零触碰。
+    （假时钟/stub 数据层），Android 真机/模拟器 WebView 上的花房渲染、动效与手势未验证；②重校准预算
+    363.5s（及逐文件上限）尚未在 CI 全量 `--enforce-budget` 下实跑通过，需推送最终提交后手动触发
+    `e2e-web-full.yml` 验证通过后方可合并；③重校准提交后的 PR required CI 待重跑记录（前序提交 1e797a5
+    已全绿）；④本 PR 不改 `public/`，无需发布/热更/APK，生产库零触碰。
