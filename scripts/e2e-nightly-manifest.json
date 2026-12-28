@@ -99,7 +99,7 @@
           "name": "图片入口 → 拍照/相册二级选择（capture 契约已在 PR 组件测试）→ file chooser 上传/压缩 → 落库带图"
         }
       ],
-      "maxLines": 179,
+      "maxLines": 162,
       "maxChecks": 10,
       "maxDurationSec": 12.5,
       "owner": "zhouqs666",

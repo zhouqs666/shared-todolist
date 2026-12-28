@@ -50,6 +50,16 @@ def make_png(width, height, color=(226, 87, 133)):
             + chunk(b"IEND", b""))
 
 
+def wait_sel(page, selector, timeout_ms=15000):
+    """等元素可见（Playwright 原生等待，避免 Python 轮询 30ms 尾延迟）；超时返回 False 交给 check。"""
+    try:
+        page.wait_for_selector(selector, timeout=timeout_ms)
+        return True
+    except Exception as e:  # noqa: BLE001 - 失败由调用方断言，不在此抛出
+        print(f"    [等待超时] {selector}（{timeout_ms}ms）：{e}", flush=True)
+        return False
+
+
 def open_chooser_and_pick(page, item_text, files):
     """点图片入口 → 二级选择里点 item_text → 接住动态 file input → 塞文件。
 
@@ -101,38 +111,21 @@ with sync_playwright() as p:
     opened = open_add_panel(page)
     page.locator("#attachBtn").click()
     open_chooser_and_pick(page, '拍照', img_small)
-    check("打开添加面板并选图后浮现预览缩略图", opened and wait_until(
-        page,
-        lambda: page.locator('#attachPreview img').is_visible(),
-        desc="预挂图预览出现",
-    ))
+    check("打开添加面板并选图后浮现预览缩略图", opened and wait_sel(page, "#attachPreview img"))
     page.fill("#todoInput", text_cam)
     page.locator("#addBtn").click()
-    check("待办创建且带图徽标", wait_until(
-        page,
-        lambda: page.locator('.todo', has_text=text_cam).first.locator('.todo__image-badge').count() == 1,
-        timeout_ms=25000,  # 含图片真实上传（测试库免费层冷启动可能慢，同 test_trash 口径）
-        desc="提交后待办卡片出现图片徽标",
-    ))
+    # 25000ms 含图片真实上传（测试库免费层冷启动可能慢，同 test_trash 口径）
+    check("待办创建且带图徽标", wait_sel(page, f'.todo:has-text("{text_cam}") .todo__image-badge', 25000))
 
     # ---------- 用例 2：添加面板 → 从相册选（旧路径回归） ----------
     print("== 3. 添加面板：从相册选（旧路径回归）==", flush=True)
     opened2 = open_add_panel(page)
     page.locator("#attachBtn").click()
     open_chooser_and_pick(page, '从相册选', img_album)
-    check("再次打开面板并从相册选图后浮现预览", opened2 and wait_until(
-        page,
-        lambda: page.locator('#attachPreview img').is_visible(),
-        desc="相册路径预挂图预览出现",
-    ))
+    check("再次打开面板并从相册选图后浮现预览", opened2 and wait_sel(page, "#attachPreview img"))
     page.fill("#todoInput", text_album)
     page.locator("#addBtn").click()
-    check("待办创建且带图徽标", wait_until(
-        page,
-        lambda: page.locator('.todo', has_text=text_album).first.locator('.todo__image-badge').count() == 1,
-        timeout_ms=25000,
-        desc="相册路径提交后待办卡片出现图片徽标",
-    ))
+    check("待办创建且带图徽标", wait_sel(page, f'.todo:has-text("{text_album}") .todo__image-badge', 25000))
 
     # ---------- 用例 3：长按菜单 → 配图 → 拍照（大图走 canvas 压缩） ----------
     print("== 4. 长按菜单：拍照配图（大图压缩分支）==", flush=True)
@@ -141,12 +134,7 @@ with sync_playwright() as p:
     page.locator('.todo', has_text=text_menu).first.click(button='right')
     page.locator('.action-sheet__icon-btn[aria-label="配图"]').click()
     open_chooser_and_pick(page, '拍照', img_large)
-    check("大图压缩上传后卡片带图徽标", wait_until(
-        page,
-        lambda: page.locator('.todo', has_text=text_menu).first.locator('.todo__image-badge').count() == 1,
-        timeout_ms=25000,
-        desc="1600×1600 图经 canvas 压缩上传后出现徽标",
-    ))
+    check("大图压缩上传后卡片带图徽标", wait_sel(page, f'.todo:has-text("{text_menu}") .todo__image-badge', 25000))
 
     # ---------- 用例 4：长按菜单 → 配图 → 从相册选（多图回归） ----------
     print("== 5. 长按菜单：从相册选配图（多图回归）==", flush=True)
@@ -155,12 +143,7 @@ with sync_playwright() as p:
     with page.expect_file_chooser() as fc_info:
         page.locator('.img-src-menu__item', has_text='从相册选').click()
     fc_info.value.set_files([img_album, img_album2])
-    check("多图上传提示「已配 2 张图」", wait_until(
-        page,
-        lambda: (page.locator('.toast--show').text_content() or '').find('已配 2 张图') >= 0,
-        timeout_ms=25000,
-        desc="多图上传完成 toast",
-    ))
+    check("多图上传提示「已配 2 张图」", wait_sel(page, '.toast--show:has-text("已配 2 张图")', 25000))
 
     print("== 6. 上传请求统计 + 页面报错检查 ==", flush=True)
     # 预挂图 2 次 + 菜单拍照 1 次 + 菜单单选 2 次 = 5 个真实上传请求（旁证计数）

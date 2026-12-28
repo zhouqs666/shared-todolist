@@ -476,6 +476,21 @@ def dump_dom_state(page, errors=None, tag="诊断"):
             print(f"        {e}", flush=True)
 
 
+def strip_events_409_noise(errors, events_409_responses):
+    """扣除 track.js 幂等补投 /rest/v1/events 409 的网络层控制台噪声（按 response 实锤条数抵扣）。
+
+    页面 reload 打断在途 events 批量上报后，下次冷启动重投已落库主键：整批 409 → 逐行补投仍 409，
+    track.js 按错误码 23505 幂等恢复；浏览器网络层仍各记一条 console error。仅抵扣与实锤
+    response 数相等的 console 409，其它 409 与页面异常照常保留。
+    """
+    out = list(errors)
+    for _ in range(len(events_409_responses)):
+        idx = next((i for i, e in enumerate(out) if "status of 409" in e), None)
+        if idx is not None:
+            out.pop(idx)
+    return out
+
+
 def cleanup_test_data():
     """硬删测试库里的 E2E 数据（待办 + 贴纸）。
 

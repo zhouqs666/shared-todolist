@@ -55,6 +55,7 @@ from e2e_common import (
     login,
     wait_add_settled,
     wait_until,
+    strip_events_409_noise,
 )
 
 BASE = resolve_base()
@@ -208,13 +209,13 @@ with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     page = browser.new_page()
     page.set_default_timeout(15000)
-    errors = []
+    errors, events_409 = [], []
     page.on("console", lambda m: errors.append(f"[{m.type}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"[pageerror] {e}"))
+    page.on("response", lambda r: events_409.append(r.url) if r.status == 409 and "/rest/v1/events" in r.url else None)
 
     print("== 0. 置 E2E 钩子（未登录先过一遍 index，把 localStorage 标记写上）==", flush=True)
-    # login() 走 login.html → 登录后整页跳 index，查询参数会丢；
-    # 钩子靠 localStorage 持久，这里只负责让 reminder.js 的模块级检测跑一次。
+    # login() 跳转会丢查询参数，钩子靠 localStorage 持久；这里让 reminder.js 的模块级检测跑一次。
     page.goto(f"{BASE}/index.html?e2e_reminder=1", wait_until="domcontentloaded")
     check("E2E 钩子标记已写入（模块加载期）", wait_until(
         page,
@@ -411,9 +412,8 @@ with sync_playwright() as p:
           nid_c not in (log_after.get("pendingIds") or [])
           and not any(s.get("todoId") == (row_c or {}).get("id") for s in (log_after.get("scheduled") or [])),
           f"实际 pendingIds={log_after and log_after.get('pendingIds')} scheduled={log_after and log_after.get('scheduled')}")
-
     print("== 10. 页面报错检查 ==", flush=True)
-    real = [e for e in errors if "Failed to fetch" not in e and "net::" not in e and "favicon" not in e]
+    real = strip_events_409_noise([e for e in errors if "Failed to fetch" not in e and "net::" not in e and "favicon" not in e], events_409)
     check("无模块级报错", len(real) == 0, f"错误数 {len(real)}")
     for e in real[:5]:
         print(f"    {e}", flush=True)
