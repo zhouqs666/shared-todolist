@@ -141,7 +141,11 @@ node scripts/nightly-stats.mjs --days 14
   缺陷失败（已改为等停驻花/叶后点击），camera 10.8s 略超旧基线封顶 10.3s；run 52293205764 10 直接通过/
   2 flaky/0 失败、总 468.0s（含重试）：`test_blindbox.py` 首次 87.4s 仅「常驻可点提示」瞬态失败（已改为
   与格子同轮等待可见收口）、`test_env_switch.py` 首次 3.8s 因离线草稿入队早于 app 启动末尾补发队列被
-  当成待联网重放清空 `@test` 键（已改为入队前等 `data-list-ready`），camera 10.9s 封顶 10.3）逐文件较慢值
+  当成待联网重放清空 `@test` 键（已改为入队前等 `data-list-ready`），camera 10.9s 封顶 10.3；run 52297603054
+  （458fdfb，预算 451.7s）11 直接通过/1 失败、总 387.3s（含重试）：仅 `test_bloom_stage.py` 两次在末步
+  「零页面错误」因 2 条 track.js 幂等补投 `/rest/v1/events` 409 网络层 console 噪声失败——已接入与 reminder
+  相同的 response 实锤条数精确抵扣、未改预算；首次尝试 103.9s 在预算内，其余 11 文件直接通过且均在预算内，
+  合计 179.9s）逐文件较慢值
   为锚，×1.15（约 15% 抖动余量）向上取整到 0.1s，且逐项不超过旧基线（trash 21.5<21.6、reminder
   28.7<28.8、camera 封顶 10.3、env 封顶 4.0）：`totalMaxDurationSec = 451.7s`（< 旧基线 574.8s，逐文件
   预算之和，较旧基线 -21.4%），单文件上限见 manifest（bloom 169.9s / blindbox 100.6s / note_ceremony 35.8s /
@@ -170,7 +174,7 @@ node scripts/nightly-stats.mjs --days 14
   - `test_bloom_stage.py`：§16 静态守卫 33 项 → `test_bloom_static_guards.mjs`；§9 注册表/曲线/顶栏渲染/
     25 种离屏 probe → `test_bloom_registry.mjs`；§9 30 种视觉不溢出/写实开瓣/叶形 DOM →
     `test_bloom_visual_probe.mjs`（复用产品 `createBloomProbe`）；E2E §9 仅留绣球 + 铃兰 2 种真实舞台整合
-    抽样。上限经收尾轮降至 5,747 行 / 211 checks（见下），`maxDurationSec = 169.9`。
+    抽样。上限经收尾轮降至 5,744 行 / 211 checks（见下），`maxDurationSec = 169.9`。
   - `test_blindbox.py`：§4 纯逻辑 + §11.1 升星口径 → `test_blindbox_logic.mjs`（24 项）；上限 1,298→1,101 行 /
     184→159 checks，`maxDurationSec = 100.6`（预算第二高项，下一步继续下沉其等待步骤）。
   - `test_undo_complete.py`：H1 toast 动态几何 → 既有 `test_toast_component.mjs`（新增鼓励语池最长句同步
@@ -206,35 +210,38 @@ node scripts/nightly-stats.mjs --days 14
       四时场景/粒子/彩蛋/余温 DOM/降级静态 → `test_bloom_scene_component.mjs`（27 项）；照料轮播 13.4s/时间桶
       5 组/署名/无轮播 4.6s/测试工具面板 4 组映射与选中保持 → `test_bloom_care_tools_component.mjs`（22 项）；
       E2E 保留真实库重置与 ledger 幂等、种子袋 FX、来访者放走/双端 Realtime 余温、花礼全链路、测试面板真实
-      RPC；上限 8,511→5,747 行 / 274→211 checks（同步清理 13 个不再引用的 helper）；§11 花卡 rAF 采样改 15s
+      RPC；上限 8,511→5,744 行 / 274→211 checks（同步清理 13 个不再引用的 helper）；§11 花卡 rAF 采样改 15s
       时间窗 + 显式停止；§15.2 蝴蝶命中区改等入场/悬停/飞向落点全部结束并停驻花/叶视口内再点击（`placed && !entry && !air && !wander` + 视口检查），修复 P1 压缩仅等 `mode=idle` 时可能点在入场路径/视口外导致 `Element is outside of the viewport` 的缺陷。
     - **短用例固定开销压缩（2026-12-28）**：`run-web-e2e.mjs` 注入 `E2E_RUNNER=1`，12 个文件跑批模式跳过
       每文件重复的收尾 `cleanup_test_data()`（单跑仍兜底，跑批器逐文件前已归零；`cleanup_test_data` 符号
       保留满足隔离契约）；`test_trash.py` 软删改等 PATCH `deleted_at` 响应并移清理到 `browser.close()` 后；
       `test_todo_comments.py`/`test_note_ceremony.py` 用 `wait_realtime_joined`（频道 `state=joined` +
       3s 推送就绪缓冲）替代 4s/4.5s 固定等待；`test_env_switch.py` 登录跳过列表就绪等待、去 600ms 空等；
-      上限同步收紧（trash 137→134、bloom 8,511→5,747）；`test_trash.py` 撤销/恢复后刷新验真落库并清迟到 Realtime 删除回声（行数 135→134、checks 不变）。
+      上限同步收紧（trash 137→134、bloom 8,511→5,744）；`test_trash.py` 撤销/恢复后刷新验真落库并清迟到 Realtime 删除回声（行数 135→134、checks 不变）。
     - **轮询与等待开销再压缩（2026-12-28）**：`wait_until` 默认轮询 80→30ms；`login()` 去掉被
       `fill`/`click` 与 `data-app-ready`/`data-list-ready` 蕴含的显式选择器等待（`wait_list=False`
       如 env_switch 只等 app-ready）；`wait_realtime_joined` 的 3s 推送就绪缓冲保留并导出
       `REALTIME_SETTLE_MS`，comments 用例把该 3s 与另一端冷启动/首登检查重叠、发送第二条前补足；
       camera Storage 计数改被动 response 监听（去掉 `page.route` continue 绕行）并改用 Playwright
       原生 `wait_for_selector` 等预览/徽标/toast；edit/env/note 复用 helper/直接 click 自动等待、
-      reload 改 `commit` 后等既有就绪信号；reminder 对 `track.js` 幂等补投（reload 打断批量上报后
+      reload 改 `commit` 后等既有就绪信号；reminder/bloom 对 `track.js` 幂等补投（reload 打断批量上报后
       23505 逐行恢复）产生的 `/rest/v1/events` 409 网络层 console 噪声按 response 实锤条数精确抵扣，
       其余报错/页面异常仍判红；上限同步收紧（camera 190→162、edit 176→171、env 181→178）。
       慢环境实测再修两处测试侧竞态：`test_env_switch.py` 离线草稿入队前等 `data-list-ready`（app init 末尾
       同一同步段会补发已有离线队列，抢先入队会被当成待联网重放清空 `@test` 键）；`test_blindbox.py`
-      图鉴常驻提示与格子同轮等待可见收口（8s）防慢环境首帧瞬态。
-- **现状与下一步**：本轮后 12 个夜间文件合计 9,157 行 / 563 checks（较 8d06ff5 的 12,143/657 再减
-  2,986 行 / 94 checks）；P2 时长预算按 2026-12-28 六轮实测（较慢值 ×1.15，逐项不超旧基线）为全量 451.7s
+      图鉴常驻提示与格子同轮等待可见收口（8s）防慢环境首帧瞬态；`test_bloom_stage.py` 末步「零页面错误」
+      也接入 `page.on("response")` 实锤 `/rest/v1/events` 409 条数精确抵扣（仅等量抵扣 console 409，其它
+      报错/页面异常照红；行数上限 5,747→5,744）。
+- **现状与下一步**：本轮后 12 个夜间文件合计 9,154 行 / 563 checks（较 8d06ff5 的 12,143/657 再减
+  2,989 行 / 94 checks）；P2 时长预算按 2026-12-28 六轮实测（较慢值 ×1.15，逐项不超旧基线）为全量 451.7s
   （bloom 169.9s、blindbox 100.6s），较临时 664.1s 与旧 574.8s 基线分别下降 32.0% 与 21.4%；run 52283910114
   实测总耗时 277.0s、run 52286259723 实测 276.6s 均 12/12 直接通过 0 flaky（后者初版预算下 undo 9.5>9.0
   判 1 项超预算；run 52288002179 慢环境 408.1s 且 trash 竞态失败 → 已补刷新等待并按六轮较慢值重校准；
   run 52290336438 383.6s，trash 修复后 PASS 8.1s，bloom 提前点击缺陷已修复，camera 10.8 略超旧基线
   封顶 10.3；run 52293205764 468.0s（含重试）10 直接通过/2 flaky/0 失败：blindbox 首次 87.4s 常驻提示
-  瞬态、env 首次 3.8s 启动离线队列补发竞态 → 已分别改为等待提示可见与入队前等 data-list-ready →
-  最终提交重跑验证）。
+  瞬态、env 首次 3.8s 启动离线队列补发竞态 → 已分别改为等待提示可见与入队前等 data-list-ready；
+  run 52297603054 387.3s（含重试）11 直接通过/1 失败：bloom 两次仅末步 2 条 `/rest/v1/events` 409
+  console 噪声失败，已接入 response 实锤精确抵扣 → 最终提交重跑验证）。
   方向（总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态）：快跑总耗时已达 ≤300s，但预算按含慢环境抖动保守
   校准为 451.7s；bloom 实测 91.6–147.7s（预算 169.9s）与 blindbox 65.2–87.4s（预算 100.6s）仍高于单文件
   90/60s 目标；下一步继续下沉 `test_bloom_stage.py` §11–§12 的视觉/动效断言与 `test_blindbox.py` 的等待类

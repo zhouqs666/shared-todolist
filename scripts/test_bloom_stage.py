@@ -110,14 +110,14 @@ from e2e_common import (
     cleanup_test_data,
     login,
     add_todo,
-    wait_until,
-    wait_toast_gone,
+    wait_until, wait_toast_gone, strip_events_409_noise,
 )
 
 BASE = resolve_base()
 TEST_USER, TEST_PASSWORD = load_test_creds()
 errors = []
 bad_http = []  # 仅排障诊断（>=400 响应，方法+去参 URL），不参与"零页面错误"判定
+events_409 = []  # track.js 幂等补投 /rest/v1/events 409 实锤（按条数抵扣网络层 console 噪声）
 _base_check, results = make_checker()
 
 
@@ -829,11 +829,8 @@ def watch_page_errors(page):
     """挂错误采集：断言用的 errors（零页面错误）+ 仅作排障诊断的 bad_http（不计入成败）。"""
     page.on("console", lambda m: errors.append(f"[console.{m.type}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"[pageerror] {e}"))
-    page.on(
-        "response",
-        lambda r: bad_http.append(f"[HTTP {r.status}] {r.request.method} {r.url.split('?')[0]}")
-        if r.status >= 400 else None,
-    )
+    page.on("response", lambda r: bad_http.append(f"[HTTP {r.status}] {r.request.method} {r.url.split('?')[0]}") if r.status >= 400 else None)
+    page.on("response", lambda r: events_409.append(r.url) if r.status == 409 and "/rest/v1/events" in r.url else None)
 
 
 def new_test_context(browser, **kwargs):
@@ -5732,7 +5729,7 @@ with sync_playwright() as p:
         print(f"  [排障] >=400 响应 {len(bad_http)} 条（去重）：", flush=True)
         for line in sorted(set(bad_http))[:12]:
             print("    " + line, flush=True)
-    real_errors = [e for e in errors if "favicon" not in e.lower()]
+    real_errors = strip_events_409_noise([e for e in errors if "favicon" not in e.lower()], events_409)
     for e in real_errors[:12]:
         print("  " + e, flush=True)
     check("全程零页面错误（控制台 error + pageerror）", len(real_errors) == 0, f"{len(real_errors)} 条")
