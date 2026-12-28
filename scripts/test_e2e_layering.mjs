@@ -12,7 +12,7 @@
  *      【P0 · 2026-12-27】只冻结文件名单不够：往已有文件里追加章节同样会让夜跑膨胀。现在再加
  *      「场景登记 + 行数/check( 数预算棘轮」（scripts/e2e-nightly-manifest.json）：任一文件超过
  *      manifest 登记的 maxLines / maxChecks → 本守卫直接红；时长预算由 run-web-e2e.mjs 对照报告
- *      （阶段 0 仅报告，不判失败）。新增/恢复场景必须显式改 manifest 并走 PR 评审。
+ *      （P2 起 --enforce-budget 硬约束，默认仅报告；夜间 workflow 显式启用）。新增/恢复场景必须显式改 manifest 并走 PR 评审。
  *   2. **暂停清单显式**：scripts/ 下其余 test_*.py 只允许 PAUSED_E2E 里的条目（目前只有
  *      test_achievements，成就入口自 2026-12-15 起暂停接入），防止悄悄新增文件绕过运行器。
  *   3. **数据隔离契约**：每条启用的 E2E 必须：
@@ -29,7 +29,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectDurationOverruns } from './_lib-e2e-budget.mjs';
+import { collectDurationOverruns, shouldFailForBudget } from './_lib-e2e-budget.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = join(ROOT, 'scripts');
@@ -142,7 +142,7 @@ for (const entry of manifestFiles) {
     durationProblems.push(`${entry.file}:maxDurationSec 非法`);
   }
 }
-check('manifest 时长预算字段完整（每文件 maxDurationSec 与 totalMaxDurationSec 为正数；阶段 0 仅报告）',
+check('manifest 时长预算字段完整（每文件 maxDurationSec 与 totalMaxDurationSec 为正数；P2 起支持 --enforce-budget 硬约束）',
   durationProblems.length === 0, durationProblems.slice(0, 8).join('; '));
 
 // 负例自证：超上限必须报违规、等于上限不算超（把预算逻辑改坏时本项会红）
@@ -173,6 +173,22 @@ const durSubset = collectDurationOverruns(
 check('负例：时长超预算必须被报告（单文件 / 全量总耗时；等值不算超；--files 子集不比总时长）',
   durFile.length === 1 && durTotal.length === 1 && durEqual.length === 0 && durSubset.length === 0,
   `durFile=${durFile.length} durTotal=${durTotal.length} durEqual=${durEqual.length} durSubset=${durSubset.length}`);
+
+// P2 --enforce-budget 硬约束负例自证：默认只报告不失败；显式启用且超限才失败；无超限不失败
+const enforceFail = shouldFailForBudget(durFile, { enforceBudget: true });
+const enforcePass = shouldFailForBudget([], { enforceBudget: true });
+const reportOnly = shouldFailForBudget(durFile, { enforceBudget: false });
+const defaultReport = shouldFailForBudget(durFile);
+check('负例：--enforce-budget 仅显式启用且超预算时判失败（默认/未超限不失败）',
+  enforceFail === true && enforcePass === false && reportOnly === false && defaultReport === false,
+  `enforceFail=${enforceFail} enforcePass=${enforcePass} reportOnly=${reportOnly} defaultReport=${defaultReport}`);
+check('run-web-e2e.mjs 接受 --enforce-budget 并接入 shouldFailForBudget / 退出码判定',
+  runnerSrc.includes("hasFlag('--enforce-budget')")
+  && runnerSrc.includes('shouldFailForBudget(budgetOverruns, { enforceBudget: ENFORCE_BUDGET })')
+  && runnerSrc.includes('|| budgetFailed)'));
+const nightlyWorkflow = readFileSync(join(ROOT, '.github', 'workflows', 'e2e-web-full.yml'), 'utf8');
+check('夜间 workflow 显式启用 --enforce-budget（全量跑超时长预算判失败）',
+  nightlyWorkflow.includes('args+=(--enforce-budget)'));
 
 const pyFiles = readdirSync(SCRIPTS).filter((f) => /^test_.*\.py$/.test(f)).map((f) => f.replace(/\.py$/, '')).sort();
 const allowed = new Set([...EXPECTED_NIGHT_FILES, ...PAUSED_E2E]);

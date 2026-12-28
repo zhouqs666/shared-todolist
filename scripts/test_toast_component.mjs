@@ -168,6 +168,15 @@ try {
   browser = await chromium.launch();
   const guard = guardReadOnly();
 
+  // 与产品完成鼓励语池同步：夜间 test_undo_complete 的 H1 动态几何自检已下沉到本文件，
+  // 这里钉住「LONG_SUCCESS 是产品池中最长句」，新增更长鼓励语时必须同步本组件测试。
+  const confettiSrc = readFileSync(join(PUBLIC, 'js/confetti-effects.js'), 'utf8');
+  const phrasesBlock = confettiSrc.match(/const COMPLETE_PHRASES = \[([\s\S]*?)\];/);
+  const completePhrases = phrasesBlock ? [...phrasesBlock[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) : [];
+  check('完成鼓励语池同步：LONG_SUCCESS 是池中最长句（覆盖实际完成 toast 最长文案）',
+    completePhrases.includes(LONG_SUCCESS) && completePhrases.every((p) => p.length <= LONG_SUCCESS.length),
+    JSON.stringify(completePhrases));
+
   /* ───────────── ① 布局不变量（手机宽度 390） ───────────── */
   console.log('=== ① 布局不变量：最长文案 + 撤销 / 基类长文案（390px 手机视口）===');
   {

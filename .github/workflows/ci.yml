@@ -168,6 +168,12 @@ jobs:
             scripts/test_comments_migration.mjs \
             scripts/test_state_dedupe.mjs \
             scripts/test_bloom_entry_icons.mjs \
+            scripts/test_bloom_static_guards.mjs \
+            scripts/test_bloom_registry.mjs \
+            scripts/test_bloom_visual_probe.mjs \
+            scripts/test_blindbox_logic.mjs \
+            scripts/test_image_source_contract.mjs \
+            scripts/test_offline_queue_env.mjs \
             scripts/test_prod_clean.mjs \
             scripts/test_thenable_guard.mjs \
             scripts/test_credentials_guard.mjs \
