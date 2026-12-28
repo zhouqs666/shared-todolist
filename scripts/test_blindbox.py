@@ -261,10 +261,10 @@ with sync_playwright() as p:
         page.locator('#stickerEntry').click()
         check("复看：图鉴弹层打开", wait_until(
             page, lambda: page.locator('#stickerModal').is_visible(), desc="图鉴弹层可见"))
-        wait_until(page, lambda: page.locator('.sticker-cell--unlocked').count() > 0, desc="格子渲染")
-        # 常驻可点提示（2026-10-07 替代轻晃演示）：该册有已解锁贴纸 → 显示
-        check("常驻可点提示显示（该册有已解锁贴纸）",
-              page.locator('#stickerTapHint').is_visible())
+        # 常驻可点提示（2026-10-07 替代轻晃演示）：与格子同轮渲染；等可见收口防慢环境首帧瞬态
+        check("常驻可点提示显示（该册有已解锁贴纸）", wait_until(
+            page, lambda: page.locator('.sticker-cell--unlocked').count() > 0 and page.locator('#stickerTapHint').is_visible(),
+            timeout_ms=8000, desc="复看：格子与常驻可点提示渲染"))
         page.locator('.sticker-cell--unlocked').first.click()
         rv = wait_reveal_card(page, desc="复看卡弹出")
         check("点已解锁格子弹出复看卡", rv is not None, f"实际: {rv}")

@@ -138,15 +138,19 @@
   manifest 行数/`check(` 上限逐文件下调（bloom 5,747/211、blindbox 1,101/159、trash 134/10、camera 162/10、
   edit 171/11、env 178/15 等），并压缩固定开销（`E2E_RUNNER=1` 跑批模式跳过重复自清理、Realtime `joined`+3s
   推送就绪缓冲且 comments 与其它检查重叠、`wait_until` 默认 30ms、login/click/reload 去冗余等待、camera
-  被动 response 计数与原生等待、reminder 按 response 实锤抵扣 track.js 幂等补投 events 409 噪声）；
+  被动 response 计数与原生等待、reminder 按 response 实锤抵扣 track.js 幂等补投 events 409 噪声；
+  env_switch 离线草稿入队前等 `data-list-ready`（防 app init 末尾补发已有离线队列当成待联网重放清空
+  `@test` 键）、blindbox 图鉴常驻提示与格子同轮等待可见收口）；
   P2 `run-web-e2e.mjs` 新增 `--enforce-budget` 硬约束（显式传 flag 且超单文件/全量预算 → 退出码 1；
   默认只报告；`--files` 子集不比较总时长；夜间 workflow 显式启用；`shouldFailForBudget` 由守卫负例自证），
-  时长预算以 2026-12-28 五轮 CI 实测较慢值 ×1.15 且逐项不超旧基线重新校准（`totalMaxDurationSec = 440.0`，
-  bloom 168.3 / blindbox 93.3 等；旧 574.8s 基线 -23.5%），`run 52283910114` 277.0s、`run 52286259723` 276.6s
+  时长预算以 2026-12-28 六轮 CI 实测较慢值 ×1.15 且逐项不超旧基线重新校准（`totalMaxDurationSec = 451.7`，
+  bloom 169.9 / blindbox 100.6 等；旧 574.8s 基线 -21.4%），`run 52283910114` 277.0s、`run 52286259723` 276.6s
   均 12/12 直接通过、0 flaky（后者初版预算下 undo 9.5>9.0 判 1 项超预算；`run 52288002179` 慢环境 408.1s
-  且 `test_trash.py` 删除→撤销竞态失败 → 已改为刷新验真并清回声，按五轮较慢值重校准；`run 52290336438`
+  且 `test_trash.py` 删除→撤销竞态失败 → 已改为刷新验真并清回声，按六轮较慢值重校准；`run 52290336438`
   383.6s，trash 修复后 PASS 8.1s，`test_bloom_stage.py` 蝴蝶提前点击缺陷已修复为等停驻花/叶后点击，
-  camera 10.8s 略超旧基线封顶 10.3s → 最终提交重跑确认）；上层归属：纯逻辑/数值/时序/
+  camera 10.8s 略超旧基线封顶 10.3s；`run 52293205764` 468.0s（含重试）10 直接通过/2 flaky/0 失败：
+  blindbox 首次 87.4s 常驻提示瞬态、env 首次 3.8s 启动离线队列补发竞态 → 已分别改为等待提示可见与
+  入队前等 data-list-ready；camera 10.9s 仍受旧基线封顶 10.3s → 最终提交重跑确认）；上层归属：纯逻辑/数值/时序/
   布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、`test_bloom_logic.mjs` 用
   静态页 import）；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)

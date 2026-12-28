@@ -1507,7 +1507,7 @@
   · 背景：PR #258（合入 8d06ff5）只完成了 P1 首批（bloom §9/§16、blindbox §4/§11.1、undo toast、
     camera 图源、env 离线队列）与 P2 `--enforce-budget`，其余 7 个夜间文件仍夹带纯组件/契约断言，
     且临时时长预算 `totalMaxDurationSec=664.1` 全部高于旧基线 5c56de6（run 51830751681）的 574.8s。
-    本分支（3b2b07f..ac4a841 + 最终提交）补完 P1 剩余下沉、压缩固定等待与轮询开销，按当天五轮
+    本分支（3b2b07f..1e4949f + 最终提交）补完 P1 剩余下沉、压缩固定等待与轮询开销，按当天六轮
     CI 实测（含慢环境窗口）重校准预算并确保逐项 ≤ 旧基线；方向仍为总耗时 ≤300s、单文件 ≤90s 过渡 / ≤60s 终态。
   · 维度 A（数据安全）：无新增/修改 SQL，不触碰生产库；新增 Node 组件测试通过 `scripts/bloom_harness.mjs`
     或本地静态台架加载产品真实模块 + `style.css`，仅把 `db.js`/`supabase.js` 或数据源依赖注入为内存
@@ -1571,15 +1571,21 @@
       reminder 挂 `page.on("response")` 记录 `/rest/v1/events` 409 条数，通过 `strip_events_409_noise`
       仅抵扣等量的 console 409（reload 打断 track.js 在途批量上报 → 23505 幂等补投逐行恢复，浏览器网络层
       仍记 console error；其它 409/页面异常照红，未改 `public/`、未删断言）。
-    ④P2 预算重校准：`totalMaxDurationSec` 664.1→440.0s（较旧基线 574.8s 降 23.5%），逐文件 undo 30→12.3、
-      trash 24→21.5、offline 25→19.1、pin 33→21.5、blindbox 172→93.3、reminder 32.5→28.7、camera
-      12.5→10.3、comments 19→16.1、edit 10.8→9.4、bloom 260→168.3、note 40.5→35.6、env 4.8→3.9；以
-      2026-12-28 五轮 CI（run 52237012506 各文件首次运行耗时、其中 reminder 首次因 409 报错但全部步骤跑完
+      慢环境实测再修两处测试侧竞态：`test_env_switch.py` 离线草稿入队前等 `data-list-ready`（app init 末尾
+      同一同步段会补发已有离线队列，抢先入队会被当成待联网重放清空 `@test` 键）；`test_blindbox.py`
+      图鉴常驻提示与格子同轮等可见收口（8s）防慢环境首帧瞬态（未新增 check、行数保持 178/1101）。
+    ④P2 预算重校准：`totalMaxDurationSec` 664.1→451.7s（较旧基线 574.8s 降 21.4%），逐文件 undo 30→14.0、
+      trash 24→21.5、offline 25→19.1、pin 33→22.2、blindbox 172→100.6、reminder 32.5→28.7、camera
+      12.5→10.3、comments 19→16.1、edit 10.8→9.5、bloom 260→169.9、note 40.5→35.8、env 4.8→4.0；以
+      2026-12-28 六轮 CI（run 52237012506 各文件首次运行耗时、其中 reminder 首次因 409 报错但全部步骤跑完
       按 24.9s 计；run 52283910114 12/12 直接通过 277.0s；run 52286259723 12/12 直接通过 276.6s，仅 undo
       9.5s 超初版 9.0s 预算——同代码 undo 8.3→9.5s 摆动 14.5%；run 52288002179 慢环境窗口各文件较正常慢
-      30–70%，总 408.1s；run 52290336438 383.6s 11 直接通过/1 失败，trash 修复后 PASS 8.1s，bloom 提前点击缺陷修复，camera 10.8s 封顶 10.3、edit 8.1s 计入 9.4）逐文件较慢值为锚 ×1.15（约 15% 抖动余量）向上取整到 0.1s，且逐项不超过旧基线
-      5c56de6（run 51830751681）预算（trash 21.5<21.6、reminder 28.7<28.8、camera 封顶 10.3、env 3.9<4.0）；
-      `totalMaxDurationSec = 逐文件预算之和 440.0s < 旧基线 574.8s`；`baselineRun=52286259723`、
+      30–70%，总 408.1s；run 52290336438 383.6s 11 直接通过/1 失败，trash 修复后 PASS 8.1s，bloom 提前
+      点击缺陷修复，camera 10.8s 封顶 10.3、edit 8.1s 计入；run 52293205764 468.0s 含重试、10 直接通过/
+      2 flaky/0 失败，blindbox 首次 87.4s 常驻提示瞬态、env 首次 3.8s 启动离线队列补发竞态、camera 10.9s
+      封顶 10.3）逐文件较慢值为锚 ×1.15（约 15% 抖动余量）向上取整到 0.1s，且逐项不超过旧基线
+      5c56de6（run 51830751681）预算（trash 21.5<21.6、reminder 28.7<28.8、camera 封顶 10.3、env 封顶 4.0）；
+      `totalMaxDurationSec = 逐文件预算之和 451.7s < 旧基线 574.8s`；`baselineRun=52286259723`、
       `baselineRunAt=2026-12-28T11:33:14Z`。
     ⑤manifest 行数/check 上限按实测逐项收紧（只降不升），12 文件合计 12,143→9,157 行（-2,986）/
       657→563 checks（-94），逐文件行数/check 均 ≤ maxLines/maxChecks（trash maxLines 135→134）。
@@ -1601,10 +1607,11 @@
   · 维度 E（性能）：夜间 12 文件净减 2,986 行 / 94 checks（较 origin/main 12,143/657）；CI 全量运行
     run 52283910114 实测总耗时 277.0s、run 52286259723 实测 276.6s（均 12/12 直接通过、0 flaky，较
     run 52237012506 含重试 333.1s 降 56.5s / 较旧基线 574.8s 降 298.2s），已达成快跑总耗时 ≤300s；
-    run 52288002179 慢环境窗口总 408.1s。时长预算按五轮（含慢环境）较慢值 ×1.15 保守
-    校准为 440.0s（低于旧基线 574.8s 与临时 664.1s，较旧基线 -23.5%）。单文件 bloom 实测 91.6–146.3s
-    （预算 168.3s）、blindbox 65.2–81.1s（预算 93.3s）仍高于单文件 ≤90s 过渡 / ≤60s 终态目标，下一步
-    继续下沉 bloom §11–§12 视觉/动效断言与 blindbox 等待步骤，再按 CI 实测逐级下调（只降不升）。
+    run 52288002179 慢环境窗口总 408.1s，run 52293205764 含 2 次重试 468.0s（首次尝试合计约 383.8s；
+    其中 blindbox 首次 87.4s、env 首次 3.8s 被 flaky 定位）。时长预算按六轮（含慢环境）较慢值 ×1.15 保守
+    校准为 451.7s（低于旧基线 574.8s 与临时 664.1s，较旧基线 -21.4%、较临时 -32.0%）。单文件 bloom
+    实测 91.6–147.7s（预算 169.9s）、blindbox 65.2–87.4s（预算 100.6s）仍高于单文件 ≤90s 过渡 / ≤60s
+    终态目标，下一步继续下沉 bloom §11–§12 视觉/动效断言与 blindbox 等待步骤，再按 CI 实测逐级下调（只降不升）。
   · 维度 F（测试）：静态/Node —— `test_e2e_layering` 18/0、`test_bloom_static_guards` 33/0、
     `test_bloom_registry` 15/0、`test_bloom_visual_probe` 10/0、`test_bloom_scene_component` 27/0、
     `test_bloom_care_tools_component` 22/0、`test_bloom_fx_sweep_component` 35/0、
@@ -1627,19 +1634,25 @@
     余量由 8% 扩至 15% 并按三轮较慢值重校准为 363.5s（逐项仍 ≤ 旧基线）；run 52288002179（4dea878，
     363.5s 预算）遇慢环境窗口（各文件较正常慢 30–70%、总 408.1s），11 直接通过 / 1 失败：`test_trash.py`
     在删除→撤销后因迟到 Realtime 删除回声（`handleTodoUpdate` deleted_at 晚于撤销到达、墓碑已撤）移除
-    待办并两次超时；已改为等撤销/恢复 PATCH 响应后刷新验真落库并清回声（本地 PASS 16.2s），并按五轮
-    （含慢环境）较慢值 ×1.15 重校准为 440.0s（逐项仍 ≤ 旧基线，trash maxLines 135→134）；run
+    待办并两次超时；已改为等撤销/恢复 PATCH 响应后刷新验真落库并清回声（本地 PASS 16.2s）；run
     52290336438（ac4a841）11 直接通过 / 1 失败、总 383.6s：trash 修复生效 PASS 8.1s，`test_bloom_stage.py`
     两次在 §15.2 因 P1 压缩仅等 `mode=idle` 提前点击入场中的蝴蝶（Element is outside of the viewport）
     失败（已改为 wait `placed && !entry && !air && !wander` 停驻花/叶视口内，timeout 16s），camera 10.8s
-    略超旧基线封顶 10.3s（大图夹具 1600→1300 仍走 canvas 压缩分支以减耗时）。PR #259 前序提交 required
-    CI 全绿（1e797a5：Node 2m31s / Admin 1m29s / Workflow Lint 9s / Analyze 59s / CodeQL 6s；4dea878：
-    Node 2m48s / Admin 1m13s / Workflow Lint 6s / Analyze 1m3s / CodeQL 3s；ac4a841：Node 3m25s /
-    Admin 1m25s / Workflow Lint 6s / Analyze 1m14s / CodeQL 4s，MERGEABLE/CLEAN）；最终提交后 PR CI 与
-    全量 `e2e-web-full.yml` 重跑结果记录于 PR；合并需业主明确授权，本分支不自行 merge。
+    略超旧基线封顶 10.3s（大图夹具 1600→1300 仍走 canvas 压缩分支以减耗时）；run 52293205764（1e4949f）
+    10 直接通过/2 flaky/0 失败、总 468.0s（含重试）：blindbox 首次 87.4s 仅「常驻可点提示」瞬态失败
+    （已改为与格子同轮等待可见收口 8s）、env 首次 3.8s 仅离线草稿入队早于 app 启动末尾补发队列被当成
+    待联网重放清空 `@test` 键（已改为入队前等 `data-list-ready`）、camera 10.9s 封顶 10.3；据此按六轮
+    （含慢环境）较慢值 ×1.15 重校准为 451.7s（逐项仍 ≤ 旧基线，trash maxLines 135→134）。本地修复验证：
+    runner 串行 `test_blindbox,test_env_switch --no-retry` 直接通过（124.1s / 6.5s，204/0、15/0）。PR #259
+    前序提交 required CI 全绿（1e797a5：Node 2m31s / Admin 1m29s / Workflow Lint 9s / Analyze 59s / CodeQL 6s；
+    4dea878：Node 2m48s / Admin 1m13s / Workflow Lint 6s / Analyze 1m3s / CodeQL 3s；ac4a841：Node 3m25s /
+    Admin 1m25s / Workflow Lint 6s / Analyze 1m14s / CodeQL 4s；1e4949f：Node 3m24s / Admin 1m1s /
+    Analyze 1m9s / Workflow Lint 6s / CodeQL 3s，MERGEABLE/CLEAN）；最终提交后 PR CI 与全量
+    `e2e-web-full.yml` 重跑结果记录于 PR；合并需业主明确授权，本分支不自行 merge。
   · 未验证（硬限制）：①仅本地/CI Playwright Chromium 390×844 无头验证；新组件测试为同引擎离屏静态台架
     （假时钟/stub 数据层），Android 真机/模拟器 WebView 上的花房渲染、动效与手势未验证；②最终预算
-    440.0s（及逐文件上限，trash 刷新改动）尚未在 CI 全量 `--enforce-budget` 下实跑通过，需推送最终提交
-    后手动触发 `e2e-web-full.yml` 验证通过后方可合并（慢环境窗口下 camera 13.3>10.3、env 4.6>4.0 仍会
-    触发预算硬约束，系旧基线封顶所致，正常窗口可过）；③最终提交后的 PR required CI 待重跑记录；④本 PR
-    不改 `public/`，无需发布/热更/APK，生产库零触碰。
+    451.7s（及逐文件上限，env 等待 list-ready 与 blindbox 提示等待收口改动）尚未在 CI 全量
+    `--enforce-budget` 下实跑通过，需推送最终提交后手动触发 `e2e-web-full.yml` 验证通过后方可合并
+    （慢环境窗口下 camera 10.8–10.9s 仍受旧基线封顶 10.3s 约束，可能触发预算硬约束，正常窗口约
+    8.6–9.7s 可过）；③最终提交后的 PR required CI 待重跑记录；④本 PR 不改 `public/`，无需发布/热更/APK，
+    生产库零触碰。

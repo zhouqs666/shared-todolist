@@ -94,8 +94,8 @@ with sync_playwright() as p:
     print("=" * 60)
     print("4. 真实切换到生产环境（生产请求全部拦截出网）")
     print("=" * 60)
-    # 先造一条测试环境离线草稿，供切换后验证「草稿留在 @test 键、不串生产键」；
-    # 分键本身的纯模块断言已下沉 PR 门禁 scripts/test_offline_queue_env.mjs。
+    # 先造测试环境离线草稿；入队前等 listReady：app init 末尾同一同步段会补发已有离线队列，抢先入队会被当成待联网重放（分键断言见 test_offline_queue_env.mjs）
+    wait_until(page, lambda: page.evaluate("() => document.body.dataset.listReady === '1'"), desc="启动初始化完成（离线补发检查已过）")
     page.evaluate("""async () => {
         const q = await import('/js/offline-queue.js');
         q.enqueueOffline({ localId: 'e2e-envswitch-1', text: 'E2E-测试-环境切换草稿', rarity: 'common', ts: Date.now() });
