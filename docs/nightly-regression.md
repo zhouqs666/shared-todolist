@@ -129,14 +129,18 @@ node scripts/nightly-stats.mjs --days 14
   的 `maxDurationSec` / `totalMaxDurationSec`；**默认仅报告**（汇总与 Actions Run Summary 打 ⚠️，不参与
   退出码），**显式 `--enforce-budget` 时超限判失败**（退出码 1 + `::error`；`--files` 子集只比较单文件
   预算、不比较总时长；`shouldFailForBudget` 纯函数由 `test_e2e_layering.mjs` 负例自证）。夜间 workflow
-  `e2e-web-full.yml` 已显式传 `--enforce-budget`。**预算校准（2026-12-28）**：旧 574.8s 基线来自
-  2026-12-25 run 51830751681，早于 #247/#250 新增场景（2026-12-27 夜跑 run 52148906876 11/12 项超旧
-  预算、bloom 两次尝试 546.9s 致失败），已失效；现以 2026-12-27 夜跑实测（bloom 首次尝试约 274s、其余
-  11 条单次耗时）为锚，扣除本轮下沉（bloom 本地全量实测 371s→335.3s，按本地/CI 比例估算 CI 约省 25–40s → bloom 约 235–250s），再加约 7–8% 抖动余量：
-  `totalMaxDurationSec = 664.1`，单文件上限见 manifest（bloom 260.0s / blindbox 172.0s / note_ceremony
-  40.5s / pin 33.0s / reminder 32.5s / undo 30.0s / offline 25.0s / trash 24.0s / todo_comments 19.0s /
-  camera_image 12.5s / edit_todo 10.8s / env_switch 4.8s）。预算锚定 CI 夜跑；本机全量实测耗时约 CI 的
-  1.2–1.5×（本地网络/测试库链路慢），本地默认报告模式可能显示超预算但不判失败，以 CI 夜跑为准。
+  `e2e-web-full.yml` 已显式传 `--enforce-budget`。**预算校准（2026-12-28 收口）**：旧 574.8s 基线来自
+  2026-12-25 run 51830751681（逐文件上限 28.8/21.6/22.3/29.9/158.2/28.8/10.3/17.0/9.9/207.6/36.4/4.0）；
+  2026-12-27 夜跑 run 52148906876 失败后曾临时上调为 664.1s（PR #258）。P1 12 文件下沉收尾 + 固定开销压缩后，
+  以 2026-12-28 两轮 CI 全量实测（run 52237012506 首次运行耗时——其中 reminder 首次在末步因埋点幂等补投
+  409 噪声判红但已跑完全部步骤，按 24.9s 计并已修复为按 response 实锤精确抵扣；run 52283910114 12/12
+  直接通过 0 flaky、总耗时 277.0s、`--enforce-budget` 通过）逐文件较慢值为锚，×1.08（约 8% 抖动余量）
+  向上取整到 0.1s，且逐项不超过旧基线（camera 10.0×1.08=10.8 被旧基线 10.3 封顶）：
+  `totalMaxDurationSec = 339.3s`（< 旧基线 574.8s，逐文件预算之和），单文件上限见 manifest
+  （bloom 121.3s / blindbox 76.4s / note_ceremony 30.5s / reminder 26.9s / pin 15.0s / todo_comments 15.2s /
+  offline 13.5s / trash 10.1s / undo 9.0s / camera_image 10.3s / edit_todo 8.0s / env_switch 3.1s）。
+  预算锚定 CI 夜跑；本机全量实测耗时约为 CI 的 1.3–2.2×（本地网络/测试库链路慢），本地默认报告模式可能
+  显示超预算但不判失败，以 CI 夜跑为准。
 - **分层归属决策树（新增断言先选层）**：
   1. 纯逻辑 / 数值 / 概率 / 内容表 / 静态一致性 → Node 测试（`scripts/test_*.mjs`，import 真实产品模块，PR 门禁）；
   2. 组件行为 / 动画时序 / 布局细断言 / 视觉 → 组件测试（真实 `css/style.css` + `page.clock` 假时钟 + 显式开特效 + 视觉快照，PR 门禁）；
@@ -158,9 +162,9 @@ node scripts/nightly-stats.mjs --days 14
   - `test_bloom_stage.py`：§16 静态守卫 33 项 → `test_bloom_static_guards.mjs`；§9 注册表/曲线/顶栏渲染/
     25 种离屏 probe → `test_bloom_registry.mjs`；§9 30 种视觉不溢出/写实开瓣/叶形 DOM →
     `test_bloom_visual_probe.mjs`（复用产品 `createBloomProbe`）；E2E §9 仅留绣球 + 铃兰 2 种真实舞台整合
-    抽样。上限 10,520→8,511 行 / 325→274 checks，`maxDurationSec = 260.0`。
-  - `test_blindbox.py`：§4 纯逻辑 + §11.1 升星口径 → `test_blindbox_logic.mjs`（24 项）；上限 1,298→1,120 行 /
-    184→159 checks，`maxDurationSec = 172.0`（仍为单文件预算最高项，下一步继续下沉其视觉/动效等待）。
+    抽样。上限经收尾轮降至 5,747 行 / 211 checks（见下），`maxDurationSec = 121.3`。
+  - `test_blindbox.py`：§4 纯逻辑 + §11.1 升星口径 → `test_blindbox_logic.mjs`（24 项）；上限 1,298→1,101 行 /
+    184→159 checks，`maxDurationSec = 76.4`（预算第二高项，下一步继续下沉其等待步骤）。
   - `test_undo_complete.py`：H1 toast 动态几何 → 既有 `test_toast_component.mjs`（新增鼓励语池最长句同步
     守卫）；上限 275→199 行 / 16→11 checks。
   - `test_camera_image.py`：图源二级选择 + `capture=environment` content attribute 契约 →
@@ -187,6 +191,34 @@ node scripts/nightly-stats.mjs --days 14
       `test_offline_queue_env.mjs` §④（扩至 20 项）；上限 208→186 行 / 19→17 checks。
     - 其余（undo/blindbox/camera/env 等）同步按本轮实测收紧行数/check 上限；6 个新 Node 测试加入
       `ci.yml` Node Regression（PR 门禁）；新断言不得回流 E2E。
-- **现状与下一步**：本轮后全量预算 664.1s（CI 估算约 600s，bloom ~230s、blindbox ~159s），仍高于方向目标
-  （总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态）；下一步继续下沉 `test_bloom_stage.py` §11–15 的视觉/动效
-  断言与 `test_blindbox.py` 的等待类步骤，再按 CI 实测逐级下调 manifest 预算（只降不升）。
+    - **P1 收尾轮（2026-12-28）bloom §13–§15 下沉**：新增 `scripts/bloom_harness.mjs`（本地静态服务加载真实
+      `public/js` + `/css`，仅把 `db.js`/`supabase.js` 替换为内存 stub，零网络/零登录，挂 `guardReadOnly`）；
+      `test_bloom_stage.py` §13 整段（测试包真实动效通道/白名单 CSS/水滴与花肥 FX/弹簧/赏花重播/土屑/
+      empty_pool）与 §14 剪影/30 档 sweep → `test_bloom_fx_sweep_component.mjs`（35 项）；§15.2/§15.4/§15.6
+      四时场景/粒子/彩蛋/余温 DOM/降级静态 → `test_bloom_scene_component.mjs`（27 项）；照料轮播 13.4s/时间桶
+      5 组/署名/无轮播 4.6s/测试工具面板 4 组映射与选中保持 → `test_bloom_care_tools_component.mjs`（22 项）；
+      E2E 保留真实库重置与 ledger 幂等、种子袋 FX、来访者放走/双端 Realtime 余温、花礼全链路、测试面板真实
+      RPC；上限 8,511→5,747 行 / 274→211 checks（同步清理 13 个不再引用的 helper）；§11 花卡 rAF 采样改 15s
+      时间窗 + 显式停止；§15.2 蝴蝶命中区等入场滑入视口后再点击。
+    - **短用例固定开销压缩（2026-12-28）**：`run-web-e2e.mjs` 注入 `E2E_RUNNER=1`，12 个文件跑批模式跳过
+      每文件重复的收尾 `cleanup_test_data()`（单跑仍兜底，跑批器逐文件前已归零；`cleanup_test_data` 符号
+      保留满足隔离契约）；`test_trash.py` 软删改等 PATCH `deleted_at` 响应并移清理到 `browser.close()` 后；
+      `test_todo_comments.py`/`test_note_ceremony.py` 用 `wait_realtime_joined`（频道 `state=joined` +
+      3s 推送就绪缓冲）替代 4s/4.5s 固定等待；`test_env_switch.py` 登录跳过列表就绪等待、去 600ms 空等；
+      上限同步收紧（trash 137→135、bloom 8,511→5,747）。
+    - **轮询与等待开销再压缩（2026-12-28）**：`wait_until` 默认轮询 80→30ms；`login()` 去掉被
+      `fill`/`click` 与 `data-app-ready`/`data-list-ready` 蕴含的显式选择器等待（`wait_list=False`
+      如 env_switch 只等 app-ready）；`wait_realtime_joined` 的 3s 推送就绪缓冲保留并导出
+      `REALTIME_SETTLE_MS`，comments 用例把该 3s 与另一端冷启动/首登检查重叠、发送第二条前补足；
+      camera Storage 计数改被动 response 监听（去掉 `page.route` continue 绕行）并改用 Playwright
+      原生 `wait_for_selector` 等预览/徽标/toast；edit/env/note 复用 helper/直接 click 自动等待、
+      reload 改 `commit` 后等既有就绪信号；reminder 对 `track.js` 幂等补投（reload 打断批量上报后
+      23505 逐行恢复）产生的 `/rest/v1/events` 409 网络层 console 噪声按 response 实锤条数精确抵扣，
+      其余报错/页面异常仍判红；上限同步收紧（camera 190→162、edit 176→171、env 181→178）。
+- **现状与下一步**：本轮后 12 个夜间文件合计 9,158 行 / 563 checks（较 8d06ff5 的 12,143/657 再减
+  2,985 行 / 94 checks）；P2 时长预算按 2026-12-28 实测（较慢值 ×1.08，逐项不超旧基线）下调为全量 339.3s
+  （bloom 121.3s、blindbox 76.4s），较临时 664.1s 与旧 574.8s 基线均明显下降；run 52283910114 实测总耗时
+  277.0s、12/12 直接通过 0 flaky。方向（总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态）：快跑总耗时已达
+  ≤300s，但预算按抖动保守校准为 339.3s；bloom 实测 91.6–112.3s（预算 121.3s）与 blindbox 67.5–70.7s
+  （预算 76.4s）仍高于单文件 90/60s 目标；下一步继续下沉 `test_bloom_stage.py` §11–§12 的视觉/动效断言与
+  `test_blindbox.py` 的等待类步骤，再按 CI 实测逐级下调 manifest 预算（只降不升）。

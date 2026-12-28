@@ -1502,3 +1502,124 @@
     `--enforce-budget` 未超预算的实跑结果待合并后首次夜跑（或手动全量）观察；③CI required checks 待
     PR 运行；④其余 7 个夜间文件本轮未下沉（真实旅程判定）；⑤本 PR 不改 `public/`，无需发布/热更，
     生产库零触碰。
+
+[2026-12-28] 夜间 Web E2E 分层下沉收尾（其余 7 文件 + bloom §13–§15）+ 轮询/就绪等待压缩 + P2 时长预算校准（≤旧基线）：🔴0 🟡0 → 通过
+  · 背景：PR #258（合入 8d06ff5）只完成了 P1 首批（bloom §9/§16、blindbox §4/§11.1、undo toast、
+    camera 图源、env 离线队列）与 P2 `--enforce-budget`，其余 7 个夜间文件仍夹带纯组件/契约断言，
+    且临时时长预算 `totalMaxDurationSec=664.1` 全部高于旧基线 5c56de6（run 51830751681）的 574.8s。
+    本分支（3b2b07f..9a2ed5c + 预算/文档提交）补完 P1 剩余下沉、压缩固定等待与轮询开销，按当天两轮
+    CI 实测重校准预算并确保逐项 ≤ 旧基线；方向仍为总耗时 ≤300s、单文件 ≤90s 过渡 / ≤60s 终态。
+  · 维度 A（数据安全）：无新增/修改 SQL，不触碰生产库；新增 Node 组件测试通过 `scripts/bloom_harness.mjs`
+    或本地静态台架加载产品真实模块 + `style.css`，仅把 `db.js`/`supabase.js` 或数据源依赖注入为内存
+    stub，全部挂 `guardReadOnly()`（任何误发写请求即拦截），不登录、不连库、零网络；`test_edit_todo_contract`/
+    `test_pin_contract` 为纯静态源码契约读取；E2E 仍只跑 3100 测试服务 + 隔离测试库（`/__dbinfo` 硬闸），
+    `E2E-测试-` 前缀、runner 每文件前 `reset-test-db.mjs` 归零；`test_env_switch` 登录跳过列表拉取、
+    整文件零库写入；跑批（`E2E_RUNNER=1`）跳过每文件重复收尾清理的同时保留单跑清理与 `cleanup_test_data`
+    符号，最后一个 env_switch 零写入；本 PR 未改 `public/`，无发布/热更/APK 动作；`check-credentials`
+    377 文件 0 违规（5 豁免）、`check-thenable-plugins` 53 文件 0 违规。
+  · 维度 B（正确性）：
+    ①其余 7 个夜间文件下沉（E2E 只留真实测试库 + 跨页 + Realtime 双账号旅程，断言等价或更强，未删断言/吞错）：
+      `test_trash.py` 138→135 行/11→10 checks，回收站弹层 UI 契约（空态/加载失败/元信息/恢复与失败回滚/
+      彻底删除两段式 3s 自动解除/关闭 250ms 摘除）→ 新建 `test_trash_component.mjs`（18/0）；
+      `test_reminder.py` 434→426/39→34，E2E 钩子与调度层（非钩子态全 no-op、URL 钩子 localStorage 跨登录
+      持久 + `__reminderTestLog`、schedule 入参校验矩阵、cancel 只取消已存在项、sync 300ms 防抖多退少补
+      与幂等、cancelAll）→ 新建 `test_reminder_component.mjs`（21/0），E2E 保留长按入口→面板→真库三件套→
+      徽标→Realtime 双端；
+      `test_todo_comments.py` 380→361/42→35，留言板 DOM 契约（零侵入徽标/未读圆点与 aria/弹层结构/行操作/
+      软删父留言回复前缀/编辑态/两段式删除 3s/爱心/关闭摘除）→ 新建 `test_comments_component.mjs`（27/0），
+      E2E 保留双人真库 Realtime 双向同步；
+      `test_note_ceremony.py` 231→227/27→23，`text-to-heart.js` 动画状态机（reduced-motion 同步路径、
+      textEl 缺失/空文本立即收尾、真实约 5.4s 时序的阶段回调顺序/逐字熄灭/舞台与 canvas 生命周期/清理）→
+      新建 `test_note_ceremony_component.mjs`（16/0），E2E 保留双账号真库铃声/翻页/阅后即焚；
+      `test_edit_todo.py` 194→171/15→11，2026-10-29 事故形状契约（`closeNotePanel` 定义、`saveEditText`
+      落库前独立 try/catch 关面板、成功后才提示、单实例只关 `.edit-panel-overlay`、ESC 摘除、
+      maxLength 200 与 CHECK 一致、`.todo` 外部形状与样式）→ 新建 `test_edit_todo_contract.mjs`（15/0），
+      E2E 保留 UI 编辑→刷新回读真落库；
+      `test_pin.py` 324→266/31→29，置顶章节 DOM/样式/落库时序契约（章头无图标、`.todo--pinned` 唯一信号、
+      菜单入口、乐观更新与落库 toast 顺序）→ 新建 `test_pin_contract.mjs`（15/0），E2E 保留真库置顶→
+      冷启动→Realtime 对端；
+      `test_offline.py` 208→186/19→17，队列纯逻辑与容错扩展 → `test_offline_queue_env.mjs` 扩至 20/0
+      （按环境分别 import 真实模块断言 `@test`/生产键互不污染、removeOfflineOp 分键、损坏 JSON 容错、
+      isOfflineError），E2E 保留真实离线队列与恢复旅程。
+    ②`test_bloom_stage.py` §13–§15 下沉：8,511→5,747 行 / 274→211 checks；新建共享台架
+      `scripts/bloom_harness.mjs`（本地静态页加载真实 `/js/bloom.js` 依赖链与 `style.css`，db/supabase
+      内存 stub，Playwright `page.clock` 假时钟，guardReadOnly）；新建 `test_bloom_scene_component.mjs`
+      （27/0：花房结构 M 动效、春清晨/夏白天/秋黄昏/冬白天/冬夜晚/夏夜晚六组场景的 Canvas 粒子与远近层/
+      天光/云带/环境光/星月/氛围光点/天空变量、蝴蝶寒雀萤火虫 DOM+Canvas 与飞走动画、星星彩蛋、
+      余温 DOM 与轻提示、降级通道静态表现）；`test_bloom_care_tools_component.mjs`（22/0：照料轮播
+      4.2s/条与 0.26s 过渡后用假时钟替代真实等待 13.4s、三条轮播清空保留占位、署名浮条 2.4s 收起、
+      入谱清空、降级时间桶 5 组、无轮播 4.6s 静止、测试工具面板全部 chip 映射与状态保持）；
+      `test_bloom_fx_sweep_component.mjs`（35/0：FX 通道白名单 CSS/非白名单静止、水滴 15→16 与花肥
+      17→20 跨阶段 Canvas FX inventory 与弹簧区间、同阶段无 glow、赏花自动播放与重播、土屑一次性特效、
+      empty_pool 兜底与测试重置 DOM、未盛开剪影 4 档、养分 1→30 全量逐档画面指标/连续性/分段演进）；
+      E2E 保留真实库/Realtime 的来访者放走、余温流转、收花入谱等旅程；§11 花卡 rAF 采样改为时间窗 +
+      显式停止（避免 RPC 慢时采样窗口提前结束致 samples=0）；§15.2 蝴蝶命中区等入场滑入视口后再点击
+      （修复慢渲染下 force click outside viewport 竞态）。
+    ③等待与轮询开销压缩（覆盖不丢失）：`e2e_common.py` `wait_until` 默认轮询 80→30ms；`login()` 去掉被
+      `fill`/`click` 与就绪信号蕴含的显式等待，新增 `wait_list=False`（env_switch 只等 app-ready）；
+      新增 `wait_realtime_joined`（读 `getChannels()` 公开 state=joined 后保留 `REALTIME_SETTLE_MS=3000`
+      推送就绪缓冲——product `realtime.js` 注释注明 SUBSCRIBED 后仍需 ~2-3s，曾试 300ms 在 CI note 首轮
+      丢失两条推送，见 2fff122）替代 comments/note 的 4s/4.5s 固定 sleep；comments 把 3s 缓冲与另一端
+      冷启动/首登检查重叠并在发送第二条前补足，去掉重复关闭弹层；camera Storage 上传计数由
+      `page.route` continue 绕行改为被动 `page.on("response")`，预览/徽标/多图 toast 改用 Playwright 原生
+      `wait_for_selector`，去掉 4 处菜单/操作表显式等待；edit 二段编辑复用 `open_edit_panel`、reload 改
+      `commit` + 既有就绪信号；note 3 处 reload 同样改 `commit` + `data-app-ready`；env 去掉 600ms 空等、
+      登录后徽标等待与结尾多余可见性等待；trash 软删等 PATCH `deleted_at` 响应、清理移到 `browser.close()`
+      后避免页面回写残留；runner 注入 `E2E_RUNNER=1` 让 12 文件跑批跳过每文件重复自清理（单跑仍清理）；
+      reminder 挂 `page.on("response")` 记录 `/rest/v1/events` 409 条数，通过 `strip_events_409_noise`
+      仅抵扣等量的 console 409（reload 打断 track.js 在途批量上报 → 23505 幂等补投逐行恢复，浏览器网络层
+      仍记 console error；其它 409/页面异常照红，未改 `public/`、未删断言）。
+    ④P2 预算重校准：`totalMaxDurationSec` 664.1→339.3s，逐文件 undo 30→9.0、trash 24→10.1、offline
+      25→13.5、pin 33→15.0、blindbox 172→76.4、reminder 32.5→26.9、camera 12.5→10.3、comments 19→15.2、
+      edit 10.8→8.0、bloom 260→121.3、note 40.5→30.5、env 4.8→3.1；以 2026-12-28 两轮 CI
+      （run 52237012506 各文件首次运行耗时、其中 reminder 首次因 409 报错但全部步骤跑完按 24.9s 计，
+      与 run 52283910114）逐文件较慢值为锚 ×1.08 向上取整到 0.1s，且逐项不超过旧基线 5c56de6
+      （run 51830751681）预算（camera 10.0×1.08=10.8 被旧基线 10.3 封顶）；`totalMaxDurationSec = 逐文件
+      预算之和 339.3s < 旧基线 574.8s`；`baselineRun=52283910114`、`baselineRunAt=2026-12-28T11:18:34Z`。
+    ⑤manifest 行数/check 上限按实测逐项收紧（只降不升），12 文件合计 12,143→9,158 行（-2,985）/
+      657→563 checks（-94），逐文件行数/check 均 ≤ maxLines/maxChecks。
+  · 维度 C（安全）：未新增依赖、构建步骤、凭据、网络出口或用户输入拼接；新测试无 `innerHTML`/`eval`，
+    只读本地静态文件与真实模块/源码文本；workflow 仅在 Node Regression 列表追加 9 个新测试脚本
+    （`test_trash_component`/`test_reminder_component`/`test_comments_component`/
+    `test_note_ceremony_component`/`test_edit_todo_contract`/`test_pin_contract`/
+    `test_bloom_scene_component`/`test_bloom_care_tools_component`/`test_bloom_fx_sweep_component`），
+    不改权限/Secrets/action pin；`strip_events_409_noise` 仅按 response 实锤条数抵扣 console 409，
+    不吞页面异常、不忽略非 409 错误；E2E 隔离硬闸与生产 host 拦截未放宽。
+  · 维度 D（可维护性）：新增 9 个 Node 测试 + 共享台架 `bloom_harness.mjs` 均接入 `ci.yml` Node
+    Regression；`e2e-nightly-manifest.json` 更新 note（下沉映射、压缩项、校准依据、方向）、
+    `reviewedAt/lastReviewed`、`baselineRun/baselineRunAt`、逐文件上限/预算与 total；`docs/nightly-regression.md`
+    重写「预算校准（2026-12-28 收口）」与「现状与下一步」、新增「轮询与等待开销再压缩（2026-12-28）」；
+    `docs/reference/tech-stack.md` 同步 P1/P2 状态；`check-doc-drift --strict` 通过（29 文件变更、规则
+    触发 0 项）、`check-instructions-budget`（AGENTS.md 12271 B / 32768 B）、`test_instruction_compliance`
+    8/8、`test_guard_registry` 6/0、`check-test-guards`（17 个改动脚本全部挂 guardReadOnly）；审查中
+    修正文档/manifest 合计行数笔误（9,175→9,158 与减量 2,968→2,985，与逐文件实测一致）。
+  · 维度 E（性能）：夜间 12 文件净减 2,985 行 / 94 checks（较 origin/main 12,143/657）；CI 全量运行
+    run 52283910114 实测总耗时 277.0s（12/12 直接通过、0 flaky，较 run 52237012506 含重试 333.1s 降
+    56.1s / 较旧基线 574.8s 降 297.8s），已达成快跑总耗时 ≤300s；时长预算按两轮较慢值 ×1.08 保守校准为
+    339.3s（低于旧基线 574.8s 与临时 664.1s）。单文件 bloom 实测 91.6–112.3s（预算 121.3s）、blindbox
+    67.5–70.7s（预算 76.4s）仍高于单文件 ≤90s 过渡 / ≤60s 终态目标，下一步继续下沉 bloom §11–§12
+    视觉/动效断言与 blindbox 等待步骤，再按 CI 实测逐级下调（只降不升）。
+  · 维度 F（测试）：静态/Node —— `test_e2e_layering` 18/0、`test_bloom_static_guards` 33/0、
+    `test_bloom_registry` 15/0、`test_bloom_visual_probe` 10/0、`test_bloom_scene_component` 27/0、
+    `test_bloom_care_tools_component` 22/0、`test_bloom_fx_sweep_component` 35/0、
+    `test_trash_component` 18/0、`test_reminder_component` 21/0、`test_comments_component` 27/0、
+    `test_note_ceremony_component` 16/0、`test_edit_todo_contract` 15/0、`test_pin_contract` 15/0、
+    `test_offline_queue_env` 20/0、`test_blindbox_logic` 24/0、`test_image_source_contract` 7/0、
+    `test_toast_component` 21/0、`test_bloom_logic` 44/0、`test_guard_registry` 6/0、
+    `test_instruction_compliance` 8/8、`check-test-guards`/`check-doc-drift --strict`/`check-credentials`/
+    `check-thenable-plugins`/`check-instructions-budget`、`npm run lint -- --max-warnings=0`、
+    `npm run typecheck`、`python3 -m py_compile` 全绿。E2E（Playwright Chromium 390×844，本地 3100 +
+    隔离测试库，本地 E2E 串行且避开在途 CI）：本地 runner 子集 env/camera/edit/comments/note 5/5 直接
+    通过（6.4/21.0/11.6/25.1/40.6s），分步 profile comments 27.7→22.4s、note 44.3→40.2s；`9a2ed5c` 后
+    本地 reminder PASS 36.2s、camera PASS 17.7s。CI 全量 `e2e-web-full.yml`：run 52233737410（2fff122）
+    success 12/12 总 378.7s；run 52237012506（7788f44）12 项测试均通过，但 reminder 首次仅末步「无模块级
+    报错」因 5 条浏览器 console 409（track.js 幂等补投 events 主键冲突）失败、重试通过记 FLAKY，且首次
+    43.9s>旧临时预算 32.5s 致 `--enforce-budget` exit 1（首次尝试本身 24.9s），据此在 9a2ed5c 加 response
+    实锤精确抵扣并压到 426 行；run 52283910114（9a2ed5c）success，12/12 直接通过、0 flaky、总 277.0s，
+    旧临时预算下 `--enforce-budget` 通过。新预算 339.3s 的全量 CI 实跑与 PR required checks 结果记录于 PR；
+    合并需业主明确授权，本分支不自行 merge。
+  · 未验证（硬限制）：①仅本地/CI Playwright Chromium 390×844 无头验证；新组件测试为同引擎离屏静态台架
+    （假时钟/stub 数据层），Android 真机/模拟器 WebView 上的花房渲染、动效与手势未验证；②新校准预算
+    339.3s（及逐文件上限）尚未在 CI 全量 `--enforce-budget` 下实跑，需推送最终提交后手动触发
+    `e2e-web-full.yml` 验证通过后方可合并；③PR required CI（Node Regression/Version Check/Workflow Lint/
+    Admin E2E/CodeQL 等）待创建 PR 后运行记录；④本 PR 不改 `public/`，无需发布/热更/APK，生产库零触碰。
