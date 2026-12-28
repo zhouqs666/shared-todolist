@@ -167,7 +167,9 @@
   `run 52312737521`（3b4fcba）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：`test_env_switch.py` 首次仅
   末步 1 条 track.js 幂等补投 `/rest/v1/events` 409 网络层 console 噪声失败（3.6s、14/1），重试 3.9s 通过
   （合计 7.5>4.0）；camera 11.1>10.3 为慢环境窗口 → 已为 env_switch 接入同一 response 实锤精确抵扣
-  （行数 178/checks 15 不变、本机单跑 15/0），camera 不抬预算（旧基线封顶 10.3）→ 最终提交重跑确认）；上层归属：纯逻辑/数值/时序/
+  （行数 178/checks 15 不变、本机单跑 15/0），camera 不抬预算（旧基线封顶 10.3）；`run 52408379056`（6664e75）
+  12/12 直接通过、0 flaky、总 295.4s，camera 登录回退等首屏基线后 9.6s≤10.3s（wait_list=False 时实测
+  10.3–11.5s：启动基线可能在首条待办建好后整份替换列表），`--enforce-budget` 通过 → 最终提交重跑确认）；上层归属：纯逻辑/数值/时序/
   布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、`test_bloom_logic.mjs` 用
   静态页 import）；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)

@@ -1680,20 +1680,25 @@
     无页面 JS 错误」收到 1 条 track.js 幂等补投 `/rest/v1/events` 409 网络层 console 噪声失败（14/1）、
     重试 3.9s 通过（合计 7.5>4.0），已接入同一 response 实锤精确抵扣（行数 178/checks 15 不变，本机单跑
     15/0）；camera 11.1>10.3 为慢环境窗口（其余文件普遍慢 10–25%，不抬预算、旧基线封顶 10.3）—— 另验证
-    `prefers-reduced-motion` 上下文对 camera 点击等待无收益，未改上下文。本地修复验证：
+    `prefers-reduced-motion` 上下文对 camera 点击等待无收益，未改上下文；run 52408379056（6664e75，预算
+    451.7s）12/12 直接通过、0 flaky、总 295.4s，camera 回退等首屏基线后 9.6s≤10.3s、`--enforce-budget`
+    通过（CI 分步计时：camera 10.3s ≈ 登录 2.0s + 12 次串行 REST/Storage 往返 6.1s + 菜单/选图交互 1.4s
+    + 进程启动 0.4s）。本地修复验证：
     runner 串行 `test_blindbox,test_env_switch --no-retry` 直接通过（124.1s / 6.5s，204/0、15/0）；env 修改后
     本机单跑 PASS（15/0）。PR #259
     前序提交 required CI 全绿（1e797a5：Node 2m31s / Admin 1m29s / Workflow Lint 9s / Analyze 59s / CodeQL 6s；
     4dea878：Node 2m48s / Admin 1m13s / Workflow Lint 6s / Analyze 1m3s / CodeQL 3s；ac4a841：Node 3m25s /
     Admin 1m25s / Workflow Lint 6s / Analyze 1m14s / CodeQL 4s；1e4949f：Node 3m24s / Admin 1m1s /
     Analyze 1m9s / Workflow Lint 6s / CodeQL 3s；a01fe3d：Node 2m28s / Admin 1m26s / Workflow Lint 5s /
-    Analyze 1m1s / CodeQL 3s；3b4fcba：Node 3m20s / Admin 55s / Workflow Lint 7s / Analyze 1m19s / CodeQL 3s，
-    MERGEABLE/CLEAN）；最终提交后 PR CI 与全量
+    Analyze 1m1s / CodeQL 3s；3b4fcba：Node 3m20s / Admin 55s / Workflow Lint 7s / Analyze 1m19s / CodeQL 3s；
+    6664e75：Node 2m27s / Admin 1m18s / Workflow Lint 4s / Analyze 1m16s / CodeQL 3s，MERGEABLE/CLEAN）；
+    最终提交后 PR CI 与全量
     `e2e-web-full.yml` 重跑结果记录于 PR；合并需业主明确授权，本分支不自行 merge。
   · 未验证（硬限制）：①仅本地/CI Playwright Chromium 390×844 无头验证；新组件测试为同引擎离屏静态台架
     （假时钟/stub 数据层），Android 真机/模拟器 WebView 上的花房渲染、动效与手势未验证；②最终预算
     451.7s（及逐文件上限，含 env 等待 list-ready、blindbox 提示等待收口与 bloom 末步 409 精确抵扣）
-    尚未在 CI 全量 `--enforce-budget` 下实跑通过（run 52297603054 因 bloom 409 噪声 1 失败但首次 103.9s
+    已在 CI 全量 `--enforce-budget` 下实跑通过（run 52408379056：12/12 直接通过、0 flaky、总 295.4s；
+    camera 9.6s≤10.3s）；此前各轮记录如下（run 52297603054 因 bloom 409 噪声 1 失败但首次 103.9s
     在预算内；run 52300736691 慢环境 12/12 直接通过但 camera/comments/env 超预算；run 52302503148 12/12
     直接通过 298.6s 仅 note 37.3 超预算，已改为 note 登录跳过列表就绪等待；run 52304983354 12 项中
     11 直接通过/1 失败（note 两次因淡入首帧 `innerText` 空串，已改 `text_content`）且 camera/note 超预算；
