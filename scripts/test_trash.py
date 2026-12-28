@@ -56,14 +56,14 @@ with sync_playwright() as p:
     print("== 3. H2 删除→撤销 ==", flush=True)
     delete_todo(page, test_text)
     undo_btn = page.locator('.toast__action').count() > 0
-    page.locator('.toast__action').first.click()
-    check("删除后出现「撤销」按钮且撤销后待办恢复", undo_btn and wait_until(
-        page,
-        lambda: page.locator('.todo', has_text=test_text).count() >= 1,
-        # 25s：撤销要一次真实 DB 往返 + 列表重渲染，测试库免费层冷启动会挂十几秒。
-        timeout_ms=25000,
-        desc="撤销后待办回到主列表",
-    ))
+    # 等撤销 PATCH 响应再刷新（刷新同时清掉迟到的删除 Realtime 回声，并验证恢复真落库）
+    with page.expect_response(lambda r: r.request.method == 'PATCH' and '/rest/v1/todos' in r.url
+                              and 'deleted_at' in (r.request.post_data or '') and 'null' in (r.request.post_data or ''), timeout=25000):
+        page.locator('.toast__action').first.click()
+    page.reload(wait_until="commit")
+    check("删除后出现「撤销」按钮且撤销后待办恢复（刷新仍在）", undo_btn and wait_until(
+        page, lambda: page.locator('.todo', has_text=test_text).count() >= 1,
+        timeout_ms=25000, desc="撤销后待办回到主列表"))
 
     print("== 4. H1 删除→回收站可见 ==", flush=True)
     delete_todo(page, test_text)
@@ -94,11 +94,10 @@ with sync_playwright() as p:
         desc="恢复后该行离开回收站",
     )
     page.locator('.trash-sheet__close').click()
+    page.reload(wait_until="commit")
     check("恢复后回到主列表（行已离开回收站）", row_gone and wait_until(
-        page,
-        lambda: page.locator('.todo', has_text=test_text).count() >= 1,
-        desc="恢复后主列表出现该待办",
-    ))
+        page, lambda: page.locator('.todo', has_text=test_text).count() >= 1,
+        desc="恢复后主列表出现该待办"))
 
     print("== 6. H1 彻底删除（两段确认）==", flush=True)
     delete_todo(page, test_text)

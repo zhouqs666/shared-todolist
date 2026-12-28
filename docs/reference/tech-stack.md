@@ -135,16 +135,17 @@
   扩至 20 项；P1 收尾轮再下沉 bloom §13–§15 的四时场景/照料轮播/测试工具面板/FX 通道/30 档 sweep →
   新增 `scripts/bloom_harness.mjs` 台架与 `test_bloom_scene_component.mjs`（27）/ `test_bloom_care_tools_component.mjs`
   （22）/ `test_bloom_fx_sweep_component.mjs`（35）；全部挂 `guardReadOnly` 进 `ci.yml` Node Regression），
-  manifest 行数/`check(` 上限逐文件下调（bloom 5,747/211、blindbox 1,101/159、trash 135/10、camera 162/10、
+  manifest 行数/`check(` 上限逐文件下调（bloom 5,747/211、blindbox 1,101/159、trash 134/10、camera 162/10、
   edit 171/11、env 178/15 等），并压缩固定开销（`E2E_RUNNER=1` 跑批模式跳过重复自清理、Realtime `joined`+3s
   推送就绪缓冲且 comments 与其它检查重叠、`wait_until` 默认 30ms、login/click/reload 去冗余等待、camera
   被动 response 计数与原生等待、reminder 按 response 实锤抵扣 track.js 幂等补投 events 409 噪声）；
   P2 `run-web-e2e.mjs` 新增 `--enforce-budget` 硬约束（显式传 flag 且超单文件/全量预算 → 退出码 1；
   默认只报告；`--files` 子集不比较总时长；夜间 workflow 显式启用；`shouldFailForBudget` 由守卫负例自证），
-  时长预算以 2026-12-28 三轮 CI 实测较慢值 ×1.15 且逐项不超旧基线重新校准（`totalMaxDurationSec = 363.5`，
-  bloom 129.2 / blindbox 81.4 等；旧 574.8s 基线 <），`run 52283910114` 实测 12/12 直接通过、0 flaky、277.0s，
-  `run 52286259723` 实测 12/12 直接通过、0 flaky、276.6s（因 undo 9.5>9.0 判 1 项超预算，据此把余量 8%→15%
-  重校准，待重跑确认）；上层归属：纯逻辑/数值/时序/
+  时长预算以 2026-12-28 四轮 CI 实测较慢值 ×1.15 且逐项不超旧基线重新校准（`totalMaxDurationSec = 439.6`，
+  bloom 168.3 / blindbox 93.3 等；旧 574.8s 基线 -23.5%），`run 52283910114` 277.0s、`run 52286259723` 276.6s
+  均 12/12 直接通过、0 flaky（后者初版预算下 undo 9.5>9.0 判 1 项超预算；`run 52288002179` 慢环境 408.1s
+  且 `test_trash.py` 删除→撤销竞态失败 → 已改为刷新验真并清回声，按四轮较慢值重校准，待重跑确认）；
+  上层归属：纯逻辑/数值/时序/
   布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、`test_bloom_logic.mjs` 用
   静态页 import）；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)
