@@ -157,7 +157,7 @@ with sync_playwright() as p:
           wait_until(b, lambda: "topbar__heart--receive" in (b.locator("#anniHeart").get_attribute("class") or ""), 4000, "顶栏接收"))
     # 阅后即焚：等 done 里焚毁链（markNoteRead → deleteNote）真实 PATCH 落定再重载（否则会掐断在途 fetch）
     burned = wait_burn_persisted(b, "B", burn_before)
-    b.reload(wait_until="domcontentloaded")
+    b.reload(wait_until="commit")
     b.wait_for_selector("body[data-app-ready='1']", timeout=20000)
     check("焚毁 PATCH 已落库且重载后铃铛熄灭（留言已从库中焚毁）",
           burned and wait_until(b, lambda: b.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
@@ -186,7 +186,7 @@ with sync_playwright() as p:
     check("最后一条仪式完成（弹窗关闭）",
           wait_until(b, lambda: b.locator("#noteModal").is_hidden(), 10000, "弹窗关闭"))
     burned2 = wait_burn_persisted(b, "B", burn_before2, count=2)
-    b.reload(wait_until="domcontentloaded")
+    b.reload(wait_until="commit")
     b.wait_for_selector("body[data-app-ready='1']", timeout=20000)
     check("两条均焚毁（PATCH 落库）且铃铛熄灭",
           burned2 and wait_until(b, lambda: b.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
@@ -209,7 +209,7 @@ with sync_playwright() as p:
     check("降级路径立即关闭弹窗（不等 5s 仪式）",
           wait_until(b2, lambda: b2.locator("#noteModal").is_hidden(), 8000, "弹窗关闭"))
     burned_rm = wait_burn_persisted(b2, "B2", burn_before_rm)
-    b2.reload(wait_until="domcontentloaded")
+    b2.reload(wait_until="commit")
     b2.wait_for_selector("body[data-app-ready='1']", timeout=20000)
     check("降级路径照常焚毁（PATCH 落库）且铃铛熄灭",
           burned_rm and wait_until(b2, lambda: b2.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))

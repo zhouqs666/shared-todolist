@@ -152,7 +152,7 @@ def make_checker():
 # ============================================================================
 
 
-def wait_until(page, fn, timeout_ms=10000, desc="条件", interval_ms=80):
+def wait_until(page, fn, timeout_ms=10000, desc="条件", interval_ms=30):
     """显式等待：轮询 fn() 直到为真。返回 True/False（不抛异常，交给调用方 check 判定）。
 
     fn 里可以抛异常（元素暂时不存在等），异常视为「条件未成立」，最后会把最后一次的值打出来
@@ -183,7 +183,10 @@ def wait_until(page, fn, timeout_ms=10000, desc="条件", interval_ms=80):
     return False
 
 
-def wait_realtime_joined(page, topics, timeout_ms=8000, desc="Realtime 频道 joined", settle_ms=3000):
+REALTIME_SETTLE_MS = 3000  # product realtime.js: SUBSCRIBED 后仍需 ~2-3s 才真正开始推送
+
+
+def wait_realtime_joined(page, topics, timeout_ms=8000, desc="Realtime 频道 joined", settle_ms=REALTIME_SETTLE_MS):
     """等指定 Supabase Realtime 频道 state=joined（替代固定 4~4.5s sleep 等订阅惯性）。
 
     通过页面内动态 import 已加载的 /js/supabase.js，读取 getChannels() 的公开 state；
@@ -201,7 +204,7 @@ def wait_realtime_joined(page, topics, timeout_ms=8000, desc="Realtime 频道 jo
           } catch (_e) { return false; }
         }""", topics)
 
-    ok = wait_until(page, _ready, timeout_ms=timeout_ms, desc=desc, interval_ms=50)
+    ok = wait_until(page, _ready, timeout_ms=timeout_ms, desc=desc, interval_ms=30)
     if ok and settle_ms > 0:
         page.wait_for_timeout(settle_ms)
     return ok
@@ -232,17 +235,17 @@ def login(page, base, username, password, timeout_ms=30000, wait_list=True):
     page.evaluate("() => localStorage.setItem('__e2e_force_rarity', 'common')")
     page.evaluate("() => localStorage.setItem('__e2e_fx_off', '1')")
     page.evaluate("() => localStorage.setItem('__e2e_achievement_feedback', 'off')")
-    page.wait_for_selector("#username", timeout=timeout_ms)
+    # #username 位于登录页静态 HTML（goto 已等 DOMContentLoaded），fill/click 自动等待可交互；
+    # 登录成功后的 .topbar__avatar 亦由 app-ready/list-ready 蕴含，少两次协议往返。
     page.fill("#username", username)
     page.fill("#password", password)
     page.click("#submitBtn")
-    page.wait_for_selector(".topbar__avatar", timeout=timeout_ms)
-    page.wait_for_selector("body[data-app-ready='1']", timeout=timeout_ms)
     # 首屏基线落地 + 启动期 Realtime 事件重放完成（app.js finally 设 data-list-ready）。
     # 只等 app-ready 不够：它早于首屏列表拉取，登录后立刻添加的待办会被迟到的基线旧快照
     # 整份替换掉（2026-12-17 test_pin 实测：甲刚添加就被抹掉，见 docs/nightly-regression.md §4）。
-    if wait_list:
-        page.wait_for_selector("body[data-list-ready='1']", timeout=timeout_ms)
+    # 不读列表的用例（wait_list=False，如 env_switch）只需 bindEvents 后的 app-ready。
+    target = "body[data-list-ready='1']" if wait_list else "body[data-app-ready='1']"
+    page.wait_for_selector(target, timeout=timeout_ms)
     return "login" not in page.url
 
 

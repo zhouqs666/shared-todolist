@@ -99,7 +99,7 @@
           "name": "图片入口 → 拍照/相册二级选择（capture 契约已在 PR 组件测试）→ file chooser 上传/压缩 → 落库带图"
         }
       ],
-      "maxLines": 190,
+      "maxLines": 179,
       "maxChecks": 10,
       "maxDurationSec": 12.5,
       "owner": "zhouqs666",
@@ -127,7 +127,7 @@
           "name": "编辑待办文案 → 保存 → 刷新回读落库"
         }
       ],
-      "maxLines": 176,
+      "maxLines": 171,
       "maxChecks": 11,
       "maxDurationSec": 10.8,
       "owner": "zhouqs666",
@@ -181,7 +181,7 @@
           "name": "长按头像切换测试/生产环境 → 角标/提醒隔离，切换期间零生产出网"
         }
       ],
-      "maxLines": 181,
+      "maxLines": 178,
       "maxChecks": 15,
       "maxDurationSec": 4.8,
       "owner": "zhouqs666",

@@ -57,8 +57,7 @@ with sync_playwright() as p:
     print("1. 登录 + 测试环境角标")
     print("=" * 60)
     check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD, wait_list=False), page.url)  # 本用例不读待办列表
-    badge = page.locator(".topbar__env")
-    badge.wait_for(state="visible", timeout=10000)
+    badge = page.locator(".topbar__env")  # login 已等到 app-ready；applyEnvBadges 紧随其后同步执行
     check("顶栏显示「测试」角标（测试环境身份可见）", "测试" in (badge.text_content() or ""),
           f"hidden={badge.get_attribute('hidden')}")
     # 标记缺省（serve-test 改写主默认 → 测试库）：app_env 不应存在
@@ -105,9 +104,7 @@ with sync_playwright() as p:
     page.route(f"**{PROD_HOST}**", lambda route: (blocked.append(route.request.url), route.abort()))
 
     page.locator(".topbar__avatar").click(button="right")
-    page.locator('[data-testid="switch-env"]').wait_for(state="visible", timeout=8000)
-    page.locator('[data-testid="switch-env"]').click()
-    page.locator('[data-testid="confirm-switch-env"]').wait_for(state="visible", timeout=8000)
+    page.locator('[data-testid="switch-env"]').click()  # click 自动等菜单项可见可点
     page.locator('[data-testid="confirm-switch-env"]').click()
 
     # reload 后：marker=prod → getCurrentUser 对生产 auth 的探测被拦截 → error → 跳登录页
@@ -157,7 +154,7 @@ with sync_playwright() as p:
         localStorage.setItem('youai_offline_queue@test',
             JSON.stringify(arr.filter((op) => op.localId !== 'e2e-envswitch-1')));
     }""")
-    page.goto(BASE + "/", wait_until="domcontentloaded")
+    page.goto(BASE + "/", wait_until="commit")
     page.locator(".topbar__env").wait_for(state="visible", timeout=10000)
     check("回测试环境：角标重现", page.locator(".topbar__env").is_visible())
     check("标记已清理", page.evaluate("() => localStorage.getItem('app_env')") is None)

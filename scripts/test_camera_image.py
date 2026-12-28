@@ -70,13 +70,14 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(f"[pageerror] {e}"))
 
     # Storage 上传走真实链路；本计数器只作旁证统计，不做 mock。
+    # 用被动 response 监听计数（page.route 的 continue 会把每次上传多绕一趟 Python）。
     upload_hits = []
 
-    def _count_storage(route):
-        upload_hits.append(route.request.method)
-        route.continue_()
+    def _count_storage(resp):
+        if "/storage/v1/object/todo-attachments/" in resp.url:
+            upload_hits.append(resp.request.method)
 
-    page.route("**/storage/v1/object/todo-attachments/**", _count_storage)
+    page.on("response", _count_storage)
 
     # 测试图：/tmp 落盘（filechooser.set_files 只收路径）
     img_small = "/tmp/e2e-cam-small.png"
@@ -99,13 +100,11 @@ with sync_playwright() as p:
     print("== 2. 添加面板：拍照（capture 属性 + 预挂图 + 提交）==", flush=True)
     opened = open_add_panel(page)
     page.locator("#attachBtn").click()
-    page.wait_for_selector('.img-src-menu__item', timeout=5000)
     open_chooser_and_pick(page, '拍照', img_small)
     check("打开添加面板并选图后浮现预览缩略图", opened and wait_until(
         page,
         lambda: page.locator('#attachPreview img').is_visible(),
         desc="预挂图预览出现",
-        interval_ms=60,
     ))
     page.fill("#todoInput", text_cam)
     page.locator("#addBtn").click()
@@ -114,20 +113,17 @@ with sync_playwright() as p:
         lambda: page.locator('.todo', has_text=text_cam).first.locator('.todo__image-badge').count() == 1,
         timeout_ms=25000,  # 含图片真实上传（测试库免费层冷启动可能慢，同 test_trash 口径）
         desc="提交后待办卡片出现图片徽标",
-        interval_ms=60,
     ))
 
     # ---------- 用例 2：添加面板 → 从相册选（旧路径回归） ----------
     print("== 3. 添加面板：从相册选（旧路径回归）==", flush=True)
     opened2 = open_add_panel(page)
     page.locator("#attachBtn").click()
-    page.wait_for_selector('.img-src-menu__item', timeout=5000)
     open_chooser_and_pick(page, '从相册选', img_album)
     check("再次打开面板并从相册选图后浮现预览", opened2 and wait_until(
         page,
         lambda: page.locator('#attachPreview img').is_visible(),
         desc="相册路径预挂图预览出现",
-        interval_ms=60,
     ))
     page.fill("#todoInput", text_album)
     page.locator("#addBtn").click()
@@ -136,7 +132,6 @@ with sync_playwright() as p:
         lambda: page.locator('.todo', has_text=text_album).first.locator('.todo__image-badge').count() == 1,
         timeout_ms=25000,
         desc="相册路径提交后待办卡片出现图片徽标",
-        interval_ms=60,
     ))
 
     # ---------- 用例 3：长按菜单 → 配图 → 拍照（大图走 canvas 压缩） ----------
@@ -144,24 +139,19 @@ with sync_playwright() as p:
     check("菜单用待办已添加", add_todo(page, text_menu))
     wait_add_settled(page, text_menu)
     page.locator('.todo', has_text=text_menu).first.click(button='right')
-    page.wait_for_selector('.action-sheet__icon-btn[aria-label="配图"]', timeout=5000)
     page.locator('.action-sheet__icon-btn[aria-label="配图"]').click()
-    page.wait_for_selector('.img-src-menu__item', timeout=5000)
     open_chooser_and_pick(page, '拍照', img_large)
     check("大图压缩上传后卡片带图徽标", wait_until(
         page,
         lambda: page.locator('.todo', has_text=text_menu).first.locator('.todo__image-badge').count() == 1,
         timeout_ms=25000,
         desc="1600×1600 图经 canvas 压缩上传后出现徽标",
-        interval_ms=60,
     ))
 
     # ---------- 用例 4：长按菜单 → 配图 → 从相册选（多图回归） ----------
     print("== 5. 长按菜单：从相册选配图（多图回归）==", flush=True)
     page.locator('.todo', has_text=text_menu).first.click(button='right')
-    page.wait_for_selector('.action-sheet__icon-btn[aria-label="加图"]', timeout=5000)
     page.locator('.action-sheet__icon-btn[aria-label="加图"]').click()
-    page.wait_for_selector('.img-src-menu__item', timeout=5000)
     with page.expect_file_chooser() as fc_info:
         page.locator('.img-src-menu__item', has_text='从相册选').click()
     fc_info.value.set_files([img_album, img_album2])
@@ -170,7 +160,6 @@ with sync_playwright() as p:
         lambda: (page.locator('.toast--show').text_content() or '').find('已配 2 张图') >= 0,
         timeout_ms=25000,
         desc="多图上传完成 toast",
-        interval_ms=60,
     ))
 
     print("== 6. 上传请求统计 + 页面报错检查 ==", flush=True)

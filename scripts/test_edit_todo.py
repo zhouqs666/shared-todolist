@@ -36,8 +36,7 @@ NEW_TEXT = "E2E-测试-编辑后文案"
 def open_edit_panel(page, text):
     """右键（或长按）打开操作菜单 → 点「编辑」，等编辑面板就位。"""
     page.locator(".todo", has_text=text).first.click(button="right")
-    page.wait_for_selector('.action-sheet__icon-btn[aria-label="编辑"]', timeout=8000)
-    page.locator('.action-sheet__icon-btn[aria-label="编辑"]').click()
+    page.locator('.action-sheet__icon-btn[aria-label="编辑"]').click()  # click 自动等可见可点
     page.wait_for_selector(".note-input-panel__textarea", timeout=8000)
 
 
@@ -103,9 +102,8 @@ with sync_playwright() as p:
     )
 
     print("== 6. 核心断言：刷新后仍在 = 真的落库 ==", flush=True)
-    page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector("body[data-app-ready='1']", timeout=20000)
-    page.wait_for_selector("body[data-list-ready='1']", timeout=20000)
+    page.reload(wait_until="commit")
+    page.wait_for_selector("body[data-list-ready='1']", timeout=20000)  # 蕴含 app-ready
     check(
         "刷新后新文案仍在（已落库）且旧文案已消失",
         wait_until(
@@ -137,10 +135,7 @@ with sync_playwright() as p:
         # 监听器泄漏回归：编辑面板关掉后，残留的 ESC 监听器会在下次按键时误伤别的面板。
         # 这里再打开一次编辑面板走保存路径 —— 面板必须能被保存按钮正常关掉
         # （旧实现的监听器只在「自己触发 ESC」时摘，点保存关闭就会漏掉）。
-        page.locator(".todo", has_text=NEW_TEXT).first.click(button="right")
-        page.wait_for_selector('.action-sheet__icon-btn[aria-label="编辑"]', timeout=8000)
-        page.locator('.action-sheet__icon-btn[aria-label="编辑"]').click()
-        page.wait_for_selector(".note-input-panel__textarea", timeout=8000)
+        open_edit_panel(page, NEW_TEXT)
         page.locator(".note-input-panel__textarea").fill(NEW_TEXT + "-改2")
         page.locator(".note-input-panel__save").click()
         saved2 = wait_until(

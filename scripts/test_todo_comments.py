@@ -18,10 +18,9 @@
 ⚠️ 未读语义（本用例有两条断言依赖它，别当成 bug 改掉）：
    升级后**首次**运行会把"每条待办现有的最大 created_at"播种为已读水位（历史留言不算未读，
    避免升级那一刻全体亮红点）。所以第二个浏览器上下文第一次登录时，早先那条留言**不该**有圆点；
-   圆点必须在播种之后、对方再发新留言时出现 —— 这正是本用例第 4/6 步分别断言的两件事。
+   圆点必须在播种之后、对方再发新留言时出现 —— 这正是本用例第 3/5 步分别断言的两件事。
 """
-import os
-import sys
+import os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from playwright.sync_api import sync_playwright
@@ -34,7 +33,7 @@ from e2e_common import(
     add_todo,
     login,
     wait_add_settled,
-    wait_until, wait_realtime_joined,
+    wait_until, wait_realtime_joined, REALTIME_SETTLE_MS,
 )
 
 BASE = resolve_base()
@@ -93,8 +92,7 @@ def sheet(page):
 def open_sheet_via_menu(page, text):
     """长按菜单 → 「留言」（aria-label 在有留言时是「留言 N 条」，用前缀匹配）"""
     page.locator(".todo", has_text=text).first.click(button="right")
-    page.wait_for_selector('.action-sheet__icon-btn[aria-label^="留言"]', timeout=5000)
-    page.locator('.action-sheet__icon-btn[aria-label^="留言"]').click()
+    page.locator('.action-sheet__icon-btn[aria-label^="留言"]').click()  # click 自动等菜单项可见
     page.wait_for_selector(".comment-sheet", timeout=5000)
 
 
@@ -181,14 +179,7 @@ with sync_playwright() as p:
     ))
     check("自己的留言不产生未读圆点", (badge(page, TODO) or {}).get("unread") is False, f"实际 {badge(page, TODO)}")
 
-    print("== 3. 冷启动后留言仍在（持久化）==", flush=True)
-    page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
-    check("冷启动后徽标仍是 1 条", wait_until(
-        page, lambda: (badge(page, TODO) or {}).get("count") == "1", desc="冷启动后徽标仍在",
-    ))
-
-    print("== 4. 对方端首登：能看到条数，但历史留言不算未读（播种语义）==", flush=True)
+    print("== 3. 对方端首登：能看到条数，但历史留言不算未读（播种语义）==", flush=True)
     context2 = browser.new_context()
     page2 = context2.new_page()
     page2.set_default_timeout(15000)
@@ -196,7 +187,8 @@ with sync_playwright() as p:
     page2.on("pageerror", lambda e: errors.append(f"[p2/pageerror] {e}"))
     second_user = os.environ.get("E2E_SECOND_ACCOUNT", "e2e-beta")
     check("第二账号登录成功", login(page2, BASE, second_user, TEST_PASSWORD), page2.url)
-    wait_realtime_joined(page2, ["realtime:todos-changes", "realtime:comment-changes"], desc="对方端主/留言 Realtime 频道 joined")
+    wait_realtime_joined(page2, ["realtime:todos-changes", "realtime:comment-changes"], desc="对方端主/留言 Realtime 频道 joined", settle_ms=0)  # 3s 缓冲与后文检查重叠
+    page2_joined_at = time.monotonic()
     check("对方端看到徽标 1 条", wait_until(
         page2, lambda: (badge(page2, TODO) or {}).get("count") == "1", desc="对方端徽标出现",
     ))
@@ -217,7 +209,16 @@ with sync_playwright() as p:
     ))
     close_sheet(page2)
 
+    print("== 4. 冷启动后留言仍在（持久化）==", flush=True)
+    page.reload(wait_until="commit")
+    page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
+    check("冷启动后徽标仍是 1 条", wait_until(
+        page, lambda: (badge(page, TODO) or {}).get("count") == "1", desc="冷启动后徽标仍在",
+    ))
+
     print("== 5. 本端再发一条 ⇒ 对方端不刷新亮未读 ==", flush=True)
+    remain_ms = REALTIME_SETTLE_MS - int((time.monotonic() - page2_joined_at) * 1000)
+    time.sleep(max(0, remain_ms) / 1000)  # 确保订阅 joined 后满 3s 再发触发推送
     open_sheet_via_badge(page, TODO)
     send_comment(page, C2)
     check("本端条数变 2", wait_until(
@@ -262,7 +263,6 @@ with sync_playwright() as p:
     ) and wait_until(
         page, lambda: (badge(page, TODO) or {}).get("unread") is True, desc="本端圆点出现",
     ))
-    close_sheet(page)  # 本端第 5 步开着弹层，先关掉再重新打开看未读定位
     open_sheet_via_badge(page, TODO)
     check("本端打开看到未读分隔线 + 对方那条回复", wait_until(
         page,
