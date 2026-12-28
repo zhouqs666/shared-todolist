@@ -232,7 +232,13 @@ node scripts/nightly-stats.mjs --days 14
       同一同步段会补发已有离线队列，抢先入队会被当成待联网重放清空 `@test` 键）；`test_blindbox.py`
       图鉴常驻提示与格子同轮等待可见收口（8s）防慢环境首帧瞬态；`test_bloom_stage.py` 末步「零页面错误」
       也接入 `page.on("response")` 实锤 `/rest/v1/events` 409 条数精确抵扣（仅等量抵扣 console 409，其它
-      报错/页面异常照红；行数上限 5,747→5,744）。
+      报错/页面异常照红；行数上限 5,747→5,744）。run 52304983354（e2c67a2）中 `test_note_ceremony.py`
+      两次在「留言内容正确且单条按钮文案为『长按珍藏』」失败（实际空串）：`--show` 已让
+      `visibility:visible`（`is_visible` 为真）但淡入首帧 `opacity` 仍为 0，Chromium 该帧 `innerText`
+      返回空串；`wait_list=False` 后 B 启动负载使该帧在 CI 稳定被撞上（本地 CPU 4× 复现、DOM
+      `textContent` 完整）。已把该文件 `#noteContent` / `.note-read__dismiss-text` 读取由 `inner_text`
+      改 `text_content`（行数 227/checks 23 不变，断言等价，弹窗可见性仍由「阅读态打开」校验；CPU 4×
+      三连 23/0）。
 - **现状与下一步**：本轮后 12 个夜间文件合计 9,154 行 / 563 checks（较 8d06ff5 的 12,143/657 再减
   2,989 行 / 94 checks）；P2 时长预算按 2026-12-28 六轮实测（较慢值 ×1.15，逐项不超旧基线）为全量 451.7s
   （bloom 169.9s、blindbox 100.6s），较临时 664.1s 与旧 574.8s 基线分别下降 32.0% 与 21.4%；run 52283910114
@@ -245,7 +251,10 @@ node scripts/nightly-stats.mjs --days 14
   console 噪声失败，已接入 response 实锤精确抵扣；慢环境窗口 run 52300736691 12/12 直接通过 395.7s
   但 3 项超预算（camera 12.5>10.3、comments 16.8>16.1、env 4.3>4.0，camera/env 受旧基线封顶约束），
   正常窗口 run 52302503148 12/12 直接通过 298.6s 仅 note_ceremony 37.3>35.8 超出 → 已改为 note 3 次
-  登录跳过列表就绪等待（本机 profiler 47.7→43.0s、23/0）→ 最终提交重跑验证）。
+  登录跳过列表就绪等待（本机 profiler 47.7→43.0s、23/0）；run 52304983354（e2c67a2）11 直接通过/1 失败、
+  总 351.4s（含重试）：note 两次因 `--show` 淡入首帧 `opacity=0` 时 `innerText` 空串失败（22/1；本地 CPU 4×
+  复现、DOM `textContent` 完整）→ 内容/按钮文案读取改 `text_content`（行数 227/checks 23 不变，CPU 4× 三连
+  23/0）；同轮慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算、其余 10 文件预算内 → 最终提交重跑验证）。
   方向（总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态）：快跑总耗时已达 ≤300s，但预算按含慢环境抖动保守
   校准为 451.7s；bloom 实测 91.6–147.7s（预算 169.9s）与 blindbox 65.2–87.4s（预算 100.6s）仍高于单文件
   90/60s 目标；下一步继续下沉 `test_bloom_stage.py` §11–§12 的视觉/动效断言与 `test_blindbox.py` 的等待类

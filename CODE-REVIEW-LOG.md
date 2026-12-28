@@ -1567,6 +1567,8 @@
       `wait_for_selector`，去掉 4 处菜单/操作表显式等待；edit 二段编辑复用 `open_edit_panel`、reload 改
       `commit` + 既有就绪信号；note 3 处 reload 同样改 `commit` + `data-app-ready`，且 note 3 次登录不读
       待办列表改 `wait_list=False` 只等 app-ready（铃铛/弹窗就绪由后续显式等待兜住；本机 profiler 47.7→43.0s）；
+      run 52304983354 中 note 两次在阅读态内容断言空串（根因见维度 F）→ 内容/按钮文案读取改 `text_content`
+      （行数 227/checks 23 不变）；
       env 去掉 600ms 空等、
       登录后徽标等待与结尾多余可见性等待；trash 软删等 PATCH `deleted_at` 响应、清理移到 `browser.close()`
       后避免页面回写残留；runner 注入 `E2E_RUNNER=1` 让 12 文件跑批跳过每文件重复自清理（单跑仍清理）；
@@ -1660,7 +1662,14 @@
     `/rest/v1/events` 409 response 且零页面错误通过）；run 52300736691（7071310）慢环境窗口 12/12 直接通过
     395.7s 但 camera 12.5>10.3、comments 16.8>16.1、env 4.3>4.0 三项超预算（camera/env 受旧基线封顶约束，
     不抬预算）；run 52302503148（7071310）正常窗口 12/12 直接通过 298.6s 仅 note_ceremony 37.3>35.8 超出
-    → 已改为 note 3 次登录跳过列表就绪等待，本机 profiler 47.7→43.0s、23/0。本地修复验证：
+    → 已改为 note 3 次登录跳过列表就绪等待，本机 profiler 47.7→43.0s、23/0；run 52304983354（e2c67a2，
+    预算 451.7s）11 直接通过/1 失败、总 351.4s（含重试）：仅 `test_note_ceremony.py` 两次在「留言内容正确且
+    单条按钮文案为『长按珍藏』」实际空串失败（22/1）——`--show` 已让 `visibility:visible`（Playwright
+    `is_visible` 为真）但淡入首帧 `opacity=0`，Chromium 该帧 `innerText` 返回空串；`wait_list=False` 后 B
+    启动负载使该帧在 CI 稳定被撞上（本地 CPU 4× 稳定复现，DOM `textContent` 完整），已把该文件
+    `#noteContent`/`.note-read__dismiss-text` 读取改 `text_content`（行数 227/checks 23 不变，断言等价；
+    CPU 4× 三连 23/0、常规单跑 23/0）；同轮慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算、
+    其余 10 文件预算内。本地修复验证：
     runner 串行 `test_blindbox,test_env_switch --no-retry` 直接通过（124.1s / 6.5s，204/0、15/0）。PR #259
     前序提交 required CI 全绿（1e797a5：Node 2m31s / Admin 1m29s / Workflow Lint 9s / Analyze 59s / CodeQL 6s；
     4dea878：Node 2m48s / Admin 1m13s / Workflow Lint 6s / Analyze 1m3s / CodeQL 3s；ac4a841：Node 3m25s /
@@ -1672,7 +1681,9 @@
     451.7s（及逐文件上限，含 env 等待 list-ready、blindbox 提示等待收口与 bloom 末步 409 精确抵扣）
     尚未在 CI 全量 `--enforce-budget` 下实跑通过（run 52297603054 因 bloom 409 噪声 1 失败但首次 103.9s
     在预算内；run 52300736691 慢环境 12/12 直接通过但 camera/comments/env 超预算；run 52302503148 12/12
-    直接通过 298.6s 仅 note 37.3 超预算，已改为 note 登录跳过列表就绪等待），需推送最终提交后手动触发
+    直接通过 298.6s 仅 note 37.3 超预算，已改为 note 登录跳过列表就绪等待；run 52304983354 12 项中
+    11 直接通过/1 失败（note 两次因淡入首帧 `innerText` 空串，已改 `text_content`）且 camera/note 超预算），
+    需推送最终提交后手动触发
     `e2e-web-full.yml` 验证通过后方可合并
     （慢环境窗口下 camera 10.8–10.9s 仍受旧基线封顶 10.3s 约束，可能触发预算硬约束，正常窗口约
     8.6–9.7s 可过）；③最终提交后的 PR required CI 待重跑记录；④本 PR 不改 `public/`，无需发布/热更/APK，

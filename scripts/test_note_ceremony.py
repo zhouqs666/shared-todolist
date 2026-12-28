@@ -136,9 +136,9 @@ with sync_playwright() as p:
           wait_until(b, lambda: "note-bell--arrive" in (b.locator("#noteBell").get_attribute("class") or ""), 3000, "铃铛入场"))
     b.click("#noteBell")
     check("阅读态打开", wait_until(b, lambda: b.locator("#noteRead").is_visible(), 5000, "阅读态"))
-    content = b.locator("#noteContent").inner_text()
+    content = b.locator("#noteContent").text_content() or ""  # --show 首帧 opacity=0 时 innerText 为空串
     check("留言内容正确且单条按钮文案为「长按珍藏」",
-          NOTE_SEND in content and b.locator(".note-read__dismiss-text").inner_text() == "长按珍藏",
+          NOTE_SEND in content and b.locator(".note-read__dismiss-text").text_content() == "长按珍藏",
           f"实际: {content[:30]}")
 
     print("\n== 3. 充能 + 珍藏仪式 v2：两段收点 + 阅后即焚 ==", flush=True)
@@ -173,12 +173,12 @@ with sync_playwright() as p:
                      15000, "两条未读"))
     b.click("#noteBell")
     check("多条时按钮文案为「下一条」",
-          wait_until(b, lambda: b.locator(".note-read__dismiss-text").inner_text() == "下一条", 5000, "下一条文案"))
-    first_content = b.locator("#noteContent").inner_text()
+          wait_until(b, lambda: b.locator(".note-read__dismiss-text").text_content() == "下一条", 5000, "下一条文案"))
+    first_content = b.locator("#noteContent").text_content() or ""
     burn_before2 = burn_patches["B"]
     b.click("#noteDismiss")
-    flipped = wait_until(b, lambda: b.locator("#noteContent").inner_text() != first_content, 5000, "翻页")
-    second_content = b.locator("#noteContent").inner_text()
+    flipped = wait_until(b, lambda: (b.locator("#noteContent").text_content() or "") != first_content, 5000, "翻页")
+    second_content = b.locator("#noteContent").text_content() or ""
     check("点按翻页到第二条（内容变化且为两条之一）",
           flipped and (NOTE_FLIP_A in second_content or NOTE_FLIP_B in second_content),
           f"实际: {second_content[:30]}")
