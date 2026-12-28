@@ -15,15 +15,14 @@ from e2e_common import (
     load_test_creds,
     cleanup_test_data,
     login,
-    wait_until,
+    wait_until, strip_events_409_noise,
 )
 
 BASE = resolve_base()
 TEST_USER, TEST_PASSWORD = load_test_creds()
-errors = []
+errors, events_409 = [], []  # track.js 幂等补投 /rest/v1/events 409 实锤（同 reminder/bloom 按 response 条数抵扣）
 
-# route.abort() 故意掐断生产请求，控制台必留 net::ERR_FAILED（闸门生效证据，非 JS 错）；
-# 只过滤无 URL 的网络层噪声，pageerror/其它 console.error 照常计错。
+# route.abort() 必留 net::ERR_FAILED（闸门生效证据）；仅过滤无 URL 网络噪声，events 409 按 response 实锤等量抵扣（同 reminder/bloom），其它报错照常计错。
 ABORT_NOISE = ("net::ERR_FAILED", "net::ERR_ABORTED", "Failed to fetch")
 
 
@@ -51,6 +50,7 @@ with sync_playwright() as p:
     page = browser.new_page()
     page.set_default_timeout(15000)
     page.on("console", _record_console)
+    page.on("response", lambda r: events_409.append(r.url) if r.status == 409 and "/rest/v1/events" in r.url else None)
     page.on("pageerror", lambda e: errors.append(f"[pageerror] {e}"))
 
     print("=" * 60)
@@ -159,7 +159,7 @@ with sync_playwright() as p:
     check("回测试环境：角标重现", page.locator(".topbar__env").is_visible())
     check("标记已清理", page.evaluate("() => localStorage.getItem('app_env')") is None)
 
-    check("全程无页面 JS 错误", len(errors) == 0, " | ".join(errors[:4]))
+    check("全程无页面 JS 错误", len((real := strip_events_409_noise(errors, events_409))) == 0, " | ".join(real[:4]))
     browser.close()
 
 # 本用例全程零库写入：跑批器（run-web-e2e.mjs）每个文件前都会归零测试库，无需再起一次

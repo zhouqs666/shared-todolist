@@ -1574,9 +1574,10 @@
       env 去掉 600ms 空等、
       登录后徽标等待与结尾多余可见性等待；trash 软删等 PATCH `deleted_at` 响应、清理移到 `browser.close()`
       后避免页面回写残留；runner 注入 `E2E_RUNNER=1` 让 12 文件跑批跳过每文件重复自清理（单跑仍清理）；
-      reminder 挂 `page.on("response")` 记录 `/rest/v1/events` 409 条数，通过 `strip_events_409_noise`
+      reminder/env 挂 `page.on("response")` 记录 `/rest/v1/events` 409 条数，通过 `strip_events_409_noise`
       仅抵扣等量的 console 409（reload 打断 track.js 在途批量上报 → 23505 幂等补投逐行恢复，浏览器网络层
-      仍记 console error；其它 409/页面异常照红，未改 `public/`、未删断言）。
+      仍记 console error；其它 409/页面异常照红，未改 `public/`、未删断言）；env_switch 因 run 52312737521
+      首次仅末步 1 条 409 噪声失败（14/1、重试通过）接入同一抵扣，压缩注释/合并 import 后保持 178 行/15 checks。
       run 52297603054 中 `test_bloom_stage.py` 亦两次在末步因 2 条 track.js 幂等补投 `/rest/v1/events` 409
       console 噪声失败（首次 103.9s 在预算内、其余 11 文件直接通过且预算内），已为 bloom 的
       `watch_page_errors` 同样挂 response 监听按实锤条数精确抵扣（合并诊断监听行后 5,747→5,744 行、checks 211 不变）。
@@ -1673,13 +1674,20 @@
     CPU 4× 三连 23/0、常规单跑 23/0）；同轮慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算、
     其余 10 文件预算内；run 52310051241（a01fe3d，预算 451.7s）12/12 直接通过、0 flaky、总 321.0s
     （note 27.7s<35.8s 修复生效），仅 camera 10.6>10.3 超旧基线封顶 0.3s → 已把 camera 登录改
-    `wait_list=False` 只等 app-ready（本机三连 10/0、登录约 6s→4s）。本地修复验证：
-    runner 串行 `test_blindbox,test_env_switch --no-retry` 直接通过（124.1s / 6.5s，204/0、15/0）。PR #259
+    `wait_list=False` 只等 app-ready（本机三连 10/0、登录约 6s→4s）；run 52312737521（3b4fcba，预算
+    451.7s）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：`test_env_switch.py` 首次 3.6s 仅末步「全程
+    无页面 JS 错误」收到 1 条 track.js 幂等补投 `/rest/v1/events` 409 网络层 console 噪声失败（14/1）、
+    重试 3.9s 通过（合计 7.5>4.0），已接入同一 response 实锤精确抵扣（行数 178/checks 15 不变，本机单跑
+    15/0）；camera 11.1>10.3 为慢环境窗口（其余文件普遍慢 10–25%，不抬预算、旧基线封顶 10.3）—— 另验证
+    `prefers-reduced-motion` 上下文对 camera 点击等待无收益，未改上下文。本地修复验证：
+    runner 串行 `test_blindbox,test_env_switch --no-retry` 直接通过（124.1s / 6.5s，204/0、15/0）；env 修改后
+    本机单跑 PASS（15/0）。PR #259
     前序提交 required CI 全绿（1e797a5：Node 2m31s / Admin 1m29s / Workflow Lint 9s / Analyze 59s / CodeQL 6s；
     4dea878：Node 2m48s / Admin 1m13s / Workflow Lint 6s / Analyze 1m3s / CodeQL 3s；ac4a841：Node 3m25s /
     Admin 1m25s / Workflow Lint 6s / Analyze 1m14s / CodeQL 4s；1e4949f：Node 3m24s / Admin 1m1s /
     Analyze 1m9s / Workflow Lint 6s / CodeQL 3s；a01fe3d：Node 2m28s / Admin 1m26s / Workflow Lint 5s /
-    Analyze 1m1s / CodeQL 3s，MERGEABLE/CLEAN）；最终提交后 PR CI 与全量
+    Analyze 1m1s / CodeQL 3s；3b4fcba：Node 3m20s / Admin 55s / Workflow Lint 7s / Analyze 1m19s / CodeQL 3s，
+    MERGEABLE/CLEAN）；最终提交后 PR CI 与全量
     `e2e-web-full.yml` 重跑结果记录于 PR；合并需业主明确授权，本分支不自行 merge。
   · 未验证（硬限制）：①仅本地/CI Playwright Chromium 390×844 无头验证；新组件测试为同引擎离屏静态台架
     （假时钟/stub 数据层），Android 真机/模拟器 WebView 上的花房渲染、动效与手势未验证；②最终预算
@@ -1689,7 +1697,10 @@
     直接通过 298.6s 仅 note 37.3 超预算，已改为 note 登录跳过列表就绪等待；run 52304983354 12 项中
     11 直接通过/1 失败（note 两次因淡入首帧 `innerText` 空串，已改 `text_content`）且 camera/note 超预算；
     run 52310051241（a01fe3d）12/12 直接通过 321.0s 仅 camera 10.6>10.3 超旧基线封顶 0.3s，已改 camera 登录
-    `wait_list=False` 只等 app-ready），需推送最终提交后手动触发
+    `wait_list=False` 只等 app-ready；run 52312737521（3b4fcba）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：
+    env_switch 首次 3.6s 仅末步 1 条 `/rest/v1/events` 409 console 噪声失败（14/1）、重试 3.9s 通过合计
+    7.5>4.0，已接入同一 response 实锤精确抵扣（178 行/15 checks 不变、本机单跑 15/0）；camera 11.1>10.3
+    为慢环境窗口（其余文件普遍慢 10–25%；不抬预算，旧基线封顶 10.3）），需推送最终提交后手动触发
     `e2e-web-full.yml` 验证通过后方可合并
     （慢环境窗口下 camera 10.8–10.9s 仍受旧基线封顶 10.3s 约束，可能触发预算硬约束，正常窗口约
     8.6–9.7s 可过）；③最终提交后的 PR required CI 待重跑记录；④本 PR 不改 `public/`，无需发布/热更/APK，
