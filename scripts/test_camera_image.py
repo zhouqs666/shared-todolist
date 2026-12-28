@@ -100,7 +100,7 @@ with sync_playwright() as p:
             f.write(make_png(w, h))
 
     print("== 1. 登录 ==", flush=True)
-    check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD), page.url)
+    check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD, wait_list=False), page.url)  # 不依赖基线列表，步骤自有显式等待
 
     text_cam = 'E2E-测试-拍照预挂图'
     text_album = 'E2E-测试-相册预挂图'

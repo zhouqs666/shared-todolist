@@ -1568,7 +1568,9 @@
       `commit` + 既有就绪信号；note 3 处 reload 同样改 `commit` + `data-app-ready`，且 note 3 次登录不读
       待办列表改 `wait_list=False` 只等 app-ready（铃铛/弹窗就绪由后续显式等待兜住；本机 profiler 47.7→43.0s）；
       run 52304983354 中 note 两次在阅读态内容断言空串（根因见维度 F）→ 内容/按钮文案读取改 `text_content`
-      （行数 227/checks 23 不变）；
+      （行数 227/checks 23 不变）；run 52310051241 中仅 camera 10.6>10.3 超旧基线封顶 0.3s → camera 登录
+      同样改 `wait_list=False` 只等 app-ready（该文件不依赖既有列表，缩略图/徽标/toast 均有显式等待兜底；
+      行数 162/checks 10 不变，本机三连 10/0、登录约 6s→4s）；
       env 去掉 600ms 空等、
       登录后徽标等待与结尾多余可见性等待；trash 软删等 PATCH `deleted_at` 响应、清理移到 `browser.close()`
       后避免页面回写残留；runner 注入 `E2E_RUNNER=1` 让 12 文件跑批跳过每文件重复自清理（单跑仍清理）；
@@ -1669,12 +1671,15 @@
     启动负载使该帧在 CI 稳定被撞上（本地 CPU 4× 稳定复现，DOM `textContent` 完整），已把该文件
     `#noteContent`/`.note-read__dismiss-text` 读取改 `text_content`（行数 227/checks 23 不变，断言等价；
     CPU 4× 三连 23/0、常规单跑 23/0）；同轮慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算、
-    其余 10 文件预算内。本地修复验证：
+    其余 10 文件预算内；run 52310051241（a01fe3d，预算 451.7s）12/12 直接通过、0 flaky、总 321.0s
+    （note 27.7s<35.8s 修复生效），仅 camera 10.6>10.3 超旧基线封顶 0.3s → 已把 camera 登录改
+    `wait_list=False` 只等 app-ready（本机三连 10/0、登录约 6s→4s）。本地修复验证：
     runner 串行 `test_blindbox,test_env_switch --no-retry` 直接通过（124.1s / 6.5s，204/0、15/0）。PR #259
     前序提交 required CI 全绿（1e797a5：Node 2m31s / Admin 1m29s / Workflow Lint 9s / Analyze 59s / CodeQL 6s；
     4dea878：Node 2m48s / Admin 1m13s / Workflow Lint 6s / Analyze 1m3s / CodeQL 3s；ac4a841：Node 3m25s /
     Admin 1m25s / Workflow Lint 6s / Analyze 1m14s / CodeQL 4s；1e4949f：Node 3m24s / Admin 1m1s /
-    Analyze 1m9s / Workflow Lint 6s / CodeQL 3s，MERGEABLE/CLEAN）；最终提交后 PR CI 与全量
+    Analyze 1m9s / Workflow Lint 6s / CodeQL 3s；a01fe3d：Node 2m28s / Admin 1m26s / Workflow Lint 5s /
+    Analyze 1m1s / CodeQL 3s，MERGEABLE/CLEAN）；最终提交后 PR CI 与全量
     `e2e-web-full.yml` 重跑结果记录于 PR；合并需业主明确授权，本分支不自行 merge。
   · 未验证（硬限制）：①仅本地/CI Playwright Chromium 390×844 无头验证；新组件测试为同引擎离屏静态台架
     （假时钟/stub 数据层），Android 真机/模拟器 WebView 上的花房渲染、动效与手势未验证；②最终预算
@@ -1682,8 +1687,9 @@
     尚未在 CI 全量 `--enforce-budget` 下实跑通过（run 52297603054 因 bloom 409 噪声 1 失败但首次 103.9s
     在预算内；run 52300736691 慢环境 12/12 直接通过但 camera/comments/env 超预算；run 52302503148 12/12
     直接通过 298.6s 仅 note 37.3 超预算，已改为 note 登录跳过列表就绪等待；run 52304983354 12 项中
-    11 直接通过/1 失败（note 两次因淡入首帧 `innerText` 空串，已改 `text_content`）且 camera/note 超预算），
-    需推送最终提交后手动触发
+    11 直接通过/1 失败（note 两次因淡入首帧 `innerText` 空串，已改 `text_content`）且 camera/note 超预算；
+    run 52310051241（a01fe3d）12/12 直接通过 321.0s 仅 camera 10.6>10.3 超旧基线封顶 0.3s，已改 camera 登录
+    `wait_list=False` 只等 app-ready），需推送最终提交后手动触发
     `e2e-web-full.yml` 验证通过后方可合并
     （慢环境窗口下 camera 10.8–10.9s 仍受旧基线封顶 10.3s 约束，可能触发预算硬约束，正常窗口约
     8.6–9.7s 可过）；③最终提交后的 PR required CI 待重跑记录；④本 PR 不改 `public/`，无需发布/热更/APK，

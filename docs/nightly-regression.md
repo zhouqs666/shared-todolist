@@ -238,7 +238,9 @@ node scripts/nightly-stats.mjs --days 14
       返回空串；`wait_list=False` 后 B 启动负载使该帧在 CI 稳定被撞上（本地 CPU 4× 复现、DOM
       `textContent` 完整）。已把该文件 `#noteContent` / `.note-read__dismiss-text` 读取由 `inner_text`
       改 `text_content`（行数 227/checks 23 不变，断言等价，弹窗可见性仍由「阅读态打开」校验；CPU 4×
-      三连 23/0）。
+      三连 23/0）。run 52310051241（a01fe3d）12/12 直接通过、0 flaky、总 321.0s（note 27.7s 修复生效），
+      仅 camera 10.6>10.3 超旧基线封顶 0.3s → 已将 camera 登录改 `wait_list=False` 只等 app-ready（该文件
+      不读既有列表，缩略图/徽标/toast 等均有显式等待兜底；本机三连 10/0、登录约 6s→4s）。
 - **现状与下一步**：本轮后 12 个夜间文件合计 9,154 行 / 563 checks（较 8d06ff5 的 12,143/657 再减
   2,989 行 / 94 checks）；P2 时长预算按 2026-12-28 六轮实测（较慢值 ×1.15，逐项不超旧基线）为全量 451.7s
   （bloom 169.9s、blindbox 100.6s），较临时 664.1s 与旧 574.8s 基线分别下降 32.0% 与 21.4%；run 52283910114
@@ -254,7 +256,10 @@ node scripts/nightly-stats.mjs --days 14
   登录跳过列表就绪等待（本机 profiler 47.7→43.0s、23/0）；run 52304983354（e2c67a2）11 直接通过/1 失败、
   总 351.4s（含重试）：note 两次因 `--show` 淡入首帧 `opacity=0` 时 `innerText` 空串失败（22/1；本地 CPU 4×
   复现、DOM `textContent` 完整）→ 内容/按钮文案读取改 `text_content`（行数 227/checks 23 不变，CPU 4× 三连
-  23/0）；同轮慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算、其余 10 文件预算内 → 最终提交重跑验证）。
+  23/0）；同轮慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算、其余 10 文件预算内；run
+  52310051241（a01fe3d）12/12 直接通过、0 flaky、总 321.0s（note 27.7s 修复生效），仅 camera 10.6>10.3
+  超旧基线封顶 0.3s → 已将 camera 登录改 wait_list=False 只等 app-ready（本机三连 10/0、登录约 6s→4s）
+  → 最终提交重跑验证）。
   方向（总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态）：快跑总耗时已达 ≤300s，但预算按含慢环境抖动保守
   校准为 451.7s；bloom 实测 91.6–147.7s（预算 169.9s）与 blindbox 65.2–87.4s（预算 100.6s）仍高于单文件
   90/60s 目标；下一步继续下沉 `test_bloom_stage.py` §11–§12 的视觉/动效断言与 `test_blindbox.py` 的等待类
