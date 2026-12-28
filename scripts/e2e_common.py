@@ -183,7 +183,7 @@ def wait_until(page, fn, timeout_ms=10000, desc="条件", interval_ms=80):
     return False
 
 
-def wait_realtime_joined(page, topics, timeout_ms=8000, desc="Realtime 频道 joined", settle_ms=300):
+def wait_realtime_joined(page, topics, timeout_ms=8000, desc="Realtime 频道 joined", settle_ms=3000):
     """等指定 Supabase Realtime 频道 state=joined（替代固定 4~4.5s sleep 等订阅惯性）。
 
     通过页面内动态 import 已加载的 /js/supabase.js，读取 getChannels() 的公开 state；
