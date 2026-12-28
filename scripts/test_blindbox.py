@@ -34,8 +34,6 @@ from e2e_common import (
     load_test_creds,
     cleanup_test_data,
     add_todo,
-    wait_add_settled,
-    wait_toast_gone,
     login,
     wait_until,
     wait_reveal_card,
@@ -70,8 +68,8 @@ with sync_playwright() as p:
     print("=" * 60)
     print("1. 加载登录页 — 验证模块链无 JS 报错")
     print("=" * 60)
-    page.goto(f"{BASE}/login.html", wait_until="networkidle")
-    page.wait_for_timeout(1500)
+    page.goto(f"{BASE}/login.html", wait_until="domcontentloaded")
+    page.wait_for_selector("#username", timeout=15000)
     # 过滤掉网络相关警告（非模块错误）
     module_errors = [e for e in errors if "Failed to fetch" not in e and "net::" not in e]
     check("登录页加载无模块报错", len(module_errors) == 0, f"错误数: {len(module_errors)}")
@@ -233,7 +231,6 @@ with sync_playwright() as p:
                          timeout_ms=4000, desc="卡面名字淡入"))
         check("开出卡片可关闭", close_reveal_card(page))
         page.evaluate("() => localStorage.setItem('__e2e_fx_off', '1')")  # 装回降级钩子（跑批默认）
-        wait_add_settled(page, t1)
         check("卡片带 todo--rare 稀有度样式",
               "todo--rare" in (page.locator(".todo", has_text=t1).first.get_attribute("class") or ""))
         check("图鉴实际解锁 rare_1", rare_keys() == ["rare_1"], f"实际: {rare_keys()}")
@@ -256,7 +253,6 @@ with sync_playwright() as p:
         check("（fx off）卡面名字/进度视觉可见（no-anim 全信息，防特异性压住复发）",
               snap2 is not None and snap2["nameVisible"] and snap2["metaVisible"], f"实际: {snap2}")
         check("开出卡片可关闭（7.1b）", close_reveal_card(page))
-        wait_add_settled(page, t2)
         check("第二条解锁的是 rare_2（序号递增、未重复同一张）",
               rare_keys() == ["rare_1", "rare_2"], f"实际: {rare_keys()}")
 
@@ -313,7 +309,6 @@ with sync_playwright() as p:
                   snap is not None and snap["name"] == names[i] and f"{i}/12" in snap["meta"],
                   f"实际: {snap} / {rare_keys()}")
             check(f"第{i}张卡片可关闭", close_reveal_card(page))
-            wait_add_settled(page, ti)
             check(f"第{i}张后图鉴实锁 {i} 张", len(rare_keys()) == i, f"实际: {rare_keys()}")
         # --- 7.3 集齐：第 5 次不再产生新贴纸（无卡片可弹），且提示说清「已集齐」---
         # （集齐兜底没有贴纸本体 → 无卡片，Toast 是唯一通道 —— 与升星期同构）
@@ -323,7 +318,6 @@ with sync_playwright() as p:
         rare_count = len(rare_keys())
         check("集齐后不再产生第 5 张贴纸", full and rare_count == 4,
               f"提示: {toast_text()} / rare 贴纸: {rare_keys()}")
-        wait_add_settled(page, t5)
 
         # --- 7.3b 上一条能走到「已集齐」是**因为钩子显式覆盖**（它绕过档位池）---
         # 真实路径下（无钩子）此时 rare 已是 4/4，开奖必须不再落到 rare。这一条是业主报的 bug
@@ -393,7 +387,6 @@ with sync_playwright() as p:
               f"实际: {toast_text()} / {book_done}")
         check("构造满星期间没有写库（该分支在任何 DB 调用前短路）",
               len(rare_keys()) == 4, f"实际: {rare_keys()}")
-        wait_toast_gone(page)
 
         # --- 7.3d 升星乐观守卫未过：候选全部打不中 → 顺延到耗尽 + 兜底提示 ---
         # 两册集齐但星级全 0（合法的升星期形态）：onRollRarity 走升星路径；候选行的 id 是
@@ -427,7 +420,6 @@ with sync_playwright() as p:
               shown_guard and guard["upgraded"] is None and guard["starTarget"] is None,
               f"实际: {toast_text()} / {guard}")
         check("守卫路径同样没有动真实图鉴", len(rare_keys()) == 4, f"实际: {rare_keys()}")
-        wait_toast_gone(page)
 
         # --- 7.4 完成隐藏款（D1，2026-10-05）：完成时刻所有待办一律平等 ---
         # 旧的隐藏款完成专属文案/图鉴进度/卡片光环已按 D1 删除 —— 完成回归普通路径：
@@ -458,7 +450,6 @@ with sync_playwright() as p:
         check("（epic 开出卡）不挂 holo-off（全息层默认开启）",
               self_holo["holoOff"] is False, f"实际: {self_holo}")
         check("（epic）卡片可关闭", close_reveal_card(page))
-        wait_add_settled(page, t6)
         heal = page.evaluate("""async () => {
             const state = await import('/js/state.js');
             const bb = await import('/js/blindbox.js');
@@ -593,7 +584,6 @@ with sync_playwright() as p:
         check("（alpha）卡片显示 epic_3「钟情」",
               snap7 is not None and snap7["name"] == "钟情" and snap7["tierEpic"], f"实际: {snap7}")
         check("（alpha）卡片可关闭", close_reveal_card(page))
-        wait_add_settled(page, t7)
 
         def toast2_text():
             el = page2.locator("#toast")
@@ -690,7 +680,6 @@ with sync_playwright() as p:
               snap_t8 is not None and snap_t8["name"] == "炽爱" and "8/12" in snap_t8["meta"],
               f"实际: {snap_t8}")
         check("第 8 张卡片可关闭", close_reveal_card(page))
-        wait_add_settled(page, t8)
 
         leg_names = {1: "永恒", 2: "璀璨", 3: "至臻", 4: "神话"}
         force_rarity("legendary")
@@ -703,7 +692,6 @@ with sync_playwright() as p:
                   and snap["tierLegendary"] and f"{8 + i}/12" in snap["meta"],
                   f"实际: {snap}")
             check(f"第 {8 + i} 张卡片可关闭", close_reveal_card(page))
-            wait_add_settled(page, ti)
 
         # 12/12 → 打开图鉴：全屏纪念卡自动弹出（首次集齐仪式，替代旧的 Toast + 一次性撒花）
         page.locator('#stickerEntry').click()
@@ -825,7 +813,6 @@ with sync_playwright() as p:
                   and "我们的故事" in snap["meta"] and f"{i}/12" in snap["meta"],
                   f"实际: {snap}")
             check(f"（story）第 {i} 张卡片可关闭", close_reveal_card(page))
-            wait_add_settled(page, ti)
         story_keys = page.evaluate("""async () => {
             const s = await import('/js/state.js');
             return s.getStickers().filter((x) => (x.stickerKey || '').startsWith('story_'))
@@ -878,7 +865,6 @@ with sync_playwright() as p:
         full_rare = wait_until(page, lambda: "我们的故事" in toast_text() and "已集齐" in toast_text(),
                                desc="story 稀有档集齐提示")
         check("story 稀有档集齐提示带册名", full_rare, f"实际: {toast_text()}")
-        wait_add_settled(page, t_s5)
 
         # --- 10.4 史诗 + 传说：补满 12 张（序号/进度按 story 册）---
         story_epic = ["初遇", "深夜", "和好", "小心"]
@@ -892,7 +878,6 @@ with sync_playwright() as p:
                   and f"{4 + i}/12" in snap["meta"],
                   f"实际: {snap}")
             check(f"（story）史诗第 {i} 张卡片可关闭", close_reveal_card(page))
-            wait_add_settled(page, ti)
         story_leg = ["宝宝", "双生", "平常", "一直"]
         force_rarity("legendary")
         for i in (1, 2, 3, 4):
@@ -904,7 +889,6 @@ with sync_playwright() as p:
                   and f"{8 + i}/12" in snap["meta"],
                   f"实际: {snap}")
             check(f"（story）传说第 {i} 张卡片可关闭", close_reveal_card(page))
-            wait_add_settled(page, ti)
 
         # --- 10.5 story 12/12 → 属于它自己的集齐纪念卡（复用批次 1 组件，带册名）---
         page.locator('#stickerEntry').click()
@@ -982,21 +966,18 @@ with sync_playwright() as p:
         ok = wait_until(page, lambda: "「初心」升为闪卡" in toast_text(), desc="升星提示（闪卡）")
         check("第一颗：rare_1 升为闪卡（星级 +1，提示含星级名）",
               ok and star_levels().get("rare_1") == 1, f"实际: {toast_text()} / {star_levels()}")
-        wait_add_settled(page, t_s1)
 
         t_s2 = "E2E-测试-升星2"
         check("第二条强制 rare 添加成功", add_todo(page, t_s2))
         ok = wait_until(page, lambda: "「初心」升为烫金" in toast_text(), desc="升星提示（烫金）")
         check("满星顺延：rare_1 再 +1 到烫金（2 星封顶，不提前跳 rare_2）",
               ok and star_levels() == {"rare_1": 2, "rare_2": 0}, f"实际: {toast_text()} / {star_levels()}")
-        wait_add_settled(page, t_s2)
 
         t_s3 = "E2E-测试-升星3"
         check("第三条强制 rare 添加成功", add_todo(page, t_s3))
         ok = wait_until(page, lambda: "「萌芽」升为闪卡" in toast_text(), desc="顺延到下一张提示")
         check("rare_1 满星后顺延到 rare_2（+1 闪卡）",
               ok and star_levels() == {"rare_1": 2, "rare_2": 1}, f"实际: {toast_text()} / {star_levels()}")
-        wait_add_settled(page, t_s3)
 
         # 库真值对账（不只信本地状态）
         db_stars = page.evaluate("""async () => {

@@ -168,10 +168,25 @@ node scripts/nightly-stats.mjs --days 14
     压缩/多图/徽标链路。
   - `test_env_switch.py`：离线队列分键纯模块断言 → `test_offline_queue_env.mjs`；上限 207→196 行 /
     19→17 checks；E2E 保留真实切换后草稿不串键与零生产出网硬闸。
-  - 其余 7 个夜间文件复核为真实跨页 + 真实测试库 + Realtime 旅程，纯逻辑已由既有 PR 门禁测试
-    （`test_timeline_grouping.mjs` / `test_reminder_logic.mjs` / `test_comments_logic.mjs` 等）覆盖，本轮未下沉、
-    上限不变。
-  - 新下沉的 6 个 Node/组件测试 + toast 同步守卫全部加入 `ci.yml` Node Regression（PR 门禁）；新断言不得回流 E2E。
+  - **P1 后续轮（2026-12-28）其余 7 个夜间文件下沉**：E2E 保留真实 DB/Realtime/双账号旅程，组件/契约细节
+    全部下沉 PR 门禁 Node 测试（挂 `guardReadOnly`，零网络、不登录不连库）：
+    - `test_trash.py`：回收站弹层 UI 契约（空态/加载失败/元信息/恢复与失败回滚/两段式删除 3s 自动解除/
+      关闭 250ms 摘除）→ `test_trash_component.mjs`（18 项）；上限 138→137 行 / 11→10 checks。
+    - `test_reminder.py`：`?e2e_reminder=1` 钩子、stub 调度/取消、300ms 防抖对账与多退少补 →
+      `test_reminder_component.mjs`（21 项）；上限 434→426 行 / 39→34 checks。
+    - `test_todo_comments.py`：留言板 DOM 契约（徽标/未读水位/弹层结构/回复前缀含软删父昵称/编辑态/
+      两段式删除/爱心/关闭摘除）→ `test_comments_component.mjs`（27 项）；上限 380→361 行 / 42→35 checks。
+    - `test_note_ceremony.py`：珍藏仪式 v3 动画状态机（回调顺序/暗场交接/逐字熄灭/canvas 生命周期/
+      reduced-motion 与空文本降级）→ `test_note_ceremony_component.mjs`（16 项）；上限 231→227 行 / 27→23 checks。
+    - `test_edit_todo.py`：保存链路契约（`closeNotePanel` 定义、独立 try/catch 关面板、成功/失败文案时序、
+      面板单实例/ESC 摘除/`db.updateTodoText` 外部形状）→ `test_edit_todo_contract.mjs`（15 项，纯静态）；
+      上限 194→177 行 / 15→11 checks。
+    - `test_pin.py`：置顶章头无图标/卡片唯一 `.todo--pinned` 信号/菜单入口/乐观更新与落库 toast 时序 →
+      `test_pin_contract.mjs`（15 项，纯静态）；上限 324→266 行 / 31→29 checks。
+    - `test_offline.py`：离线队列按环境分键与损坏 JSON/`removeOfflineOp`/`isOfflineError` →
+      `test_offline_queue_env.mjs` §④（扩至 20 项）；上限 208→186 行 / 19→17 checks。
+    - 其余（undo/blindbox/camera/env 等）同步按本轮实测收紧行数/check 上限；6 个新 Node 测试加入
+      `ci.yml` Node Regression（PR 门禁）；新断言不得回流 E2E。
 - **现状与下一步**：本轮后全量预算 664.1s（CI 估算约 600s，bloom ~230s、blindbox ~159s），仍高于方向目标
   （总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态）；下一步继续下沉 `test_bloom_stage.py` §11–15 的视觉/动效
   断言与 `test_blindbox.py` 的等待类步骤，再按 CI 实测逐级下调 manifest 预算（只降不升）。

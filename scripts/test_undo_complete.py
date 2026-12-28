@@ -1,11 +1,8 @@
 """
-完成撤销 E2E 测试
-
-测试待办完成后的撤销功能：
-  - H1: 完成→庆祝toast撤销按钮→点击→恢复未完成（**普通款与隐藏款各跑一次**，稀有度用
-        localStorage 钩子钉死 —— 隐藏款原来靠 15% 的随机命中，那正是它被漏测的原因）
-  - H2: 完成→长按菜单→撤销完成→恢复未完成
-测试遵循 AGENTS.md 铁律一：跑在独立测试库（scripts/serve-test.mjs + e2e_common 隔离校验）。
+完成撤销 E2E：H1 完成→庆祝 toast 撤销→恢复未完成（普通/隐藏款各一次，钩子钉死稀有度）；
+H2 完成→长按菜单「撤销完成」→恢复未完成。所有撤销都验证真实 DB 落库与恢复态。
+Toast 布局/对比度/队列形状等组件断言已下沉 PR 门禁 scripts/test_toast_component.mjs。
+铁律一：跑在独立测试库（scripts/serve-test.mjs + e2e_common 隔离校验）。
 """
 import os
 import sys
@@ -21,7 +18,6 @@ from e2e_common import (
     dump_dom_state,
     login,
     wait_add_settled,
-    wait_toast_gone,
     wait_until,
     close_reveal_card,
 )
@@ -69,14 +65,13 @@ with sync_playwright() as p:
 
         print(f"  2a. 添加测试待办（{rarity}）==", flush=True)
         check(f"{label} 测试待办已添加", add_todo(page, text))
-        wait_add_settled(page, text)
-        # 批次 3（D7-①）：隐藏款添加会弹开出卡片（fx off = 静态精卡）——确定性等它出现再关，
-        # 否则解锁往返慢于 2.5s 安静窗口时卡片晚到、全屏遮罩挡住 .todo__check 的点击（flaky 源）
+        # 隐藏款先确定性等开出卡片出现再关（卡片是全屏遮罩）；普通款无卡片、无 toast 直接继续。
+        # 卡片关闭后不睡 2.5s 安静窗：下一次点击的是卡片自身勾选框，不在底部 toast 区域。
         if rarity != 'common':
             card_shown = _wrc(page, timeout_ms=15000, desc=f"{label} 开出卡片弹出")
-            check(f"{label} 开出卡片弹出（fx off 静态精卡）", card_shown is not None)
-            check(f"{label} 开出卡片可关闭", _crc(page))
-        close_reveal_card(page)
+            check(f"{label} 开出卡片弹出且可关闭", card_shown is not None and _crc(page))
+        else:
+            wait_add_settled(page, text)
 
         print(f"  3a. 点击完成（{rarity}）==", flush=True)
         card = page.locator('.todo', has_text=text).first
@@ -91,16 +86,12 @@ with sync_playwright() as p:
             timeout_ms=15000,
             desc=f"{label} 完成后出现带撤销按钮的 toast",
         )
-        if toast_ok:
-            toast_text = page.locator('.toast').inner_text()
-            check(f"{label} 完成toast包含撤销按钮", '撤销' in toast_text, f"toast内容: {toast_text}")
-            # 【D1，2026-10-05】完成不再区分稀有度：隐藏款完成回归普通路径。
-            # 【P1 分层】完成 toast 的形状不变量（行数/宽度上限/不压 FAB/对比度）已下沉
-            # scripts/test_toast_component.mjs（真实 css/style.css + js/toast.js，最长完成文案，
-            # PR 门禁）；本用例只验证真实完成链路确实出现带「撤销」的 toast 并可点击恢复。
-        else:
+        toast_text = page.locator('.toast').inner_text() if toast_ok else ""
+        if not toast_ok:
             dump_dom_state(page, errors, tag=f"{label} 无撤销 toast")
-            check(f"{label} 完成toast包含撤销按钮", False, "未出现撤销按钮（现场见上）")
+        # 完成不再区分稀有度（D1）；toast 形状不变量已下沉 test_toast_component.mjs，
+        # 本用例只验证真实完成链路出现带「撤销」的 toast 并可点击恢复。
+        check(f"{label} 完成toast包含撤销按钮", toast_ok and '撤销' in toast_text, f"toast内容: {toast_text}")
 
         print(f"  4a. 点击撤销（{rarity}）==", flush=True)
         page.locator('.toast__action').first.click()
@@ -123,7 +114,7 @@ with sync_playwright() as p:
         after.click(button='right')
         page.wait_for_selector('.action-sheet__icon-btn[aria-label="删除"]', timeout=5000)
         page.locator('.action-sheet__icon-btn[aria-label="删除"]').click()
-        page.wait_for_timeout(1000)
+        wait_until(page, lambda: page.locator('.todo', has_text=text).count() == 0, desc="H1 清理待办离开主列表")
 
     h1_toast_undo('common', 'E2E-测试-完成撤销-toast撤销-普通款')
     # legendary 是当初暴露该缺陷的那一档（稀有度 toast 文案与配色最重，顶掉撤销按钮最明显）
@@ -143,14 +134,22 @@ with sync_playwright() as p:
 
     print("  3b. 点击完成 ==", flush=True)
     todo_card2 = page.locator('.todo', has_text=test_text_h2).first
-    todo_card2.locator('.todo__check').click()
-    # 等撤销 toast 收起（5 秒撤销窗口过去）再开菜单，否则菜单会被 toast 的层级/状态干扰
-    wait_toast_gone(page)
+    with page.expect_response(
+        lambda r: r.request.method == "PATCH" and "/rest/v1/todos" in r.url
+        and '"completed":true' in (r.request.post_data or "")
+    ) as resp_info:
+        todo_card2.locator('.todo__check').click()
+    completed_ok = resp_info.value.ok
+    # 撤销 toast 占 5s 展示窗口且层级高于菜单；reload 清队列并验证完成态已持久化（比等 toast 快）
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
+    page.wait_for_selector("body[data-list-ready='1']", timeout=30000)
 
     print("  4b. 长按打开菜单 ==", flush=True)
-    todo_card2.click(button='right')
+    page.locator('.todo', has_text=test_text_h2).first.click(button='right')
     page.wait_for_selector('.action-sheet__icon-btn[aria-label="撤销完成"]', timeout=5000)
-    check("H2 菜单包含撤销完成按钮", page.locator('.action-sheet__icon-btn[aria-label="撤销完成"]').count() >= 1)
+    check("H2 完成已落库且菜单包含撤销完成按钮",
+          completed_ok and page.locator('.action-sheet__icon-btn[aria-label="撤销完成"]').count() >= 1)
 
     print("  5b. 点击撤销完成 ==", flush=True)
     page.locator('.action-sheet__icon-btn[aria-label="撤销完成"]').click()

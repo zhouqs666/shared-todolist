@@ -34,7 +34,6 @@ from e2e_common import(
     add_todo,
     login,
     wait_add_settled,
-    wait_toast_gone,
     wait_until,
 )
 
@@ -159,21 +158,13 @@ with sync_playwright() as p:
     print("== 2. 本端从长按菜单发第一条 ==", flush=True)
     open_sheet_via_menu(page, TODO)
     s = sheet(page)
-    check("留言板打开且标题带待办文案", s and s.get("subtitle") == TODO, f"实际 {s and s.get('subtitle')!r}")
-    check("空态文案在（还没有留言）", s and s.get("empty") is True, f"实际 {s}")
+    check("留言板打开：标题带待办文案 + 空态文案", s and s.get("subtitle") == TODO and s.get("empty") is True,
+          f"实际 {s}")
     send_comment(page, C1)
     check("本端立刻看到自己那条（乐观更新）", wait_until(
         page, lambda: any(r["content"] == C1 for r in (sheet(page) or {}).get("rows", [])),
         desc="留言出现在列表里",
     ))
-    check("自己那条带「回复/编辑/删除」三个操作", wait_until(
-        page,
-        lambda: (lambda r: r is not None and all(a in r["actions"] for a in ("回复", "编辑", "删除")))(
-            row_of((sheet(page) or {}).get("rows"), C1)
-        ),
-        desc="自己那条的操作按钮",
-    ))
-    check("自己那条没有回复前缀（主留言）", (row_of((sheet(page) or {}).get("rows"), C1) or {}).get("content") == C1)
     # 等乐观临时行结算为真实行：跨地域链路慢时，写完立刻 reload 会掐断在途 POST，
     # 造成「明明看见了、冷启动却没了」的假红（落库语义没问题，是测试抢跑）
     check("留言写入已结算（临时行已替换为真实行）", wait_until(
@@ -235,10 +226,9 @@ with sync_playwright() as p:
     # 关掉本端弹层再去验证对方的未读：弹层开着时，对方的新留言会被"即时已读"
     # （你正看着它出现）—— 这是设计行为，留在开着状态会验不到未读路径
     close_sheet(page)
-    check("对方端**不刷新**出现未读圆点（Realtime + 产品唯一发现机制）", wait_until(
+    check("对方端**不刷新**出现未读圆点且条数同步为 2（Realtime）", wait_until(
         page2, lambda: (badge(page2, TODO) or {}).get("unread") is True, desc="对方端未读圆点出现",
-    ))
-    check("对方端条数同步为 2", (badge(page2, TODO) or {}).get("count") == "2", f"实际 {badge(page2, TODO)}")
+    ) and (badge(page2, TODO) or {}).get("count") == "2", f"实际 {badge(page2, TODO)}")
 
     print("== 6. 对方端打开 ⇒ 未读分隔线 + 定位 + 圆点消失 ==", flush=True)
     open_sheet_via_badge(page2, TODO)
@@ -267,10 +257,9 @@ with sync_playwright() as p:
     close_sheet(page2)
 
     print("== 8. 本端不刷新：未读 + 条数同步 ==", flush=True)
-    check("本端条数变 3（Realtime）", wait_until(
+    check("本端条数变 3 且出现未读圆点（对方的回复，Realtime）", wait_until(
         page, lambda: (badge(page, TODO) or {}).get("count") == "3", desc="本端 3 条",
-    ))
-    check("本端出现未读圆点（对方的回复）", wait_until(
+    ) and wait_until(
         page, lambda: (badge(page, TODO) or {}).get("unread") is True, desc="本端圆点出现",
     ))
     close_sheet(page)  # 本端第 5 步开着弹层，先关掉再重新打开看未读定位
@@ -289,9 +278,6 @@ with sync_playwright() as p:
     edited = "第一条：记得买低脂的（改）"
     comment_row(page, C1).locator(".comment-row__action", has_text="编辑").click()
     page.wait_for_selector('.comment-sheet__hint-text:text-is("编辑留言")', timeout=5000)
-    check("输入条切到编辑态（提示条 + 按钮变「保存」）",
-          (sheet(page) or {}).get("sendLabel") == "保存" and (sheet(page) or {}).get("hint") == "编辑留言",
-          f"实际 {sheet(page) and (sheet(page).get('hint'), sheet(page).get('sendLabel'))}")
     page.fill(".comment-sheet__input", edited)
     page.locator(".comment-sheet__send").click()
     check("本端内容已改", wait_until(
@@ -334,11 +320,7 @@ with sync_playwright() as p:
     # 两端弹层都保持开着：本端删，对方端要当场看到它消失
     del_row = comment_row(page, edited)
     del_row.locator(".comment-row__action", has_text="删除").click()
-    check("第一次点删除进入两段式确认（不直接删）", wait_until(
-        page,
-        lambda: page.locator('.comment-row__action:text-is("再点一次确认")').count() > 0,
-        desc="两段式确认按钮",
-    ))
+    page.wait_for_selector('.comment-row__action:text-is("再点一次确认")', timeout=5000)
     page.locator('.comment-row__action:text-is("再点一次确认")').first.click()
     check("本端不再显示该留言（软删除）", wait_until(
         page, lambda: row_of((sheet(page) or {}).get("rows"), edited) is None,
@@ -361,7 +343,6 @@ with sync_playwright() as p:
 
     print("== 12. 菜单入口与报错检查 ==", flush=True)
     close_sheet(page)  # 弹层开着会遮住卡片，右键点不到
-    wait_toast_gone(page)  # 删除后的提示 toast 会挡住右键（本仓既有约定）
     page.locator(".todo", has_text=TODO).first.click(button="right")
     page.wait_for_selector('.action-sheet__icon-btn[aria-label^="留言"]', timeout=5000)
     aria = page.locator('.action-sheet__icon-btn[aria-label^="留言"]').first.get_attribute("aria-label")

@@ -15,8 +15,8 @@
           "name": "完成待办 → 庆祝 toast 撤销 → 点击恢复未完成（普通款 + 隐藏款确定性钩子）"
         }
       ],
-      "maxLines": 199,
-      "maxChecks": 11,
+      "maxLines": 198,
+      "maxChecks": 9,
       "maxDurationSec": 30.0,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-28"
@@ -29,11 +29,11 @@
           "name": "删除 → 回收站 → 恢复/永久删除与删除撤销"
         }
       ],
-      "maxLines": 138,
-      "maxChecks": 11,
+      "maxLines": 137,
+      "maxChecks": 10,
       "maxDurationSec": 24.0,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_offline",
@@ -43,11 +43,11 @@
           "name": "离线添加待办 → pending 显示 → 恢复网络自动补发且同文案仅一条"
         }
       ],
-      "maxLines": 208,
-      "maxChecks": 19,
+      "maxLines": 186,
+      "maxChecks": 17,
       "maxDurationSec": 25.0,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_pin",
@@ -57,11 +57,11 @@
           "name": "置顶/取消置顶 → 页首「置顶」章节顺序 → 冷启动仍在"
         }
       ],
-      "maxLines": 324,
-      "maxChecks": 31,
+      "maxLines": 266,
+      "maxChecks": 29,
       "maxDurationSec": 33.0,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_blindbox",
@@ -71,7 +71,7 @@
           "name": "开盒（确定性稀有度钩子）→ 解锁贴纸 → 图鉴展示"
         }
       ],
-      "maxLines": 1120,
+      "maxLines": 1101,
       "maxChecks": 159,
       "maxDurationSec": 172.0,
       "owner": "zhouqs666",
@@ -85,11 +85,11 @@
           "name": "长按设置提醒 → 落库/徽标/对账 stub → 取消与 Realtime 同步"
         }
       ],
-      "maxLines": 434,
-      "maxChecks": 39,
+      "maxLines": 426,
+      "maxChecks": 34,
       "maxDurationSec": 32.5,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_camera_image",
@@ -99,8 +99,8 @@
           "name": "图片入口 → 拍照/相册二级选择（capture 契约已在 PR 组件测试）→ file chooser 上传/压缩 → 落库带图"
         }
       ],
-      "maxLines": 208,
-      "maxChecks": 12,
+      "maxLines": 190,
+      "maxChecks": 10,
       "maxDurationSec": 12.5,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-28"
@@ -113,11 +113,11 @@
           "name": "双人留言/回复 → 未读/翻页/Realtime 双端同步"
         }
       ],
-      "maxLines": 380,
-      "maxChecks": 42,
+      "maxLines": 361,
+      "maxChecks": 35,
       "maxDurationSec": 19.0,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_edit_todo",
@@ -127,11 +127,11 @@
           "name": "编辑待办文案 → 保存 → 刷新回读落库"
         }
       ],
-      "maxLines": 194,
-      "maxChecks": 15,
+      "maxLines": 177,
+      "maxChecks": 11,
       "maxDurationSec": 10.8,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_bloom_stage",
@@ -167,11 +167,11 @@
           "name": "心里话发送 → 双端未读/铃铛/翻页 → 珍藏仪式"
         }
       ],
-      "maxLines": 231,
-      "maxChecks": 27,
+      "maxLines": 227,
+      "maxChecks": 23,
       "maxDurationSec": 40.5,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_env_switch",
@@ -181,8 +181,8 @@
           "name": "长按头像切换测试/生产环境 → 角标/提醒隔离，切换期间零生产出网"
         }
       ],
-      "maxLines": 196,
-      "maxChecks": 17,
+      "maxLines": 182,
+      "maxChecks": 15,
       "maxDurationSec": 4.8,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-28"

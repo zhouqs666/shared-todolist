@@ -129,7 +129,11 @@
   离线分键下沉 PR 门禁 Node/组件测试（`test_bloom_static_guards.mjs` / `test_bloom_registry.mjs` /
   `test_bloom_visual_probe.mjs` / `test_blindbox_logic.mjs` / `test_image_source_contract.mjs` /
   `test_offline_queue_env.mjs` + `test_toast_component.mjs` 同步守卫，均挂 `guardReadOnly` 进 `ci.yml`
-  Node Regression），manifest 行数/`check(` 上限逐文件下调（bloom 8,511/274、blindbox 1,120/159 等）；
+  Node Regression；后续轮再下沉 trash/reminder/comments/note_ceremony → `test_trash_component.mjs` /
+  `test_reminder_component.mjs` / `test_comments_component.mjs` / `test_note_ceremony_component.mjs`，
+  edit/pin 保存与置顶契约 → `test_edit_todo_contract.mjs` / `test_pin_contract.mjs`，`test_offline_queue_env.mjs`
+  扩至 20 项；全部挂 `guardReadOnly` 进 `ci.yml` Node Regression），manifest 行数/`check(` 上限逐文件下调
+  （bloom 8,511/274、blindbox 1,101/159、trash 137/10 等）；
   P2 `run-web-e2e.mjs` 新增 `--enforce-budget` 硬约束（显式传 flag 且超单文件/全量预算 → 退出码 1；
   默认只报告；`--files` 子集不比较总时长；夜间 workflow 显式启用；`shouldFailForBudget` 由守卫负例自证），
   时长预算按 2026-12-27 CI 夜跑实测重新校准（`totalMaxDurationSec = 664.1`）；上层归属：纯逻辑/数值/时序/

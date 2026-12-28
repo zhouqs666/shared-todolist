@@ -1,34 +1,11 @@
 """
 待办图片 · 相机拍摄（图源二级选择）E2E 测试（2026-10-02）
 
-本次改动的核心契约：点图片入口 → 先弹「拍照 / 从相册选」二级选择 →
-「拍照」创建的动态 input 必须带 capture=environment **content attribute**
-（Capacitor WebView 的 onShowFileChooser 靠它拉起系统相机；注意必须用 setAttribute
-写 —— IDL 属性赋值在 Chromium 不反映到 content attribute，真机会静默退化成普通选图，
-这条就是本用例首跑抓到的 bug），文件回传后走与相册完全相同的压缩/上传/挂图链路。
-
-覆盖范围：
-  1. 添加面板图片按钮 → 拍照：真实 file chooser 回传 + 预览 + 提交 → 待办带图
-  2. 添加面板图片按钮 → 从相册选：旧路径回归
-  3. 长按菜单「配图」→ 拍照：大图（短边>1280）走 canvas 压缩 → 已配图 → 卡片带图徽标
-  4. 长按菜单「配图」→ 从相册选：多选 2 张 → 「已配 2 张图」→ 多图回归
-
-二级选择两个来源与 capture/accept content attribute 契约（setAttribute 写 capture=environment）
-已下沉到 PR 门禁 scripts/test_image_source_contract.mjs（真实模块 + 本地台架，不登录/不上传）。
-
-⚠️ Storage 上传（2026-10-02 起为**真实上传**，mock 已拆）：
-  用例初期曾对 storage 上传响应做 mock——当时测试项目缺 todo-attachments bucket/策略
-  （历史环境缺口）。缺口已用 scripts/apply-sql.mjs 应用迁移补齐（幂等自证 + read_only
-  探针回读 + 真实上传验收三重确认），本用例现在走**真实压缩 → 真实上传 → 真实落库**。
-  若测试库 Storage 再漂移，本用例会以「徽标不出现」真实红 —— 这是期望行为：环境缺口
-  应该被看见，而不是被 mock 洗绿。
-
-⚠️ 硬限制（Playwright 无法覆盖，发布后真机冒烟验证）：
-  真机拉起系统相机、拍照内容回传、前后置切换等系统行为。
-
-跑法（铁律一：必须连测试库）：
-    node scripts/serve-test.mjs          # :3100 独立测试库
-    python3 scripts/test_camera_image.py # 本文件自动连 3100 + 自证隔离
+覆盖真实上传链路：添加面板拍照/相册 → 预览 → 提交带图；菜单拍照大图 canvas 压缩 → 徽标；
+菜单相册多选 2 张 → 「已配 2 张图」。二级选择与 capture/accept content attribute 契约已下沉
+PR 门禁 scripts/test_image_source_contract.mjs；Storage 上传为真实链路（不 mock），漂移会真实红。
+真机拉起系统相机/前后置切换属于 Playwright 硬限制，发布后真机冒烟验证。
+跑法（铁律一）：node scripts/serve-test.mjs（:3100）→ python3 scripts/test_camera_image.py。
 """
 import os
 import struct
@@ -92,8 +69,7 @@ with sync_playwright() as p:
     page.on("console", lambda m: errors.append(f"[{m.type}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"[pageerror] {e}"))
 
-    # Storage 上传走真实链路（见文件头 docstring）：测试项目的 todo-attachments
-    # bucket/策略已配齐；本计数器只作旁证统计，不做 mock。
+    # Storage 上传走真实链路；本计数器只作旁证统计，不做 mock。
     upload_hits = []
 
     def _count_storage(route):
@@ -121,14 +97,15 @@ with sync_playwright() as p:
 
     # ---------- 用例 1：添加面板 → 拍照 ----------
     print("== 2. 添加面板：拍照（capture 属性 + 预挂图 + 提交）==", flush=True)
-    check("打开添加面板", open_add_panel(page))
+    opened = open_add_panel(page)
     page.locator("#attachBtn").click()
     page.wait_for_selector('.img-src-menu__item', timeout=5000)
     open_chooser_and_pick(page, '拍照', img_small)
-    check("选图后浮现预览缩略图", wait_until(
+    check("打开添加面板并选图后浮现预览缩略图", opened and wait_until(
         page,
         lambda: page.locator('#attachPreview img').is_visible(),
         desc="预挂图预览出现",
+        interval_ms=60,
     ))
     page.fill("#todoInput", text_cam)
     page.locator("#addBtn").click()
@@ -137,18 +114,20 @@ with sync_playwright() as p:
         lambda: page.locator('.todo', has_text=text_cam).first.locator('.todo__image-badge').count() == 1,
         timeout_ms=25000,  # 含图片真实上传（测试库免费层冷启动可能慢，同 test_trash 口径）
         desc="提交后待办卡片出现图片徽标",
+        interval_ms=60,
     ))
 
     # ---------- 用例 2：添加面板 → 从相册选（旧路径回归） ----------
     print("== 3. 添加面板：从相册选（旧路径回归）==", flush=True)
-    check("再次打开添加面板", open_add_panel(page))
+    opened2 = open_add_panel(page)
     page.locator("#attachBtn").click()
     page.wait_for_selector('.img-src-menu__item', timeout=5000)
     open_chooser_and_pick(page, '从相册选', img_album)
-    check("选图后浮现预览缩略图", wait_until(
+    check("再次打开面板并从相册选图后浮现预览", opened2 and wait_until(
         page,
         lambda: page.locator('#attachPreview img').is_visible(),
         desc="相册路径预挂图预览出现",
+        interval_ms=60,
     ))
     page.fill("#todoInput", text_album)
     page.locator("#addBtn").click()
@@ -157,6 +136,7 @@ with sync_playwright() as p:
         lambda: page.locator('.todo', has_text=text_album).first.locator('.todo__image-badge').count() == 1,
         timeout_ms=25000,
         desc="相册路径提交后待办卡片出现图片徽标",
+        interval_ms=60,
     ))
 
     # ---------- 用例 3：长按菜单 → 配图 → 拍照（大图走 canvas 压缩） ----------
@@ -173,6 +153,7 @@ with sync_playwright() as p:
         lambda: page.locator('.todo', has_text=text_menu).first.locator('.todo__image-badge').count() == 1,
         timeout_ms=25000,
         desc="1600×1600 图经 canvas 压缩上传后出现徽标",
+        interval_ms=60,
     ))
 
     # ---------- 用例 4：长按菜单 → 配图 → 从相册选（多图回归） ----------
@@ -189,6 +170,7 @@ with sync_playwright() as p:
         lambda: (page.locator('.toast--show').text_content() or '').find('已配 2 张图') >= 0,
         timeout_ms=25000,
         desc="多图上传完成 toast",
+        interval_ms=60,
     ))
 
     print("== 6. 上传请求统计 + 页面报错检查 ==", flush=True)

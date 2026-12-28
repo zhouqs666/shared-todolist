@@ -185,6 +185,76 @@ try {
     await context.close();
   }
 
+  console.log('=== ④ 队列语义：入队保序 / 精确移除 / 坏数据与非数组兜底 / 离线判定矩阵 ===');
+  {
+    const { context, page } = await openEnvPage(browser, guard, 'test', pageErrors);
+    const out = await page.evaluate(async () => {
+      const q = await import('/js/offline-queue.js');
+      // 预置一条生产键存量：测试环境操作不得影响它
+      localStorage.setItem('youai_offline_queue', JSON.stringify([
+        { localId: 'prod-keep-1', text: 'E2E-测试-生产存量', rarity: 'common', ts: 1 },
+      ]));
+      localStorage.removeItem('youai_offline_queue@test');
+      q.enqueueOffline({ localId: 'op-a', text: 'E2E-测试-甲', rarity: 'common', ts: 2 });
+      q.enqueueOffline({ localId: 'op-b', text: 'E2E-测试-乙', rarity: 'rare', ts: 3 });
+      q.enqueueOffline({ localId: 'op-c', text: 'E2E-测试-丙', rarity: 'common', ts: 4 });
+      const order = q.getOfflineQueue().map((op) => op.localId);
+      q.removeOfflineOp('op-b');
+      const afterRemove = q.getOfflineQueue().map((op) => op.localId);
+      q.removeOfflineOp('not-exist');
+      const afterRemoveMissing = q.getOfflineQueue().map((op) => op.localId);
+      const prodAfter = JSON.parse(localStorage.getItem('youai_offline_queue') || '[]').map((op) => op.localId);
+
+      // 非数组 JSON 必须兜底为空数组（外部输入坏数据不能让整条队列失效）
+      localStorage.setItem('youai_offline_queue@test', JSON.stringify({ localId: 'oops' }));
+      const nonArray = q.getOfflineQueue();
+      localStorage.setItem('youai_offline_queue@test', JSON.stringify({ localId: 'oops' }));
+      q.enqueueOffline({ localId: 'op-new', text: 'E2E-测试-坏数据后追加', rarity: 'common', ts: 5 });
+      const afterCorruptEnqueue = q.getOfflineQueue().map((op) => op.localId);
+
+      // isOfflineError 全矩阵：navigator.onLine=false 一票判离线；各浏览器/平台错误文案；业务错误不误判
+      const errCases = {
+        failedToFetch: q.isOfflineError(new Error('Failed to fetch')),
+        networkError: q.isOfflineError(new Error('NetworkError when attempting to fetch resource.')),
+        loadFailed: q.isOfflineError(new Error('Load failed')),
+        errInternetDisconnected: q.isOfflineError({ message: 'net::ERR_INTERNET_DISCONNECTED' }),
+        stringErr: q.isOfflineError('failed to fetch'),
+        business: q.isOfflineError(new Error('permission denied')),
+        nullErr: q.isOfflineError(null),
+      };
+      const desc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+      const offLineOnlineFalse = q.isOfflineError(new Error('some business message'));
+      const offLineNoErr = q.isOfflineError(null);
+      if (desc) Object.defineProperty(Navigator.prototype, 'onLine', desc);
+      return {
+        order, afterRemove, afterRemoveMissing, prodAfter,
+        nonArray, afterCorruptEnqueue, errCases, offLineOnlineFalse, offLineNoErr,
+      };
+    });
+    check('入队保持 FIFO 顺序（op-a → op-b → op-c）',
+      JSON.stringify(out.order) === '["op-a","op-b","op-c"]', JSON.stringify(out.order));
+    check('removeOfflineOp 按 localId 精确移除，保留其余条目顺序',
+      JSON.stringify(out.afterRemove) === '["op-a","op-c"]', JSON.stringify(out.afterRemove));
+    check('removeOfflineOp 对不存在的 localId 是 no-op',
+      JSON.stringify(out.afterRemoveMissing) === '["op-a","op-c"]', JSON.stringify(out.afterRemoveMissing));
+    check('测试环境移除草稿不触碰生产键存量（跨环境隔离）',
+      JSON.stringify(out.prodAfter) === '["prod-keep-1"]', JSON.stringify(out.prodAfter));
+    check('localStorage 为非数组 JSON 时 getOfflineQueue 兜底返回 []，随后入队可正常追加',
+      Array.isArray(out.nonArray) && out.nonArray.length === 0
+      && JSON.stringify(out.afterCorruptEnqueue) === '["op-new"]',
+      JSON.stringify({ nonArray: out.nonArray, afterCorruptEnqueue: out.afterCorruptEnqueue }));
+    check('isOfflineError 覆盖 Failed to fetch / NetworkError / Load failed / ERR_INTERNET_DISCONNECTED / 字符串错误，且不误判业务错误与 null',
+      out.errCases.failedToFetch === true && out.errCases.networkError === true
+      && out.errCases.loadFailed === true && out.errCases.errInternetDisconnected === true
+      && out.errCases.stringErr === true && out.errCases.business === false && out.errCases.nullErr === false,
+      JSON.stringify(out.errCases));
+    check('navigator.onLine=false 时任何错误（含 null/业务错误）都判离线（断网优先）',
+      out.offLineOnlineFalse === true && out.offLineNoErr === true,
+      JSON.stringify({ offLineOnlineFalse: out.offLineOnlineFalse, offLineNoErr: out.offLineNoErr }));
+    await context.close();
+  }
+
   const cleanErrors = pageErrors.filter((e) => !/favicon/i.test(e));
   check('页面加载/执行零 pageerror', cleanErrors.length === 0, cleanErrors.slice(0, 3).join(' | '));
   if (!guard.assertClean()) {

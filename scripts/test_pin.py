@@ -1,24 +1,12 @@
 """
 置顶章节 E2E 测试（v2.7.72：置顶从「排序优先级」改成「页首独立章节」）
 
-为什么这个文件必须存在（2026-09-17 补）：
-置顶从上线到 v2.7.72 之间**一条测试都没有** —— 于是它在两次改版里静默失效而没人发现：
-  · v2.7.68「纸与光」把卡片背景改成不透明纸质渐变后，`.todo--pinned` 的半透明覆盖成了
-    页面上唯一没有纸面的卡（视觉语义反转）；
-  · v2.7.70 时光章节上线后，分章会对章内重排（按完成时间），`sortTodos` 的置顶优先级被
-    整条丢掉 —— 线上两条置顶（迪士尼计划 / 拉臭恐惧消除计划）实际"置顶了却纹丝不动"。
-两次都是"点了没反应/看着不对"，但没有任何自动化能发现。本文件把新契约钉住：
-置顶项搬到页首「置顶」章、只出现一次、章头小计记"账"并点出差额、名下条目全被置顶时不留空章。
+钉住真实 DB/Realtime 契约：置顶项搬到页首「置顶」章、只出现一次、章小计记差额、
+名下条目全被置顶时不留空章、冷启动持久化与双端 Realtime 同步。
+章头纯文字/按钮文案/乐观回滚等组件契约已下沉 PR 门禁 scripts/test_pin_contract.mjs。
 
-跑法（铁律二：必须连测试库）：
-    node scripts/serve-test.mjs          # :3100 独立测试库
-    python3 scripts/test_pin.py          # 本文件自动连 3100 + 自证隔离
-
-⚠️ **同一测试库上不要并发跑两个 E2E**（2026-09-17 实测踩到）：本文件有几处断言依赖
-"页面上只有我造的这两条"（例如"某天唯一一条被置顶后该天章头消失"）。另一个用例同时在同一
-测试库造数据时，页面会多出别人的卡片，这些断言会失败 —— 而报告看起来像布局 bug，实际是
-测试环境串台。走 `run-web-e2e.mjs` 时它是**逐个串行**且在每例前归零，不存在这个问题；
-手工单跑时请确认没有别的用例在跑。
+跑法（铁律二）：node scripts/serve-test.mjs（:3100）→ python3 scripts/test_pin.py。
+⚠️ 同一测试库不要并发跑两个 E2E（跑批时逐例串行且先归零）。
 """
 import os
 import sys
@@ -35,7 +23,6 @@ from e2e_common import(
     add_todo,
     login,
     wait_add_settled,
-    wait_toast_gone,
     wait_until,
 )
 
@@ -44,113 +31,80 @@ TEST_USER, TEST_PASSWORD = load_test_creds()
 errors = []
 check, results = make_checker()
 
-# 页内探针：读章节结构。用 evaluate 而不是散落的 locator 断言 —— 判断"某条待办属于哪个章"
-# 必须看**兄弟顺序**（章节头与卡片是 #todoList 的平级子节点），CSS 选择器表达不了这层关系。
+# 页内探针：章节头与卡片是 #todoList 平级子节点，"属于哪个章"必须看兄弟顺序。
 JS_CHAPTERS = """() => [...document.querySelectorAll('#todoList > .tl-chap')].map((el) => ({
-  key: el.dataset.chapKey,
-  label: (el.querySelector('.tl-chap__label') || {}).textContent || '',
+  key: el.dataset.chapKey, label: (el.querySelector('.tl-chap__label') || {}).textContent || '',
   sum: (el.querySelector('.tl-chap__sum') || {}).textContent || '',
-  isPinned: el.classList.contains('tl-chap--pinned'),
-  // 章头这一行里除文案/小计/分隔线之外的"图形成员"个数（只数直接子元素，图标的 svg 挂在
-  // 自己的 span 里，不该被数两次）。v2.7.74 删掉了置顶章头左侧那枚图钉，这里把它钉成结构
-  // 不变量：章头是纯文字行，任何图标回来都会被这条断言抓住（旧代码上实测红：__pinned__ = 1）。
-  icons: [...el.children].filter((c) =>
-    c.tagName === 'SVG' || c.tagName === 'IMG' || c.classList.contains('tl-chap__pin')).length,
-}))"""
-
-JS_CHAPTER_OF = """(text) => {
-  let cur = null;
+  isPinned: el.classList.contains('tl-chap--pinned') }))"""
+JS_CHAPTER_OF = """(text) => { let cur = null;
   for (const el of document.getElementById('todoList').children) {
     if (el.classList.contains('tl-chap')) cur = el.dataset.chapKey;
     else if (el.classList.contains('todo') && el.textContent.includes(text))
       return { key: cur, isPinned: !!(el.className || '').includes('todo--pinned') };
-  }
-  return null;
-}"""
-
-JS_CARD_COUNT = """(text) =>
-  [...document.querySelectorAll('#todoList > .todo')].filter((el) => el.textContent.includes(text)).length"""
-
-# 空 day 章头：章头存在但其后到下一个章头之间一张 .todo 都没有。
-# 测试库合法承载业主真机人工数据（见 done_count 注释），「唯一一条被置顶后页面不再有任何
-# day 章」不再恒成立；但「不留只有标签的空章头」这个真正的不变量仍然成立且可判定。
-JS_EMPTY_DAY_CHAPTERS = """() => {
-  const counts = new Map();
-  let cur = null;
+  } return null; }"""
+JS_CARD_COUNT = """(text) => [...document.querySelectorAll('#todoList > .todo')]
+  .filter((el) => el.textContent.includes(text)).length"""
+# 空 day 章头（测试库合法承载真机人工数据时 day 章可能仍在，但不变量是「不留只有标签的空章头」）。
+JS_EMPTY_DAY_CHAPTERS = """() => { const counts = new Map(); let cur = null;
   for (const el of document.getElementById('todoList').children) {
-    if (el.classList.contains('tl-chap')) {
-      cur = el.dataset.chapKey || '';
-      if (cur.startsWith('day:')) counts.set(cur, 0);
-    } else if (el.classList.contains('todo') && counts.has(cur)) {
-      counts.set(cur, counts.get(cur) + 1);
-    }
-  }
-  return [...counts.entries()].filter(([, n]) => n === 0).map(([k]) => k);
-}"""
+    if (el.classList.contains('tl-chap')) { cur = el.dataset.chapKey || '';
+      if (cur.startsWith('day:')) counts.set(cur, 0); }
+    else if (el.classList.contains('todo') && counts.has(cur)) counts.set(cur, counts.get(cur) + 1);
+  } return [...counts.entries()].filter(([, n]) => n === 0).map(([k]) => k); }"""
 
 
-def chapters(page):
-    return page.evaluate(JS_CHAPTERS)
+def chapters(page): return page.evaluate(JS_CHAPTERS)
+def chapter_of(page, text): return page.evaluate(JS_CHAPTER_OF, text)
+def card_count(page, text): return page.evaluate(JS_CARD_COUNT, text)
+def empty_day_chapters(page): return page.evaluate(JS_EMPTY_DAY_CHAPTERS)
+def keys(page): return [c["key"] for c in chapters(page)]
+def pinned_chapter(page): return next((c for c in chapters(page) if c["isPinned"]), None)
+def day_chapter(page): return next((c for c in chapters(page) if c["key"].startswith("day:")), None)
 
 
-def chapter_of(page, text):
-    return page.evaluate(JS_CHAPTER_OF, text)
+def _patch_todo(page, fn, body_key, expect=None, desc="PATCH todos"):
+    """执行动作并等真实 PATCH /rest/v1/todos 落库响应（不排在 toast 串行队列后）。"""
+    with page.expect_response(lambda r: r.request.method == "PATCH" and "/rest/v1/todos" in r.url
+                              and body_key in (r.request.post_data or "")) as resp_info:
+        fn()
+    resp = resp_info.value
+    ok = resp.ok
+    if ok and expect is not None:
+        try:
+            body = resp.json()
+            row = body[0] if isinstance(body, list) and body else body
+            ok = bool(row) and row.get(expect[0]) == expect[1]
+        except Exception:  # noqa: BLE001
+            ok = False
+    if not ok:
+        print(f"    [落库校验失败] {desc}: HTTP {resp.status}", flush=True)
+    return ok
 
 
-def card_count(page, text):
-    return page.evaluate(JS_CARD_COUNT, text)
+def _menu_action(page, text, label, body_key, expect=None, desc="PATCH todos"):
+    def _act():
+        page.locator(".todo", has_text=text).first.click(button="right")
+        page.wait_for_selector(f'.action-sheet__icon-btn[aria-label="{label}"]', timeout=5000)
+        page.locator(f'.action-sheet__icon-btn[aria-label="{label}"]').click()
+    return _patch_todo(page, _act, body_key, expect=expect, desc=desc)
 
 
-def empty_day_chapters(page):
-    return page.evaluate(JS_EMPTY_DAY_CHAPTERS)
-
-
-def keys(page):
-    return [c["key"] for c in chapters(page)]
-
-
-def pinned_chapter(page):
-    return next((c for c in chapters(page) if c["isPinned"]), None)
-
-
-def day_chapter(page):
-    return next((c for c in chapters(page) if c["key"].startswith("day:")), None)
-
-
-def wait_pin_toast(page, text, timeout_ms=15000):
-    """等置顶/取消置顶**写库成功**后的确认 toast（togglePin 在 await db.togglePin 成功后才弹）。
-
-    为什么不能只看页面变化（2026-12-17 实测，docs/cicd-audit.md 记录的既有 flaky 形态）：
-      togglePin() 是乐观更新 —— 先 setTodos 让卡片立刻搬进「置顶」章，再异步 PATCH 落库。
-      旧代码在 UI 一变就 reload 做「冷启动」断言；若 PATCH 还没完成就被页面卸载截断，
-      reload 后置顶状态回退成未置顶 →「冷启动后置顶章仍在页首」失败。
-      以「落库成功才弹出的 toast」为准，才是在断言「持久化」而不是「乐观渲染」。
-    """
-    return wait_until(
-        page,
-        lambda: page.evaluate(
-            "() => { const t = document.getElementById('toast');"
-            " return t && t.classList.contains('toast--show') ? t.textContent.trim() : ''; }"
-        ) == text,
-        timeout_ms=timeout_ms,
-        desc=f"置顶状态已落库（提示「{text}」）",
-    )
-
-
+def complete_todo(page, text):
+    return _patch_todo(page, lambda: page.locator(".todo", has_text=text).first
+                       .locator(".todo__check").click(), '"completed":true',
+                       expect=("completed", True), desc="完成落库")
+def delete_todo(page, text):
+    return _menu_action(page, text, "删除", '"deleted_at"', desc="删除落库")
 def pin(page, text):
-    """右键该卡片 → 菜单 → 置顶；等写库确认 toast 后返回是否成功。"""
-    page.locator(".todo", has_text=text).first.click(button="right")
-    page.wait_for_selector('.action-sheet__icon-btn[aria-label="置顶"]', timeout=5000)
-    page.locator('.action-sheet__icon-btn[aria-label="置顶"]').click()
-    return wait_pin_toast(page, "已置顶")
-
-
+    return _menu_action(page, text, "置顶", '"pinned"', expect=("pinned", True), desc="置顶落库")
 def unpin(page, text):
-    """右键该卡片 → 菜单 → 取消置顶；等写库确认 toast 后返回是否成功。"""
-    page.locator(".todo", has_text=text).first.click(button="right")
-    page.wait_for_selector('.action-sheet__icon-btn[aria-label="取消置顶"]', timeout=5000)
-    page.locator('.action-sheet__icon-btn[aria-label="取消置顶"]').click()
-    return wait_pin_toast(page, "已取消置顶")
+    return _menu_action(page, text, "取消置顶", '"pinned"', expect=("pinned", False), desc="取消置顶落库")
+
+
+def reload_home(page):
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
+    page.wait_for_selector("body[data-list-ready='1']", timeout=30000)
 
 
 def done_count(sum_text):
@@ -183,10 +137,9 @@ with sync_playwright() as p:
     wait_add_settled(page, A)
     check("乙已添加", add_todo(page, B))
     wait_add_settled(page, B)
-    for t in (A, B):
-        page.locator(".todo", has_text=t).first.locator(".todo__check").click()
-    wait_toast_gone(page)  # 完成后的撤销 toast 会挡住紧接着的右键
-    check("两条都落在「今天」章", wait_until(
+    completed_ok = complete_todo(page, A) and complete_todo(page, B)
+    reload_home(page)  # 重载清掉串行撤销 toast 队列（同时验证完成已持久化）
+    check("两条完成已落库且都落在「今天」章", completed_ok and wait_until(
         page,
         lambda: chapter_of(page, A) and chapter_of(page, A)["key"] == chapter_of(page, B)["key"]
         and (chapter_of(page, A)["key"] or "").startswith("day:"),
@@ -198,7 +151,7 @@ with sync_playwright() as p:
     check("此时没有置顶章（无置顶项 ⇒ 整章不渲染）", pinned_chapter(page) is None)
 
     print("== 3. 置顶「甲」⇒ 搬到页首「置顶」章 ==", flush=True)
-    check("置顶已落库（提示「已置顶」）", pin(page, A))
+    check("置顶 PATCH 已落库（pinned=true）", pin(page, A))
     check("页首出现「置顶」章", wait_until(
         page, lambda: (pinned_chapter(page) or {}).get("key") == "__pinned__", desc="置顶章出现",
     ))
@@ -206,11 +159,6 @@ with sync_playwright() as p:
     check("置顶章在列表最前（页首）", (keys(page) or [None])[0] == "__pinned__", f"实际章的次序 {keys(page)}")
     check("置顶章文案 = 「置顶 · 1」", (pc.get("label"), pc.get("sum")) == ("置顶", "· 1"),
           f"实际 {(pc.get('label'), pc.get('sum'))!r}")
-    check("章头只有文字，不带任何图标（v2.7.74 起）", pc.get("icons") == 0,
-          f"实际章头图形元素 {pc.get('icons')} 个")
-    check("所有章头都不带图标（置顶 / 要做的 / 时光章一致）",
-          all(c.get("icons") == 0 for c in chapters(page)),
-          f"实际 {[(c.get('key'), c.get('icons')) for c in chapters(page)]}")
     check("甲落在置顶章内", (chapter_of(page, A) or {}).get("key") == "__pinned__",
           f"实际 {(chapter_of(page, A) or {}).get('key')!r}")
     check("甲只出现一次（不在时光章里重复出现）", card_count(page, A) == 1, f"实际 {card_count(page, A)} 次")
@@ -220,13 +168,9 @@ with sync_playwright() as p:
     check("今天章小计仍记那天的账，并把差额点出来",
           done_count(_sum) >= 2 and "（1 件在置顶）" in (_sum or ""),
           f"实际 {_sum!r}")
-    page.screenshot(path="/tmp/pin-e2e-pinned.png", full_page=True)
 
     print("== 4. 冷启动（持久化 + 冷启动渲染）==", flush=True)
-    page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
-    # 首屏基线落地后再断言：只等 app-ready 时列表可能还没拉回来，断言读到的是空列表/半成品
-    page.wait_for_selector("body[data-list-ready='1']", timeout=30000)
+    reload_home(page)
     check("冷启动后置顶章仍在页首", wait_until(
         page, lambda: (keys(page) or [None])[0] == "__pinned__", desc="冷启动后置顶章仍在最前",
     ))
@@ -246,17 +190,15 @@ with sync_playwright() as p:
           f"实际 {_sum!r}")
 
     print("== 6. 名下条目全被置顶 ⇒ 不留空章头 ==", flush=True)
-    page.locator(".todo", has_text=B).first.click(button="right")
-    page.wait_for_selector('.action-sheet__icon-btn[aria-label="删除"]', timeout=5000)
-    page.locator('.action-sheet__icon-btn[aria-label="删除"]').click()
-    wait_toast_gone(page)
-    check("乙已离开主列表（今天章只剩甲）", wait_until(
+    deleted_ok = delete_todo(page, B)
+    reload_home(page)  # 清掉撤销 toast 队列（否则会盖住待点击的菜单按钮）
+    check("乙删除已落库并离开主列表", deleted_ok and wait_until(
         page, lambda: card_count(page, B) == 0, desc="乙从主列表消失",
     ))
-    pin(page, A)
+    pinned_ok = pin(page, A)
     # 人工数据在场时 day 章会因其它卡片继续存在；真正的不变量是「不留只有标签的空章头」：
-    # 无人工数据时今天章整个消失（counts 里没有 day: 项，空列表），有人工数据时该日章仍有卡。
-    check("唯一一条被置顶后不留空 day 章头（无人工数据时该天章头不再渲染）", wait_until(
+    # 无人工数据时今天章整个消失，有人工数据时该日章仍有卡。
+    check("唯一一条被置顶后落库且不留空 day 章头", pinned_ok and wait_until(
         page,
         lambda: len(empty_day_chapters(page)) == 0,
         desc="无空 day 章头",

@@ -1,31 +1,14 @@
 """
-编辑待办（改文案）E2E 测试 —— 2026-10-29 事故的回归防线
+编辑待办（改文案）E2E 测试 —— 2026-10-29 事故（closeNotePanel ReferenceError）回归防线
 
-为什么必须存在（这个 bug 在线上跑了 6 天没人发现）：
-    F-04（完成备注升级为留言板）重构时删掉了旧「完成备注」面板和它的 closeNotePanel()，
-    但同一文件里的「编辑待办」面板仍在调用它 → 点「保存」抛
-    `ReferenceError: closeNotePanel is not defined`。
-    致命之处在于**抛出点在 try 之外**：db.updateTodoText 根本没执行，
-    而页面因为乐观更新仍显示新文案 —— 刷新才回退。
-    于是：① 没有任何报错提示 ② 肉眼一看「像是改了」 ③ 刷新就丢 = 「无法保存」。
+钉住真实落库链路：保存后刷新仍在新文案（不被乐观更新骗过）、保存 toast + 面板关闭、
+空文案拒绝且面板不关闭、ESC/二次保存关闭、全程零 pageerror。
+面板单实例/事件解绑/回滚/样式底座等组件契约已下沉 PR 门禁 scripts/test_edit_todo_contract.mjs。
 
-    而在此之前，「编辑待办」这个核心功能**一条自动化测试都没有**（app-e2e 里搜不到
-    「编辑待办」）。没有测试的功能 = 没有护栏的功能。
-
-本用例钉住四件事：
-    1. 保存后**真的落库**（刷新页面后新文案仍在）—— 这条才是核心断言；
-       只断言「列表变了」会被乐观更新骗过去（正是原 bug 的伪装形态）。
-    2. 面板关闭 + toast「已保存」。
-    3. 空文案被拒绝（提示「内容不能为空」）。
-    4. 全程零 pageerror —— 同类 ReferenceError 一律当场红。
-
-跑法（铁律二：必须连测试库）：
-    node scripts/serve-test.mjs          # :3100 独立测试库
-    python3 scripts/test_edit_todo.py    # 本文件自动连 3100 + 自证隔离
+跑法（铁律二）：node scripts/serve-test.mjs（:3100）→ python3 scripts/test_edit_todo.py。
 """
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from playwright.sync_api import sync_playwright
@@ -89,47 +72,51 @@ with sync_playwright() as p:
     print("== 4. 空文案应被拒绝 ==", flush=True)
     page.locator(".note-input-panel__textarea").fill("   ")
     page.locator(".note-input-panel__save").click()
-    time.sleep(0.6)
-    check("空文案提示「内容不能为空」", "内容不能为空" in page.locator("#toast").inner_text())
-    check("空文案时面板不关闭", page.locator(".note-input-overlay").count() == 1)
+    empty_warned = wait_until(
+        page,
+        lambda: "内容不能为空" in page.locator("#toast").inner_text(),
+        timeout_ms=5000,
+        desc="空文案提示",
+    )
+    check("空文案提示「内容不能为空」且面板不关闭",
+          empty_warned and page.locator(".note-input-overlay").count() == 1,
+          page.locator("#toast").inner_text())
 
     print("== 5. 改文案并保存 ==", flush=True)
     page.locator(".note-input-panel__textarea").fill(NEW_TEXT)
     page.locator(".note-input-panel__save").click()
     # 落库是异步的（面板先关、DB 后写），**必须等 toast 出现**再判成功：
     # 立刻读 toast 会读到上一条 toast（空文案提示），把「还没写完」误判成「没保存」。
-    check(
-        "出现「已保存」提示",
-        wait_until(
-            page,
-            lambda: "已保存" in page.locator("#toast").inner_text(),
-            timeout_ms=15000,
-            desc="保存成功 toast",
-        ),
-        page.locator("#toast").inner_text(),
+    saved = wait_until(
+        page,
+        lambda: "已保存" in page.locator("#toast").inner_text(),
+        timeout_ms=15000,
+        desc="保存成功 toast",
     )
     check(
-        "保存后面板关闭",
-        wait_until(
+        "出现「已保存」提示且面板关闭",
+        saved and wait_until(
             page,
             lambda: page.locator(".note-input-overlay").count() == 0,
             timeout_ms=5000,
             desc="编辑面板关闭",
         ),
+        page.locator("#toast").inner_text(),
     )
 
     print("== 6. 核心断言：刷新后仍在 = 真的落库 ==", flush=True)
     page.reload(wait_until="domcontentloaded")
     page.wait_for_selector("body[data-app-ready='1']", timeout=20000)
-    time.sleep(1.5)
+    page.wait_for_selector("body[data-list-ready='1']", timeout=20000)
     check(
-        "刷新后新文案仍在（已落库）",
-        page.locator(".todo", has_text=NEW_TEXT).count() >= 1,
+        "刷新后新文案仍在（已落库）且旧文案已消失",
+        wait_until(
+            page,
+            lambda: page.locator(".todo", has_text=NEW_TEXT).count() >= 1,
+            timeout_ms=10000,
+            desc="刷新后新文案出现",
+        ) and page.locator(".todo", has_text=OLD_TEXT).count() == 0,
         "乐观更新会骗过「列表变了」这条断言 —— 必须刷新后验",
-    )
-    check(
-        "刷新后旧文案已消失",
-        page.locator(".todo", has_text=OLD_TEXT).count() == 0,
     )
 
     print("== 7. ESC 可关闭面板 ==", flush=True)
@@ -158,24 +145,21 @@ with sync_playwright() as p:
         page.wait_for_selector(".note-input-panel__textarea", timeout=8000)
         page.locator(".note-input-panel__textarea").fill(NEW_TEXT + "-改2")
         page.locator(".note-input-panel__save").click()
-        check(
-            "二次编辑也成功保存",
-            wait_until(
-                page,
-                lambda: "已保存" in page.locator("#toast").inner_text(),
-                timeout_ms=15000,
-                desc="二次保存 toast",
-            ),
-            page.locator("#toast").inner_text(),
+        saved2 = wait_until(
+            page,
+            lambda: "已保存" in page.locator("#toast").inner_text(),
+            timeout_ms=15000,
+            desc="二次保存 toast",
         )
         check(
-            "二次保存后面板关闭",
-            wait_until(
+            "二次编辑也成功保存且面板关闭",
+            saved2 and wait_until(
                 page,
                 lambda: page.locator(".note-input-overlay").count() == 0,
                 timeout_ms=5000,
                 desc="二次保存关闭面板",
             ),
+            page.locator("#toast").inner_text(),
         )
 
     print("\n===== 页面错误（同类 ReferenceError 一律红）=====", flush=True)
@@ -184,7 +168,6 @@ with sync_playwright() as p:
         print("  " + e, flush=True)
     check("全程零页面错误", len(real_errors) == 0, f"{len(real_errors)} 条")
 
-    page.screenshot(path="/tmp/e2e-edit-todo-final.png", full_page=True)
     browser.close()
 
 cleanup_test_data()

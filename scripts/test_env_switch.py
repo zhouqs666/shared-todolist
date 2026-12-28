@@ -1,20 +1,9 @@
 """
-双环境切换 E2E（测试环境 ↔ 生产环境，一个包；2026-10-06）
-
-覆盖链路：
-  1. 测试环境角标：登录后顶栏显示「测试」（主默认探测生效 = 包是测试渠道身份）
-  2. 长按头像（桌面右键兜底）→ 账号菜单含「切换环境」
-  3. 确认条：文案 + 取消不生效（标记不写、不重载）
-  4. 真实切换：确认 → 写标记 → reload → 生产环境（角标隐藏）
-  5. 【隔离硬闸】整个切换过程对生产库 host 的请求全部被 route 拦截出网
-     （auth.getUser 等探测请求在真实设备上会打到目标库——E2E 里一个都不许真出去，
-      铁律一：测试不碰生产库，哪怕只是 401 探测）
-  6. 环境草稿保留：测试环境入队的草稿（@test 键）在生产环境仍原样保留、生产键不被污染
-     （离线队列按环境分键的纯模块断言已下沉 PR 门禁 scripts/test_offline_queue_env.mjs）
-  7. 清理：移除标记 → reload → 回到测试环境、角标重现（现场还原）
-
-数据安全：全程零库写入（标记/队列都是 localStorage；登录只产生 session 读）。
-测试遵循 AGENTS.md 铁律一：跑在独立测试服务器（3100，e2e_common 隔离校验）。
+双环境切换 E2E（测试 ↔ 生产，一个包）：角标/账号菜单/确认条取消不生效/真实切换落登录页/
+生产请求全部 route 拦截（铁律一，含主动探测 fail-closed）/离线草稿分键保留/清理还原。
+离线队列分键纯模块断言已下沉 PR 门禁 scripts/test_offline_queue_env.mjs。
+数据安全：全程零库写入（仅 localStorage 标记/队列与 session 读）。
+铁律一：只跑独立测试服务器（3100，e2e_common 隔离校验）。
 """
 import os
 import sys
@@ -33,10 +22,8 @@ BASE = resolve_base()
 TEST_USER, TEST_PASSWORD = load_test_creds()
 errors = []
 
-# 【2026-12-14 去 flaky】本用例**故意**用 route.abort() 掐断所有生产库请求（第 5 节的隔离硬闸），
-# 被 abort 的请求必然在控制台留下一条 `Failed to load resource: net::ERR_FAILED`。
-# 那是闸门生效的证据，不是页面 JS 错误；旧断言把它算进去 → 偶发红（全量跑批实测 18/1 重试才过）。
-# 只过滤这两类**无 URL 的网络层提示**，真正的脚本异常（pageerror / 其它 console.error）照常算错。
+# route.abort() 故意掐断生产请求，控制台必留 net::ERR_FAILED（闸门生效证据，非 JS 错）；
+# 只过滤无 URL 的网络层噪声，pageerror/其它 console.error 照常计错。
 ABORT_NOISE = ("net::ERR_FAILED", "net::ERR_ABORTED", "Failed to fetch")
 
 
@@ -86,10 +73,9 @@ with sync_playwright() as p:
     page.locator(".topbar__avatar").click(button="right")
     menu_visible = wait_until(page, lambda: page.locator('[data-testid="switch-env"]').is_visible(),
                               desc="切换环境菜单项")
-    check("右键头像 → 账号菜单弹出", menu_visible)
-    check("菜单含「切换环境」", menu_visible)
-    check("菜单仍含回收站与退出登录",
-          page.locator(".account-menu__label", has_text="回收站").count() == 1
+    check("右键头像 → 账号菜单弹出且含「切换环境」/回收站/退出登录",
+          menu_visible
+          and page.locator(".account-menu__label", has_text="回收站").count() == 1
           and page.locator(".account-menu__label", has_text="退出登录").count() == 1)
 
     print()
@@ -104,7 +90,6 @@ with sync_playwright() as p:
     check("确认条弹出（文案指向生产环境）", confirm_visible and "切换到生产环境" in preview_text,
           f"实际: {preview_text}")
     page.locator('.action-sheet[role="dialog"] .action-sheet__close').click()
-    page.wait_for_timeout(400)
     check("取消后标记未写、未重载",
           page.evaluate("() => localStorage.getItem('app_env')") is None
           and page.locator(".topbar__avatar").count() > 0)
@@ -144,13 +129,14 @@ with sync_playwright() as p:
     # 改法：先给产品最多 6s 的自发请求时间；仍为 0 就**主动打一发生产 URL**。
     # 断言对象回到它本来的语义 —— 「隔离闸真的能拦住出网」，且仍是 fail-closed：
     # 主动探测都拦不住 = route 失效 = 红。
-    wait_until(page, lambda: len(blocked) > 0, timeout_ms=6000, desc="产品自发生产请求")
+    # 给产品极短自发探测窗口（无缓存 session 时通常不发请求），仍为 0 立即主动探测。
+    wait_until(page, lambda: len(blocked) > 0, timeout_ms=600, desc="产品自发生产请求")
     if not blocked:
         page.evaluate(
             "(h) => { fetch(`https://${h}.supabase.co/rest/v1/`).catch(() => {}); }",
             PROD_HOST,
         )
-        wait_until(page, lambda: len(blocked) > 0, timeout_ms=6000, desc="主动探测被拦截")
+        wait_until(page, lambda: len(blocked) > 0, timeout_ms=3000, desc="主动探测被拦截")
     check("对生产库的请求全部被拦截出网（铁律一）", len(blocked) > 0,
           f"拦截 {len(blocked)} 条（0 条 = 隔离闸未生效，连主动探测都放行了）")
     for u in blocked[:5]:

@@ -1,18 +1,12 @@
 """
 心里话 · 珍藏仪式 v2 E2E 测试（2026-10 动画重设计）
 
-覆盖（对应动画升级清单 P0 + P1）：
-  1. 发送路径两段收点（P1-8）：回响出现 → 弹窗先关 → 顶栏桃心接收跳动**在弹窗消失后**触发
-  2. 铃铛首亮（P1-10）：hidden→show 含 note-bell--arrive 入场 class
-  3. 充能可见（P0#5）：长按中途抽样逐字点亮（.note-read__char--lit）
-  4. 珍藏仪式两段收点（P0#1）：note-read--ceremony 暗场 → 印章桃心 note-read__seal--receive
-     （第一收点，弹窗内可见）→ 弹窗淡出 → 顶栏 topbar__heart--receive（第二收点，弹窗已隐）
-  5. 阅后即焚：仪式结束后留言真的从库里焚毁（B 重载后铃铛熄灭）
-  6. 多条翻页（P1-12 实测点）：「下一条」点按翻页，逐条即焚直到铃铛熄灭
-  7. reduced-motion 降级：无动画也要完成仪式 + 焚毁（不卡死、不留数据）
+覆盖真实双端链路：发送两段收点顺序、铃铛首亮、逐字充能/暗场/印章第一收点/弹窗淡出/
+顶栏第二收点、阅后即焚（deleteNote PATCH 落库 + 重载铃铛熄灭）、多条翻页逐条即焚、
+reduced-motion 降级即时收尾。逐字渲染/阶段回调/降级分支等组件断言已下沉 PR 门禁
+scripts/test_note_ceremony_component.mjs（真实模块 + 假时钟/真实短时序）。
 
-测试遵循 AGENTS.md 铁律一：跑独立测试库（scripts/serve-test.mjs + e2e_common 隔离校验），
-数据带 E2E-测试- 前缀，收尾 reset-test-db.mjs 归零（含 daily_notes）。
+跑法（铁律二）：node scripts/serve-test.mjs（:3100）→ python3 scripts/test_note_ceremony.py。
 """
 import os
 import sys
@@ -32,6 +26,7 @@ BASE = resolve_base()
 TEST_USER, TEST_PASSWORD = load_test_creds()
 SECOND_USER = os.environ.get("E2E_SECOND_ACCOUNT", "e2e-beta")
 errors = []
+burn_patches = {}
 check, results = make_checker()
 
 # 事件顺序探针：记录弹窗 hidden 与桃心 receive 出现的相对时刻（与时序解耦的顺序断言用）
@@ -59,14 +54,20 @@ NOTE_RM = "E2E-测试-心里话-降级"
 def watch(page, tag):
     page.on("console", lambda m: errors.append(f"[{tag}][{m.type}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"[{tag}][pageerror] {e}"))
+    burn_patches[tag] = 0
+    page.on("response", lambda r: burn_patches.__setitem__(tag, burn_patches[tag] + 1)
+            if r.request.method == "PATCH" and "/rest/v1/daily_notes" in r.url
+            and "deleted_at" in (r.request.post_data or "") else None)
+
+
+def wait_burn_persisted(page, tag, prev, count=1, timeout_ms=8000):
+    """等阅后即焚链 markNoteRead→deleteNote 的 delete PATCH 落库（替代固定 3s sleep）；count=条数。"""
+    return wait_until(page, lambda: burn_patches.get(tag, 0) >= prev + count, timeout_ms=timeout_ms,
+                      desc=f"{tag} 阅后即焚 deleteNote PATCH 落库 ×{count}")
 
 
 def send_note(page, text, wait_closed=True):
-    """A 端经 UI 发一条心里话（纪念日面板 → 写信 → 悄悄送达）。
-
-    wait_closed=False 时立即返回（供第 1 节观察回响/按钮中间态）；
-    默认 True 等本次发送闭环 —— 连发多条时不等会互踩（弹窗未关时下一次点击被遮挡）。
-    """
+    """A 端经 UI 发一条心里话；wait_closed=False 供观察中间态，默认等发送闭环。"""
     page.click("#anniHeart")
     page.wait_for_selector("#writeNoteBtn", state="visible", timeout=8000)
     page.click("#writeNoteBtn")
@@ -102,27 +103,31 @@ with sync_playwright() as p:
     watch(a, "A")
     watch(b, "B")
 
-    print("\n" + "=" * 60)
-    print("1. 发送路径：两段收点（弹窗先关，顶栏接收随后可见）")
-    print("=" * 60)
+    print("\n== 1. 发送路径：两段收点（弹窗先关，顶栏接收随后可见） ==", flush=True)
     check("A 登录成功", login(a, BASE, TEST_USER, TEST_PASSWORD), a.url)
-    # 事件顺序探针：P1-8 的语义是「弹窗先关、接收后至」（接收动作必须可见）。
-    # 不用绝对时序断言 —— Playwright click 的 actionability 会把整个时间轴推后数百 ms，
-    # 绝对窗口断言因此 flaky；顺序语义与时序解耦才是稳的。
+    # 顺序探针语义「弹窗先关、接收后至」；绝对值受 click actionability 影响会 flaky。
     a.evaluate(ORDER_PROBE)
     send_note(a, NOTE_SEND, wait_closed=False)
-    check("回响文案出现", wait_until(a, lambda: not a.locator("#noteEcho").is_hidden(), 6000, "回响"))
-    check("按钮化作光点（gone class）",
-          wait_until(a, lambda: "note-write__send--gone" in (a.locator("#noteSend").get_attribute("class") or ""), 6000, "按钮消失"))
-    a.wait_for_timeout(1200)  # 让飞行与接收落定（不依赖 click 的绝对时刻）
+    check("回响文案出现且发送按钮化作光点", wait_until(
+        a, lambda: not a.locator("#noteEcho").is_hidden(), 6000, "回响"
+    ) and wait_until(
+        a, lambda: "note-write__send--gone" in (a.locator("#noteSend").get_attribute("class") or ""), 6000, "按钮消失"
+    ))
+    # 等飞行与接收落定（顺序探针两个事件都记录到），不再固定睡 1200ms
+    wait_until(
+        a,
+        lambda: (lambda o: o and o.get("modalHidden") is not None and o.get("heartAdd") is not None)(
+            a.evaluate("() => window.__order")
+        ),
+        timeout_ms=6000,
+        desc="发送收点顺序探针落定",
+    )
     seq = a.evaluate("() => window.__order")
     check("发送收点顺序正确：弹窗先关、桃心接收后至（接收可见）",
           seq.get("modalHidden") is not None and seq.get("heartAdd") is not None
           and seq["modalHidden"] < seq["heartAdd"], f"轨迹: {seq}")
 
-    print("\n" + "=" * 60)
-    print("2. 铃铛首亮（B 端 Realtime 收到）+ 阅读态")
-    print("=" * 60)
+    print("\n== 2. 铃铛首亮（B 端 Realtime 收到）+ 阅读态 ==", flush=True)
     check("B 登录成功", login(b, BASE, SECOND_USER, TEST_PASSWORD), b.url)
     # Realtime 双端同步：不刷新页面，等铃铛自己亮（订阅惯性 2-3s，给 15s 窗口）
     check("铃铛经 Realtime 首亮",
@@ -132,47 +137,37 @@ with sync_playwright() as p:
     b.click("#noteBell")
     check("阅读态打开", wait_until(b, lambda: b.locator("#noteRead").is_visible(), 5000, "阅读态"))
     content = b.locator("#noteContent").inner_text()
-    check("留言内容正确", NOTE_SEND in content, f"实际: {content[:30]}")
-    check("单条按钮文案为「长按珍藏」", b.locator(".note-read__dismiss-text").inner_text() == "长按珍藏")
+    check("留言内容正确且单条按钮文案为「长按珍藏」",
+          NOTE_SEND in content and b.locator(".note-read__dismiss-text").inner_text() == "长按珍藏",
+          f"实际: {content[:30]}")
 
-    print("\n" + "=" * 60)
-    print("3. 充能 + 珍藏仪式 v2：两段收点 + 阅后即焚")
-    print("=" * 60)
+    print("\n== 3. 充能 + 珍藏仪式 v2：两段收点 + 阅后即焚 ==", flush=True)
+    burn_before = burn_patches["B"]
     lit_mid = long_press_cherish(b, hold_ms=700)
     check("长按中途逐字点亮（充能感，P0#5）", lit_mid > 0, f"点亮字数 {lit_mid}")
-    check("仪式暗场开启（note-read--ceremony）",
-          wait_until(b, lambda: "note-read--ceremony" in (b.locator("#noteRead").get_attribute("class") or ""), 3000, "暗场"))
-    # 收点必须「弹窗仍在」才可见：曾有 bug 被长按抬起的 click 穿透遮罩误关弹窗（2026-10-03），
-    # 单看 class 会假绿 —— 必须连弹窗可见性一起断言
-    check("第一收点：印章桃心接收（且弹窗仍在，收点可见）",
-          wait_until(b, lambda: b.locator(".note-read__seal--receive").count() > 0 and b.locator("#noteModal").is_visible(),
-                     6000, "印章接收"))
+    # 收点必须弹窗仍在（曾被长按 click 穿透误关），连暗场 class 与可见性一起断言。
+    check("仪式暗场 + 第一收点：印章桃心接收（弹窗仍在，收点可见）", wait_until(
+        b,
+        lambda: "note-read--ceremony" in (b.locator("#noteRead").get_attribute("class") or "")
+        and b.locator(".note-read__seal--receive").count() > 0 and b.locator("#noteModal").is_visible(),
+        6000, "暗场与印章接收"))
     check("弹窗在仪式尾段淡出（onModalFade）",
           wait_until(b, lambda: b.locator("#noteModal").is_hidden(), 8000, "弹窗关闭"))
     check("第二收点：顶栏桃心接收（弹窗已隐，全程可见）",
           wait_until(b, lambda: "topbar__heart--receive" in (b.locator("#anniHeart").get_attribute("class") or ""), 4000, "顶栏接收"))
-    # 阅后即焚：重载后铃铛应熄灭（库里那条已删）
-    b.wait_for_timeout(3000)  # 等 done 里焚毁链（markNoteRead → deleteNote）落定（reload 会掐断在途 fetch）
+    # 阅后即焚：等 done 里焚毁链（markNoteRead → deleteNote）真实 PATCH 落定再重载（否则会掐断在途 fetch）
+    burned = wait_burn_persisted(b, "B", burn_before)
     b.reload(wait_until="domcontentloaded")
     b.wait_for_selector("body[data-app-ready='1']", timeout=20000)
-    check("阅后即焚：重载后铃铛熄灭（留言已从库中焚毁）",
-          wait_until(b, lambda: b.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
-    # 关键同步点（2026-12-17 修 flaky）：B 刚 reload，Realtime 虽很快 SUBSCRIBED，但项目已记录
-    # 「SUBSCRIBED 后仍需 ~2-3 秒才真正开始推送」（realtime.js 头部注释；onSubscribed 的
-    # firstTime 补拉只能盖住窗口之前落库的留言）。若此刻立刻连发两条，第一条落进补拉之后、
-    # 推送就绪之前的空窗 → B 只收到后一条，后续「两条未读/下一条/翻页」连锁失败（12-13 夜跑
-    # 两次尝试均复现：B 实际只有 1 条）。这里等同 test_pin/test_reminder 的订阅生效窗口。
+    check("焚毁 PATCH 已落库且重载后铃铛熄灭（留言已从库中焚毁）",
+          burned and wait_until(b, lambda: b.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
+    # 关键同步点：reload 后 Realtime 订阅惯性约 2-3s 才真正推送（同 test_pin/test_reminder）。
     b.wait_for_timeout(4500)
 
-    print("\n" + "=" * 60)
-    print("4. 多条翻页：逐条即焚（P1-12 实测点）")
-    print("=" * 60)
+    print("\n== 4. 多条翻页：逐条即焚（P1-12 实测点） ==", flush=True)
     send_note(a, NOTE_FLIP_A)
     send_note(a, NOTE_FLIP_B)
-    # 等「两条未读」而不是只等铃铛可见：铃铛在第一条到达时就亮了，
-    # 若此时点开，openReadMode 会按当时只有 1 条的状态绑成「长按珍藏」，
-    # 第二条稍后到达也不会改写已绑定的手势 —— 后续断言必假失败。
-    # aria-label 是产品给的可观测信号（ta 给你留了 N 条话）。
+    # 等「两条未读」再点开（aria-label 是产品可观测信号）：铃铛首条就亮，早开会绑死单条手势。
     check("B 收到两条未读（Realtime）",
           wait_until(b, lambda: "2 条" in (b.locator("#noteBell").get_attribute("aria-label") or ""),
                      15000, "两条未读"))
@@ -180,23 +175,23 @@ with sync_playwright() as p:
     check("多条时按钮文案为「下一条」",
           wait_until(b, lambda: b.locator(".note-read__dismiss-text").inner_text() == "下一条", 5000, "下一条文案"))
     first_content = b.locator("#noteContent").inner_text()
+    burn_before2 = burn_patches["B"]
     b.click("#noteDismiss")
-    check("点按翻页到第二条（内容变化，非同条）",
-          wait_until(b, lambda: b.locator("#noteContent").inner_text() != first_content, 5000, "翻页"))
+    flipped = wait_until(b, lambda: b.locator("#noteContent").inner_text() != first_content, 5000, "翻页")
     second_content = b.locator("#noteContent").inner_text()
-    check("第二条内容正确", NOTE_FLIP_A in second_content or NOTE_FLIP_B in second_content, f"实际: {second_content[:30]}")
+    check("点按翻页到第二条（内容变化且为两条之一）",
+          flipped and (NOTE_FLIP_A in second_content or NOTE_FLIP_B in second_content),
+          f"实际: {second_content[:30]}")
     long_press_cherish(b, hold_ms=700, sample_lit=False)
     check("最后一条仪式完成（弹窗关闭）",
           wait_until(b, lambda: b.locator("#noteModal").is_hidden(), 10000, "弹窗关闭"))
-    b.wait_for_timeout(3000)
+    burned2 = wait_burn_persisted(b, "B", burn_before2, count=2)
     b.reload(wait_until="domcontentloaded")
     b.wait_for_selector("body[data-app-ready='1']", timeout=20000)
-    check("两条均焚毁：铃铛熄灭",
-          wait_until(b, lambda: b.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
+    check("两条均焚毁（PATCH 落库）且铃铛熄灭",
+          burned2 and wait_until(b, lambda: b.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
 
-    print("\n" + "=" * 60)
-    print("5. reduced-motion 降级：无动画也要完成 + 焚毁")
-    print("=" * 60)
+    print("\n== 5. reduced-motion 降级：无动画也要完成 + 焚毁 ==", flush=True)
     ctx_rm = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
     b2 = ctx_rm.new_page()
     b2.set_default_timeout(15000)
@@ -208,15 +203,16 @@ with sync_playwright() as p:
     b2.click("#noteBell")
     check("降级端阅读态打开",
           wait_until(b2, lambda: b2.locator("#noteRead").is_visible(), 5000, "阅读态"))
+    burn_before_rm = burn_patches["B2"]
     long_press_cherish(b2, hold_ms=700, sample_lit=False)
     # 降级路径应立即收尾（textToHeart 直接 done），不进 5s 仪式
     check("降级路径立即关闭弹窗（不等 5s 仪式）",
           wait_until(b2, lambda: b2.locator("#noteModal").is_hidden(), 8000, "弹窗关闭"))
-    b2.wait_for_timeout(3000)
+    burned_rm = wait_burn_persisted(b2, "B2", burn_before_rm)
     b2.reload(wait_until="domcontentloaded")
     b2.wait_for_selector("body[data-app-ready='1']", timeout=20000)
-    check("降级路径照常焚毁",
-          wait_until(b2, lambda: b2.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
+    check("降级路径照常焚毁（PATCH 落库）且铃铛熄灭",
+          burned_rm and wait_until(b2, lambda: b2.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
 
     # 汇总
     print(f"\n== 结果: {results['pass']} 通过 / {results['fail']} 失败 ==", flush=True)

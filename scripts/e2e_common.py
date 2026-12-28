@@ -152,7 +152,7 @@ def make_checker():
 # ============================================================================
 
 
-def wait_until(page, fn, timeout_ms=10000, desc="条件", interval_ms=150):
+def wait_until(page, fn, timeout_ms=10000, desc="条件", interval_ms=80):
     """显式等待：轮询 fn() 直到为真。返回 True/False（不抛异常，交给调用方 check 判定）。
 
     fn 里可以抛异常（元素暂时不存在等），异常视为「条件未成立」，最后会把最后一次的值打出来
