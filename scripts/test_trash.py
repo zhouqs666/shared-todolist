@@ -127,8 +127,8 @@ with sync_playwright() as p:
         print(f"    {e}", flush=True)
 
     browser.close()
-    # UI 删除/彻底删除后仍有行残留（软删除打时间戳），关闭页面后统一硬删一次（避免仍连接页面回写残留）
-    cleanup_test_data()
+    # UI 删除/彻底删除后仍有行残留（软删除打时间戳）；关闭页面后硬删（跑批器已归零，单跑兜底防回写）
+    if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()
 
 print("=" * 40, flush=True)
 print(f"通过: {results['pass']}  失败: {results['fail']}", flush=True)

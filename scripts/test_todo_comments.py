@@ -34,7 +34,7 @@ from e2e_common import(
     add_todo,
     login,
     wait_add_settled,
-    wait_until,
+    wait_until, wait_realtime_joined,
 )
 
 BASE = resolve_base()
@@ -196,7 +196,7 @@ with sync_playwright() as p:
     page2.on("pageerror", lambda e: errors.append(f"[p2/pageerror] {e}"))
     second_user = os.environ.get("E2E_SECOND_ACCOUNT", "e2e-beta")
     check("第二账号登录成功", login(page2, BASE, second_user, TEST_PASSWORD), page2.url)
-    page2.wait_for_timeout(4000)  # 等 Realtime 订阅真正开始推送（本项目已知 2-3s 惯性）
+    wait_realtime_joined(page2, ["realtime:todos-changes", "realtime:comment-changes"], desc="对方端主/留言 Realtime 频道 joined")
     check("对方端看到徽标 1 条", wait_until(
         page2, lambda: (badge(page2, TODO) or {}).get("count") == "1", desc="对方端徽标出现",
     ))
@@ -353,8 +353,8 @@ with sync_playwright() as p:
     for e in real[:5]:
         print(f"    {e}", flush=True)
 
-    cleanup_test_data()
     browser.close()
+    if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()  # 跑批器每文件前已归零
 
 print("=" * 40, flush=True)
 print(f"通过: {results['pass']}  失败: {results['fail']}", flush=True)

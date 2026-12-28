@@ -183,7 +183,31 @@ def wait_until(page, fn, timeout_ms=10000, desc="条件", interval_ms=80):
     return False
 
 
-def login(page, base, username, password, timeout_ms=30000):
+def wait_realtime_joined(page, topics, timeout_ms=8000, desc="Realtime 频道 joined", settle_ms=300):
+    """等指定 Supabase Realtime 频道 state=joined（替代固定 4~4.5s sleep 等订阅惯性）。
+
+    通过页面内动态 import 已加载的 /js/supabase.js，读取 getChannels() 的公开 state；
+    不新增产品钩子、不发写请求。joined 后再留 settle_ms 让服务端推送槽就绪。
+    """
+    if isinstance(topics, str):
+        topics = [topics]
+
+    def _ready():
+        return page.evaluate("""async (topics) => {
+          try {
+            const m = await import('/js/supabase.js');
+            const cs = m.supabase.getChannels ? m.supabase.getChannels() : [];
+            return topics.every((t) => cs.some((c) => c.topic === t && c.state === 'joined'));
+          } catch (_e) { return false; }
+        }""", topics)
+
+    ok = wait_until(page, _ready, timeout_ms=timeout_ms, desc=desc, interval_ms=50)
+    if ok and settle_ms > 0:
+        page.wait_for_timeout(settle_ms)
+    return ok
+
+
+def login(page, base, username, password, timeout_ms=30000, wait_list=True):
     """登录并等到应用**可交互**为止。返回是否已离开登录页。
 
     就绪信号用 body[data-app-ready]（app.js 在 bindEvents() 之后打上的标记），
@@ -217,7 +241,8 @@ def login(page, base, username, password, timeout_ms=30000):
     # 首屏基线落地 + 启动期 Realtime 事件重放完成（app.js finally 设 data-list-ready）。
     # 只等 app-ready 不够：它早于首屏列表拉取，登录后立刻添加的待办会被迟到的基线旧快照
     # 整份替换掉（2026-12-17 test_pin 实测：甲刚添加就被抹掉，见 docs/nightly-regression.md §4）。
-    page.wait_for_selector("body[data-list-ready='1']", timeout=timeout_ms)
+    if wait_list:
+        page.wait_for_selector("body[data-list-ready='1']", timeout=timeout_ms)
     return "login" not in page.url
 
 

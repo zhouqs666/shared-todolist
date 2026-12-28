@@ -4416,9 +4416,11 @@ with sync_playwright() as p:
       const b = document.querySelector('.bloom-egg--butterfly');
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return !!b && !b.classList.contains('is-leaving')
-        && !!(d && d.bfly && d.bfly.mode === 'idle');
-    }""", timeout_ms=4000, desc="置位蝴蝶访客后春清晨出现（DOM + Canvas 待机）")
+      if (!b || b.classList.contains('is-leaving') || !(d && d.bfly && d.bfly.mode === 'idle')) return false;
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.height > 0
+        && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
+    }""", timeout_ms=7000, desc="置位蝴蝶访客后春清晨飞入视口并待机（DOM + Canvas）")
     bfly_box = page_m.locator(".bloom-egg--butterfly").bounding_box() if bfly_ready else None
     reset_hints(page_m)
     if bfly_ready:
@@ -5738,7 +5740,7 @@ with sync_playwright() as p:
     ctx.close()
     browser.close()
 
-cleanup_test_data()
+if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()  # 跑批器每文件前已归零
 
 print("\n===== 汇总 =====", flush=True)
 print(f"通过 {results['pass']} / 失败 {results['fail']}", flush=True)

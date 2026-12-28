@@ -177,7 +177,7 @@ with sync_playwright() as p:
     ))
 
     # UI 删除是软删除，行仍在表里；统一硬删一次（自带生产库硬闸）
-    cleanup_test_data()
+    if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()  # 跑批器每文件前已归零
 
     # H3（pointer-events 契约）、H4（最长文案形状不变量）与 H1 动态几何自检已下沉到
     # scripts/test_toast_component.mjs（PR 门禁 Node 回归，不登录/不连库，假时钟确定性推进）：

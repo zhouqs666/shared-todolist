@@ -19,7 +19,7 @@ from e2e_common import (
     make_checker,
     cleanup_test_data,
     login,
-    wait_until,
+    wait_until, wait_realtime_joined,
 )
 
 BASE = resolve_base()
@@ -161,8 +161,8 @@ with sync_playwright() as p:
     b.wait_for_selector("body[data-app-ready='1']", timeout=20000)
     check("焚毁 PATCH 已落库且重载后铃铛熄灭（留言已从库中焚毁）",
           burned and wait_until(b, lambda: b.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
-    # 关键同步点：reload 后 Realtime 订阅惯性约 2-3s 才真正推送（同 test_pin/test_reminder）。
-    b.wait_for_timeout(4500)
+    # 关键同步点：reload 后等主 Realtime 频道真正 joined（替代固定等 4.5s 订阅惯性）
+    wait_realtime_joined(b, "realtime:todos-changes", desc="B 重载后主 Realtime 频道 joined")
 
     print("\n== 4. 多条翻页：逐条即焚（P1-12 实测点） ==", flush=True)
     send_note(a, NOTE_FLIP_A)
@@ -223,5 +223,5 @@ with sync_playwright() as p:
 
     browser.close()
 
-cleanup_test_data()
+if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()  # 跑批器每文件前已归零
 sys.exit(1 if results["fail"] > 0 else 0)

@@ -1086,7 +1086,7 @@ with sync_playwright() as p:
 
 # 本用例用 UI 软删除清不干净（deleted_at 只打时间戳），且开出的贴纸无法通过删待办撤销。
 # 统一走 reset 脚本硬删（自带生产库硬闸）。
-cleanup_test_data()
+if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()  # 跑批器每文件前已归零
 
 print()
 print("=" * 60)

@@ -177,9 +177,9 @@ with sync_playwright() as p:
     for e in real[:5]:
         print(f"    {e}", flush=True)
 
-    # UI 删除是软删除，行仍在表里；统一硬删一次
-    cleanup_test_data()
     browser.close()
+    # UI 删除是软删除，行仍在表里；跑批器每文件前已归零，单跑时兜底清理
+    if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()
 
 print("=" * 40, flush=True)
 print(f"通过: {results['pass']}  失败: {results['fail']}", flush=True)

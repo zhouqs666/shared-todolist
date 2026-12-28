@@ -56,7 +56,7 @@ with sync_playwright() as p:
     print("=" * 60)
     print("1. 登录 + 测试环境角标")
     print("=" * 60)
-    check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD), page.url)
+    check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD, wait_list=False), page.url)  # 本用例不读待办列表
     badge = page.locator(".topbar__env")
     badge.wait_for(state="visible", timeout=10000)
     check("顶栏显示「测试」角标（测试环境身份可见）", "测试" in (badge.text_content() or ""),
