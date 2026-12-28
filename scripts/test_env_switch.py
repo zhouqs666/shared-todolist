@@ -5,14 +5,13 @@
   1. 测试环境角标：登录后顶栏显示「测试」（主默认探测生效 = 包是测试渠道身份）
   2. 长按头像（桌面右键兜底）→ 账号菜单含「切换环境」
   3. 确认条：文案 + 取消不生效（标记不写、不重载）
-  4. 离线队列按环境分键：测试环境入队落在 @test 键，生产键不受影响
-     （铁律一形状防线：测试草稿绝不允许在切回生产后重放进生产库）
-  5. 真实切换：确认 → 写标记 → reload → 生产环境（角标隐藏）
-  6. 【隔离硬闸】整个切换过程对生产库 host 的请求全部被 route 拦截出网
+  4. 真实切换：确认 → 写标记 → reload → 生产环境（角标隐藏）
+  5. 【隔离硬闸】整个切换过程对生产库 host 的请求全部被 route 拦截出网
      （auth.getUser 等探测请求在真实设备上会打到目标库——E2E 里一个都不许真出去，
       铁律一：测试不碰生产库，哪怕只是 401 探测）
-  7. 环境草稿保留：测试键队列在生产环境仍原样保留
-  8. 清理：移除标记 → reload → 回到测试环境、角标重现（现场还原）
+  6. 环境草稿保留：测试环境入队的草稿（@test 键）在生产环境仍原样保留、生产键不被污染
+     （离线队列按环境分键的纯模块断言已下沉 PR 门禁 scripts/test_offline_queue_env.mjs）
+  7. 清理：移除标记 → reload → 回到测试环境、角标重现（现场还原）
 
 数据安全：全程零库写入（标记/队列都是 localStorage；登录只产生 session 读）。
 测试遵循 AGENTS.md 铁律一：跑在独立测试服务器（3100，e2e_common 隔离校验）。
@@ -112,24 +111,14 @@ with sync_playwright() as p:
 
     print()
     print("=" * 60)
-    print("4. 离线队列按环境分键")
+    print("4. 真实切换到生产环境（生产请求全部拦截出网）")
     print("=" * 60)
-    q = page.evaluate("""async () => {
+    # 先造一条测试环境离线草稿，供切换后验证「草稿留在 @test 键、不串生产键」；
+    # 分键本身的纯模块断言已下沉 PR 门禁 scripts/test_offline_queue_env.mjs。
+    page.evaluate("""async () => {
         const q = await import('/js/offline-queue.js');
         q.enqueueOffline({ localId: 'e2e-envswitch-1', text: 'E2E-测试-环境切换草稿', rarity: 'common', ts: Date.now() });
-        return {
-            testKey: localStorage.getItem('youai_offline_queue@test'),
-            prodKey: localStorage.getItem('youai_offline_queue'),
-        };
     }""")
-    check("测试环境入队落在 @test 键", q["testKey"] is not None and "e2e-envswitch-1" in q["testKey"],
-          f"got {q}")
-    check("生产键未被污染", q["prodKey"] is None, f"got {q['prodKey']}")
-
-    print()
-    print("=" * 60)
-    print("5. 真实切换到生产环境（生产请求全部拦截出网）")
-    print("=" * 60)
     blocked = []
     page.route(f"**{PROD_HOST}**", lambda route: (blocked.append(route.request.url), route.abort()))
 
@@ -177,7 +166,7 @@ with sync_playwright() as p:
 
     print()
     print("=" * 60)
-    print("6. 清理：回测试环境")
+    print("5. 清理：回测试环境")
     print("=" * 60)
     page.unroute(f"**{PROD_HOST}**")
     page.evaluate("() => localStorage.removeItem('app_env')")

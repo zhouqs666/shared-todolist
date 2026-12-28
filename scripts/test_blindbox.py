@@ -1,10 +1,10 @@
 """
 盲盒 + 图鉴功能 E2E 测试
 
-分三部分：
-1. 纯前端逻辑测试（不依赖 DB）：rollRarity 概率分布 + **档位选择性**（已集齐的档位退出抽选池，
-   含"12 张全齐后回落三档全池"）、applyRarity 稀有度 class、图鉴渲染
-2. 页面加载/登录测试：验证模块链无报错、登录后主页渲染、createTodo 落库
+覆盖（纯前端逻辑断言已下沉 PR 门禁 scripts/test_blindbox_logic.mjs：rollRarity 85/15 分布、
+isHidden 映射、applyRarity class、key 系列化 4a、档位选择性 4b、升星口径 11.1 构造状态还原）：
+1. 页面加载/登录测试：验证模块链无报错、登录后主页渲染、createTodo 落库
+2. 图鉴渲染/弹层
 3. 隐藏款链路（强制开奖）：用 localStorage 钩子把开奖锁到指定稀有度，覆盖 15% 概率撞不到的路径
    —— 提示是否被顶掉、贴纸序号是否重复/空转、完成时「撤销」按钮是否还在、rarity_seen 是否正确
 4. 集齐纪念卡（路线图批次 1）：真实开奖链路集齐 12/12 → 打开图鉴纪念卡自动弹出
@@ -97,147 +97,6 @@ with sync_playwright() as p:
         check("图鉴入口按钮存在", sticker_entry > 0)
         # 截图
         page.screenshot(path="/tmp/blindbox-home.png", full_page=True)
-
-        # 加载 blindbox 模块测试纯函数（通过动态 import）
-        print()
-        print("=" * 60)
-        print("4. 纯前端逻辑测试（rollRarity / applyRarity）")
-        print("=" * 60)
-
-        # rollRarity 概率分布：跑 5000 次，验证大致符合 85/15 分布
-        # （先摘掉 login() 钉的 common 钩子 —— 钩子是显式覆盖，会绕过概率链；
-        #   跑完装回去，后续用例仍然随机命中普通款）
-        result = page.evaluate("""async () => {
-            localStorage.removeItem('__e2e_force_rarity');
-            const mod = await import('/js/blindbox.js');
-            const counts = { common: 0, rare: 0, epic: 0, legendary: 0 };
-            const N = 5000;
-            for (let i = 0; i < N; i++) {
-                counts[mod.rollRarity()]++;
-            }
-            localStorage.setItem('__e2e_force_rarity', 'common');
-            return { counts, N };
-        }""")
-        counts = result["counts"]
-        n = result["N"]
-        hidden_rate = (counts["rare"] + counts["epic"] + counts["legendary"]) / n
-        rare_share = counts["rare"] / max(1, counts["rare"] + counts["epic"] + counts["legendary"])
-        epic_share = counts["epic"] / max(1, counts["rare"] + counts["epic"] + counts["legendary"])
-        legendary_share = counts["legendary"] / max(1, counts["rare"] + counts["epic"] + counts["legendary"])
-        print(f"    分布(N={n}): common={counts['common']} rare={counts['rare']} epic={counts['epic']} legendary={counts['legendary']}")
-        print(f"    隐藏款率={hidden_rate:.1%}（期望~15%）; rare={rare_share:.0%} epic={epic_share:.0%} legendary={legendary_share:.0%}")
-        check("隐藏款概率约15%", 0.12 < hidden_rate < 0.18, f"实际 {hidden_rate:.1%}")
-        check("rare 占比约60%", 0.52 < rare_share < 0.68, f"实际 {rare_share:.0%}")
-        check("legendary 占比约10%", 0.05 < legendary_share < 0.16, f"实际 {legendary_share:.0%}")
-        check("isHidden 识别", True)  # 已在概率分布间接验证
-
-        # applyRarity 测试：模拟一个 todo li，应用各稀有度，检查 class
-        # 注意：稀有度的视觉区分已从「角标节点」改为 CSS 渐变+四边细边框（style.css .todo--rare 等），
-        # applyRarity 只负责打 class，不再创建 .todo__rarity-badge 节点。
-        dom_result = page.evaluate("""async () => {
-            const mod = await import('/js/blindbox.js');
-            const results = {};
-            for (const rarity of ['common', 'rare', 'epic', 'legendary']) {
-                const li = document.createElement('li');
-                li.className = 'todo';
-                mod.applyRarity(li, { rarity });
-                results[rarity] = { classes: li.className };
-            }
-            return results;
-        }""")
-        check("common 无稀有度 class", "todo--rare" not in dom_result["common"]["classes"] and "todo--epic" not in dom_result["common"]["classes"])
-        check("rare 有 todo--rare class", "todo--rare" in dom_result["rare"]["classes"])
-        check("epic 有 todo--epic class", "todo--epic" in dom_result["epic"]["classes"])
-        check("legendary 有 todo--legendary class", "todo--legendary" in dom_result["legendary"]["classes"])
-
-        # --- 4a. key 系列化：story 前缀的解析/构造/按册内容（批次 3）---
-        # 背景（路线图 §5.1）：v1 无前缀，第二册起带册短名前缀（story_rare_1），
-        # 全仓解析收敛在 parseStickerKey。这里验 key 往返 + story 册的专属图标/短句接线。
-        keys = page.evaluate("""async () => {
-            const bb = await import('/js/blindbox.js');
-            const round = (k) => { const p = bb.parseStickerKey(k); return p && bb.makeStickerKey(p.series, p.rarity, p.index); };
-            return {
-                storyParsed: bb.parseStickerKey('story_rare_1'),
-                storyRound: round('story_rare_1'),
-                v1Round: round('epic_3'),
-                storyIconIsSvg: bb.getStickerIcon('story_legendary_1').includes('<svg'),
-                storyFlavor: bb.getStickerFlavor('story_rare_1'),
-                v1Flavor: bb.getStickerFlavor('rare_1'),
-                targetWhenEmpty: bb.getRollTargetSeries(),
-                seriesIds: bb.getSeriesIds(),
-            };
-        }""")
-        check("story 前缀 key 解析正确",
-              keys["storyParsed"] == {"series": "story", "rarity": "rare", "index": 1},
-              f"实际: {keys['storyParsed']}")
-        check("story key 构造往返一致", keys["storyRound"] == "story_rare_1", f"实际: {keys['storyRound']}")
-        check("v1 无前缀 key 往返不变（历史格式零变化）", keys["v1Round"] == "epic_3", f"实际: {keys['v1Round']}")
-        check("story 贴纸有专属图标与短句（按册分派）",
-              keys["storyIconIsSvg"] and bool(keys["storyFlavor"]) and keys["storyFlavor"] != keys["v1Flavor"],
-              f"story 短句: {keys['storyFlavor'][:20]}…")
-        check("两册已注册且空图鉴时开启册为第一册",
-              keys["seriesIds"] == ["v1", "story"] and keys["targetWhenEmpty"] == "v1",
-              f"实际: {keys['seriesIds']} / {keys['targetWhenEmpty']}")
-
-        # --- 4b. 档位选择性：已集齐的档位必须退出抽选池（2026-09-17 修）---
-        # 为什么必须在这里测（而不是靠真实添加去撞）：旧实现不看图鉴进度，某一档 4 张集齐后
-        # 仍会被开出 —— 卡片显示该稀有度、撒花照放，却一张贴纸都解锁不了（"开出稀有款 →
-        # 稀有图鉴已集齐"），这次开奖等于白开。要撞出这条路径得先集齐 4 张再等 15% 概率，
-        # 所以直接构造图鉴状态去驱动**真实的** rollRarity / availableRarities。
-        # 构造出来的状态在 finally 里还原成真实状态（下面 7.x 的断言依赖真实图鉴是空白）。
-        page.evaluate("() => localStorage.removeItem('__e2e_force_rarity')")  # 钩子是显式覆盖，会绕过档位池
-        stickers_before = page.evaluate("async () => (await import('/js/state.js')).getStickers().length")
-        select = page.evaluate("""async () => {
-            const state = await import('/js/state.js');
-            const bb = await import('/js/blindbox.js');
-            const real = state.getStickers();
-            const fake = (rarity, n) => Array.from({ length: n }, (_, i) => ({
-                id: `${rarity}_${i + 1}`, stickerKey: `${rarity}_${i + 1}`, rarity,
-                unlockedBy: null, todoId: null, unlockedAt: new Date().toISOString(),
-            }));
-            const run = (n) => {
-                const c = { common: 0, rare: 0, epic: 0, legendary: 0 };
-                for (let i = 0; i < n; i++) c[bb.rollRarity()]++;
-                return c;
-            };
-            try {
-                state.setStickers(fake('rare', 4));                       // 稀有档集齐
-                const afterRare = run(2000);
-                const availAfterRare = bb.availableRarities();
-                const bookDoneAfterRare = bb.isBookComplete();
-                state.setStickers([...fake('rare', 4), ...fake('epic', 4), ...fake('legendary', 4)]);
-                const allDone = run(2000);                                // 12 张全齐
-                const availAll = bb.availableRarities();
-                const bookDoneAll = bb.isBookComplete();
-                const targetAll = bb.getRollTargetSeries();               // v1 全齐 → 目标册切到 story（批次 3 开启机制）
-                return { afterRare, availAfterRare, bookDoneAfterRare, allDone, availAll, bookDoneAll, targetAll };
-            } finally {
-                state.setStickers(real);
-            }
-        }""")
-        after_rare, all_done = select["afterRare"], select["allDone"]
-        hidden_rare = after_rare["rare"] + after_rare["epic"] + after_rare["legendary"]
-        hidden_all = all_done["rare"] + all_done["epic"] + all_done["legendary"]
-        epic_share = after_rare["epic"] / max(1, hidden_rare)
-        check("稀有集齐后 availableRarities 只剩 epic/legendary",
-              select["availAfterRare"] == ["epic", "legendary"], f"实际: {select['availAfterRare']}")
-        check("稀有集齐但其余未齐时不算全书集齐", select["bookDoneAfterRare"] is False)
-        check("稀有集齐后 2000 次开奖不再开出稀有（旧实现照开 = 白开）",
-              after_rare["rare"] == 0, f"实际: {after_rare}")
-        check("隐藏款总概率不受影响（仍约 15%）",
-              0.12 < hidden_rare / 2000 < 0.18, f"实际 {hidden_rare / 2000:.1%}")
-        check("剩余档位权重重新归一（epic 占比约 75%，不是各 50%）",
-              0.68 < epic_share < 0.82, f"实际 {epic_share:.0%}")
-        check("12 张全齐后 availableRarities 为空、isBookComplete 为真",
-              select["availAll"] == [] and select["bookDoneAll"] is True,
-              f"实际: {select['availAll']} / {select['bookDoneAll']}")
-        check("第一册集齐后开启册自动切到 story（批次 3 开启机制）",
-              select["targetAll"] == "story", f"实际: {select['targetAll']}")
-        check("12 张全齐后仍能开出隐藏款，且三档都在池里（此时池已属于 story 册——盲盒不因第一册满而消失）",
-              hidden_all > 0 and all(all_done[r] > 0 for r in ("rare", "epic", "legendary")),
-              f"实际: {all_done}")
-        check("构造用的假图鉴已还原（真实 stickers 未被污染）",
-              page.evaluate("async () => (await import('/js/state.js')).getStickers().length") == stickers_before)
 
         # 图鉴弹层测试
         print()
@@ -1105,43 +964,6 @@ with sync_playwright() as p:
               star_state["target"] is None and star_state["starTarget"] == "v1"
               and star_state["all"] and star_state["upgradable"] == ["rare", "epic", "legendary"],
               f"实际: {star_state}")
-
-        # --- 11.1 升星口径（构造状态）：注册顺序切册 + 满星档退出抽选池 ---
-        star_pool = page.evaluate("""async () => {
-            const state = await import('/js/state.js');
-            const bb = await import('/js/blindbox.js');
-            const real = state.getStickers();
-            const fake = (series, rarity, n, star) => Array.from({ length: n }, (_, i) => {
-                const key = `${series === 'v1' ? '' : series + '_'}${rarity}_${i + 1}`;
-                return { id: crypto.randomUUID(), stickerKey: key, rarity, starLevel: star,
-                         unlockedBy: null, todoId: null, unlockedAt: new Date().toISOString() };
-            });
-            const book = (series, star) => [...fake(series, 'rare', 4, star), ...fake(series, 'epic', 4, star), ...fake(series, 'legendary', 4, star)];
-            try {
-                // v1 全满星、story 星级全 0 → 升星目标按注册顺序切到 story
-                state.setStickers([...book('v1', 2), ...book('story', 0)]);
-                const afterV1Maxed = { starTarget: bb.getStarTargetSeries(), upgradable: bb.upgradableRarities('story') };
-                // v1 稀有档满星、其余星级 0 → 升星期抽选池不再含 rare（满星档退出，同收集期思路）
-                state.setStickers([
-                    ...fake('v1', 'rare', 4, 2), ...fake('v1', 'epic', 4, 0), ...fake('v1', 'legendary', 4, 0),
-                    ...book('story', 0),
-                ]);
-                const counts = { common: 0, rare: 0, epic: 0, legendary: 0 };
-                for (let i = 0; i < 2000; i++) counts[bb.rollRarity()]++;
-                return { afterV1Maxed, counts, upgradableV1: bb.upgradableRarities('v1') };
-            } finally {
-                state.setStickers(real);
-            }
-        }""")
-        check("第一册升满后升星目标切到 story（注册顺序，与「合上第一本翻开第二本」一致）",
-              star_pool["afterV1Maxed"]["starTarget"] == "story"
-              and star_pool["afterV1Maxed"]["upgradable"] == ["rare", "epic", "legendary"],
-              f"实际: {star_pool['afterV1Maxed']}")
-        check("稀有档满星后升星期抽选池剔除 rare（2000 次不开出稀有）",
-              star_pool["upgradableV1"] == ["epic", "legendary"] and star_pool["counts"]["rare"] == 0,
-              f"实际: {star_pool['upgradableV1']} / {star_pool['counts']}")
-        check("构造用假状态已还原（真实图鉴 24 张未被污染）",
-              page.evaluate("async () => (await import('/js/state.js')).getStickers().length") == 24)
 
         # --- 11.2 真实升星链路：0→闪卡→烫金→顺延下一张（写测试库，断言打在库真值上）---
         def star_levels():

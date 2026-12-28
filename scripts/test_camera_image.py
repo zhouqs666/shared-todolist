@@ -8,10 +8,13 @@
 这条就是本用例首跑抓到的 bug），文件回传后走与相册完全相同的压缩/上传/挂图链路。
 
 覆盖范围：
-  1. 添加面板图片按钮 → 拍照：capture 属性断言 + 预览 + 提交 → 待办带图
-  2. 添加面板图片按钮 → 从相册选：旧路径回归（input 不带 capture）
+  1. 添加面板图片按钮 → 拍照：真实 file chooser 回传 + 预览 + 提交 → 待办带图
+  2. 添加面板图片按钮 → 从相册选：旧路径回归
   3. 长按菜单「配图」→ 拍照：大图（短边>1280）走 canvas 压缩 → 已配图 → 卡片带图徽标
   4. 长按菜单「配图」→ 从相册选：多选 2 张 → 「已配 2 张图」→ 多图回归
+
+二级选择两个来源与 capture/accept content attribute 契约（setAttribute 写 capture=environment）
+已下沉到 PR 门禁 scripts/test_image_source_contract.mjs（真实模块 + 本地台架，不登录/不上传）。
 
 ⚠️ Storage 上传（2026-10-02 起为**真实上传**，mock 已拆）：
   用例初期曾对 storage 上传响应做 mock——当时测试项目缺 todo-attachments bucket/策略
@@ -70,19 +73,16 @@ def make_png(width, height, color=(226, 87, 133)):
             + chunk(b"IEND", b""))
 
 
-def open_chooser_and_pick(page, item_text, files, expect_capture=True):
-    """点图片入口 → 二级选择里点 item_text → 接住动态 file input → 断言 capture → 塞文件。
+def open_chooser_and_pick(page, item_text, files):
+    """点图片入口 → 二级选择里点 item_text → 接住动态 file input → 塞文件。
 
-    返回 (capture属性值, 是否全部成功)。断言失败时由调用方 check 记账。
+    二级菜单两个来源与 capture/accept content attribute 契约已下沉到 PR 门禁
+    scripts/test_image_source_contract.mjs（真实模块 + 本地静态台架，不登录不上传）；
+    这里保留真实 file chooser 回传 → 预览 → 压缩/上传 → 落库链路。
     """
     with page.expect_file_chooser() as fc_info:
         page.locator('.img-src-menu__item', has_text=item_text).click()
-    fc = fc_info.value
-    capture = fc.element.get_attribute('capture')
-    accept = fc.element.get_attribute('accept')
-    ok = (capture == ('environment' if expect_capture else None)) and accept == 'image/*'
-    fc.set_files(files)
-    return capture, accept, ok
+    fc_info.value.set_files(files)
 
 
 with sync_playwright() as p:
@@ -124,11 +124,7 @@ with sync_playwright() as p:
     check("打开添加面板", open_add_panel(page))
     page.locator("#attachBtn").click()
     page.wait_for_selector('.img-src-menu__item', timeout=5000)
-    check("二级选择出现两个来源",
-          page.locator('.img-src-menu__item', has_text='拍照').count() == 1
-          and page.locator('.img-src-menu__item', has_text='从相册选').count() == 1)
-    capture, accept, ok = open_chooser_and_pick(page, '拍照', img_small, expect_capture=True)
-    check("拍照 input 带 capture=environment", ok, f"capture={capture!r} accept={accept!r}")
+    open_chooser_and_pick(page, '拍照', img_small)
     check("选图后浮现预览缩略图", wait_until(
         page,
         lambda: page.locator('#attachPreview img').is_visible(),
@@ -148,8 +144,7 @@ with sync_playwright() as p:
     check("再次打开添加面板", open_add_panel(page))
     page.locator("#attachBtn").click()
     page.wait_for_selector('.img-src-menu__item', timeout=5000)
-    capture, accept, ok = open_chooser_and_pick(page, '从相册选', img_album, expect_capture=False)
-    check("相册 input 不带 capture", ok, f"capture={capture!r} accept={accept!r}")
+    open_chooser_and_pick(page, '从相册选', img_album)
     check("选图后浮现预览缩略图", wait_until(
         page,
         lambda: page.locator('#attachPreview img').is_visible(),
@@ -172,8 +167,7 @@ with sync_playwright() as p:
     page.wait_for_selector('.action-sheet__icon-btn[aria-label="配图"]', timeout=5000)
     page.locator('.action-sheet__icon-btn[aria-label="配图"]').click()
     page.wait_for_selector('.img-src-menu__item', timeout=5000)
-    capture, accept, ok = open_chooser_and_pick(page, '拍照', img_large, expect_capture=True)
-    check("菜单拍照 input 带 capture=environment", ok, f"capture={capture!r} accept={accept!r}")
+    open_chooser_and_pick(page, '拍照', img_large)
     check("大图压缩上传后卡片带图徽标", wait_until(
         page,
         lambda: page.locator('.todo', has_text=text_menu).first.locator('.todo__image-badge').count() == 1,

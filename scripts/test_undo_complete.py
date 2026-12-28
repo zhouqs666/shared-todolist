@@ -32,81 +32,6 @@ errors = []
 check, results = make_checker()
 
 
-# ===== 完成提示的形状不变量（2026-09-18 加）=====
-#
-# 为什么必须有它：这套不变量曾经**静默错了很久，而所有测试都是绿的**。
-#   `.toast` 是 `left:50%` + `right:auto` 的绝对定位 ⇒ 宽度按 shrink-to-fit 算时可用宽只有 50vw，
-#   于是写在样式里的 `max-width: 80vw` 从未生效：「完成待办」那条（永远带「撤销」按钮）的文案被压成
-#   3 行、传说款 5 行，盒子成了窄长砖 —— 而断言只问「撤销按钮在不在」，不问它长什么样。
-#   业主报出「很难看」才被发现。同类还会借 `bottom` 静默退化（提示啃进右下角 FAB / 压住安卓手势条）。
-# 四条都是**可机器判定的形状不变量**，不涉及像素级外观（好不好看仍归人眼）：
-#   ① 文案单行  ② 宽度 ≤ min(80vw, 380px)  ③ 不与 FAB 重叠  ④ 主文案对比度 ≥ 4.5（曾只有 2.53:1）
-TOAST_GEOMETRY_JS = r"""() => {
-  const t = document.getElementById('toast');
-  if (!t) return { exists: false };
-  const r = t.getBoundingClientRect();
-  const cs = getComputedStyle(t);
-  const fab = document.querySelector('.fab');
-  const fr = fab ? fab.getBoundingClientRect() : null;
-  const node = [...t.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
-  let lines = null;
-  if (node) { const rg = document.createRange(); rg.selectNodeContents(node); lines = rg.getClientRects().length; }
-  const nums = (s) => (s.match(/[\d.]+/g) || []).map(Number);
-  const parse = (s) => nums(s).slice(0, 3);
-  const alpha = (s) => { const p = nums(s); return p.length > 3 ? p[3] : 1; };
-  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
-  // 半透明底色要合成到**真正画在它下面的那个颜色**上（向上找第一个不透明背景）
-  let under = [255, 255, 255];
-  for (let el = t.parentElement; el; el = el.parentElement) {
-    const c = getComputedStyle(el).backgroundColor;
-    if (alpha(c) > 0.99) { under = parse(c); break; }
-  }
-  let eff = parse(cs.backgroundColor);
-  const a = alpha(cs.backgroundColor);
-  if (a < 1) eff = eff.map((v, i) => v * a + under[i] * (1 - a));
-  const [hi, lo] = [lum(parse(cs.color)), lum(eff)].sort((x, y) => y - x);
-  return {
-    exists: true, width: Math.round(r.width), lines,
-    gradient: cs.backgroundImage !== 'none',
-    maxAllowed: Math.min(innerWidth * 0.8, 380),
-    bottomGap: Math.round(innerHeight - r.bottom),
-    fabOverlap: fr ? !(fr.right <= r.left || fr.left >= r.right || fr.bottom <= r.top || fr.top >= r.bottom) : false,
-    contrast: Number(((hi + 0.05) / (lo + 0.05)).toFixed(2)),
-  };
-}"""
-
-
-def check_toast_geometry(page, label, max_lines=1):
-    """断言完成提示的形状不变量（见上方注释：这些值曾经静默错了很久而测试全绿）。
-
-    ⚠️ **必须切到手机宽度再量**（本函数第一版就是在桌面视口量的，结果对修复前的代码全绿 ——
-    变异验证当场戳穿）。原因：这个缺陷是「宽度被锁死成视口的一半」，桌面 1280 宽下 50vw=640px
-    比文案还宽，换行根本不会发生；而产品是安卓 App（360~430 CSS px），那里 50vw=180~215px，
-    文案才被压成 3 行。**在错的前提下量，等于没量** —— 所以这里显式切到手机尺寸，量完还原。
-
-    max_lines：普通款鼓励语最长 11 字 + 撤销，修好后必然单行；隐藏款完成文案自带
-    「图鉴 N/12」（最长约 24 字），在 380px 上限内**有意**占两行 —— 那里传 2。
-    """
-    prev = page.viewport_size
-    page.set_viewport_size({"width": 390, "height": 844})
-    g = page.evaluate(TOAST_GEOMETRY_JS)
-    if prev:
-        page.set_viewport_size(prev)
-    if not g.get("exists"):
-        check(f"{label} 几何自检", False, "页面上没有 #toast")
-        return
-    check(f"{label} 文案行数 ≤{max_lines}", g["lines"] <= max_lines, f"实际 {g['lines']} 行（宽度上限丢了？）")
-    check(f"{label} 宽度未超上限", g["width"] <= g["maxAllowed"] + 1, f"{g['width']}px > {round(g['maxAllowed'])}px")
-    check(f"{label} 不压住 FAB", not g["fabOverlap"], f"底边距屏底 {g['bottomGap']}px")
-    if g.get("gradient"):
-        # 渐变底色的实际色无法从 computed style 取固定值（backgroundColor 是 transparent，
-        # 颜色在 background-image 里）⇒ 显式跳过并留痕，不假装检过（隐藏款深底白字不在此列）
-        print(f"  [跳过] {label} 主文案对比度（渐变底色，须人工或截图判定）", flush=True)
-    else:
-        check(f"{label} 主文案对比度 ≥4.5", g["contrast"] >= 4.5, f"实际 {g['contrast']}:1")
-
-
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     page = browser.new_page()
@@ -170,10 +95,9 @@ with sync_playwright() as p:
             toast_text = page.locator('.toast').inner_text()
             check(f"{label} 完成toast包含撤销按钮", '撤销' in toast_text, f"toast内容: {toast_text}")
             # 【D1，2026-10-05】完成不再区分稀有度：隐藏款完成回归普通路径。
-            # 【F-21 S6，2026-12-14】称号进了完成文案：「{称号} 完成了「{正文}」」——
-            # 首个成就解锁后就会自动佩戴，390px 上这条带称号的文案**有意**占两行
-            # （正文截断到 20 字）。判据仍是「不被压缩到 3 行以上 / 不超宽度上限 / 不压 FAB / 对比度达标」。
-            check_toast_geometry(page, f"{label} 完成toast", max_lines=2)
+            # 【P1 分层】完成 toast 的形状不变量（行数/宽度上限/不压 FAB/对比度）已下沉
+            # scripts/test_toast_component.mjs（真实 css/style.css + js/toast.js，最长完成文案，
+            # PR 门禁）；本用例只验证真实完成链路确实出现带「撤销」的 toast 并可点击恢复。
         else:
             dump_dom_state(page, errors, tag=f"{label} 无撤销 toast")
             check(f"{label} 完成toast包含撤销按钮", False, "未出现撤销按钮（现场见上）")
@@ -256,10 +180,10 @@ with sync_playwright() as p:
     # UI 删除是软删除，行仍在表里；统一硬删一次（自带生产库硬闸）
     cleanup_test_data()
 
-    # H3（pointer-events 契约）与 H4（最长文案形状不变量）已下沉到
+    # H3（pointer-events 契约）、H4（最长文案形状不变量）与 H1 动态几何自检已下沉到
     # scripts/test_toast_component.mjs（PR 门禁 Node 回归，不登录/不连库，假时钟确定性推进）：
     # 那里直接用产品 css/style.css + js/toast.js，覆盖布局、对比度与队列时序。
-    # 本文件只保留真实完成链路上的动态几何自检（H1 的 check_toast_geometry，含随机/稀有度文案）。
+    # 本文件只保留真实完成/撤销链路（落库后恢复未完成）。
 
     # 钩子用完即清（收尾卫生：生产行为与不加钩子一致；生产环境没有任何入口写这个 key）
     page.evaluate("() => localStorage.removeItem('__e2e_force_rarity')")

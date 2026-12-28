@@ -178,7 +178,10 @@ jobs:
           INPUT_FAIL_ON_FLAKY: ${{ inputs.fail_on_flaky }}
         run: |
           set -euo pipefail
+          # P2（2026-12-28）：夜间全量显式启用时长预算硬约束（超 maxDurationSec / totalMaxDurationSec 判失败）；
+          # 手动 --files 子集仍校验单文件预算，但不比较总时长（见 scripts/_lib-e2e-budget.mjs）。
           args=(--junitxml /tmp/web-e2e-junit.xml)
+          args+=(--enforce-budget)
           if [ -n "${INPUT_FILES}" ]; then args+=(--files "${INPUT_FILES}"); fi
           if [ "${INPUT_KEEP_DATA}" = "true" ]; then args+=(--keep-data); fi
           if [ "${INPUT_FAIL_ON_FLAKY}" = "true" ]; then args+=(--fail-on-flaky); fi

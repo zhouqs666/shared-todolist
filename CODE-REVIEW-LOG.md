@@ -1422,3 +1422,83 @@
     看板 UI 未新增常驻 Playwright E2E（仅一次性浏览器实测 + 纯函数 Node 回归覆盖聚合）；
     ④未重跑夜间 `test_bloom_stage.py` 全量（本轮未改 `public/`，`bloom_get_state` 仅追加日志写入，
     由 PGlite 43 项与测试库 schema/RLS/迁移验证兜底）；⑤Android 真机无关（无原生/前端改动）。
+
+[2026-12-28] 夜间 Web E2E 分层下沉 P1（bloom/blindbox/undo/camera/env）+ 时长预算硬约束 P2（--enforce-budget）：🔴0 🟡0 → 通过
+  · 背景：P0 冻结 12 个文件名并加 manifest 行数/check( 棘轮后，文件内仍夹带大量纯逻辑、静态守卫、
+    视觉/布局细断言（靠真实登录 + 测试库 + 多轮 UI 等待去量），且 `test_bloom_stage.py` 15.6b 余温
+    场景在 2026-12-28 运行时点击 `.bloom-warmth--sparrow` 超时。本轮 P1 把纯逻辑/视觉细节下沉 PR
+    门禁 Node/组件测试并修夹具归因；P2 为 `run-web-e2e.mjs` 增加 `--enforce-budget` 硬约束（默认仅报告、
+    显式启用且超单文件/全量预算才失败、`--files` 子集不判总时长，夜间 workflow 显式启用）。
+  · 维度 A（数据安全）：无新增/修改 SQL，不触碰生产库；新 Node/组件测试全部只读 `public/` 静态文件
+    或真实模块，挂 `guardReadOnly()`（写请求即拦截），不登录、不连库、零网络；E2E 仍只在 3100 测试
+    服务 + 隔离测试库（`/__dbinfo` 硬闸），`E2E-测试-` 前缀、每文件前 `reset-test-db.mjs` 归零；
+    本 PR 未改 `public/`，无发布/热更/APK 动作；`check-credentials` 0 违规（5 豁免）。
+  · 维度 B（正确性）：①`test_bloom_stage.py`：§16 静态守卫 33 项 → `test_bloom_static_guards.mjs`
+    （33/0）；§9 注册表/FOLIAGE/曲线/30×4 顶栏 `renderBloomEntry`/25 种离屏 probe → `test_bloom_registry.mjs`
+    （15/0）；§9 30 种视觉不溢出/写实分层开瓣关键帧/现有 5 种叶形 DOM 五层钩子 → 新建
+    `test_bloom_visual_probe.mjs`（10/0，复用产品 `createBloomProbe` + 真实 `style.css` 离屏 390×560，
+    同口径断言）；E2E §9 仅保留绣球 + 铃兰 2 种真实舞台整合抽样（390/360 宽：不溢出/无横向滚动/信息区
+    与资源栏在视口内/实体无 0<opacity<1/主按钮可见/无预置印章）。上限 10,506→8,511 行、325→274 checks。
+    ②`test_blindbox.py`：§4 纯逻辑 22 checks + §11.1 升星口径 3 checks → `test_blindbox_logic.mjs`（24/0：
+    rollRarity 85/15 分布、`isHidden` 用 `Boolean()` 匹配真值语义、`applyRarity` class、key 系列化、
+    档位选择性 2000 次、升星注册顺序/满星档剔除抽选池、state JSON 还原校验 + guard.assertClean）；
+    上限 1,298→1,120 行、184→159 checks。③`test_undo_complete.py`：H1 动态 toast 几何（5 checks）下沉
+    既有 `test_toast_component.mjs`（新增同步守卫：解析 `confetti-effects.js` 的 `COMPLETE_PHRASES`，
+    断言 `LONG_SUCCESS` 为池中最长句；390px 视口 success+撤销 单行/宽度/不压 FAB/对比度，21/0）；
+    上限 275→199 行、16→11 checks。④`test_camera_image.py`：图源二级选择 + `capture=environment`
+    content attribute / accept 契约 → `test_image_source_contract.mjs`（7/0，真实 `action-sheet.js` /
+    `image-utils.js`）；上限 214→208 行、16→12 checks；E2E 保留真实 file chooser 上传/压缩/多图/徽标链路。
+    ⑤`test_env_switch.py`：离线队列分键纯模块断言 → `test_offline_queue_env.mjs`（13/0，按环境分别
+    import 真实 `offline-queue.js`，含损坏 JSON/removeOfflineOp/isOfflineError）；上限 207→196 行、
+    19→17 checks；E2E 保留真实切换后草稿不串键 + 生产 host 请求全拦截。合计 12 文件 14,409→12,143 行
+    （-2,266）、744→657 checks（-87），其余 7 文件复核为跨页 + 真实库 + Realtime 旅程（纯逻辑已由既有
+    PR 门禁测试覆盖），上限不变。⑥余温超时（旧 `test_bloom_stage.py:9279`）三步归因：服务端
+    `bloom_get_state()` 的 `warmth` 仅在 24h 窗口内返回；E2E `DATE_STUB_JS` 冻结 2026-12-26 14:00，
+    而 `bloom-test-tools.js` 余温行用真实 `new Date().toISOString()`；运行日 2026-12-28 已超 24h →
+    `warmth=null` → 无 `.bloom-warmth--sparrow` DOM → 后续 `ws_state` 8s 超时、click 30s 超时连锁。
+    仅改测试夹具：15.6b 前调用 `window.__clearFixedNow()`（让余温置位用真实时间，与服务端衰减判断
+    同源），余温清除断言后、`reset_hints` 前恢复 `window.__setFixedNow(2026-12-26 14:00)` 保持后续
+    日期场景；未删断言、未吞错、未改产品代码。⑦P2：`_lib-e2e-budget.mjs` 新增
+    `shouldFailForBudget(overruns,{enforceBudget})`（仅 `===true` 且存在超限才失败）；
+    `run-web-e2e.mjs` 新增 `--enforce-budget`（横幅/预算行标明硬约束或仅报告、超限 `::error`/`::warning`、
+    退出条件 `|| budgetFailed`、usage/退出码注释更新）；`e2e-web-full.yml` 在 args 中显式追加
+    `--enforce-budget`；`test_e2e_layering.mjs` 用夹具负例自证默认/显式/无超限/等值/子集语义并静态
+    检查 runner 与 workflow。
+  · 维度 C（安全）：未新增依赖、构建步骤、凭据、网络出口或用户输入拼接；新测试无 `innerHTML`/`eval`，
+    只读本地静态文件与真实模块；`check-credentials` 361 文件 0 违规 5 豁免、`check-thenable-plugins`
+    53 文件 0 违规；workflow 仅追加 flag，不改权限/Secrets/action pin。
+  · 维度 D（可维护性）：6 个新脚本 + toast 同步守卫加入 `ci.yml` Node Regression；`e2e-nightly-manifest.json`
+    更新 note（下沉映射/校准依据/方向）、`reviewedAt`、`baselineRun`（52148906876）、场景名称与逐文件
+    `maxLines/maxChecks/maxDurationSec/totalMaxDurationSec`；`docs/nightly-regression.md` §6.1 与
+    `docs/reference/tech-stack.md` 同步 P1 下沉清单、P2 硬约束、预算校准与下一步；`test_bloom_stage.py`/
+    `test_blindbox.py`/`test_camera_image.py`/`test_env_switch.py` docstring 标注下沉去向；
+    `check-doc-drift --strict`、`check-instructions-budget`（AGENTS.md 12271 B）、`test_instruction_compliance`
+    8/8、`test_guard_registry` 6/0、`check-test-guards` 通过。审查过程中发现本 diff 误删第 11 节使用的
+    `_nums` helper，已恢复并 AST 扫描其余被删函数无残留调用；重跑验证通过。
+  · 维度 E（性能）：夜间 E2E 净减 2,266 行 / 87 checks；bloom 本地全量 371s→335.3s（§9 从逐档 PATCH
+    30 种改为 2 种真实抽样，关键视觉细节移入约秒级 PR 门禁组件测试）。时长预算按 2026-12-27 CI 夜跑
+    实测重校准（旧 574.8s 基线早于 #247/#250 已失效，当晚 11/12 超旧预算）：`totalMaxDurationSec = 664.1`
+    （单文件：bloom 260 / blindbox 172 / note 40.5 / pin 33 / reminder 32.5 / undo 30 / offline 25 /
+    trash 24 / comments 19 / camera 12.5 / edit 10.8 / env 4.8），本地实测约为 CI 的 1.2–2.2×，
+    仅报告模式会提示超预算但退出码 0；预算方向仍为总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态。
+  · 维度 F（测试）：静态/Node —— `test_e2e_layering` 18/0（含 P2 负例 4 组与静态检查）、
+    `test_bloom_static_guards` 33/0、`test_bloom_registry` 15/0、`test_bloom_visual_probe` 10/0、
+    `test_blindbox_logic` 24/0、`test_image_source_contract` 7/0、`test_offline_queue_env` 13/0、
+    `test_toast_component` 21/0、`test_guard_registry` 6/0、`test_instruction_compliance` 8/8、
+    `check-test-guards`/`check-doc-drift --strict`/`check-credentials`/`check-thenable-plugins`/
+    `check-instructions-budget`、`npm run lint -- --max-warnings=0`、`npm run typecheck`、
+    `python3 -m py_compile` 五文件全绿。E2E（Playwright Chromium 390×844，本地 3100 + 隔离测试库）：
+    首轮全量 [1–9] undo 36.0s / trash 33.1s / offline 35.7s / pin 44.6s / blindbox 200.1s / reminder 41.6s
+    直接通过，camera 第 1 次在未改动的第 5 节多图上传 toast 超时（仅 4/5 个 storage POST、无模块报错，
+    重试通过记 FLAKY），comments 30.1s / edit 17.4s 通过；bloom 首跑因本 diff 误删 `_nums` 崩溃于第 11 节
+    （修复后重跑）。在无在途 CI 窗口重跑剩余 3 个：bloom PASS 335.3s（274 checks）、note PASS 48.8s、
+    env PASS 9.4s（总 393.6s，仅报告模式超预算 3 项仍退出 0）；camera 单独复跑 PASS 22.2s（12/0）。
+    期间一次重跑被共享测试库上的并发 CI `e2e-admin` 重置干扰（出现 `E2E-搜索-苹果`、todo not_found），
+    该轮作废并在安静窗口重跑。P2 真实 CLI 负例：`--files test_env_switch --enforce-budget --no-retry`
+    输出 `⏱ 时长预算（硬约束：超限判失败）`、`::error` 且退出码 1（子集不比较总时长）；默认模式同文件
+    超限仍退出 0。合并前 PR CI required checks 结果记录于 PR。
+  · 未验证（硬限制）：①仅本地/CI Playwright Chromium 390×844 无头验证；新视觉探针为同引擎离屏 host，
+    Android 真机/模拟器 WebView 上的花房渲染与动效观感未验证；②P2 全量 12 条在 CI 夜跑中
+    `--enforce-budget` 未超预算的实跑结果待合并后首次夜跑（或手动全量）观察；③CI required checks 待
+    PR 运行；④其余 7 个夜间文件本轮未下沉（真实旅程判定）；⑤本 PR 不改 `public/`，无需发布/热更，
+    生产库零触碰。

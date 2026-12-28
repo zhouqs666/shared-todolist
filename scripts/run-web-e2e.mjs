@@ -21,13 +21,14 @@
  *   node scripts/run-web-e2e.mjs --keep-data # 失败现场保留（E2E_KEEP_DATA=1，不归零）
  *   node scripts/run-web-e2e.mjs --no-retry  # 关闭重试（排查 flaky 时用，看清楚第一次到底怎么挂的）
  *   node scripts/run-web-e2e.mjs --fail-on-flaky  # 有 flaky 也判失败（想要「零容忍」时开）
+ *   node scripts/run-web-e2e.mjs --enforce-budget # 超时长预算判失败（P2 硬约束；默认只报告；夜间 workflow 显式启用）
  *   node scripts/run-web-e2e.mjs --junitxml /tmp/web-e2e-junit.xml   # 额外产出结构化报告（CI 归档用）
  *
  * 隔离（quarantine）：见下方 QUARANTINE —— 长期红且短期修不掉的用例显式跳过，
  *   记为 QUARANTINE（不计 PASS、不影响退出码），理由必填；`--files` 点名时一律照跑。
  *
- * 退出码：0 = 全部通过（含「第 1 次失败、重试通过」的 FLAKY，除非 --fail-on-flaky）；
- *         1 = 有文件重试后仍失败；2 = 隔离校验不通过 / 参数用法错误（不碰任何测试）。
+ * 退出码：0 = 全部通过（含「第 1 次失败、重试通过」的 FLAKY，除非 --fail-on-flaky；未开 --enforce-budget 时时长超限只告警）；
+ *         1 = 有文件重试后仍失败，或开启 --enforce-budget 且有时长超限；2 = 隔离校验不通过 / 参数用法错误（不碰任何测试）。
  */
 
 import { spawnSync } from 'node:child_process';
@@ -35,7 +36,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateQuarantine } from './_lib-quarantine.mjs';
-import { collectDurationOverruns } from './_lib-e2e-budget.mjs';
+import { collectDurationOverruns, shouldFailForBudget } from './_lib-e2e-budget.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = join(ROOT, 'scripts');
@@ -72,8 +73,9 @@ const QUARANTINE = [
 ];
 
 /**
- * 夜间时长预算（P0 阶段 0，2026-12-27）：读 scripts/e2e-nightly-manifest.json 的 maxDurationSec /
- * totalMaxDurationSec，只报告不参与退出码（硬约束到 P2 迁移完成后再开；基线见 manifest 注释）。
+ * 夜间时长预算：读 scripts/e2e-nightly-manifest.json 的 maxDurationSec / totalMaxDurationSec。
+ * P0 阶段 0 只报告；P2（2026-12-28）增加 --enforce-budget：显式传 flag 时超限判失败（退出码 1），
+ * 默认仍只报告；--files 子集不比较总时长（见 _lib-e2e-budget.mjs）。
  */
 function loadDurationBudgets() {
   try {
@@ -96,6 +98,7 @@ const argValue = (f) => {
 const KEEP_DATA = hasFlag('--keep-data');
 const RETRY = !hasFlag('--no-retry');
 const FAIL_ON_FLAKY = hasFlag('--fail-on-flaky');
+const ENFORCE_BUDGET = hasFlag('--enforce-budget');
 const JUNIT_PATH = argValue('--junitxml');
 // 传了 flag 却没给路径 = 用法写错，直接退出而不是静默不产出报告
 if (hasFlag('--junitxml') && !JUNIT_PATH) {
@@ -136,6 +139,7 @@ console.log(bar);
 console.log(`  测试服务器：${BASE}`);
 console.log(`  用例：${files.length} 个 → ${files.join(', ')}`);
 console.log(`  失败重试：${RETRY ? '开（重试通过记为 FLAKY，不算通过）' : '关'}`);
+console.log(`  时长预算：${ENFORCE_BUDGET ? '硬约束（超限判失败，--enforce-budget）' : '仅报告（不判失败；加 --enforce-budget 开启硬约束）'}`);
 console.log(`  初态：${KEEP_DATA ? '保留现场（不归零）' : '每个文件前归零测试库'}`);
 if (quarantined.length) {
   console.log(`  ⏭ 隔离跳过 ${quarantined.length} 个（记为 QUARANTINE，不计为 PASS）：`);
@@ -309,16 +313,19 @@ console.log(`总耗时 ${totalSeconds.toFixed(1)}s ｜ ${passed} 直接通过 �
   + (skipped ? ` ／ ${skipped} 未执行` : '')
   + (quarantined.length ? ` ／ ${quarantined.length} 隔离跳过` : ''));
 
-// ===== P0 时长预算（阶段 0：只报告，不判失败）=====
+// ===== 时长预算（默认仅报告；--enforce-budget 硬约束）=====
 const budgets = loadDurationBudgets();
 const budgetOverruns = collectDurationOverruns(results, budgets, { requested: Boolean(requested), allFiles: ALL_FILES });
+const budgetFailed = shouldFailForBudget(budgetOverruns, { enforceBudget: ENFORCE_BUDGET });
+const budgetMode = ENFORCE_BUDGET ? '硬约束：超限判失败' : '仅报告，不判失败';
 const budgetLine = budgetOverruns.length
-  ? `⏱ 时长预算（阶段 0 仅报告，不判失败）：⚠️ 超出 ${budgetOverruns.length} 项 —— `
+  ? `⏱ 时长预算（${budgetMode}）：⚠️ 超出 ${budgetOverruns.length} 项 —— `
     + budgetOverruns.map((o) => `${o.name} ${o.actual.toFixed(1)}s > ${o.limit}s`).join('；')
-  : '⏱ 时长预算（阶段 0 仅报告，不判失败）：✅ 全部在 manifest 预算内';
+  : `⏱ 时长预算（${budgetMode}）：✅ 全部在 manifest 预算内`;
 console.log(budgetLine);
 for (const o of budgetOverruns) {
-  console.log(`::warning title=nightly E2E 超时长预算::${o.name} ${o.actual.toFixed(1)}s > 预算 ${o.limit}s（见 scripts/e2e-nightly-manifest.json）`);
+  const level = budgetFailed ? 'error' : 'warning';
+  console.log(`::${level} title=nightly E2E 超时长预算::${o.name} ${o.actual.toFixed(1)}s > 预算 ${o.limit}s（见 scripts/e2e-nightly-manifest.json）`);
 }
 
 if (flaky) {
@@ -432,8 +439,13 @@ function writeJunit(outPath) {
 
 if (JUNIT_PATH) writeJunit(JUNIT_PATH);
 
-if (aborted || failed > 0 || (FAIL_ON_FLAKY && flaky > 0)) {
-  console.log('\n✗ 有失败用例（或 flaky 被要求判失败），退出码 1\n');
+if (aborted || failed > 0 || (FAIL_ON_FLAKY && flaky > 0) || budgetFailed) {
+  const reasons = [];
+  if (aborted) reasons.push('前序用例中止');
+  if (failed > 0) reasons.push(`${failed} 个用例失败`);
+  if (FAIL_ON_FLAKY && flaky > 0) reasons.push(`${flaky} 个 flaky 被要求判失败`);
+  if (budgetFailed) reasons.push(`时长超出预算（--enforce-budget）`);
+  console.log(`\n✗ ${reasons.join('，')}，退出码 1\n`);
   process.exit(1);
 }
 console.log('\n✅ 全部通过\n');

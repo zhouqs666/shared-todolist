@@ -121,11 +121,18 @@
 - **SQL 自动应用**：`apply-sql.mjs`（铁律三主通道；凭据 = 作用域受限 PAT `.env` 的 `SUPABASE_ACCESS_TOKEN`，
   sbp_fc_ 开头——账号级资产，绝不入库/入日志，怀疑泄露即 Dashboard 撤销重发换 `.env` 一行；
   setup 与安全设计见脚本头部注释；端点官方标注 experimental/Beta）
-- **Web E2E 跑批**：`run-web-e2e.mjs`（`--files` / `--keep-data` / `--no-retry` / `--fail-on-flaky`）；
-  依赖钉在 `scripts/requirements-e2e.txt`（CI 与本地同版本）；**夜间清单冻结 12 条**（P1-5）；
+- **Web E2E 跑批**：`run-web-e2e.mjs`（`--files` / `--keep-data` / `--no-retry` / `--fail-on-flaky` /
+  `--enforce-budget`）；依赖钉在 `scripts/requirements-e2e.txt`（CI 与本地同版本）；**夜间清单冻结 12 条**（P1-5）；
   **P0（2026-12-27）加场景登记 + 预算棘轮**：`scripts/e2e-nightly-manifest.json` 登记每文件场景、
-  `maxLines` / `maxChecks` / `maxDurationSec` 与 `totalMaxDurationSec`（超行数/`check(` 数即 PR 红；
-  时长预算阶段 0 仅由 `run-web-e2e.mjs` 汇总与 Run Summary 报告，不判失败）；上层归属：纯逻辑/数值/时序/
+  `maxLines` / `maxChecks` / `maxDurationSec` 与 `totalMaxDurationSec`（超行数/`check(` 数即 PR 红）；
+  **P1/P2（2026-12-28）收口**：P1 将 bloom §9/§16、blindbox §4+§11.1、undo H1、camera 图源契约、env
+  离线分键下沉 PR 门禁 Node/组件测试（`test_bloom_static_guards.mjs` / `test_bloom_registry.mjs` /
+  `test_bloom_visual_probe.mjs` / `test_blindbox_logic.mjs` / `test_image_source_contract.mjs` /
+  `test_offline_queue_env.mjs` + `test_toast_component.mjs` 同步守卫，均挂 `guardReadOnly` 进 `ci.yml`
+  Node Regression），manifest 行数/`check(` 上限逐文件下调（bloom 8,511/274、blindbox 1,120/159 等）；
+  P2 `run-web-e2e.mjs` 新增 `--enforce-budget` 硬约束（显式传 flag 且超单文件/全量预算 → 退出码 1；
+  默认只报告；`--files` 子集不比较总时长；夜间 workflow 显式启用；`shouldFailForBudget` 由守卫负例自证），
+  时长预算按 2026-12-27 CI 夜跑实测重新校准（`totalMaxDurationSec = 664.1`）；上层归属：纯逻辑/数值/时序/
   布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、`test_bloom_logic.mjs` 用
   静态页 import）；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)

@@ -1,146 +1,191 @@
 {
   "schemaVersion": 1,
-  "note": "夜间 Web E2E 场景登记与预算棘轮（P0 阶段 0，2026-12-27）。maxLines/maxChecks 初始 = origin/main 基线（含 #247 花房来访者玩法与 Canvas 2D 动效合并后的实测值：test_bloom_stage 10307 行 / 322 checks；2026-12-27 PR #250 测试渠道专用「余温」模拟 3 个 check 经显式评审上调为 10470 行 / 325 checks；2026-12-27 坠落物/余温可见性打磨仅更新既有断言（未新增 check，325 不变），因面板选中保持/浮粒样式/余温 40px+halo 断言扩展经显式评审上调行数上限为 10520；2026-12-27 冬雪回退 #250 原版 + 暂时注释放走花瓣/羽毛浮粒仅同步既有断言，未新增 check，实测 10505 行 / 325 checks 仍在预算内，上限不变；2026-12-27 余温交互仅测试渠道 + 测试环境保留（syncWarmth 门禁）同样仅同步既有断言与静态守卫 token，未新增 check，实测约 10507 行 / 325 checks 仍在预算内，上限不变）；上限只降不升，确需新增场景必须显式改本文件并走 PR 评审（P1 迁移后下调，P2 启用时长硬约束）。maxDurationSec 初始 = 最近一次成功夜跑实测（run 51830751681，2026-12-25T18:40:31Z，12 直接通过 / 0 flaky；早于 #247 合并，仅作阶段 0 报告基线），阶段 0 仅报告超预算，不判失败。",
+  "note": "夜间 Web E2E 场景登记与预算棘轮（2026-12-27 P0；2026-12-28 P1 迁移下沉 + P2 时长硬约束收口）。maxLines/maxChecks：P1 下沉后按实测下调 —— test_bloom_stage 10520→8511 行 / 325→274 checks（§16 静态守卫 33 项 → test_bloom_static_guards.mjs；§9 注册表/曲线/顶栏渲染/25 种离屏 probe → test_bloom_registry.mjs；§9 30 种视觉不溢出/写实开瓣/叶形 DOM → test_bloom_visual_probe.mjs；E2E 仅留 2 种真实舞台整合抽样）；test_blindbox 1298→1120 行 / 184→159 checks（§4 纯逻辑 + §11.1 升星口径 → test_blindbox_logic.mjs）；test_undo_complete 275→199 行 / 16→11 checks（H1 动态 toast 几何 → test_toast_component.mjs，含鼓励语池最长句同步守卫）；test_camera_image 214→208 行 / 16→12 checks（图源二级选择 + capture content attribute 契约 → test_image_source_contract.mjs）；test_env_switch 207→196 行 / 19→17 checks（离线队列分键纯模块断言 → test_offline_queue_env.mjs，E2E 保留真实切换草稿不串键 + 隔离硬闸）。其余 7 个文件保留原行数/check 上限（均为跨页 + 真实 DB + Realtime 旅程；纯逻辑部分已由既有 PR 门禁测试覆盖）。上限只降不升，确需新增场景必须显式改本文件并走 PR 评审；P1/P2 新下沉断言进 PR Node 回归（ci.yml），不得回流 E2E。maxDurationSec/totalMaxDurationSec：以 2026-12-27 夜跑 CI 实测（gh run 52148906876；bloom 首次尝试约 274s、其余 11 条为单次耗时）为锚，扣除本轮下沉（bloom 本地全量实测 371s→335.3s，按本地/CI 比例估算 CI 约省 25–40s → bloom 约 235–250s），再按约 7–8% 抖动余量重新校准（旧 574.8s 基线来自 2026-12-25 run 51830751681，早于 #247/#250 的新增场景，已失效；2026-12-27 夜跑 11/12 超旧预算）。P2 起 e2e-web-full.yml 显式传 --enforce-budget：超单文件预算或全量总预算即退出码 1（默认仍仅报告；--files 子集不比较总耗时）。方向仍为总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态，下一级继续下沉 bloom §11–15 的视觉/动效断言。",
   "frozenAt": "2026-12-17",
-  "reviewedAt": "2026-12-27",
-  "baselineRun": 51830751681,
-  "baselineRunAt": "2026-12-25T18:40:31Z",
-  "totalMaxDurationSec": 574.8,
+  "reviewedAt": "2026-12-28",
+  "baselineRun": 52148906876,
+  "baselineRunAt": "2026-12-27T17:59:44Z",
+  "totalMaxDurationSec": 664.1,
   "files": [
     {
       "file": "test_undo_complete",
       "scenarios": [
-        { "id": "undo-complete-toast", "name": "完成待办 → 庆祝 toast 撤销 → 点击恢复未完成（普通款 + 隐藏款确定性钩子）" }
+        {
+          "id": "undo-complete-toast",
+          "name": "完成待办 → 庆祝 toast 撤销 → 点击恢复未完成（普通款 + 隐藏款确定性钩子）"
+        }
       ],
-      "maxLines": 275,
-      "maxChecks": 16,
-      "maxDurationSec": 28.8,
+      "maxLines": 199,
+      "maxChecks": 11,
+      "maxDurationSec": 30.0,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_trash",
       "scenarios": [
-        { "id": "trash-restore", "name": "删除 → 回收站 → 恢复/永久删除与删除撤销" }
+        {
+          "id": "trash-restore",
+          "name": "删除 → 回收站 → 恢复/永久删除与删除撤销"
+        }
       ],
       "maxLines": 138,
       "maxChecks": 11,
-      "maxDurationSec": 21.6,
+      "maxDurationSec": 24.0,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-27"
     },
     {
       "file": "test_offline",
       "scenarios": [
-        { "id": "offline-add-replay", "name": "离线添加待办 → pending 显示 → 恢复网络自动补发且同文案仅一条" }
+        {
+          "id": "offline-add-replay",
+          "name": "离线添加待办 → pending 显示 → 恢复网络自动补发且同文案仅一条"
+        }
       ],
       "maxLines": 208,
       "maxChecks": 19,
-      "maxDurationSec": 22.3,
+      "maxDurationSec": 25.0,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-27"
     },
     {
       "file": "test_pin",
       "scenarios": [
-        { "id": "pin-chapter-cold-start", "name": "置顶/取消置顶 → 页首「置顶」章节顺序 → 冷启动仍在" }
+        {
+          "id": "pin-chapter-cold-start",
+          "name": "置顶/取消置顶 → 页首「置顶」章节顺序 → 冷启动仍在"
+        }
       ],
       "maxLines": 324,
       "maxChecks": 31,
-      "maxDurationSec": 29.9,
+      "maxDurationSec": 33.0,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-27"
     },
     {
       "file": "test_blindbox",
       "scenarios": [
-        { "id": "blindbox-open-to-book", "name": "开盒（确定性稀有度钩子）→ 解锁贴纸 → 图鉴展示" }
+        {
+          "id": "blindbox-open-to-book",
+          "name": "开盒（确定性稀有度钩子）→ 解锁贴纸 → 图鉴展示"
+        }
       ],
-      "maxLines": 1298,
-      "maxChecks": 184,
-      "maxDurationSec": 158.2,
+      "maxLines": 1120,
+      "maxChecks": 159,
+      "maxDurationSec": 172.0,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_reminder",
       "scenarios": [
-        { "id": "reminder-schedule-reconcile", "name": "长按设置提醒 → 落库/徽标/对账 stub → 取消与 Realtime 同步" }
+        {
+          "id": "reminder-schedule-reconcile",
+          "name": "长按设置提醒 → 落库/徽标/对账 stub → 取消与 Realtime 同步"
+        }
       ],
       "maxLines": 434,
       "maxChecks": 39,
-      "maxDurationSec": 28.8,
+      "maxDurationSec": 32.5,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-27"
     },
     {
       "file": "test_camera_image",
       "scenarios": [
-        { "id": "camera-source-picker", "name": "图片入口 → 拍照/相册二级选择 → 输入 capture=environment" }
+        {
+          "id": "camera-source-picker",
+          "name": "图片入口 → 拍照/相册二级选择（capture 契约已在 PR 组件测试）→ file chooser 上传/压缩 → 落库带图"
+        }
       ],
-      "maxLines": 214,
-      "maxChecks": 16,
-      "maxDurationSec": 10.3,
+      "maxLines": 208,
+      "maxChecks": 12,
+      "maxDurationSec": 12.5,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_todo_comments",
       "scenarios": [
-        { "id": "comments-two-way", "name": "双人留言/回复 → 未读/翻页/Realtime 双端同步" }
+        {
+          "id": "comments-two-way",
+          "name": "双人留言/回复 → 未读/翻页/Realtime 双端同步"
+        }
       ],
       "maxLines": 380,
       "maxChecks": 42,
-      "maxDurationSec": 17.0,
+      "maxDurationSec": 19.0,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-27"
     },
     {
       "file": "test_edit_todo",
       "scenarios": [
-        { "id": "edit-todo-save-readback", "name": "编辑待办文案 → 保存 → 刷新回读落库" }
+        {
+          "id": "edit-todo-save-readback",
+          "name": "编辑待办文案 → 保存 → 刷新回读落库"
+        }
       ],
       "maxLines": 194,
       "maxChecks": 15,
-      "maxDurationSec": 9.9,
+      "maxDurationSec": 10.8,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-27"
     },
     {
       "file": "test_bloom_stage",
       "scenarios": [
-        { "id": "bloom-stage-core", "name": "登录入账 → 花房舞台 → 喂水/施肥落库 → 阶段推进 → 入谱/赏花" },
-        { "id": "bloom-visual-fx-and-static-guards", "name": "真实特效通道 / reduced-motion / 降级与静态守卫（P1 拟下沉组件测试）" },
-        { "id": "bloom-care-gift-realtime", "name": "照料轮播与花礼（双端 Realtime）" },
-        { "id": "bloom-visitor", "name": "来访者玩法：今日访客（蝴蝶/萤火虫/寒雀）确定性置位 → 可见/先点先得放走 → 余温与双端同步（含测试渠道专用「余温」模拟行）" }
+        {
+          "id": "bloom-stage-core",
+          "name": "登录入账 → 花房舞台 → 喂水/施肥落库 → 阶段推进 → 入谱/赏花"
+        },
+        {
+          "id": "bloom-visual-fx-and-static-guards",
+          "name": "真实特效通道 / reduced-motion / 测试包真实通道 / 降级（视觉细断言与静态守卫已下沉 PR 门禁组件测试）"
+        },
+        {
+          "id": "bloom-care-gift-realtime",
+          "name": "照料轮播与花礼（双端 Realtime）"
+        },
+        {
+          "id": "bloom-visitor",
+          "name": "来访者玩法：今日访客（蝴蝶/萤火虫/寒雀）确定性置位 → 可见/先点先得放走 → 余温与双端同步（含测试渠道专用「余温」模拟行）"
+        }
       ],
-      "maxLines": 10520,
-      "maxChecks": 325,
-      "maxDurationSec": 207.6,
+      "maxLines": 8511,
+      "maxChecks": 274,
+      "maxDurationSec": 260.0,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     },
     {
       "file": "test_note_ceremony",
       "scenarios": [
-        { "id": "note-ceremony-two-account", "name": "心里话发送 → 双端未读/铃铛/翻页 → 珍藏仪式" }
+        {
+          "id": "note-ceremony-two-account",
+          "name": "心里话发送 → 双端未读/铃铛/翻页 → 珍藏仪式"
+        }
       ],
       "maxLines": 231,
       "maxChecks": 27,
-      "maxDurationSec": 36.4,
+      "maxDurationSec": 40.5,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-27"
     },
     {
       "file": "test_env_switch",
       "scenarios": [
-        { "id": "env-switch-isolation", "name": "长按头像切换测试/生产环境 → 角标/提醒隔离，切换期间零生产出网" }
+        {
+          "id": "env-switch-isolation",
+          "name": "长按头像切换测试/生产环境 → 角标/提醒隔离，切换期间零生产出网"
+        }
       ],
-      "maxLines": 207,
-      "maxChecks": 19,
-      "maxDurationSec": 4.0,
+      "maxLines": 196,
+      "maxChecks": 17,
+      "maxDurationSec": 4.8,
       "owner": "zhouqs666",
-      "lastReviewed": "2026-12-27"
+      "lastReviewed": "2026-12-28"
     }
   ]
 }
