@@ -104,7 +104,7 @@ with sync_playwright() as p:
     watch(b, "B")
 
     print("\n== 1. 发送路径：两段收点（弹窗先关，顶栏接收随后可见） ==", flush=True)
-    check("A 登录成功", login(a, BASE, TEST_USER, TEST_PASSWORD), a.url)
+    check("A 登录成功", login(a, BASE, TEST_USER, TEST_PASSWORD, wait_list=False), a.url)
     # 顺序探针语义「弹窗先关、接收后至」；绝对值受 click actionability 影响会 flaky。
     a.evaluate(ORDER_PROBE)
     send_note(a, NOTE_SEND, wait_closed=False)
@@ -128,7 +128,7 @@ with sync_playwright() as p:
           and seq["modalHidden"] < seq["heartAdd"], f"轨迹: {seq}")
 
     print("\n== 2. 铃铛首亮（B 端 Realtime 收到）+ 阅读态 ==", flush=True)
-    check("B 登录成功", login(b, BASE, SECOND_USER, TEST_PASSWORD), b.url)
+    check("B 登录成功", login(b, BASE, SECOND_USER, TEST_PASSWORD, wait_list=False), b.url)
     # Realtime 双端同步：不刷新页面，等铃铛自己亮（订阅惯性 2-3s，给 15s 窗口）
     check("铃铛经 Realtime 首亮",
           wait_until(b, lambda: b.locator("#noteBell").is_visible(), 15000, "铃铛出现"))
@@ -197,7 +197,7 @@ with sync_playwright() as p:
     b2.set_default_timeout(15000)
     watch(b2, "B2")
     send_note(a, NOTE_RM)
-    check("降级端登录成功", login(b2, BASE, SECOND_USER, TEST_PASSWORD), b2.url)
+    check("降级端登录成功", login(b2, BASE, SECOND_USER, TEST_PASSWORD, wait_list=False), b2.url)
     check("降级端铃铛亮起",
           wait_until(b2, lambda: b2.locator("#noteBell").is_visible(), 15000, "铃铛出现"))
     b2.click("#noteBell")

@@ -1565,7 +1565,9 @@
       冷启动/首登检查重叠并在发送第二条前补足，去掉重复关闭弹层；camera Storage 上传计数由
       `page.route` continue 绕行改为被动 `page.on("response")`，预览/徽标/多图 toast 改用 Playwright 原生
       `wait_for_selector`，去掉 4 处菜单/操作表显式等待；edit 二段编辑复用 `open_edit_panel`、reload 改
-      `commit` + 既有就绪信号；note 3 处 reload 同样改 `commit` + `data-app-ready`；env 去掉 600ms 空等、
+      `commit` + 既有就绪信号；note 3 处 reload 同样改 `commit` + `data-app-ready`，且 note 3 次登录不读
+      待办列表改 `wait_list=False` 只等 app-ready（铃铛/弹窗就绪由后续显式等待兜住；本机 profiler 47.7→43.0s）；
+      env 去掉 600ms 空等、
       登录后徽标等待与结尾多余可见性等待；trash 软删等 PATCH `deleted_at` 响应、清理移到 `browser.close()`
       后避免页面回写残留；runner 注入 `E2E_RUNNER=1` 让 12 文件跑批跳过每文件重复自清理（单跑仍清理）；
       reminder 挂 `page.on("response")` 记录 `/rest/v1/events` 409 条数，通过 `strip_events_409_noise`
@@ -1655,7 +1657,10 @@
     （458fdfb，预算 451.7s）11 直接通过/1 失败、总 387.3s（含重试）：仅 bloom 两次末步因 2 条
     `/rest/v1/events` 409 console 噪声失败（首次 103.9s 在预算内、其余 11 文件直接通过且预算内）——
     已为 bloom 接入 `strip_events_409_noise` 精确抵扣，本机单跑 PASS（233/0，同样观察到 2 条
-    `/rest/v1/events` 409 response 且零页面错误通过）。本地修复验证：
+    `/rest/v1/events` 409 response 且零页面错误通过）；run 52300736691（7071310）慢环境窗口 12/12 直接通过
+    395.7s 但 camera 12.5>10.3、comments 16.8>16.1、env 4.3>4.0 三项超预算（camera/env 受旧基线封顶约束，
+    不抬预算）；run 52302503148（7071310）正常窗口 12/12 直接通过 298.6s 仅 note_ceremony 37.3>35.8 超出
+    → 已改为 note 3 次登录跳过列表就绪等待，本机 profiler 47.7→43.0s、23/0。本地修复验证：
     runner 串行 `test_blindbox,test_env_switch --no-retry` 直接通过（124.1s / 6.5s，204/0、15/0）。PR #259
     前序提交 required CI 全绿（1e797a5：Node 2m31s / Admin 1m29s / Workflow Lint 9s / Analyze 59s / CodeQL 6s；
     4dea878：Node 2m48s / Admin 1m13s / Workflow Lint 6s / Analyze 1m3s / CodeQL 3s；ac4a841：Node 3m25s /
@@ -1666,7 +1671,9 @@
     （假时钟/stub 数据层），Android 真机/模拟器 WebView 上的花房渲染、动效与手势未验证；②最终预算
     451.7s（及逐文件上限，含 env 等待 list-ready、blindbox 提示等待收口与 bloom 末步 409 精确抵扣）
     尚未在 CI 全量 `--enforce-budget` 下实跑通过（run 52297603054 因 bloom 409 噪声 1 失败但首次 103.9s
-    在预算内、其余 11 文件均预算内），需推送最终提交后手动触发 `e2e-web-full.yml` 验证通过后方可合并
+    在预算内；run 52300736691 慢环境 12/12 直接通过但 camera/comments/env 超预算；run 52302503148 12/12
+    直接通过 298.6s 仅 note 37.3 超预算，已改为 note 登录跳过列表就绪等待），需推送最终提交后手动触发
+    `e2e-web-full.yml` 验证通过后方可合并
     （慢环境窗口下 camera 10.8–10.9s 仍受旧基线封顶 10.3s 约束，可能触发预算硬约束，正常窗口约
     8.6–9.7s 可过）；③最终提交后的 PR required CI 待重跑记录；④本 PR 不改 `public/`，无需发布/热更/APK，
     生产库零触碰。

@@ -224,7 +224,8 @@ node scripts/nightly-stats.mjs --days 14
       `REALTIME_SETTLE_MS`，comments 用例把该 3s 与另一端冷启动/首登检查重叠、发送第二条前补足；
       camera Storage 计数改被动 response 监听（去掉 `page.route` continue 绕行）并改用 Playwright
       原生 `wait_for_selector` 等预览/徽标/toast；edit/env/note 复用 helper/直接 click 自动等待、
-      reload 改 `commit` 后等既有就绪信号；reminder/bloom 对 `track.js` 幂等补投（reload 打断批量上报后
+      reload 改 `commit` 后等既有就绪信号；note 3 次登录不读待办列表、改 `wait_list=False` 只等 app-ready
+      （铃铛/弹窗就绪由后续显式等待兜住；本机 profiler 47.7→43.0s）；reminder/bloom 对 `track.js` 幂等补投（reload 打断批量上报后
       23505 逐行恢复）产生的 `/rest/v1/events` 409 网络层 console 噪声按 response 实锤条数精确抵扣，
       其余报错/页面异常仍判红；上限同步收紧（camera 190→162、edit 176→171、env 181→178）。
       慢环境实测再修两处测试侧竞态：`test_env_switch.py` 离线草稿入队前等 `data-list-ready`（app init 末尾
@@ -241,7 +242,10 @@ node scripts/nightly-stats.mjs --days 14
   封顶 10.3；run 52293205764 468.0s（含重试）10 直接通过/2 flaky/0 失败：blindbox 首次 87.4s 常驻提示
   瞬态、env 首次 3.8s 启动离线队列补发竞态 → 已分别改为等待提示可见与入队前等 data-list-ready；
   run 52297603054 387.3s（含重试）11 直接通过/1 失败：bloom 两次仅末步 2 条 `/rest/v1/events` 409
-  console 噪声失败，已接入 response 实锤精确抵扣 → 最终提交重跑验证）。
+  console 噪声失败，已接入 response 实锤精确抵扣；慢环境窗口 run 52300736691 12/12 直接通过 395.7s
+  但 3 项超预算（camera 12.5>10.3、comments 16.8>16.1、env 4.3>4.0，camera/env 受旧基线封顶约束），
+  正常窗口 run 52302503148 12/12 直接通过 298.6s 仅 note_ceremony 37.3>35.8 超出 → 已改为 note 3 次
+  登录跳过列表就绪等待（本机 profiler 47.7→43.0s、23/0）→ 最终提交重跑验证）。
   方向（总耗时 ≤300s、单文件 ≤90s 过渡 / 60s 终态）：快跑总耗时已达 ≤300s，但预算按含慢环境抖动保守
   校准为 451.7s；bloom 实测 91.6–147.7s（预算 169.9s）与 blindbox 65.2–87.4s（预算 100.6s）仍高于单文件
   90/60s 目标；下一步继续下沉 `test_bloom_stage.py` §11–§12 的视觉/动效断言与 `test_blindbox.py` 的等待类
