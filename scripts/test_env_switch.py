@@ -58,9 +58,8 @@ with sync_playwright() as p:
     print("=" * 60)
     check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD), page.url)
     badge = page.locator(".topbar__env")
-    check("顶栏显示「测试」角标（测试环境身份可见）",
-          wait_until(page, lambda: badge.is_visible() and "测试" in (badge.text_content() or ""),
-                     desc="顶栏测试角标"),
+    badge.wait_for(state="visible", timeout=10000)
+    check("顶栏显示「测试」角标（测试环境身份可见）", "测试" in (badge.text_content() or ""),
           f"hidden={badge.get_attribute('hidden')}")
     # 标记缺省（serve-test 改写主默认 → 测试库）：app_env 不应存在
     marker0 = page.evaluate("() => localStorage.getItem('app_env')")
@@ -71,10 +70,9 @@ with sync_playwright() as p:
     print("2. 账号菜单（长按头像；桌面右键兜底）")
     print("=" * 60)
     page.locator(".topbar__avatar").click(button="right")
-    menu_visible = wait_until(page, lambda: page.locator('[data-testid="switch-env"]').is_visible(),
-                              desc="切换环境菜单项")
+    page.locator('[data-testid="switch-env"]').wait_for(state="visible", timeout=8000)
     check("右键头像 → 账号菜单弹出且含「切换环境」/回收站/退出登录",
-          menu_visible
+          page.locator('[data-testid="switch-env"]').is_visible()
           and page.locator(".account-menu__label", has_text="回收站").count() == 1
           and page.locator(".account-menu__label", has_text="退出登录").count() == 1)
 
@@ -83,11 +81,10 @@ with sync_playwright() as p:
     print("3. 确认条：取消不切换")
     print("=" * 60)
     page.locator('[data-testid="switch-env"]').click()
-    confirm_visible = wait_until(page, lambda: page.locator('[data-testid="confirm-switch-env"]').is_visible(),
-                                 desc="切换确认条")
+    page.locator('[data-testid="confirm-switch-env"]').wait_for(state="visible", timeout=8000)
     # role=dialog 区分确认条与账号菜单（菜单关闭有 250ms 淡出，两者会短暂并存）
     preview_text = (page.locator('.action-sheet[role="dialog"] .action-sheet__preview').text_content() or "")
-    check("确认条弹出（文案指向生产环境）", confirm_visible and "切换到生产环境" in preview_text,
+    check("确认条弹出（文案指向生产环境）", "切换到生产环境" in preview_text,
           f"实际: {preview_text}")
     page.locator('.action-sheet[role="dialog"] .action-sheet__close').click()
     check("取消后标记未写、未重载",
@@ -108,20 +105,19 @@ with sync_playwright() as p:
     page.route(f"**{PROD_HOST}**", lambda route: (blocked.append(route.request.url), route.abort()))
 
     page.locator(".topbar__avatar").click(button="right")
-    wait_until(page, lambda: page.locator('[data-testid="switch-env"]').is_visible(), desc="再次打开菜单")
+    page.locator('[data-testid="switch-env"]').wait_for(state="visible", timeout=8000)
     page.locator('[data-testid="switch-env"]').click()
-    wait_until(page, lambda: page.locator('[data-testid="confirm-switch-env"]').is_visible(), desc="确认条")
+    page.locator('[data-testid="confirm-switch-env"]').wait_for(state="visible", timeout=8000)
     page.locator('[data-testid="confirm-switch-env"]').click()
 
     # reload 后：marker=prod → getCurrentUser 对生产 auth 的探测被拦截 → error → 跳登录页
     landed_login = wait_until(page, lambda: "login" in page.url, timeout_ms=20000,
-                              desc="切换后落在登录页")
+                              desc="切换后落在登录页", interval_ms=30)
     marker1 = page.evaluate("() => localStorage.getItem('app_env')")
     check("确认切换：标记写入 prod", marker1 == "prod", f"got {marker1}")
     check("切换后落在登录页（生产环境无该 origin 的 session）", landed_login, page.url)
-    badge_hidden = page.locator('[data-env-badge]').first
-    check("生产环境角标隐藏", wait_until(
-        page, lambda: page.locator('[data-env-badge]').first.is_hidden(), desc="角标隐藏"))
+    page.locator('[data-env-badge]').first.wait_for(state="hidden", timeout=8000)
+    check("生产环境角标隐藏", page.locator('[data-env-badge]').first.is_hidden())
     # 【2026-12-14 去 flaky】原先直接断言 len(blocked) > 0，隐含假设「切到生产后产品必然
     # 自发向生产发请求」。这个假设不成立：本地无该 origin 的 session 时，supabase-js 的
     # getSession 直接返回空、**不发网络探测**，于是拦截数可能是 0（全量跑批第一次就红了，
@@ -129,14 +125,14 @@ with sync_playwright() as p:
     # 改法：先给产品最多 6s 的自发请求时间；仍为 0 就**主动打一发生产 URL**。
     # 断言对象回到它本来的语义 —— 「隔离闸真的能拦住出网」，且仍是 fail-closed：
     # 主动探测都拦不住 = route 失效 = 红。
-    # 给产品极短自发探测窗口（无缓存 session 时通常不发请求），仍为 0 立即主动探测。
-    wait_until(page, lambda: len(blocked) > 0, timeout_ms=600, desc="产品自发生产请求")
+    # 不再空等产品自发探测：无缓存 session 时它通常不发请求（旧逻辑白等 600ms）。
+    # 若确已自发发出则 blocked 非空；否则立即主动打一发生产 URL 验证隔离闸 fail-closed。
     if not blocked:
         page.evaluate(
             "(h) => { fetch(`https://${h}.supabase.co/rest/v1/`).catch(() => {}); }",
             PROD_HOST,
         )
-        wait_until(page, lambda: len(blocked) > 0, timeout_ms=3000, desc="主动探测被拦截")
+        wait_until(page, lambda: len(blocked) > 0, timeout_ms=3000, desc="主动探测被拦截", interval_ms=30)
     check("对生产库的请求全部被拦截出网（铁律一）", len(blocked) > 0,
           f"拦截 {len(blocked)} 条（0 条 = 隔离闸未生效，连主动探测都放行了）")
     for u in blocked[:5]:
@@ -162,14 +158,17 @@ with sync_playwright() as p:
             JSON.stringify(arr.filter((op) => op.localId !== 'e2e-envswitch-1')));
     }""")
     page.goto(BASE + "/", wait_until="domcontentloaded")
-    check("回测试环境：角标重现", wait_until(
-        page, lambda: page.locator(".topbar__env").is_visible(), desc="角标重现"))
+    page.locator(".topbar__env").wait_for(state="visible", timeout=10000)
+    check("回测试环境：角标重现", page.locator(".topbar__env").is_visible())
     check("标记已清理", page.evaluate("() => localStorage.getItem('app_env')") is None)
 
     check("全程无页面 JS 错误", len(errors) == 0, " | ".join(errors[:4]))
     browser.close()
 
-cleanup_test_data()
+# 本用例全程零库写入：跑批器（run-web-e2e.mjs）每个文件前都会归零测试库，无需再起一次
+# reset-test-db 子进程（实测省约 1.7s 本地 / 0.8s CI）；仅单跑时兜底清理收尾。
+if os.environ.get("E2E_RUNNER") != "1":
+    cleanup_test_data()
 
 print()
 print("=" * 60)

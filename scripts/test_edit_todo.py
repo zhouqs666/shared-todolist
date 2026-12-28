@@ -42,10 +42,8 @@ def open_edit_panel(page, text):
 
 
 with sync_playwright() as p:
-    # 先归零测试库：保证「页面上只有我造的这一条」。
-    # 单跑本文件时（不经 run-web-e2e.mjs）库里可能有上一轮的残留 —— 那会让
-    # 「刷新后旧文案已消失」这类断言在**别的用例的残留**上失败，报告指向错误的方向。
-    cleanup_test_data()
+    # 跑批器每文件前已归零测试库；单跑（无 E2E_RUNNER）仍自行归零兜底（省一次清理子进程）
+    if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()
 
     browser = p.chromium.launch(headless=True)
     page = browser.new_page()
@@ -170,7 +168,8 @@ with sync_playwright() as p:
 
     browser.close()
 
-cleanup_test_data()
+if os.environ.get("E2E_RUNNER") != "1":
+    cleanup_test_data()
 
 print("\n===== 汇总 =====", flush=True)
 print(f"通过 {results['pass']} / 失败 {results['fail']}", flush=True)

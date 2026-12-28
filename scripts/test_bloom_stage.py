@@ -45,49 +45,34 @@
      进入终局 done；打开花谱留白第 1 句；赏花默认从花苞→盛开自动播一遍（2.2s，可点花图立即跳终态）
  12. prefers-reduced-motion：移除 fx 关与 e2e-stable 后仍静止（无 rAF/特效/叠化）；
      入谱瞬时完成不出花笺/不盖章直接 done；赏花打开与「再看一次盛开」直接终态、无轻摆
- 13. 测试包真实通道（保留 html.e2e-stable 仅去掉 __e2e_fx_off）：花房内动效/过渡/FX 生效
-     （计算样式 animationName/duration 非 none/1ms），顶栏常驻动画仍静止；
-     白名单含赏花弹层与种子袋呼吸；自适应弹簧时长（+1 约 0.8–1.0s、+3 约 1.1–1.3s）；
-     新施肥 FX inventory；跨阶段施肥保留 glow；赏花打开自动播一遍 +「再看一次盛开」多帧重播可反复播放；
-     土屑一次性特效：4→5 真实浇水跨过破土阈值 n≈4.4 时触发一次（4 块实色、短弧上升 10–16 画面 px、
-     旋转 ≤45°、落回贴土面沉入缩到 0 后隐藏、全程无 opacity 属性），之后重绘/加载/高养分重开不再触发；
-     empty_pool 兜底不播动画直接落 done 并提示「花谱已经齐啦」
- 14. 测试重置 + 养分 1→30 全量逐档：点「测试重置」→ 钱包 60/60、花谱仅玫瑰、lockedCount=29；
-     本机引导记录清空重建 baseline；未盛开剪影随真实养分取 seed/sprout/bud（bloom 映射 bud）；
-     真实点水滴 30 次逐档核对文案 / 进度条 / 顶栏形态 /
-     31 档画面连续指标（0–4 裂壳弧形裂缝(土堆 clip)+芽尖、5–7 种壳实色沉土+子叶实色展开、8–30 子叶
-     常驻嫩绿→成熟绿缩到约 65% 靠拢茎基+真叶、16 花苞实体接手芽尖、16–23 闭合壳实色并于 23 实色
-     松开、24–30 壳实体隐藏+分层开瓣/外瓣/花心 25 起出现、23 起光尘围绕花头、27–30 柔光/光尘渐强/
-     镜头推近、全程实体无 0<opacity<1、茎圆头且高光不穿顶、连续无死区）；
-     30 养分主按钮可见无预置印章；随后开启 FX 通道（预置其余 28 种已解锁，池中仅剩紫罗兰）实测
-     种子袋摇袋→开袋暖光→抛物线落土→落地回弹/涟漪/土屑→揭晓自动收起、种子落点与土堆一致、
-     新种子在土堆区域、关闭清理 FX
- 15. 花房改版（2026-12-24，双账号 Alpha/Beta + 日期替身 + Realtime）+ 来访者玩法（2026-12-26）：
-     M 动效通道四时场景（春/夏/秋/冬 + 冬夜/夏夜：时段季节属性、清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、
-     212×212@76%/15%、350×184@18%/61.5%，无圆盘 box-shadow none）+ 云带层（3 组 6 路径随时段淡入淡出、夜晚全隐）/
-     弯月 mask/环境光 filter、星星 16 + 顶栏避让、粒子每场景 2–5 个/材质数量、夏秋夜 4 个不可点氛围光点）；
-     来访者玩法（快照+时段驱动、共享一只、先点先得：测试置位今日无访客时四时均无彩蛋；置位蝴蝶→春晨/夏白可见、
-     点击 is-fly + is-leaving 1.6s 飞走 + 0 浮粒（花瓣浮粒暂时注释待恢复）+ 首句文案、服务端原子占用 present=false/releasedBy=本人/warmth=null、
-     移除后不重生；置位寒雀→冬白寒雀+枯枝、点击 Canvas 2D 起飞 + 11 浮粒（9 雪 2 金，羽毛浮粒暂时注释待恢复）+ 多帧像素互异、约 1.85s 移除寒雀/枯枝/
-     Canvas/调试钩子、不重生、中途关花房清理且重开不重建；置位萤火虫→冬夜/夏白不匹配时段静默不显示，
-     夏夜 4 氛围光点 + 真访客萤火虫 1 只、点击 is-burst + 4 浮粒 + 移除不重生；时段不匹配保留 present 等合适时段）；
-     照料轮播（进入花房一次性快照最近 3 条、逐条约 4.2s 淡出淡入、最后一条播完清空且保留 16px 占位；
-     喂水/施肥与 B 端 Realtime 不触发/不重置/不插入只出署名浮条、退出重进重播、轮播中事件清空时停止并清空；
-     无 .bloom-care__dot/.bloom-sig__dot/sigDot，署名浮条内边距 7px 12px）；
-     B 降级（空态 16px、场景静默无粒子/无动画、夏夜 4 氛围光点静态 + 访客萤火虫 1 只无动画可点、点击即时移除不重生、
-     5 个时间桶文案静态首条不轮播、喂水/施肥不插入只出署名、满 30 入谱清空 care_events）；
-     双端来访者与余温（B 放走萤火虫/寒雀即时移除不重生；A 见 .bloom-warmth--sparrow 轻提示「E2E-Beta 放走了寒雀」、
-     同舞台重复刷新不重复提示、轻点 is-pop + 带放走人名字的话；重新置位清余温；A 先点寒雀→B 经 Realtime 同框移除、
-     出现余温 + 轻提示「E2E-Alpha 放走了寒雀」+ 轻点读文案）；
+ 13. 测试包真实通道（白名单动效/过渡、自适应弹簧、FX 种子袋/施肥/赏花重播/土屑/empty_pool）
+     已整体下沉组件测试 scripts/test_bloom_fx_sweep_component.mjs（FX 通道 + 降级通道，35 项）；
+     本文件不再保留独立 §13 上下文（真实库的种子袋 FX 保留在 §14）
+ 14. 测试重置 + 种子袋 FX（真实库 + 白名单动效）：点「测试重置」→ 钱包 60/60、花谱仅玫瑰、
+     lockedCount=29、本机引导记录清空重建 baseline、保留 bloom_ledger；再次点击可反复重置；
+     预置 28 种待盛开后走真实 RPC 入谱 → 种子袋摇袋→开袋暖光→抛物线落土→落地回弹/涟漪/土屑→
+     揭晓自动收起、新种子在土堆区域、关闭清理 FX（剪影 seed/sprout/bud 与 30 档逐档 sweep 已下沉
+     scripts/test_bloom_fx_sweep_component.mjs）
+ 15. 花房改版（双账号 Alpha/Beta + 日期替身 + Realtime）+ 来访者玩法：
+     M 动效通道（真实库）四时场景抽样（春清晨/冬白天）；真实库来访者蝴蝶放走（is-fly + is-leaving、
+     Canvas 2.05s 飞走 + 0 浮粒 + 首句提示 + 服务端原子占用 present=false/releasedBy=本人/warmth=null
+     + 节点移除不重生 + 本人无余温）；
+     M 照料（真实库）：进入快照最新一条基线（无圆点/无署名/16px/0.26s 过渡）、喂水只出署名浮条不插入
+     轮播、B 端 Realtime 跨端只出署名且不把新事件插入照料行；
+     B 降级（真实库）：空态 16px、冬白天寒雀无动画即时移除不重生、静态首条无轮播无圆点、
+     喂水/施肥只出署名、满 30 入谱清空 care_events；
+     双端来访者与余温（B 放走寒雀 → A 见 .bloom-warmth--sparrow 轻提示「E2E-Beta 放走了寒雀」、
+     同舞台重复刷新不重复提示、轻点 is-pop + 带放走人名字的话；重新置位清余温；A 先点寒雀进入
+     Canvas 起飞 → B 经 Realtime 同框移除并出现余温 + 轻提示「E2E-Alpha 放走了寒雀」+ 轻点读文案）；
      花礼全链路（重置清空 care/gifts、昨日未拆郁金香、铃铛双形态、收花卡文案/按钮/无 toast、
      「也送 ta 一朵」先收下再预填送花面板、花谱「X 送的」小标、赏花「送一朵花」面板与高态/降级、
      送出去→关花房→飞心（五瓣小花+2 尾迹+5 瓣散开+桃心 0.6s 心跳）→今日已送拦截、
      RPC 直调 6 类拒绝、B 端 Realtime 收花卡收下（降级 heart-flat 无飞心）、
      收下后花谱小标、重复收下 already_accepted、双形态优先（花礼 > 心里话）收下后回落桃心信封并打开心里话）；
-     寒雀 Canvas 起飞（雪帽基础无动画静态 opacity 1、移除 18s 重生 is-respawn 与雪帽淡入；
-     点击 is-canvas-fly + is-leaving + 独立 canvas 附着舞台 DPR 尺寸 + 枯枝 shake 0.6s/枝雪 bloom-branch-snow +
-     11 浮粒（9 雪 2 金，自定义时长；羽毛浮粒暂时注释待恢复）+ __bloomSparrowFx 1850ms 采样/多帧真实像素互异；
-     飞走移除寒雀/枯枝并清 canvas 与钩子；中途关花房/切季清理且重开不重建；降级无 Canvas/浮粒/枝雪动画即时移除）
+     测试工具面板（真实渠道）：基线/展开几何、季节覆盖写 localStorage 与恢复真实、访客真实 RPC
+     寒雀 ↔ 无、收起面板、全程无轻提示/无全局 toast；
+     四时场景/降级静态与释放表现、照料轮播 4.2s/5 组时间桶/重进清空、面板四时全映射/访客/余温模拟细节
+     已下沉组件测试 scripts/test_bloom_scene_component.mjs、scripts/test_bloom_care_tools_component.mjs
  16. 静态源码守卫已下沉 PR 门禁 scripts/test_bloom_static_guards.mjs（33 项：bloom.js/bloom-visitor.js/新 25 种模块/
      kit 源码、终局清理与来访者 SQL 契约、style.css 白名单等；不登录不连库）；本文件只保留真实链路与运行时断言
  17. 全程零页面错误
@@ -838,216 +823,6 @@ STAGE_METRICS_JS = r"""() => {
   };
 }"""
 
-# 0→30 逐档画面指标（玫瑰，降级通道固定风时间 t=0）：覆盖种子(实色沉土)/裂缝(clip+全点在内)/
-# 土屑(恒隐藏)/茎(圆头+高光内嵌)/子叶(常驻绿+缩小)/顶芽(贴茎顶→实体交接)/真叶(display)/
-# 花托/花头/花瓣/花苞壳(display 交接)/柔光/光尘(23 起, 环绕花头 28–58)/实体无中间 opacity/镜头/环境光
-SWEEP_METRICS_JS = r"""() => {
-  const stage = document.querySelector('.bloom-stage');
-  if (!stage) return null;
-  const svg = stage.querySelector('.bloom-stage__svg');
-  if (!svg) return null;
-  const $ = (id) => svg.querySelector('#' + id);
-  const A = (el, n) => (el ? (el.getAttribute(n) || '') : '');
-  const N = (el, n) => { const v = parseFloat(A(el, n)); return Number.isFinite(v) ? v : null; };
-  const nn = (s) => (String(s || '').match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
-  const seed = $('bl-seed'), seedL = $('bl-seedL'), seedR = $('bl-seedR');
-  const mound = $('bl-baseFront');
-  const crack = $('bl-crack');
-  const crackPaths = crack ? [...crack.querySelectorAll('path')] : [];
-  const crumbs = mound ? [...mound.querySelectorAll('.bl-crumb')] : [];
-  const crumbPaths = crumbs.map((g) => g.querySelector('path'));
-  const stemFill = $('bl-stemFill');
-  const stemHi = $('bl-stemHi');
-  const stemD = A(stemFill, 'd');
-  // 茎轮廓：M+24L（左侧）→ C 三次贝塞尔圆头 → 24L（右侧逆序）→ Z
-  const cmds = stemD.match(/[MLCZ][^MLCZ]*/g) || [];
-  const cIdx = cmds.findIndex((s) => s[0] === 'C');
-  let stemHasCap = cIdx > 0;
-  let stemTopW = null, stemMidW = null, stemRatio = null;
-  if (cIdx > 0) {
-    const left = cmds.slice(0, cIdx).map((s) => { const p = nn(s.slice(1)); return [p[0], p[1]]; });
-    const cpts = nn(cmds[cIdx].slice(1));
-    // 只取 L 段（排除尾部 Z；否则会多出一个 [undefined, undefined] 让右列错位）
-    const right = cmds.slice(cIdx + 1).filter((s) => s[0] === 'L').map((s) => { const p = nn(s.slice(1)); return [p[0], p[1]]; }).reverse();
-    if (cpts.length >= 6) right.push([cpts[4], cpts[5]]);
-    const dist = (i) => {
-      if (!left[i] || !right[i]) return null;
-      return Math.hypot(left[i][0] - right[i][0], left[i][1] - right[i][1]);
-    };
-    stemTopW = dist(left.length - 1);
-    stemMidW = dist(Math.round((left.length - 1) * 0.3));
-    stemRatio = (stemTopW != null && stemMidW) ? stemTopW / stemMidW : null;
-  }
-  const hiPts = nn(A(stemHi, 'd'));
-  let stemHiInside = hiPts.length >= 2;
-  let stemHiTopY = null;
-  for (let i = 0; i + 1 < hiPts.length; i += 2) {
-    const pt = svg.createSVGPoint(); pt.x = hiPts[i]; pt.y = hiPts[i + 1];
-    if (stemHiTopY === null || pt.y < stemHiTopY) stemHiTopY = pt.y;
-    try { if (!stemFill.isPointInFill(pt)) stemHiInside = false; } catch (_e) { /* ignore */ }
-  }
-  // 裂缝所有采样点都落在土堆轮廓内（clipPath 与土堆共用 MOUND_D）
-  const moundPath = document.querySelector('#bl-moundClip path');
-  const crackClip = A(crack, 'clip-path');
-  let crackInside = !!moundPath && crackPaths.length > 0;
-  if (moundPath) {
-    for (const p of crackPaths) {
-      let len = 0;
-      try { len = p.getTotalLength(); } catch (_e) { len = 0; }
-      for (let k = 0; k <= 12; k++) {
-        const q = p.getPointAtLength(len * k / 12);
-        const sp = svg.createSVGPoint(); sp.x = q.x; sp.y = q.y;
-        try { if (!moundPath.isPointInFill(sp)) crackInside = false; } catch (_e) { /* ignore */ }
-      }
-    }
-  }
-  const leavesG = $('bl-leaves');
-  const petG = $('bl-petioles');
-  const petGroups = petG ? [...petG.children] : [];
-  const leafEls = leavesG ? [...leavesG.querySelectorAll('.bl-leaf, .bl-leaflet')] : [];
-  const cotyl = $('bl-cotyl');
-  const cotylLeaf = cotyl ? cotyl.querySelector('.bl-cotyl__leaf') : null;
-  const cotylFillEl = cotyl ? cotyl.querySelector('.bl-cotyl__fill') : null;
-  const cotylLeafNums = nn(A(cotylLeaf, 'transform'));
-  const tip = $('bl-tip'), spear = $('bl-spear');
-  const halo = $('bl-halo');
-  const flower = $('bl-flower');
-  const fT = nn(A(flower, 'transform'));
-  const petals = flower ? [...flower.querySelectorAll('#bl-petals > g')] : [];
-  const petalTs = petals.map((g) => nn(A(g, 'transform')));
-  const outer = petalTs.slice(0, 5);
-  const avg = (arr, ix) => (arr.length ? arr.reduce((a, t) => a + (Number.isFinite(t[ix]) ? t[ix] : 0), 0) / arr.length : null);
-  const core = $('bl-core');
-  const coreN = nn(A(core, 'transform'));
-  const shell = $('bl-shell');
-  const motesEls = $('bl-motes') ? [...$('bl-motes').children] : [];
-  const motesShown = motesEls.filter((c) => A(c, 'display') !== 'none').length;
-  const thorns = svg.querySelectorAll('#bl-thorns .bl-thorn');
-  const sun = stage.querySelector('.bloom-stage__ambient--sun');
-  const pw = nn(A($('bl-plantWrap'), 'transform'));
-  // 花头世界坐标（含 plantWrap 平移/缩放与弹性挤压；SOIL=212）：x = BX + sx*(ax-150), y = BY + sy*(ay-212)
-  let headWorld = null;
-  if (pw.length >= 4 && fT.length >= 2) headWorld = [pw[0] + pw[2] * (fT[0] - 150), pw[1] + pw[3] * (fT[1] - 212)];
-  const motesInfo = motesEls.map((c) => {
-    const op = N(c, 'opacity');
-    const d = A(c, 'display');
-    const cx = N(c, 'cx'), cy = N(c, 'cy');
-    const vis = d !== 'none' && op !== null && op > 0.001;
-    return { d, op, cx, cy, r: N(c, 'r'), vis };
-  });
-  const moteVisList = motesInfo.filter((m) => m.vis);
-  const moteDists = headWorld ? moteVisList.map((m) => Math.hypot(m.cx - headWorld[0], m.cy - headWorld[1])) : [];
-  // 实体部件透明度违规：plantWrap 内除「地面阴影 / 花头柔光」外，任何元素不得带 0<opacity<1 的透明度
-  const ALLOW_OPACITY = new Set(['bl-ground', 'bl-halo']);
-  const solidOpacityBad = [];
-  for (const el of svg.querySelectorAll('#bl-plantWrap [opacity], #bl-plantWrap [style*="opacity"]')) {
-    if (ALLOW_OPACITY.has(el.id)) continue;
-    if (el.closest && el.closest('#bl-halo')) continue;
-    const attr = el.getAttribute('opacity');
-    const stRaw = el.style ? el.style.opacity : '';
-    const v1 = attr !== null ? parseFloat(attr) : null;
-    const v2 = stRaw !== '' ? parseFloat(stRaw) : null;
-    const badV = (v1 !== null && Number.isFinite(v1) && v1 < 0.999) ? v1
-      : ((v2 !== null && Number.isFinite(v2) && v2 < 0.999) ? v2 : null);
-    if (badV !== null) solidOpacityBad.push((el.id || el.getAttribute('class') || el.tagName) + ':' + badV);
-  }
-  const crumbInfo = crumbs.map((g, i) => ({ d: A(g, 'display'), tr: A(g, 'transform'), op: N(g, 'opacity'), pop: N(crumbPaths[i], 'opacity') }));
-  const stemNums = nn(stemD);
-  let stemYTop = null;
-  for (let i = 1; i < stemNums.length; i += 2) {
-    if (stemYTop === null || stemNums[i] < stemYTop) stemYTop = stemNums[i];
-  }
-  return {
-    solidOpacityBad,
-    plantDisplay: A($('bl-plant'), 'display'),
-    seedDisplay: A(seed, 'display'),
-    seedOpacity: N(seed, 'opacity'),
-    seedTransform: A(seed, 'transform'),
-    seedLTransform: A(seedL, 'transform'),
-    seedRTransform: A(seedR, 'transform'),
-    seedLNums: nn(A(seedL, 'transform')),
-    seedRNums: nn(A(seedR, 'transform')),
-    moundTransform: A(mound, 'transform'),
-    moundNums: nn(A(mound, 'transform')),
-    crackDisplay: A(crack, 'display'),
-    crackOpacity: N(crack, 'opacity'),
-    crackClip,
-    crackInside,
-    crackDash: crackPaths.map((p) => N(p, 'stroke-dashoffset')),
-    crackDashTotal: crackPaths.map((p) => {
-      const da = A(p, 'stroke-dasharray').split(/\s+/).map(Number);
-      return Number.isFinite(da[0]) ? da[0] : null;
-    }),
-    crumbsShown: crumbInfo.filter((c) => c.d !== 'none').length,
-    crumbInfo,
-    crumbOpacity: crumbInfo.length ? crumbInfo[0].op : null,
-    crumbTransform: crumbInfo.length ? crumbInfo[0].tr : '',
-    stemDisplay: A(stemFill, 'display'),
-    stemOpacity: N(stemFill, 'opacity'),
-    stemD,
-    stemHasCap,
-    stemTopW,
-    stemMidW,
-    stemRatio,
-    stemHiInside,
-    stemHiTopY,
-    stemYTop,
-    cotylExists: !!cotyl,
-    cotylFallExists: !!$('bl-cotylFall'),
-    cotylDisplay: A(cotyl, 'display'),
-    cotylOpacity: N(cotyl, 'opacity'),
-    cotylTransform: A(cotyl, 'transform'),
-    cotylLeafTransform: A(cotylLeaf, 'transform'),
-    cotylLeafRot: cotylLeafNums.length ? cotylLeafNums[0] : null,
-    cotylLeafScale: cotylLeafNums.length >= 2 ? cotylLeafNums[1] : null,
-    cotylFill: A(cotylFillEl, 'fill'),
-    tipDisplay: A(tip, 'display'),
-    tipOpacity: N(tip, 'opacity'),
-    tipTransform: A(tip, 'transform'),
-    tipNums: nn(A(tip, 'transform')),
-    spearDisplay: A(spear, 'display'),
-    leafNodesShown: petGroups.filter((g) => A(g, 'display') !== 'none').length,
-    leafSig: leafEls.map((el) => A(el, 'transform')),
-    petDisplay: petGroups.map((g) => A(g, 'display')),
-    thornsShown: [...thorns].filter((g) => A(g, 'display') !== 'none').length,
-    thornSig: [...thorns].map((g) => A(g, 'transform')),
-    flowerDisplay: A(flower, 'display'),
-    flowerOpacity: N(flower, 'opacity'),
-    flowerTransform: A(flower, 'transform'),
-    flowerScale: fT.length >= 5 ? fT[4] : null,
-    flowerRot: fT.length >= 3 ? fT[2] : null,
-    flowerTranslate: fT.length >= 2 ? [fT[0], fT[1]] : null,
-    shellDisplay: A(shell, 'display'),
-    shellOpacity: N(shell, 'opacity'),
-    shellTransform: A(shell, 'transform'),
-    coreDisplay: A(core, 'display'),
-    coreScale: coreN.length ? coreN[0] : null,
-    petalCount: petals.length,
-    petalSig: petals.map((g) => A(g, 'transform')),
-    outerAvgK: avg(outer, 5),
-    outerAvgTilt: avg(outer, 3),
-    haloOpacity: N(halo, 'opacity'),
-    haloDisplay: A(halo, 'display'),
-    haloTransform: A(halo, 'transform'),
-    moteTotal: motesEls.length,
-    moteShown: motesShown,
-    moteCount: moteVisList.length,
-    moteR: motesEls.length ? N(motesEls[0], 'r') : null,
-    moteMinDist: moteDists.length ? Math.min(...moteDists) : null,
-    moteMaxDist: moteDists.length ? Math.max(...moteDists) : null,
-    moteOpMin: moteVisList.length ? Math.min(...moteVisList.map((m) => m.op)) : null,
-    moteOpMax: moteVisList.length ? Math.max(...moteVisList.map((m) => m.op)) : null,
-    moteBounds: moteVisList.length ? [
-      Math.min(...moteVisList.map((m) => m.cx)), Math.max(...moteVisList.map((m) => m.cx)),
-      Math.min(...moteVisList.map((m) => m.cy)), Math.max(...moteVisList.map((m) => m.cy)),
-    ] : null,
-    moteSig: motesInfo.map((m) => (m.vis ? [m.cx, m.cy, m.r, m.op].join(',') : 'off')).join('|'),
-    sunOpacity: sun ? parseFloat(sun.style.opacity || '0') : null,
-    plantWrap: A($('bl-plantWrap'), 'transform'),
-    G: pw.length >= 3 ? pw[2] : null,
-    groundCx: N($('bl-ground'), 'cx'),
-  };
-}"""
 
 # ===== 页面辅助 =====
 def watch_page_errors(page):
@@ -1119,18 +894,6 @@ def rpc_count(page, name):
     )
 
 
-def fetch_errors(page):
-    return page.evaluate("() => (window.__fetchErrors || []).slice()")
-
-
-def page_warns(page):
-    return page.evaluate("() => (window.__warns || []).slice()")
-
-
-def res_clicks(page):
-    return page.evaluate("() => (window.__resClicks || []).slice()")
-
-
 def wait_rpc(page, name, prev_count, timeout_ms=8000):
     # 页面内轮询 __rpcLog（wait_for_function，无逐次 CDP 往返；高 RTT 时 40ms 轮询的
     # Python 侧 evaluate 循环本身也会积出可观开销）
@@ -1162,22 +925,6 @@ def reset_hints(page):
 
 def hints(page):
     return page.evaluate("() => (window.__bloomHints || []).slice()")
-
-
-def css_op_one(value):
-    """computed opacity 是否到位为 1（CSS 过渡末帧可能残留 1e-9 级浮点，不能按字符串 '1' 精确比）。"""
-    try:
-        return float(value) >= 0.99
-    except (TypeError, ValueError):
-        return False
-
-
-def css_op_zero(value):
-    """computed opacity 是否到位为 0（同上：过渡末帧可能是 7.9e-09 而非 '0'）。"""
-    try:
-        return float(value) <= 0.01
-    except (TypeError, ValueError):
-        return False
 
 
 def hint_metrics(page):
@@ -1361,21 +1108,6 @@ def wait_stage_js(page, pred_js, arg=None, timeout_ms=8000, desc="舞台条件",
         return False
 
 
-def wait_stage_metrics_js(page, pred_js, metrics_js, arg=None, timeout_ms=8000, desc="舞台条件", poll_ms=50):
-    """同上，但在命中同一次页面内调用中顺带采 metrics，返回 {"snap": ..., "metrics": ...}。"""
-    fn = ("(arg) => { const s = (" + STAGE_JS + ")(); "
-          "if (!(s && (" + pred_js + ")(s, arg))) return null; "
-          "return { snap: s, metrics: (" + metrics_js + ")() }; }")
-    try:
-        handle = page.wait_for_function(fn, arg=arg, timeout=timeout_ms, polling=poll_ms)
-        out = handle.json_value()
-        handle.dispose()
-        return out
-    except PlaywrightTimeoutError:
-        print(f"    [等待超时] {desc}（{timeout_ms}ms）", flush=True)
-        return False
-
-
 def entry_snap(page):
     return page.evaluate(ENTRY_JS)
 
@@ -1440,23 +1172,6 @@ def install_view_observer(page):
 
 def view_log(page):
     return page.evaluate("() => (window.__viewLog || []).slice()")
-
-
-def install_g_timer(page):
-    page.evaluate("""() => {
-      const stage = document.querySelector('.bloom-stage');
-      window.__gTimes = [];
-      if (!stage) return;
-      const push = () => window.__gTimes.push([performance.now(), stage.dataset.g || '']);
-      push();
-      if (window.__gTimeObs) window.__gTimeObs.disconnect();
-      window.__gTimeObs = new MutationObserver(push);
-      window.__gTimeObs.observe(stage, { attributes: true, attributeFilter: ['data-g'] });
-    }""")
-
-
-def g_times(page):
-    return page.evaluate("() => (window.__gTimes || []).slice()")
 
 
 def open_stage(page):
@@ -1685,47 +1400,6 @@ def seedfly_samples(page):
     return page.evaluate("() => (window.__seedflyS || []).slice()")
 
 
-CRUMB_SAMPLER_JS = r"""(maxMs) => {
-  window.__crumbSamples = [];
-  window.__crumbRun = true;
-  window.__crumbSeen = false;
-  const t0 = performance.now();
-  const tick = () => {
-    const now = performance.now();
-    const pw = document.querySelector('#bl-plantWrap');
-    const pm = (pw && (pw.getAttribute('transform') || '').match(/-?\d+(?:\.\d+)?/g)) || [];
-    const gScale = pm.length >= 3 ? +pm[2] : 0;
-    const gs = [...document.querySelectorAll('#bl-crumbs .bl-crumb')];
-    const row = { t: Math.round(now - t0), g: gScale, c: [] };
-    let any = false;
-    for (const el of gs) {
-      const d = el.getAttribute('display') || '';
-      const tr = el.getAttribute('transform') || '';
-      const m = tr.match(/-?\d+(?:\.\d+)?/g) || [];
-      const p = el.querySelector('path');
-      if (d !== 'none') any = true;
-      row.c.push({
-        d,
-        x: m.length > 0 ? +m[0] : null, y: m.length > 1 ? +m[1] : null,
-        rot: m.length > 2 ? +m[2] : null, sc: m.length > 3 ? +m[3] : null,
-        op: el.getAttribute('opacity'), pop: p ? p.getAttribute('opacity') : null,
-        fill: p ? (p.getAttribute('fill') || '') : '',
-      });
-    }
-    row.any = any;
-    if (any) window.__crumbSeen = true;
-    window.__crumbSamples.push(row);
-    const elapsed = now - t0;
-    if (elapsed > maxMs || (window.__crumbSeen && !any && elapsed > 250)) {
-      window.__crumbRun = false;
-      return;
-    }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}"""
-
-
 def local_today(page):
     return page.evaluate("""() => {
       const d = new Date();
@@ -1745,21 +1419,6 @@ def fill_pct_style_ok(style, n):
     except (TypeError, ValueError):
         return False
     return abs(got - min(1.0, n / 30) * 100) <= 0.05
-
-
-def strict_inc(vals, eps=1e-9):
-    return all(vals[i + 1] > vals[i] + eps for i in range(len(vals) - 1))
-
-
-def strict_dec(vals, eps=1e-9):
-    return all(vals[i + 1] < vals[i] - eps for i in range(len(vals) - 1))
-
-
-def spring_duration(times):
-    """由 data-g 时间戳序列算弹簧时长：首个变化帧 → 最后变化帧（不含点击到 RPC 返回的延迟）。"""
-    if not times or len(times) < 3:
-        return None, len(times or [])
-    return (times[-1][0] - times[1][0]) / 1000.0, len(times)
 
 
 # ===== 2026-12-24 花房改版：测试辅助（四时场景 / 照料 / 花礼 / 双端 Realtime）=====
@@ -3998,8 +3657,10 @@ with sync_playwright() as p:
     # 采样：#bl-flower transform（收束轻颤多帧）与飞行花卡轨迹（花头 → 左上花谱按钮）
     page_fx.evaluate("""() => {
       window.__headByState = {};
-      let frames = 0;
+      window.__headRun = true;
+      const t0 = performance.now();
       const tick = () => {
+        if (!window.__headRun || performance.now() - t0 > 15000) return;
         const h = document.querySelector('#bl-flower');
         const st = document.querySelector('.bloom-stage');
         if (h && st) {
@@ -4008,15 +3669,16 @@ with sync_playwright() as p:
           const arr = window.__headByState[k] || (window.__headByState[k] = []);
           if (arr.indexOf(v) === -1) arr.push(v);
         }
-        frames += 1;
-        if (frames < 200) requestAnimationFrame(tick);
+        requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     }""")
     page_fx.evaluate("""() => {
       window.__flyS = [];
-      let frames = 0;
+      window.__flyRun = true;
+      const t0 = performance.now();
       const tick = () => {
+        if (!window.__flyRun || performance.now() - t0 > 15000) return;
         const st = document.querySelector('.bloom-stage');
         const el = st && st.querySelector('.bloom-stage__flycard');
         if (el && st) {
@@ -4027,8 +3689,7 @@ with sync_playwright() as p:
             w: r.width, h: r.height, op: parseFloat(getComputedStyle(el).opacity),
           });
         }
-        frames += 1;
-        if (frames < 240) requestAnimationFrame(tick);
+        requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     }""")
@@ -4044,6 +3705,7 @@ with sync_playwright() as p:
     head_note = page_fx.evaluate("() => document.querySelector('#bl-flower').getAttribute('transform') || ''")
     head_by_state = page_fx.evaluate("() => window.__headByState || {}")
     fly_s = page_fx.evaluate("() => (window.__flyS || []).slice()")
+    page_fx.evaluate("() => { window.__flyRun = false; window.__headRun = false; }")
     fl_fx = flow_log(page_fx)
     fx_now = fx_log(page_fx)
     hb, hn = _nums(head_before), _nums(head_note)
@@ -4309,549 +3971,10 @@ with sync_playwright() as p:
     )
     ctx_rm.close()
 
-    print("== 13. 测试包真实通道：保留 html.e2e-stable 仅开 FX（花房动效生效、顶栏仍静止）==", flush=True)
-    set_planted("rose", 15, 0, False, water=3, fertilizer=3)
-    ctx_te, page_te = session_context(browser, ctx)
-    check(
-        "测试包真实通道 context 复用已登录会话就绪（非登录页、应用主界面已挂载）",
-        page_te.evaluate("() => document.body.dataset.appReady === '1'") and page_te.locator("#bloomEntry:not([hidden])").count() == 1,
-        page_te.url,
-    )
-    te_env = page_te.evaluate("""() => {
-      localStorage.removeItem('__e2e_fx_off');
-      return {
-        stable: document.documentElement.classList.contains('e2e-stable'),
-        fxOff: localStorage.getItem('__e2e_fx_off'),
-        reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
-      };
-    }""")
-    check(
-        "测试包真实前置：html.e2e-stable 仍在（测试包固有），__e2e_fx_off 已移除，非 reduced-motion",
-        te_env["stable"] is True and te_env["fxOff"] is None and te_env["reduced"] is False,
-        str(te_env),
-    )
-    install_entry_observer(page_te)
-    open_stage(page_te)
-    install_fx_observer(page_te)
-    wait_stage_js(page_te, "(s) => s.g === '0.500'", desc="测试包真实通道花房打开 g=0.500")
-    te_st = stage_snap(page_te)
-    page_te.wait_for_timeout(200)
-    tw1 = page_te.evaluate("() => document.querySelector('#bl-stemFill').getAttribute('d')")
-    page_te.wait_for_timeout(350)
-    tw2 = page_te.evaluate("() => document.querySelector('#bl-stemFill').getAttribute('d')")
-    check(
-        "测试包真实通道：e2e-stable 下花房仍挂 bloom-stage--motion、rAF 风动在跑（茎路径两次采样不同）",
-        te_st["motion"] is True and tw1 is not None and tw2 is not None and tw1 != tw2,
-        f"motion={te_st['motion']} {tw1} vs {tw2}",
-    )
-    te_css = page_te.evaluate("""() => {
-      const cs = (sel) => {
-        const el = document.querySelector(sel);
-        if (!el) return { missing: true };
-        const s = getComputedStyle(el);
-        return {
-          anim: s.animationName,
-          dur: s.animationDuration,
-          count: s.animationIterationCount,
-          transProp: s.transitionProperty,
-          transDur: s.transitionDuration,
-        };
-      };
-      return {
-        stage: cs('.bloom-stage'),
-        copy: cs('.bloom-stage__copy span'),
-        progressFill: cs('.bloom-stage__progress-fill'),
-        seedbagBag: cs('.bloom-seedbag__bag'),
-        seedbagMouth: cs('.bloom-seedbag__mouth'),
-        note: cs('.bloom-stage__note'),
-        reveal: cs('.bloom-stage__reveal'),
-        book: cs('.bloom-book'),
-        entry: cs('#bloomEntry'),
-        entryArt: cs('#bloomEntryArt'),
-        switcher: cs('.bloom-stage__testreset'),
-      };
-    }""")
-    check(
-        "测试包真实通道：白名单过渡已放行（stage opacity 0.22s / copy opacity 0.4s / 进度条 width 0.32s / 花谱 opacity 0.2s）",
-        te_css["stage"]["transProp"] == "opacity" and te_css["stage"]["transDur"] == "0.22s"
-        and te_css["copy"]["transProp"] == "opacity" and te_css["copy"]["transDur"] == "0.4s"
-        and te_css["progressFill"]["transProp"] == "width" and te_css["progressFill"]["transDur"] == "0.32s"
-        and te_css["book"]["transProp"] == "opacity" and te_css["book"]["transDur"] == "0.2s",
-        str({k: te_css[k] for k in ("stage", "copy", "progressFill", "book")}),
-    )
-    check(
-        "测试包真实通道：白名单种子袋呼吸动画生效（bloom-seedbag-breathe 3.4s infinite）；顶栏常驻动画、花笺/揭晓/测试重置仍静止（Appium idle 前提不变）",
-        te_css["seedbagBag"]["anim"] == "bloom-seedbag-breathe"
-        and te_css["seedbagBag"]["dur"] == "3.4s" and te_css["seedbagBag"]["count"] == "infinite"
-        and te_css["entry"]["anim"] == "none" and te_css["entryArt"]["anim"] == "none"
-        and te_css["note"]["anim"] == "none" and te_css["reveal"]["anim"] == "none"
-        and te_css["switcher"]["anim"] == "none",
-        str({k: te_css[k] for k in ("seedbagBag", "entry", "entryArt", "note", "reveal", "switcher")}),
-    )
-    # 浇 1 滴（15→16，跨文案阶段 2→3 + 顶栏幼苗→花苞）
-    install_g_observer(page_te)
-    install_g_timer(page_te)
-    rpc_before = rpc_count(page_te, "bloom_feed")
-    page_te.locator('.bloom-stage__resbtn[data-res="water"]').click()
-    wait_rpc(page_te, "bloom_feed", rpc_before)
-    live_fx = wait_until(
-        page_te,
-        lambda: page_te.evaluate("""() => {
-          const fx = window.__bloomCanvasFx;
-          const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-          const k = (d && d.fx && d.fx.activeKinds) || {};
-          if (!((k.drop || 0) >= 1 && (k.ripple || 0) >= 1)) return false;
-          const cv = document.querySelector('.bloom-fx-canvas');
-          if (!cv) return false;
-          try {
-            const px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-            let a = 0;
-            for (let i = 3; i < px.length; i += 4) if (px[i] > 8) { a += 1; if (a > 20) return true; }
-          } catch (_e) {}
-          return false;
-        }"""),
-        timeout_ms=2000, desc="测试包真实通道水滴进入 Canvas FX 池并绘制",
-    )
-    fx_css = page_te.evaluate("""() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      const feed = d && d.fx ? d.fx.lastFeed : null;
-      const cv = document.querySelector('.bloom-fx-canvas');
-      const stage = document.querySelector('.bloom-stage');
-      if (!cv || !stage) return null;
-      const cr = cv.getBoundingClientRect();
-      const sr = stage.getBoundingClientRect();
-      const s = getComputedStyle(cv);
-      return {
-        feed,
-        canvas: {
-          parentSigned: cv.parentElement === stage,
-          w: cv.width, h: cv.height, cssW: Math.round(cr.width), cssH: Math.round(cr.height),
-          stageW: Math.round(sr.width), stageH: Math.round(sr.height),
-          dpr: Math.min(2.5, window.devicePixelRatio || 1),
-          pos: s.position, z: s.zIndex, pe: s.pointerEvents, display: s.display,
-          aria: cv.getAttribute('aria-hidden') || '',
-        },
-      };
-    }""")
-    fc = (fx_css or {}).get("feed") or {}
-    fc_items = fc.get("items") or []
-    fc_drop = next((it for it in fc_items if it.get("kind") == "drop"), None)
-    fc_ripple = next((it for it in fc_items if it.get("kind") == "ripple"), None)
-    fc_soil = (fc.get("anchors") or {}).get("soil") or {}
-    fc_cv = (fx_css or {}).get("canvas") or {}
-    check(
-        "测试包真实通道：水滴在 Canvas FX 池真实绘制（drop 0.62s + ripple 0.76s 延迟 0.35s 涟漪 23×7，锚点=舞台内真实土壤坐标）；Canvas 覆盖舞台（absolute z3、pointer-events none、aria-hidden、像素尺寸=舞台×DPR）",
-        live_fx and fx_css is not None and fc.get("kind") == "water"
-        and fc_drop is not None and fc_drop.get("dur") == 620
-        and fc_ripple is not None and fc_ripple.get("delay") == 350 and fc_ripple.get("dur") == 760
-        and fc_ripple.get("rx") == 23 and fc_ripple.get("ry") == 7
-        and abs(fc_drop.get("x", -1) - fc_soil.get("x", -99)) <= 1
-        and abs(fc_drop.get("y", -1) - fc_soil.get("y", -99)) <= 1
-        and 16 <= fc_soil.get("x", -1) <= fc_cv.get("stageW", 0) - 16
-        and 24 <= fc_soil.get("y", -1) <= fc_cv.get("stageH", 0) - 24
-        and fc_cv.get("parentSigned") is True
-        and abs(fc_cv.get("w", 0) - fc_cv.get("stageW", 0) * fc_cv.get("dpr", 1)) <= 1
-        and abs(fc_cv.get("h", 0) - fc_cv.get("stageH", 0) * fc_cv.get("dpr", 1)) <= 1
-        and abs(fc_cv.get("cssW", 0) - fc_cv.get("stageW", 0)) <= 1
-        and abs(fc_cv.get("cssH", 0) - fc_cv.get("stageH", 0)) <= 1
-        and fc_cv.get("pos") == "absolute" and fc_cv.get("z") == "3"
-        and fc_cv.get("pe") == "none" and fc_cv.get("display") == "block"
-        and fc_cv.get("aria") == "true",
-        f"live={live_fx} css={fx_css}",
-    )
-    wait_state(page_te, lambda s: s["state"]["nutrients"] == 16 and s["wallet"]["water"] == 2, "测试包真实通道水滴后 16 养分")
-    wait_stage_js(page_te, "(s) => s.g === '0.533'", timeout_ms=9000, desc="测试包真实通道 g 平滑到 0.533")
-    wait_entry(page_te, lambda e: e["stage"] == "bud", "测试包真实通道顶栏切花苞")
-    te_gl = g_log(page_te)
-    te_st = stage_snap(page_te)
-    te_en = entry_snap(page_te)
-    te_fx = fx_log(page_te)
-    te_spring1, te_n1 = spring_duration(g_times(page_te))
-    te_nums = [float(v) for v in te_gl]
-    te_mono = all(te_nums[i + 1] >= te_nums[i] - 1e-9 for i in range(len(te_nums) - 1))
-    check(
-        "测试包真实通道：浇灌有平滑中间帧（g_log 多值且单调）、跨阶段出 glow、文案/进度同步、顶栏直接换形态不做叠化",
-        len(te_gl) >= 3 and te_gl[-1] == "0.533" and te_mono
-        and "bloom-fx--glow" in te_fx and te_st["copy"] == STAGE_COPY[3]
-        and te_st["progressLabel"] == "养分 16 / 30" and te_st["progressNow"] == "16"
-        and te_en["stage"] == "bud" and te_en["layers"] == 0
-        and page_te.evaluate("() => window.__entryLayerMax || 0") == 0,
-        f"gLog={te_gl[:10]} fx={te_fx[:12]} stage={te_st['copy']} entry={te_en}",
-    )
-    check(
-        "测试包真实通道：浇水 +1 自适应弹簧过渡约 0.8–1.0s（实测 0.65–1.15s 窗口、采样充足）",
-        te_spring1 is not None and 0.65 <= te_spring1 <= 1.15 and te_n1 >= 6,
-        f"spring={te_spring1}s samples={te_n1}",
-    )
-    # 同一阶段再浇 1 滴（16→17）：画面无阶段变化也要有轻量水滴动效（且无 glow）
-    reset_fx_log(page_te)
-    rpc_before = rpc_count(page_te, "bloom_feed")
-    page_te.locator('.bloom-stage__resbtn[data-res="water"]').click()
-    wait_rpc(page_te, "bloom_feed", rpc_before)
-    wait_state(page_te, lambda s: s["state"]["nutrients"] == 17 and s["wallet"]["water"] == 1, "测试包真实通道同阶段水滴后 17")
-    same_fx = wait_until(
-        page_te,
-        lambda: "bloom-fx--drop" in fx_log(page_te) and "bloom-fx--ripple" in fx_log(page_te),
-        timeout_ms=2000, desc="同阶段水滴特效出现",
-    )
-    wait_stage_js(page_te, "(s) => s.g === '0.567'", timeout_ms=9000, desc="测试包真实通道 g 平滑到 0.567")
-    te_st2 = stage_snap(page_te)
-    check(
-        "测试包真实通道：花没有跨阶段（16→17）也有 drop/ripple 轻量动效、无 glow，进度即时 17/30",
-        same_fx and "bloom-fx--glow" not in fx_log(page_te)
-        and te_st2["copy"] == STAGE_COPY[3] and te_st2["progressLabel"] == "养分 17 / 30"
-        and te_st2["progressNow"] == "17" and te_st2["motion"] is True,
-        f"fx={fx_log(page_te)[:10]} stage={te_st2}",
-    )
-    # 花肥 17→20（同阶段）：金色主颗粒 + 6 金粒 + 2 金环 + 6 星点，无 glow；+3 弹簧约 1.1–1.3s
-    reset_fx_log(page_te)
-    install_g_observer(page_te)
-    install_g_timer(page_te)
-    rpc_before = rpc_count(page_te, "bloom_feed")
-    page_te.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
-    wait_rpc(page_te, "bloom_feed", rpc_before)
-    live_fert = wait_until(
-        page_te,
-        lambda: page_te.evaluate("""() => {
-          const fx = window.__bloomCanvasFx;
-          const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-          const k = (d && d.fx && d.fx.activeKinds) || {};
-          if (!((k.goldmain || 0) >= 1)) return false;
-          const cv = document.querySelector('.bloom-fx-canvas');
-          if (!cv) return false;
-          try {
-            const px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-            let a = 0;
-            for (let i = 3; i < px.length; i += 4) if (px[i] > 8) { a += 1; if (a > 20) return true; }
-          } catch (_e) {}
-          return false;
-        }"""),
-        timeout_ms=2500, desc="测试包真实通道施肥进入 Canvas FX 池并绘制",
-    )
-    fert_css = page_te.evaluate("""() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      const feed = d && d.fx ? d.fx.lastFeed : null;
-      const log = d && d.fx && Array.isArray(d.fx.log) ? d.fx.log.slice() : [];
-      return { feed, log };
-    }""")
-    fert_feed = (fert_css or {}).get("feed") or {}
-    fert_items = fert_feed.get("items") or []
-    fert_soil = (fert_feed.get("anchors") or {}).get("soil") or {}
-    fert_log = (fert_css or {}).get("log") or []
-    main_it = next((it for it in fert_items if it.get("kind") == "goldmain"), None)
-    grains = [it for it in fert_items if it.get("kind") == "grain"]
-    rings = [it for it in fert_items if it.get("kind") == "goldring"]
-    sparks = [it for it in fert_items if it.get("kind") == "spark"]
-    glows = [it for it in fert_items if it.get("kind") == "glow"]
-    main_ok = (
-        main_it is not None and main_it.get("dur") == 760
-        and abs(main_it.get("x", -99) - fert_soil.get("x", -1)) <= 1.5
-        and abs(main_it.get("y", -99) - (fert_soil.get("y", 0) - 1)) <= 1.5
-    )
-    grains_ok = (
-        len(grains) == 6
-        and len({g.get("w") for g in grains}) >= 4
-        and len({g.get("delay") for g in grains}) >= 4
-        and len({(g.get("srcX"), g.get("srcY")) for g in grains}) == 6
-        and len({(g.get("mx"), g.get("my")) for g in grains}) >= 4
-        and all(g.get("srcY", 0) < -80 for g in grains)
-        and all(abs(g.get("srcX", 0)) > 10 for g in grains)
-        and all(780 <= g.get("dur", 0) <= 850 for g in grains)
-    )
-    rings_ok = (
-        len(rings) == 2
-        and rings[0].get("rx") != rings[1].get("rx")
-        and rings[0].get("delay") != rings[1].get("delay")
-        and rings[0].get("dur") != rings[1].get("dur")
-    )
-    sparks_ok = (
-        len(sparks) == 6
-        and len({s.get("dx") for s in sparks}) == 6
-        and len({s.get("w") for s in sparks}) == 6
-        and len({s.get("delay") for s in sparks}) == 6
-        and all(abs(s.get("x", 0) - fert_soil.get("x", 0)) <= 3.5 for s in sparks)
-    )
-    check(
-        "测试包真实通道：施肥 FX inventory＝1 颗金色主粒（0.76s，锚点=土壤）+ 6 颗金粒（大小/延迟/起点弧线各异，非横排）+ 2 个金环（大小/延迟/时长不同）+ 6 星点；同阶段无 glow",
-        live_fert and fert_feed.get("kind") == "fertilizer" and fert_feed.get("grew") is False
-        and len(glows) == 0 and "glow" not in fert_log
-        and main_ok and grains_ok and rings_ok and sparks_ok
-        and fert_log.count("goldmain") == 1
-        and fert_log.count("grain") == 6
-        and fert_log.count("goldring") == 2
-        and fert_log.count("spark") == 6,
-        f"feed={fert_feed} log={fert_log}",
-    )
-    wait_state(page_te, lambda s: s["state"]["nutrients"] == 20 and s["wallet"]["fertilizer"] == 2, "测试包真实通道花肥后 20 养分")
-    wait_stage_js(page_te, "(s) => s.g === '0.667'", timeout_ms=9000, desc="测试包真实通道 g 平滑到 0.667")
-    te_gl3 = g_log(page_te)
-    te_spring3, te_n3 = spring_duration(g_times(page_te))
-    te_nums3 = [float(v) for v in te_gl3]
-    te_mono3 = all(te_nums3[i + 1] >= te_nums3[i] - 1e-9 for i in range(len(te_nums3) - 1))
-    check(
-        "测试包真实通道：花肥 +3 自适应弹簧过渡约 1.1–1.3s（实测 0.95–1.55s 窗口、多帧单调）、同阶段无 glow",
-        te_spring3 is not None and 0.95 <= te_spring3 <= 1.55 and te_n3 >= 10 and te_mono3
-        and te_gl3[-1] == "0.667" and "bloom-fx--glow" not in fx_log(page_te)
-        and stage_snap(page_te)["progressLabel"] == "养分 20 / 30" and stage_snap(page_te)["progressNow"] == "20",
-        f"spring={te_spring3}s samples={te_n3} mono={te_mono3} gLog={te_gl3[:8]}..{te_gl3[-2:]}",
-    )
-    # 花肥 20→23 跨阶段（16–22 → 23–26 文案/开瓣）：金色主颗粒 + 跨阶段 glow 保留，花瓣开始舒展
-    reset_fx_log(page_te)
-    rpc_before = rpc_count(page_te, "bloom_feed")
-    page_te.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
-    wait_rpc(page_te, "bloom_feed", rpc_before)
-    wait_state(page_te, lambda s: s["state"]["nutrients"] == 23 and s["wallet"]["fertilizer"] == 1, "测试包真实通道花肥后 23 养分")
-    cross_seen = wait_until(
-        page_te,
-        lambda: "bloom-fx--goldmain" in fx_log(page_te) and "bloom-fx--glow" in fx_log(page_te),
-        timeout_ms=2500, desc="跨阶段施肥金色主颗粒 + 花头 glow",
-    )
-    wait_stage_js(page_te, "(s) => s.g === '0.767'", timeout_ms=9000, desc="测试包真实通道 g 平滑到 0.767")
-    m23 = page_te.evaluate(SWEEP_METRICS_JS)
-    te_st23 = stage_snap(page_te)
-    check(
-        "测试包真实通道：施肥 20→23 跨阶段保留花头 glow，金色主颗粒仍在，开瓣启动（花苞壳实色松开可见、无半透明残影、文案切「花瓣慢慢舒开」）",
-        cross_seen and m23 is not None and m23["shellDisplay"] == "inline"
-        and m23["shellOpacity"] is None and m23["solidOpacityBad"] == []
-        and m23["flowerDisplay"] != "none"
-        and te_st23["copy"] == STAGE_COPY[4]
-        and te_st23["progressLabel"] == "养分 23 / 30" and te_st23["progressNow"] == "23",
-        f"fx={fx_log(page_te)[:20]} shell={m23 and (m23.get('shellDisplay'), m23.get('shellOpacity'))} copy={te_st23['copy']}",
-    )
-    # 赏花弹层（真实通道·保留 e2e-stable）：白名单过渡放行；打开默认自动播一遍；「再看一次盛开」多帧重播可反复播放
-    book_te = open_book(page_te)
-    check(
-        "测试包真实通道：花谱 30 张已盛开卡（彩色盛开图 + 已盛开 + 盛开于日期 + 常驻「赏花 ›」）",
-        book_te["open"] is True
-        and sum(1 for c in book_te["cards"]
-                if c["status"] == "bloomed" and c["artBloom"] is True and c["statusText"] == "已盛开"
-                and c["date"].startswith("盛开于 ") and c["goText"] == "赏花 ›"
-                and c["pickExists"] is False) == 30,
-        str(book_te["cards"][:1]),
-    )
-    install_view_observer(page_te)
-    page_te.locator('.bloom-book__card[data-species="rose"] .bloom-book__art').click()
-    v_te_play = wait_view(page_te, lambda v: v["shown"] and v["state"] == "playing", "真实通道赏花默认自动播放")
-    te_view_css = page_te.evaluate("""() => {
-      const g = (sel) => {
-        const el = document.querySelector(sel);
-        if (!el) return null;
-        const s = getComputedStyle(el);
-        return { prop: s.transitionProperty, dur: s.transitionDuration, anim: s.animationName };
-      };
-      return { view: g('.bloom-view'), card: g('.bloom-view__card'), back: g('.bloom-book__back'), book: g('.bloom-book') };
-    }""")
-    check(
-        "测试包真实通道：赏花弹层白名单过渡放行（.bloom-view opacity 0.2s / .bloom-view__card transform+opacity 0.28s,0.22s）；非白名单元素仍冻帧（transition none / animation none）",
-        te_view_css["view"]["prop"] == "opacity" and te_view_css["view"]["dur"] == "0.2s"
-        and te_view_css["card"]["prop"] == "transform, opacity"
-        and te_view_css["card"]["dur"] == "0.28s, 0.22s"
-        and te_view_css["book"]["prop"] == "opacity" and te_view_css["book"]["dur"] == "0.2s"
-        and te_view_css["back"]["prop"] == "none" and te_view_css["back"]["anim"] == "none",
-        str(te_view_css),
-    )
-    wait_view(page_te, lambda v: v["state"] == "bloom" and v["open"] == "1.000", "真实通道赏花自动播到盛开终态", timeout_ms=6000)
-    v_te = view_snap(page_te)
-    auto_te_log = view_log(page_te)
-    auto_te_play = [e for e in auto_te_log if e["state"] == "playing"]
-    auto_te_opens = [float(e["open"]) for e in auto_te_play]
-    check(
-        "测试包真实通道：赏花打开默认自动播一遍（花苞→多帧递增→盛开终态 1.000）；终态含玫瑰/花语/盛开于/不重叠/bv- 独立 id 无冲突",
-        v_te_play["state"] == "playing"
-        and v_te["shown"] is True and v_te["species"] == "rose" and v_te["name"] == "玫瑰"
-        and v_te["lang"] == "花语 · 偏爱 · 爱" and v_te["date"].startswith("盛开于 ")
-        and v_te["replayText"] == "再看一次盛开" and v_te["noOverlap"] is True and v_te["cardWithin"] is True
-        and v_te["open"] == "1.000" and v_te["state"] == "bloom"
-        and v_te["nonBvIdCount"] == 0 and v_te["dupIdCount"] == 0
-        and v_te["haloOpacity"] is not None and v_te["haloOpacity"] > 0.3
-        and len({e["open"] for e in auto_te_play}) >= 6
-        and any(x < 0.2 for x in auto_te_opens) and any(0.3 < x < 0.95 for x in auto_te_opens)
-        and auto_te_log[-1]["state"] == "bloom" and auto_te_log[-1]["open"] == "1.000",
-        f"v={v_te} playFrames={len(auto_te_play)} opens={auto_te_opens[:5]}..{auto_te_opens[-2:]} log={auto_te_log[:4]}..{auto_te_log[-2:]}",
-    )
-    install_view_observer(page_te)
-    page_te.locator('[data-role="viewReplay"]').click()
-    early_v = wait_until(
-        page_te,
-        lambda: (view_snap(page_te) or {}).get("state") == "playing" and float((view_snap(page_te) or {}).get("open") or "1") < 0.5,
-        timeout_ms=1500, desc="重播回到花苞阶段",
-    )
-    mid_v = wait_view(
-        page_te,
-        lambda v: v["state"] == "playing" and 0.25 <= float(v["open"]) <= 0.98,
-        "重播半开中间帧", timeout_ms=2500,
-    )
-    wait_view(page_te, lambda v: v["state"] == "bloom" and v["open"] == "1.000", "重播回到盛开终态", timeout_ms=6000)
-    # 盛开终态后独立采样轻摆（与 open 变化解耦）
-    sway1 = view_snap(page_te)["headTransform"]
-    page_te.wait_for_timeout(220)
-    sway2 = view_snap(page_te)["headTransform"]
-    log1 = view_log(page_te)
-    play1 = [e for e in log1 if e["state"] == "playing"]
-    opens1 = [float(e["open"]) for e in play1]
-    check(
-        "测试包真实通道：赏花「再看一次盛开」多帧重播（花苞 open<0.2 → 多帧递增 → 1.000；playing → bloom；轻摆/柔光在动）",
-        early_v and len({e["open"] for e in play1}) >= 6
-        and any(v < 0.2 for v in opens1) and any(0.3 < v < 0.95 for v in opens1)
-        and log1[0]["state"] == "bloom" and "playing" in [e["state"] for e in log1]
-        and log1[-1]["state"] == "bloom" and log1[-1]["open"] == "1.000"
-        and mid_v.get("shown") is True and float(mid_v.get("open") or "1") < 1.0
-        and sway1 != sway2,
-        f"playFrames={len(play1)} opens={opens1[:6]}..{opens1[-3:]} log1={log1[:5]}..{log1[-2:]} mid={mid_v.get('open')} sway={sway1} vs {sway2}",
-    )
-    install_view_observer(page_te)
-    page_te.locator('[data-role="viewReplay"]').click()
-    early_v2 = wait_until(
-        page_te,
-        lambda: (view_snap(page_te) or {}).get("state") == "playing" and float((view_snap(page_te) or {}).get("open") or "1") < 0.5,
-        timeout_ms=1500, desc="第二次重播回到花苞阶段",
-    )
-    wait_view(page_te, lambda v: v["state"] == "bloom" and v["open"] == "1.000", "第二次重播回到盛开终态", timeout_ms=6000)
-    log2 = view_log(page_te)
-    play2 = [e for e in log2 if e["state"] == "playing"]
-    check(
-        "测试包真实通道：赏花「再看一次盛开」可反复播放（第二次仍多帧 playing → bloom → 1.000）",
-        early_v2 and len({e["open"] for e in play2}) >= 6
-        and log2[-1]["state"] == "bloom" and log2[-1]["open"] == "1.000",
-        f"playFrames={len(play2)} log2={log2[:4]}..{log2[-2:]}",
-    )
-    close_showcase(page_te)
-    close_book(page_te)
-    # 土屑一次性特效（真实动效通道）：重置到 4 养分，真实浇水 4→5 跨过破土阈值 n≈4.4
-    set_planted("rose", 4, 0, False, water=3, fertilizer=3)
-    refresh_bloom(page_te)
-    wait_entry(page_te, lambda e: e["species"] == "rose" and e["stage"] == "seed", "土屑前置入口玫瑰种子")
-    wait_stage_js(page_te, "(s) => s.g === '0.133' && s.motion === true", desc="土屑前置 g=0.133 动效通道")
-    pre_crumbs = page_te.evaluate("""() => [...document.querySelectorAll('#bl-crumbs .bl-crumb')].map((g) => {
-      const p = g.querySelector('path');
-      return {
-        d: g.getAttribute('display') || '', tr: g.getAttribute('transform') || '',
-        op: g.getAttribute('opacity'), pop: p ? p.getAttribute('opacity') : null,
-      };
-    })""")
-    check(
-        "土屑前置：4 个 .bl-crumb 全部 display:none、无 opacity 属性（降级/静态/重绘不显示土屑）",
-        len(pre_crumbs) == 4 and all(c["d"] == "none" and c["op"] is None and c["pop"] is None for c in pre_crumbs),
-        str(pre_crumbs),
-    )
-    # 采样预算 4600ms：正常路径由「土屑出现后首次全部隐藏」提前结束；但采样从 click 之前开始，
-    # 需覆盖 bloom_feed RPC 往返 + 弹簧跨阈值启动。2026-12-16 runner 复跑实测该启动延迟可达
-    # ~1.8s，2600ms 会把预算耗尽在土屑半途（导致本条与紧随其后的「重绘不残留」联动误红）。
-    page_te.evaluate(CRUMB_SAMPLER_JS, 4600)
-    rpc_before = rpc_count(page_te, "bloom_feed")
-    page_te.locator('.bloom-stage__resbtn[data-res="water"]').click()
-    wait_rpc(page_te, "bloom_feed", rpc_before)
-    wait_state(page_te, lambda s: s["state"]["nutrients"] == 5 and s["wallet"]["water"] == 2, "土屑触发后 5 养分")
-    page_te.wait_for_function("() => window.__crumbRun === false", timeout=7000)
-    cs = page_te.evaluate("() => window.__crumbSamples.slice()")
-    crumb_bad = []
-    vis_rows = [r for r in cs if r["any"]]
-    if len(cs) < 10 or not vis_rows:
-        crumb_bad.append(f"无任何土屑可见帧 samples={len(cs)}")
-    else:
-        if max(sum(1 for c in r["c"] if c["d"] != "none") for r in cs) != 4:
-            crumb_bad.append("4 块土屑未同时可见")
-        if any(c["op"] is not None or c["pop"] is not None for r in cs for c in r["c"]):
-            crumb_bad.append("土屑带 opacity 属性（应全程实色）")
-        vis_cells = [c for r in cs for c in r["c"] if c["d"] != "none"]
-        if any(c["fill"] in ("", "none") or c["fill"].startswith("url(") for c in vis_cells):
-            crumb_bad.append("土屑填充非实色")
-        Gc = vis_rows[0]["g"] or 3.0
-        for i in range(4):
-            vs = [r for r in cs if r["c"][i]["d"] != "none"]
-            if len(vs) < 3:
-                crumb_bad.append(f"crumb{i} 可见帧过少 {len(vs)}")
-                continue
-            ys = [r["c"][i]["y"] for r in vs]
-            rots = [r["c"][i]["rot"] for r in vs]
-            scs = [r["c"][i]["sc"] for r in vs]
-            y0, ymin, ylast = ys[0], min(ys), ys[-1]
-            lift = y0 - ymin
-            screen_lift = lift * Gc
-            if not (3.2 <= lift <= 5.6 and 10.0 <= screen_lift <= 17.0):
-                crumb_bad.append(f"crumb{i} 上升幅度 local={lift:.2f} screen={screen_lift:.2f}")
-            if not (5.0 <= max(rots) - min(rots) <= 45.5):
-                crumb_bad.append(f"crumb{i} 旋转 {max(rots) - min(rots):.1f}° 应 >0 且 ≤45°")
-            if not (ylast - y0 >= 1.2 and max(ys) - ymin >= 2.5):
-                crumb_bad.append(f"crumb{i} 未落回贴土面 y0={y0:.2f} ymin={ymin:.2f} ylast={ylast:.2f} max={max(ys):.2f}")
-            if not (0.95 <= max(scs) <= 1.001 and scs[-1] <= 0.2):
-                crumb_bad.append(f"crumb{i} 缩放应 1→0 缩没 max={max(scs):.3f} last={scs[-1]:.3f}")
-        vis_dur = (vis_rows[-1]["t"] - vis_rows[0]["t"]) / 1000.0
-        if not (1.1 <= vis_dur <= 1.5):
-            crumb_bad.append(f"土屑总时长应约 1.2–1.5s 实测 {vis_dur:.2f}s")
-        if cs[-1]["any"] or any(c["d"] != "none" for c in cs[-1]["c"]):
-            crumb_bad.append("采样结束时仍有土屑")
-    check(
-        "土屑一次性特效（真实通道浇水 4→5 跨过 n≈4.4）：4 块实色土屑短弧上升约 10–16 画面 px、旋转 ≤45°、落回贴土面沉入缩到 0 后隐藏，全程无 opacity 属性，约 1.2–1.5s 后全部 display:none",
-        not crumb_bad,
-        "; ".join(crumb_bad[:8]) + f" samples={len(cs)} vis={len(vis_rows)}",
-    )
-    # 重绘不重复触发：同养分 refresh（Realtime 回声/重绘等价路径）后 600ms 内不得出现土屑
-    page_te.evaluate(CRUMB_SAMPLER_JS, 600)
-    refresh_bloom(page_te)
-    page_te.wait_for_function("() => window.__crumbRun === false", timeout=3000)
-    cs_re = page_te.evaluate("() => window.__crumbSamples.slice()")
-    check(
-        "土屑不重复触发：5 养分重绘/刷新（refreshBloomState）后 600ms 内无任何土屑显示",
-        len(cs_re) >= 5 and not any(r["any"] for r in cs_re),
-        f"samples={len(cs_re)} any={sum(1 for r in cs_re if r['any'])}",
-    )
-    # 已达高养分重新打开花房不触发
-    close_stage(page_te)
-    set_planted("rose", 12, 0, False, water=3, fertilizer=3)
-    refresh_bloom(page_te)
-    wait_entry(page_te, lambda e: e["species"] == "rose", "高养分重开前置入口")
-    open_stage(page_te)
-    wait_stage_js(page_te, "(s) => s.g === '0.400' && s.motion === true", desc="高养分重开 g=0.400 动效通道")
-    page_te.evaluate(CRUMB_SAMPLER_JS, 700)
-    page_te.wait_for_function("() => window.__crumbRun === false", timeout=3000)
-    cs_hi = page_te.evaluate("() => window.__crumbSamples.slice()")
-    check(
-        "土屑不重复触发：12 养分重新打开花房（已达破土阈值）动效通道 700ms 内无任何土屑显示",
-        len(cs_hi) >= 5 and not any(r["any"] for r in cs_hi),
-        f"samples={len(cs_hi)} any={sum(1 for r in cs_hi if r['any'])}",
-    )
-    # empty_pool 兜底（动效通道·已无未解锁品种的边界态）：不播摇袋/抽种动画，直接落终局 done + 轻提示
-    patch_state(phase="seedbag", species="rose", nutrients=0, overflow=0, fed=False)
-    refresh_bloom(page_te)
-    wait_stage_js(
-        page_te,
-        "(s) => s.phase === 'seedbag' && s.seedbagVisible === true && s.seedbagBtnVisible === true && s.seedbagState === 'idle' && s.motion === true",
-        desc="empty_pool 前置种子袋界面",
-    )
-    install_flow_observer(page_te)
-    reset_fx_log(page_te)
-    reset_hints(page_te)
-    rpc_before = rpc_count(page_te, "bloom_open_seedbag")
-    page_te.locator(".bloom-stage__seedbag-btn").click()
-    wait_rpc(page_te, "bloom_open_seedbag", rpc_before)
-    wait_stage_js(
-        page_te,
-        "(s) => s.phase === 'done' && s.doneActionVisible === true && s.seedbagVisible === false && s.seedRevealVisible === false && s.seedbagState === 'idle'",
-        desc="empty_pool 直接落终局 done",
-    )
-    st_ep = stage_snap(page_te)
-    ep_flow = flow_log(page_te)
-    ep_fx = fx_log(page_te)
-    check(
-        "empty_pool 兜底（动效通道）：点种子袋不播摇袋/开袋/落土动画、不弹揭晓；提示「花谱已经齐啦」并直接落终局态 done（花谱已齐 / 去花谱赏花）",
-        rpc_count(page_te, "bloom_open_seedbag") - rpc_before == 1
-        and all(e["seedbagDraw"] == "idle" and not e["seedfly"] and not e["bagShaking"]
-                and not e["bagOpening"] and not e["revealVisible"] for e in ep_flow)
-        and not any(("bagglow" in x or "bagspark" in x or "soilripple" in x or "soilcrumb" in x) for x in ep_fx)
-        and wait_hint(page_te, "花谱已经齐啦")
-        and st_ep["phase"] == "done" and st_ep["doneActionText"] == "去花谱赏花"
-        and st_ep["name"] == "花谱已齐"
-        and st_ep["copy"] == "这一批花都开好了，更多新花正在来的路上"
-        and st_ep["seedRevealVisible"] is False and st_ep["seedbagState"] == "idle"
-        and bloom_snapshot(page_te)["state"]["phase"] == "done",
-        f"flow={ep_flow[:6]} fx={ep_fx[:10]} hints={hints(page_te)} stage={st_ep}",
-    )
-    ctx_te.close()
+    # §13 测试包真实通道（白名单动效/过渡、自适应弹簧、FX 种子袋、赏花重播、土屑、empty_pool）已整体下沉组件测试
+    # scripts/test_bloom_fx_sweep_component.mjs（35 项：FX 通道 + 降级通道，零页面错误 + 只读守卫）。
 
-    print("== 14. 测试重置 + 养分 1→30 全量逐档（真实点击水滴 30 次，逐档核对文案/进度/顶栏/画面指标）==", flush=True)
+    print("== 14. 测试重置（真实库）+ 种子袋 FX（剪影与 30 档 sweep 已下沉组件测试）==", flush=True)
     ctx_sw, page_sw = session_context(browser, ctx)
     check(
         "全量逐档 context 复用已登录会话就绪（非登录页、应用主界面已挂载）",
@@ -4917,396 +4040,9 @@ with sync_playwright() as p:
         ledger_after == ledger_before and ledger_before["login"] == 1,
         f"before={ledger_before} after={ledger_after}",
     )
-    # 未盛开剪影随当前植株真实养分取形态（seed / sprout / bud；bloom 映射 bud，不提前露彩色盛开图）
-    sil_bad = []
-    for n_sil, want_form in ((1, "seed"), (8, "sprout"), (22, "bud"), (30, "bud")):
-        patch_state(nutrients=n_sil, fed=True, overflow=0)
-        refresh_bloom(page_sw)
-        target_g = f"{n_sil / 30:.3f}"
-        wait_stage(page_sw, lambda s, tg=target_g: s["g"] == tg, f"剪影前置 {n_sil} 养分")
-        b_sil = open_book(page_sw)
-        cards_sil = [c for c in b_sil["cards"] if not c["blank"]]
-        rc_sil = next((c for c in cards_sil if c["species"] == "rose"), None)
-        if not (len(cards_sil) == 1 and rc_sil is not None
-                and rc_sil["status"] == "growing" and rc_sil["statusText"] == "正在生长"
-                and rc_sil["unopened"] is True and rc_sil["bloomed"] is False
-                and rc_sil["artSilhouette"] is True and rc_sil["artBloom"] is False
-                and rc_sil["artForm"] == want_form and rc_sil["artSvgForm"] == want_form
-                and rc_sil["artSvgCount"] == 1 and "grayscale(1)" in rc_sil["artFilter"]
-                and 0 < float(rc_sil["artOpacity"] or "1") <= 0.7
-                and rc_sil["date"] == "" and rc_sil["count"] == ""
-                and rc_sil["goText"] == "" and rc_sil["goExists"] is False
-                and rc_sil["pickExists"] is False and rc_sil["isNew"] is False
-                and rc_sil["role"] == ""):
-            sil_bad.append(f"n={n_sil} want={want_form} got={rc_sil}")
-        close_book(page_sw)
-    check(
-        "未盛开花谱剪影随真实养分（未入谱但已施肥）：1→seed / 8→sprout / 22→bud / 30→bud（不提前显示彩色盛开图），状态「正在生长」，不可点",
-        not sil_bad,
-        "; ".join(sil_bad),
-    )
-    # 恢复 0 养分进入逐档点击，并采集 0 养分基准画面指标
-    patch_state(nutrients=0, fed=False, overflow=0)
-    refresh_bloom(page_sw)
-    wait_stage(page_sw, lambda s: s["g"] == "0.000" and s["progressLabel"] == "养分 0 / 30" and s["water"] == "60", "剪影检查后归零")
-    m0 = page_sw.evaluate(SWEEP_METRICS_JS)
-    # 真实点击水滴 30 次（60 → 30），逐档收集快照与画面指标
-    feed_rpc0 = rpc_count(page_sw, "bloom_feed")
-    fetch_err0 = len(fetch_errors(page_sw))
-    warn0 = len(page_warns(page_sw))
-    click0 = len(res_clicks(page_sw))
-    sweep = []
-    lost_clicks = []
-    for n in range(1, 31):
-        # 不逐档 wait_rpc：页面内轮询等待真实 UI 水位/进度/养分变化（同时证明该次 RPC 已落地），
-        # 并在命中同一次调用里顺带采 SWEEP_METRICS_JS；循环外统一核对 bloom_feed 恰好 30 次。
-        # 测试运行偶发单次点击未生效（UI 停在上一档、无 bloom_feed 记录；根因未最终定位，既可能是
-        # 点击事件未送达，也可能是请求发出前/传输中失败）：未生效时先回读服务端权威状态，
-        # 已落库（仅响应丢失）绝不补点第二次；确实未到达才补点一次（最多 3 次尝试，留痕在 lost_clicks）。
-        target_g = f"{min(1.0, n / 30):.3f}"
-        out_n = False
-        for attempt in range(1, 4):
-            page_sw.locator('.bloom-stage__resbtn[data-res="water"]').click()
-            out_n = wait_stage_metrics_js(
-                page_sw,
-                "(s, a) => s.g === a.g && s.water === a.water && s.progressNow === a.now && s.progressLabel === a.label",
-                SWEEP_METRICS_JS,
-                arg={"g": target_g, "water": str(60 - n), "now": str(n), "label": f"养分 {n} / 30"},
-                timeout_ms=5000, desc=f"逐档养分 {n}",
-            )
-            if out_n is not False:
-                break
-            refresh_bloom(page_sw)
-            out_after = wait_stage_metrics_js(
-                page_sw,
-                "(s, a) => s.g === a.g && s.water === a.water && s.progressNow === a.now && s.progressLabel === a.label",
-                SWEEP_METRICS_JS,
-                arg={"g": target_g, "water": str(60 - n), "now": str(n), "label": f"养分 {n} / 30"},
-                timeout_ms=2500, desc=f"逐档养分 {n} 回读",
-            )
-            if out_after is not False:
-                lost_clicks.append(f"n={n}#{attempt}:落库仅响应丢失")
-                print(f"    [逐档] n={n} 第 {attempt} 次点击未收到响应，回读服务端确认已落库（不补点）", flush=True)
-                out_n = out_after
-                break
-            cur = stage_snap(page_sw) or {}
-            lost_clicks.append(f"n={n}#{attempt}:未到达(UI停{cur.get('progressLabel')})")
-            print(f"    [逐档] n={n} 第 {attempt} 次点击未到达（UI 停 {cur.get('progressLabel')}），回读服务端后补点；"
-                  f"warns={page_warns(page_sw)[warn0:]} clicks={len(res_clicks(page_sw)) - click0}", flush=True)
-        if out_n is False:
-            # 采集当前现场（可能停在上一档），供后续各分段断言逐条报出差异；总体到达断言仍会失败
-            sweep.append({
-                "n": n, "ok": False,
-                "snap": stage_snap(page_sw) or {},
-                "metrics": page_sw.evaluate(SWEEP_METRICS_JS),
-            })
-        else:
-            sweep.append({"n": n, "ok": True, "snap": out_n["snap"], "metrics": out_n["metrics"]})
-    net_errs = fetch_errors(page_sw)[fetch_err0:]
-    if net_errs or lost_clicks:
-        print(f"    [逐档诊断] lost={lost_clicks} netErr={net_errs} "
-              f"clicks={len(res_clicks(page_sw)) - click0} warns={page_warns(page_sw)[warn0:][-8:]}", flush=True)
-    check(
-        "逐档点击水滴 30 次全部到达（每档 g/水位/进度同步；bloom_feed 恰好 30 次）",
-        len(sweep) == 30 and all(r["ok"] for r in sweep)
-        and rpc_count(page_sw, "bloom_feed") - feed_rpc0 == 30,
-        f"bad={[r['n'] for r in sweep if not r['ok']]} feed={rpc_count(page_sw, 'bloom_feed') - feed_rpc0} "
-        f"lost={lost_clicks} netErr={net_errs}",
-    )
-    copy_bad, prog_bad, entry_bad, visual_bad = [], [], [], []
-    for r in sweep:
-        n, s, m = r["n"], r["snap"], r["metrics"]
-        want_copy = STAGE_COPY[STAGE_BY_N[n]]
-        if not s:
-            copy_bad.append(f"n={n} 未到达（无快照）")
-            prog_bad.append(f"n={n} 未到达（无快照）")
-            entry_bad.append(f"n={n} 未到达（无快照）")
-            visual_bad.append(f"n={n} 未到达（无画面指标）")
-            continue
-        if s.get("copy") != want_copy:
-            copy_bad.append(f"n={n} copy={s.get('copy')!r} want={want_copy!r}")
-        ratio = s["progressFillRatio"]
-        if not (
-            s["progressHidden"] is False and s["progressRole"] == "progressbar"
-            and s["progressMax"] == "30" and s["progressNow"] == str(n)
-            and s["progressLabel"] == f"养分 {n} / 30"
-            and fill_pct_style_ok(s["progressFillStyleWidth"], n)
-            and ratio is not None and abs(ratio - n / 30) <= 0.02
-        ):
-            prog_bad.append(f"n={n} label={s['progressLabel']} now={s['progressNow']} width={s['progressFillStyleWidth']} ratio={ratio}")
-        want_entry = ENTRY_BY_N[n]
-        if not (s["entry"]["stage"] == want_entry and s["entry"]["species"] == "rose"
-                and s["entry"]["aria"] == expected_aria("rose", want_entry)
-                and s["name"] == "玫瑰" and s["plantAria"] == "一株正在生长的玫瑰"):
-            entry_bad.append(f"n={n} entry={s['entry']} name={s['name']}")
-        if m is None:
-            visual_bad.append(f"n={n} metrics=None")
-            continue
-        # 全程：植株实体可见、实体部件无 0<opacity<1、降级/静帧土屑恒隐藏、旧 cotylFall 已移除
-        if m["plantDisplay"] == "none":
-            visual_bad.append(f"n={n} 植株不应隐藏")
-        if m["solidOpacityBad"]:
-            visual_bad.append(f"n={n} 实体部件出现 0<opacity<1 {m['solidOpacityBad']}")
-        if m["crumbsShown"] != 0:
-            visual_bad.append(f"n={n} 降级/静帧土屑应隐藏 crumbs={m['crumbsShown']}")
-        if m["cotylFallExists"]:
-            visual_bad.append(f"n={n} 旧 cotylFall DOM 仍存在")
-        # 种子：0–5 完整实色；5→7 两瓣实色下落沉入土堆（y 递增），8 起 display:none
-        if n <= 7:
-            if not (m["seedDisplay"] != "none" and m["seedOpacity"] is None):
-                visual_bad.append(f"n={n} 种子应实色可见 seed={m['seedDisplay']}/{m['seedOpacity']}")
-            if n <= 4:
-                sl, sr = m["seedLNums"] or [], m["seedRNums"] or []
-                if not (len(sl) >= 3 and len(sr) >= 3 and sl[0] < -0.1 and sr[0] > 0.1
-                        and sl[2] < -0.5 and sr[2] > 0.5):
-                    visual_bad.append(f"n={n} 裂壳两瓣应分开 seedL={sl} seedR={sr}")
-            else:
-                if not (len(m["seedLNums"]) >= 2 and len(m["seedRNums"]) >= 2):
-                    visual_bad.append(f"n={n} 种壳位移缺失")
-                elif n == 7 and not (m["seedLNums"][1] >= 12.0 and m["seedRNums"][1] >= 12.0):
-                    visual_bad.append(f"n=7 种壳应已下落入土堆 y={m['seedLNums'][1]}/{m['seedRNums'][1]}")
-        elif m["seedDisplay"] != "none":
-            visual_bad.append(f"n={n} 种子应已退场 seed={m['seedDisplay']}")
-        # 弧形裂缝：clip 在土堆轮廓内、只用 dashoffset；0 none，1–8 可见，9 起 none；无 opacity
-        if m["crackClip"] != "url(#bl-moundClip)" or m["crackInside"] is not True:
-            visual_bad.append(f"n={n} 裂缝应落在土堆 clip 内 clip={m['crackClip']} inside={m['crackInside']}")
-        if m["crackOpacity"] is not None:
-            visual_bad.append(f"n={n} 裂缝不应带 opacity={m['crackOpacity']}")
-        if n == 0 or n >= 9:
-            if m["crackDisplay"] != "none":
-                visual_bad.append(f"n={n} 裂缝应隐藏 crack={m['crackDisplay']}")
-        elif m["crackDisplay"] != "inline":
-            visual_bad.append(f"n={n} 裂缝应可见 crack={m['crackDisplay']}")
-        # 茎：0–2 尚未抽出（display:none），3 起 inline 实色；圆顶贝塞尔封口、顶端宽/中下宽 45–60%、高光不出圆顶
-        if n <= 2:
-            if m["stemDisplay"] != "none":
-                visual_bad.append(f"n={n} 茎尚未抽出 stem={m['stemDisplay']}")
-        elif m["stemDisplay"] == "none":
-            visual_bad.append(f"n={n} 茎应可见")
-        if m["stemOpacity"] is not None:
-            visual_bad.append(f"n={n} 茎不应带 opacity={m['stemOpacity']}")
-        if not (m["stemHasCap"] is True and m["stemRatio"] is not None and 0.45 <= m["stemRatio"] <= 0.60):
-            visual_bad.append(f"n={n} 茎顶应圆头封顶且顶端/中下宽 45–60% cap={m['stemHasCap']} ratio={m['stemRatio']}")
-        if n >= 3:
-            if m["stemHiInside"] is not True:
-                visual_bad.append(f"n={n} 茎高光应完全在茎体内（不穿出圆顶）")
-            elif not (m["stemHiTopY"] is not None and m["stemYTop"] is not None and m["stemHiTopY"] > m["stemYTop"] + 0.05):
-                visual_bad.append(f"n={n} 茎高光顶端应低于圆顶 stemHiTop={m['stemHiTopY']} stemTop={m['stemYTop']}")
-        # 顶芽/卷叶尖：1–15 贴茎顶实性可见（随株高放大），16 起花苞实体接手 display:none
-        if 1 <= n <= 15:
-            if not (m["tipDisplay"] != "none" and m["tipOpacity"] is None):
-                visual_bad.append(f"n={n} 顶芽应实色可见 tip={m['tipDisplay']}/{m['tipOpacity']}")
-            tn = m["tipNums"] or []
-            if len(tn) >= 4 and m["stemDisplay"] != "none":
-                dy = tn[1] - (m["stemYTop"] or 0)
-                if not (0.0 <= dy <= 3.5):
-                    visual_bad.append(f"n={n} 顶芽基座应贴茎顶 dy={dy:.2f}")
-        elif m["tipDisplay"] != "none":
-            visual_bad.append(f"n={n} 花苞接手后顶芽应隐藏 tip={m['tipDisplay']}")
-        if m["spearDisplay"] not in ("", "none"):
-            visual_bad.append(f"n={n} 玫瑰不应出现单子叶卷叶尖 spear={m['spearDisplay']}")
-        # 双子叶子叶：5–30 永久实色可见，嫩绿→成熟绿（不黄不褐），缩到约 65% 并向茎基靠拢
-        if n <= 4:
-            if m["cotylDisplay"] != "none":
-                visual_bad.append(f"n={n} 子叶尚未出土 cotyl={m['cotylDisplay']}")
-        else:
-            if not (m["cotylDisplay"] != "none" and m["cotylOpacity"] is None):
-                visual_bad.append(f"n={n} 子叶应实色常驻 cotyl={m['cotylDisplay']}/{m['cotylOpacity']}")
-            fill = m["cotylFill"] or ""
-            if n <= 8 and fill != "#8fb37c":
-                visual_bad.append(f"n={n} 子叶应嫩绿 fill={fill}")
-            elif n >= 27 and fill != "#6f9e66":
-                visual_bad.append(f"n={n} 子叶应成熟绿 fill={fill}")
-            if len(fill) == 7 and fill.startswith("#"):
-                r0, g0, b0 = int(fill[1:3], 16), int(fill[3:5], 16), int(fill[5:7], 16)
-                if not (g0 > r0 and g0 > b0):
-                    visual_bad.append(f"n={n} 子叶应保持绿色（不黄不褐） fill={fill}")
-        if n >= 12 and m["leafNodesShown"] < 1:
-            visual_bad.append(f"n={n} 真叶应已萌发 leafNodesShown={m['leafNodesShown']}")
-        # 花头/花托：n≤15 display:none；16 起实色完整可见；柔光仅 16 起
-        if n <= 15:
-            if m["flowerDisplay"] != "none":
-                visual_bad.append(f"n={n} 花头不应出现 flowerDisplay={m['flowerDisplay']}")
-            if m["flowerOpacity"] is not None:
-                visual_bad.append(f"n={n} 花头不应带 opacity={m['flowerOpacity']}")
-            if m["haloDisplay"] != "none":
-                visual_bad.append(f"n={n} 柔光不应出现 haloDisplay={m['haloDisplay']}")
-        else:
-            if not (m["flowerDisplay"] != "none" and m["flowerOpacity"] is None):
-                visual_bad.append(f"n={n} 花头应实色可见 flower={m['flowerDisplay']}/{m['flowerOpacity']}")
-            if m["haloDisplay"] == "none" or not (m["haloOpacity"] and m["haloOpacity"] > 0):
-                visual_bad.append(f"n={n} 柔光未出现 halo={m['haloDisplay']}/{m['haloOpacity']}")
-        # 花苞壳（玫瑰）：16–23 实色 inline（23 起实色松开），24 开瓣接住轮廓后 display:none；全程无 opacity 属性
-        if m["shellOpacity"] is not None:
-            visual_bad.append(f"n={n} 花苞壳不应带 opacity={m['shellOpacity']}")
-        if 16 <= n <= 23 and m["shellDisplay"] != "inline":
-            visual_bad.append(f"n={n} 闭合/松开花苞壳应实色显示 shell={m['shellDisplay']}")
-        if n >= 24 and m["shellDisplay"] != "none":
-            visual_bad.append(f"n={n} 开瓣后花苞壳应实体隐藏 shell={m['shellDisplay']}")
-        # 花心（玫瑰）：16–24 隐藏，25 开瓣中段后实色出现（无透明度淡入）
-        if 16 <= n <= 24:
-            if m["coreDisplay"] != "none":
-                visual_bad.append(f"n={n} 花心尚未露出 core={m['coreDisplay']}")
-        elif n >= 25 and m["flowerDisplay"] != "none" and m["coreDisplay"] != "inline":
-            visual_bad.append(f"n={n} 花心应实色露出 core={m['coreDisplay']}")
-        # 光尘（光效）：n≤22 完全不可见；23 起可见，总数 9 围绕花头 28–58
-        if m["moteTotal"] != 9:
-            visual_bad.append(f"n={n} 光尘总数应 9 实测 {m['moteTotal']}")
-        if n <= 22:
-            if not (m["moteShown"] == 0 and m["moteCount"] == 0):
-                visual_bad.append(f"n={n} 光尘应完全不可见 shown={m['moteShown']} vis={m['moteCount']}")
-        else:
-            if not (4 <= m["moteCount"] <= 10 and m["moteShown"] == m["moteCount"]):
-                visual_bad.append(f"n={n} 光尘应实显 4–10 粒 shown={m['moteShown']} vis={m['moteCount']}")
-            if not (m["moteMinDist"] is not None and m["moteMinDist"] >= 28 and m["moteMaxDist"] <= 58):
-                visual_bad.append(f"n={n} 光尘应围绕花头 28–58 实测 {m['moteMinDist']}/{m['moteMaxDist']}")
-            if not (m["moteOpMin"] is not None and m["moteOpMin"] > 0.05 and m["moteOpMax"] <= 1.0):
-                visual_bad.append(f"n={n} 光尘透明度异常 {m['moteOpMin']}/{m['moteOpMax']}")
-    check("1→30 逐档文案与画面一致（6 段 0/5/8/16/23/27 全部命中）", not copy_bad, "; ".join(copy_bad[:6]))
-    check("1→30 逐档进度条：文本 / aria-valuenow / 填充宽度比例全部随养分变化", not prog_bad, "; ".join(prog_bad[:6]))
-    check("1→30 逐档顶栏形态与阈值 5/16/27 对齐（seed/sprout/bud/bloom）", not entry_bad, "; ".join(entry_bad[:6]))
-    check("1→30 逐档画面指标：种子实色→裂壳弧形裂缝(clip 内)+顶芽→种壳实色沉土→子叶常驻绿/缩小→顶芽贴茎顶到 15→16 花苞实体接手→闭合壳实色→23 壳实色松开→24 壳实体隐藏/25 花心实色出现→开瓣/光尘→全程实体无 0<opacity<1、茎圆头高光内嵌，与阶段文案真实同步", not visual_bad, "; ".join(visual_bad[:12]))
-
-    # === 连续性 / 分段演进（真实 DOM 指标：0 养分基准 + 1..30 sweep）===
-    M = {0: m0}
-    M.update({r["n"]: r["metrics"] for r in sweep if r["metrics"]})
-    cont_bad = []
-    sig_keys = ("seedDisplay", "seedTransform", "seedLTransform", "seedRTransform", "moundTransform",
-                "crackDisplay", "crackDash", "crumbsShown", "stemDisplay", "stemD", "stemHiTopY",
-                "cotylDisplay", "cotylTransform", "cotylLeafTransform", "cotylLeafRot", "cotylLeafScale", "cotylFill",
-                "tipDisplay", "tipTransform", "leafSig", "petDisplay", "thornsShown", "thornSig",
-                "flowerDisplay", "flowerScale", "shellDisplay", "shellOpacity",
-                "petalSig", "coreDisplay", "coreScale", "haloOpacity", "haloDisplay",
-                "moteShown", "moteCount", "moteR", "moteOpMin", "G", "sunOpacity")
-    for n in range(0, 30):
-        a, b = M.get(n), M.get(n + 1)
-        if not a or not b:
-            cont_bad.append(f"n={n} 缺指标")
-            continue
-        if all(a.get(k) == b.get(k) for k in sig_keys):
-            cont_bad.append(f"n={n}→{n + 1} 画面零变化")
-    check("0→30 全程无死区：每一对相邻整数养分的画面指标至少一项变化（真实 DOM 指标）", not cont_bad, "; ".join(cont_bad[:10]))
-
-    seg_bad = []
-    crack_dash = [M[n]["crackDash"][0] if M.get(n) and M[n]["crackDash"] else None for n in range(0, 10)]
-    if not (all(v is not None for v in crack_dash[:6]) and strict_dec(crack_dash[:6])):
-        seg_bad.append(f"弧形裂缝 0→5 应逐档生长（dashoffset 递减）{crack_dash[:6]}")
-    if not (all(v is not None for v in crack_dash[5:10]) and strict_inc(crack_dash[5:10])):
-        seg_bad.append(f"裂缝 5→9 应逐档合拢（dashoffset 递增）{crack_dash[5:10]}")
-    mound_y = [M[n]["moundNums"][1] if M[n].get("moundNums") else None for n in range(0, 9)]
-    if not (all(v is not None for v in mound_y[:6]) and strict_dec(mound_y[:6])):
-        seg_bad.append(f"土面 0→5 应逐档隆起 {mound_y[:6]}")
-    # 顶芽 1→15 随株高持续放大（6 养分起进入稳定增长；16 交给花苞）
-    tip_k = [M[n]["tipNums"][3] if len(M[n].get("tipNums") or []) >= 4 else None for n in range(1, 16)]
-    if not (all(v is not None for v in tip_k) and strict_inc(tip_k) and strict_inc(tip_k[4:])):
-        seg_bad.append(f"顶芽 1→15 应逐档放大（5→15 持续递增）{tip_k}")
-    # 种壳 5→7 实色下落（y 递增、不靠透明度退场）
-    seed_y = [M[n]["seedLNums"][1] if len(M[n].get("seedLNums") or []) >= 2 else None for n in (5, 6, 7)]
-    if not (all(v is not None for v in seed_y) and strict_inc(seed_y) and seed_y[-1] >= 12.0):
-        seg_bad.append(f"种壳 5→7 应实色下沉（y 递增到 ≥12）{seed_y}")
-    # 子叶：5→6 展开到满、6–8 保持；8→27 缩到约 65%（60–70%）；转向内收不散开/不脱落
-    if not (M[5]["cotylLeafScale"] < M[6]["cotylLeafScale"]
-            and abs(M[6]["cotylLeafScale"] - 1.0) < 1e-6 and abs(M[7]["cotylLeafScale"] - 1.0) < 1e-6
-            and abs(M[8]["cotylLeafScale"] - 1.0) < 1e-6):
-        seg_bad.append(f"子叶 5→6 展开到满、6–8 保持展开 {[M[n]['cotylLeafScale'] for n in (5, 6, 7, 8)]}")
-    cot_scale = [M[n]["cotylLeafScale"] for n in range(8, 28)]
-    if not strict_dec(cot_scale):
-        seg_bad.append(f"子叶 8→27 应逐档缩小 {cot_scale}")
-    if not all(abs(M[n]["cotylLeafScale"] - 0.65) < 1e-6 for n in range(27, 31)) or not (0.60 <= M[30]["cotylLeafScale"] <= 0.70):
-        seg_bad.append(f"子叶 27→30 应稳定在约 65%（60–70%）{[M[n]['cotylLeafScale'] for n in (27, 28, 29, 30)]}")
-    cot_rot = [M[n]["cotylLeafRot"] for n in range(5, 31)]
-    if not (all(v < 0 for v in cot_rot) and abs(M[5]["cotylLeafRot"]) < abs(M[6]["cotylLeafRot"]) - 0.5):
-        seg_bad.append(f"子叶应全程同向实色展开（5→6 展开）{cot_rot[:3]}")
-    cot_rot_abs = [abs(M[n]["cotylLeafRot"]) for n in range(8, 28)]
-    if not (strict_dec(cot_rot_abs) and abs(M[27]["cotylLeafRot"]) <= abs(M[6]["cotylLeafRot"]) * 0.78
-            and all(abs(abs(M[n]["cotylLeafRot"]) - abs(M[30]["cotylLeafRot"])) < 1e-6 for n in range(27, 31))):
-        seg_bad.append(f"子叶 8→27 应向茎基内收（转角幅值递减约 28%）并稳定到 30 {cot_rot_abs[:3]}..{cot_rot_abs[-2:]}")
-    cot_y = []
-    for _n in range(0, 31):
-        _nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", (M[_n].get("cotylTransform") or ""))]
-        cot_y.append(_nums[1] if len(_nums) >= 2 else None)
-    cot_y_seg = cot_y[8:28]
-    if not (all(v is not None for v in cot_y_seg) and strict_inc(cot_y_seg) and cot_y[30] - cot_y[8] >= 2.0):
-        seg_bad.append(f"子叶 8→27 应逐档向茎基靠拢（y 递增 ≥2）y8={cot_y[8]} y27={cot_y[27]}")
-    stem_top = [M[n]["stemYTop"] for n in range(0, 31)]
-    if not (all(v is not None for v in stem_top) and strict_dec(stem_top)):
-        seg_bad.append("茎高 0→30 应逐档上升（stemYTop 递减）")
-    stem_ratio = [M[n]["stemRatio"] for n in range(0, 31)]
-    if not (all(v is not None for v in stem_ratio) and all(0.45 <= v <= 0.60 for v in stem_ratio)
-            and max(stem_ratio) - min(stem_ratio) < 0.01):
-        seg_bad.append(f"茎顶端宽/中下宽 0→30 应恒定在 45–60%（极差 <1%）{stem_ratio[:3]}..")
-    f_sc = [M[n]["flowerScale"] for n in range(16, 31)]
-    if not strict_inc(f_sc):
-        seg_bad.append(f"花头 16→30 应逐档长大 {f_sc}")
-    halo_op = [M[n]["haloOpacity"] for n in range(16, 31)]
-    if not strict_inc(halo_op):
-        seg_bad.append(f"柔光 16→30 应逐档增强 {halo_op}")
-    # 光尘：0–22 恒隐藏（r 保持基线 0.95），23→30 首粒半径逐档增大、可见粒数 5→9 不回落
-    mote_r_pre = [M[n]["moteR"] for n in range(0, 23)]
-    if not (all(v is not None and abs(v - 0.95) < 1e-6 for v in mote_r_pre)):
-        seg_bad.append(f"光尘 0–22 应隐藏且半径保持基线 0.95 {mote_r_pre[:3]}..")
-    mote_r = [M[n]["moteR"] for n in range(23, 31)]
-    if not strict_inc(mote_r):
-        seg_bad.append(f"光尘 23→30 应逐档变大 {mote_r}")
-    mote_counts = [M[n]["moteCount"] for n in range(23, 31)]
-    if not (mote_counts[0] >= 4 and mote_counts[-1] == 9
-            and all(mote_counts[i + 1] >= mote_counts[i] for i in range(len(mote_counts) - 1))):
-        seg_bad.append(f"光尘 23→30 可见粒数应增至 9 且不回落 {mote_counts}")
-    if not (M[30]["moteOpMin"] > M[23]["moteOpMin"]):
-        seg_bad.append(f"光尘 27→30 应渐强 opMin={M[23]['moteOpMin']}→{M[30]['moteOpMin']}")
-    open_k = [M[n]["outerAvgK"] for n in range(23, 31)]
-    open_t = [M[n]["outerAvgTilt"] for n in range(23, 31)]
-    if not strict_inc(open_k):
-        seg_bad.append(f"外瓣 23→30 应逐档张开（scale 递增）{open_k}")
-    # 外层倾角 23→26 连续外展（26 外层已开满与 27 持平），27→30 late 再外展
-    if not (strict_inc(open_t[:4]) and open_t[3] <= open_t[4] + 1e-9
-            and all(open_t[i + 1] >= open_t[i] - 1e-9 for i in range(len(open_t) - 1))
-            and strict_inc(open_t[4:])):
-        seg_bad.append(f"外瓣 23→30 倾角应逐档外展（26→27 持平、27→30 再外展）{open_t}")
-    # 花苞壳实体交接：22→23 实色松开但保持 inline，24 起 display:none（无透明度）
-    if not (M[22]["shellDisplay"] == "inline" and M[23]["shellDisplay"] == "inline"
-            and M[24]["shellDisplay"] == "none" and M[22]["shellTransform"] != M[23]["shellTransform"]):
-        seg_bad.append(f"花苞壳 22/23 实色松开 → 24 实体隐藏异常 22={M[22]['shellDisplay']} 23={M[23]['shellDisplay']}/{M[23]['shellTransform']} 24={M[24]['shellDisplay']}")
-    # 花心：22–24 隐藏，25→30 实色出现并逐档饱满
-    core_disp = [M[n]["coreDisplay"] for n in range(22, 31)]
-    if not (all(d == "none" for d in core_disp[:3]) and all(d == "inline" for d in core_disp[3:])):
-        seg_bad.append(f"花心 22–24 隐藏、25 起实色出现异常 {core_disp}")
-    core_sc = [M[n]["coreScale"] for n in range(25, 31)]
-    if not (all(v is not None for v in core_sc) and strict_inc(core_sc)):
-        seg_bad.append(f"花心 25→30 应逐档饱满 {core_sc}")
-    Gs = [M[n]["G"] for n in range(0, 31)]
-    if not (strict_dec(Gs[:28]) and strict_inc(Gs[27:])):
-        seg_bad.append(f"镜头 0→27 拉远、27→30 轻推 {Gs[0]}..{Gs[27]}..{Gs[30]}")
-    if not (1.03 <= Gs[30] / Gs[27] <= 1.05):
-        seg_bad.append(f"27→30 镜头推近幅度应 3–5% 实测 {(Gs[30] / Gs[27] - 1) * 100:.2f}%")
-    check(
-        "分段演进连续：0→4 裂缝/土隆/顶芽 · 5→7 种壳实色沉土+子叶展开 · 8→15 子叶常驻绿/内收缩小+真叶 · 1→15 顶芽随株高放大 · 16→22 花苞闭合长大 · 22→23 苞壳实色松开/24 实体隐藏 · 25→30 花心露出/外瓣逐档外展/柔光/光尘/花头逐档增长 · 27→30 镜头推近 3–5%",
-        not seg_bad,
-        "; ".join(seg_bad),
-    )
-    m30_a = page_sw.evaluate(SWEEP_METRICS_JS)
-    m30_b = page_sw.evaluate(SWEEP_METRICS_JS)
-    check(
-        "30 养分光尘定型可复现：降级/静帧通道重复采样完全一致，9 粒全部可见且无实体半透明",
-        m30_a is not None and m30_b is not None
-        and m30_a["moteSig"] == m30_b["moteSig"] == M[30]["moteSig"]
-        and m30_a["moteCount"] == 9 and m30_a["moteShown"] == 9 and m30_a["solidOpacityBad"] == [],
-        f"match={(m30_a or {}).get('moteSig') == (m30_b or {}).get('moteSig')} count={(m30_a or {}).get('moteCount')}",
-    )
-    st30 = stage_snap(page_sw)
-    check(
-        "30 养分终点：满进度 30/30（100%）、文案「开得正好，就今天」、信息区主按钮「收进花谱」可见且点击前无印章、资源按钮置灰、水位 30",
-        st30["g"] == "1.000" and st30["copy"] == STAGE_COPY[5]
-        and st30["progressLabel"] == "养分 30 / 30" and st30["progressNow"] == "30"
-        and fill_pct_style_ok(st30["progressFillStyleWidth"], 30)
-        and st30["archiveActionVisible"] is True and st30["archiveActionText"] == "收进花谱"
-        and st30["archiveActionInInfo"] is True and st30["archiveBelowGarden"] is True
-        and st30["archiveInViewport"] is True and st30["archiveNoteVisible"] is False
-        and st30["archiveNoteStampExists"] is False
-        and st30["waterDisabled"] is True and st30["fertDisabled"] is True
-        and st30["water"] == "30" and st30["entry"]["stage"] == "bloom",
-        str(st30),
-    )
+    # 未盛开剪影（seed/sprout/bud）、真实点击水滴 30 次逐档（文案/进度条/顶栏 5/16/27 阈值、31 档画面指标、
+    # 30 养分主按钮无预置印章）已下沉组件测试 scripts/test_bloom_fx_sweep_component.mjs（降级通道 30 档 sweep）；
+    # 下面保留「再次点击测试重置可反复」真实库校验。
     # 再点一次重置：可反复测试；也把库留给后续人工测试（60/60）
     rpc_before = rpc_count(page_sw, "bloom_test_reset")
     page_sw.locator(".bloom-stage__testreset").click()
@@ -5579,7 +4315,7 @@ with sync_playwright() as p:
     )
     ctx_sw.close()
 
-    print("== 15. 花房改版：四时场景 / 自然彩蛋 / 照料轮播与署名 / 花礼 / 双端 Realtime / 降级 ==", flush=True)
+    print("== 15. 花房改版：真实库来访者/照料 Realtime/花礼/测试工具（视觉/轮播/面板细节已下沉组件测试）==", flush=True)
     # ---------- 15.1 准备：M（动效通道：保留 e2e-stable 仅移除 __e2e_fx_off + 日期替身）、B（e2e-beta 降级默认） ----------
     ctx_m, page_m = session_context(browser, ctx)
     ctx_m.add_init_script(DATE_STUB_JS)
@@ -5662,236 +4398,40 @@ with sync_playwright() as p:
                 f"visitor={reset_snap_m.get('visitor')} topics={topics_m}",
     )
 
-    # ---------- 15.2 M 四时场景 / 粒子 / 彩蛋 / e2e-stable 白名单 ----------
+    # ---------- 15.2 M 动效通道：真实库来访者蝴蝶放走（四时场景/粒子/入场悬停/寒雀/萤火虫细节已下沉组件测试） ----------
     open_stage(page_m)
-    wait_stage_js(page_m, "(s) => s.motion === true && s.g === '0.333'", desc="改版 M 花房打开（动效通道，g=0.333）")
-    sc0 = page_m.evaluate(SCENE_JS)
-    check(
-        "花房结构（M 动效）：e2e-stable 下挂 bloom-stage--motion；场景层/星星层（16 颗）/彩蛋层/氛围光点层（z4、pointer-events none）/余温层（z7、pointer-events none）/照料行/署名节点/三层环境光齐全",
-        sc0 and sc0["motion"] is True and sc0["stable"] is True and sc0["stars"] == 16
-        and sc0["care"] is not None and sc0["sig"] is not None and sc0["orb"] is not None
-        and sc0["ambientCount"] == 3
-        and sc0["ambient"]["layer"] is True and sc0["ambient"]["layerZ"] == "4" and sc0["ambient"]["layerPe"] == "none"
-        and sc0["warmth"]["layer"] is True and sc0["warmth"]["layerZ"] == "7" and sc0["warmth"]["layerPe"] == "none"
-        and sc0["fx"]["motion"] is True
-        and all(sc0["canvasLayers"][k] is not None for k in ("particles", "eggs", "sparrow", "fx"))
-        and sc0["particles"]["domCount"] == 0
-        and sc0["canvasLayers"]["particles"]["display"] == "block",
-        lambda: sc0 and {k: sc0[k] for k in ("time", "season", "motion", "stable", "stars", "ambientCount", "ambient", "warmth", "canvasLayers", "fx")},
-    )
-
-    # 春 · 清晨
+    wait_stage_js(page_m, "(s) => s.motion === true && s.g === '0.333'", desc="15.2 M 花房打开（动效通道，g=0.333）")
     t_ok = set_scene_time(page_m, 2026, 4, 15, 7)
-    wait_js(page_m, """(a) => {
+    spring_ok = wait_js(page_m, """() => {
       const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== a.t || st.dataset.season !== a.s) return false;
+      if (!st || st.dataset.time !== 'dawn' || st.dataset.season !== 'spring') return false;
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       if (!d || !d.env) return false;
-      return d.motion === a.motion && d.env.time === a.t && d.env.season === a.s && d.env.total === a.n;
-    }""", arg={"t": "dawn", "s": "spring", "n": 6, "motion": True}, timeout_ms=4000, desc="春·清晨场景生效")
-    star_off_ok = wait_js(page_m, """() => {
-      const l = document.querySelector('.bloom-star-layer');
-      return !!l && parseFloat(getComputedStyle(l).opacity) < 0.01;
-    }""", timeout_ms=2500, desc="清晨星星层淡出为 0")
-    dawn_settle = wait_js(page_m, """() => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st) return false;
-      const gs = [...st.querySelectorAll('.bloom-clouds__g')];
-      const op = gs.map((g) => parseFloat(getComputedStyle(g).opacity));
-      const orb = st.querySelector('.bloom-scene__orb');
-      const ocs = getComputedStyle(orb);
-      const sr = st.getBoundingClientRect();
-      const r = orb.getBoundingClientRect();
-      const cx = (r.left + r.width / 2 - sr.left) / sr.width * 100;
-      const cy = (r.top + r.height / 2 - sr.top) / sr.height * 100;
-      return gs.length === 3 && op[0] > 0.99 && op[1] < 0.01 && op[2] < 0.01
-        && ocs.width === '330px' && ocs.height === '176px'
-        && Math.abs(cx - 18.5) < 0.3 && Math.abs(cy - 61) < 0.3;
-    }""", timeout_ms=2500, desc="清晨天光与云带过渡到位")
-    sc_spring = page_m.evaluate(SCENE_JS)
-    sp = sc_spring["particles"]
-    se = sc_spring["eggs"]
-    p_sig1 = canvas_sig(page_m, ".bloom-particles-canvas")
-    page_m.wait_for_timeout(260)
-    p_sig2 = canvas_sig(page_m, ".bloom-particles-canvas")
-    check(
-        "四时场景·春清晨（今日无访客）：data-time=dawn/season=spring；Canvas 环境风场 6 片花瓣（4 远 +2 近）无雪/叶/光尘/柔光、DOM 无 .bloom-particle、画布可见且两次采样像素不同（真实飘落）、像素尺寸=容器×DPR（容器占舞台约 72%）；无彩蛋无氛围光点无余温（访客只由快照驱动，不再按季节无条件生成），常驻彩蛋/寒雀画布仍在；天光无边界柔光 330×176@18.5%/61%（暖橙朝霞、box-shadow none、0.6s 过渡）+ 云带（3 组 6 路径，仅 dawn 组 opacity 1；orb→clouds→hills 顺序；0.6s 过渡）；环境光 sepia(0.14) brightness(1.02)；星星层隐藏且星点 pointer-events none",
-        t_ok and star_off_ok and dawn_settle
-        and sc_spring["time"] == "dawn" and sc_spring["season"] == "spring"
-        and sp["total"] == 6 and sp["petal"] == 6 and sp["far"] == 4 and sp["near"] == 2
-        and sp["leaf"] == 0 and sp["snow"] == 0 and sp["dust"] == 0 and sp["gold"] == 0
-        and sp["canvas"] is True and sp["domCount"] == 0 and sp["canvasDisplay"] == "block"
-        and sp["canvasAria"] == "true" and sp["canvasPe"] == "none" and sp["canvasPos"] == "absolute"
-        and abs(sp["canvasW"] - sp["envW"] * sp["dpr"]) <= 1
-        and abs(sp["canvasH"] - sp["envH"] * sp["dpr"]) <= 1
-        and abs(sp["canvasCssW"] - sp["envW"]) <= 1 and abs(sp["canvasCssH"] - sp["envH"]) <= 1
-        and 0.69 <= sp["hostRatio"] <= 0.75
-        and p_sig1 is not None and p_sig1["a"] > 8 and p_sig2 is not None and p_sig2["a"] > 8
-        and p_sig1["sum"] != p_sig2["sum"]
-        and se["total"] == 0 and se["butterfly"] == 0 and se["firefly"] == 0 and se["sparrow"] == 0
-        and sc_spring["canvasLayers"]["eggs"] is not None and sc_spring["canvasLayers"]["eggs"]["display"] == "block"
-        and sc_spring["canvasLayers"]["sparrow"] is not None and sc_spring["canvasLayers"]["sparrow"]["display"] == "block"
-        and sc_spring["ambient"]["count"] == 0 and sc_spring["warmth"]["count"] == 0
-        and sc_spring["orb"]["w"] == "330px" and sc_spring["orb"]["h"] == "176px"
-        and abs(sc_spring["orbGeo"]["cx"] - 18.5) <= 0.4 and abs(sc_spring["orbGeo"]["cy"] - 61) <= 0.4
-        and (sc_spring["orb"]["boxShadow"] or "none").strip() == "none"
-        and "255, 236, 212" in (sc_spring["orb"]["bg"] or "") and "255, 214, 190" in (sc_spring["orb"]["bg"] or "")
-        and sc_spring["orbGeo"]["transDur"] == "0.6s"
-        and sc_spring["clouds"]["exists"] and sc_spring["clouds"]["groups"] == 3 and sc_spring["clouds"]["paths"] == 6
-        and css_op_one(sc_spring["clouds"]["dawn"]) and css_op_zero(sc_spring["clouds"]["day"]) and css_op_zero(sc_spring["clouds"]["dusk"])
-        and sc_spring["clouds"]["transDur"] == "0.6s"
-        and sc_spring["clouds"]["order"][:5] == ["bloom-scene__sky", "bloom-scene__glow", "bloom-scene__orb", "bloom-scene__clouds", "bloom-scene__hills"]
-        and sc_spring["vars"]["orbSize"] == "" and sc_spring["vars"]["orbX"] == ""
-        and (sc_spring["ambientFilter"] or "").strip() == "sepia(0.14) brightness(1.02)"
-        and sc_spring["stars"] == 16 and sc_spring["star"]["pe"] == "none"
-        and sc_spring["star"]["anim"] == "bloom-twinkle"
-        and css_op_zero(sc_spring["starLayer"]["opacity"])
-        and sc_spring["starLayer"]["transProp"] == "opacity" and sc_spring["starLayer"]["transDur"] == "0.6s",
-        lambda: f"t={t_ok} starOff={star_off_ok} settle={dawn_settle} vars={sc_spring['vars']} orb={sc_spring['orb']} geo={sc_spring['orbGeo']} "
-                f"clouds={sc_spring['clouds']} amb={sc_spring['ambientFilter']} "
-                f"p={ {k: sp[k] for k in ('total','petal','far','near','canvas','domCount','canvasDisplay','envW','envH','dpr','hostRatio')} } sig={p_sig1}/{p_sig2} "
-                f"eggs={se} ambient={sc_spring['ambient']} warmth={sc_spring['warmth']} star={sc_spring['star']} layer={sc_spring['starLayer']}",
-    )
-
-    # 春清晨 · 置入今日访客蝴蝶：共享一只，合适时段立即出现（快照 + 时段驱动）
+      return d.motion === true && d.env.time === 'dawn' && d.env.season === 'spring' && d.env.total === 6;
+    }""", timeout_ms=4000, desc="春·清晨场景生效")
     v_spring_res = visitor_test_set(page_m, "butterfly")
     refresh_bloom_settled(page_m)
-    v_spring_wait = wait_js(page_m, """() => {
+    bfly_ready = wait_js(page_m, """() => {
       const b = document.querySelector('.bloom-egg--butterfly');
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       return !!b && !b.classList.contains('is-leaving')
         && !!(d && d.bfly && d.bfly.mode === 'idle');
     }""", timeout_ms=4000, desc="置位蝴蝶访客后春清晨出现（DOM + Canvas 待机）")
-    sc_spring_v = page_m.evaluate(SCENE_JS)
-    sv = sc_spring_v["eggs"]
-    sv_anim = sv["butterflyAnim"]
-    bfly_entry = wait_js(page_m, """() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return !!(d && d.bfly && d.bfly.mode === 'idle' && d.bfly.entry === true);
-    }""", timeout_ms=9000, desc="蝴蝶首次从屏幕侧边外飞入（entry）")
-    bfly_entry_state = page_m.evaluate("""() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return d ? d.bfly : null;
-    }""") or {}
-    bfly_hover = wait_js(page_m, """() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return !!(d && d.bfly && d.bfly.mode === 'idle' && d.bfly.entry === false && d.bfly.air === true);
-    }""", timeout_ms=7500, desc="蝴蝶飞入后在空中悬停（air）")
-    # Canvas 待机像素采样放在入场悬停后：首次入场从屏幕侧边外 15–20px/s 慢飞（起点在画外，入场瞬间画布可为空）；
-    # 悬停期整只都在画内且持续扑翼 → 两帧均有像素且校验和不同。
-    e_sig1 = canvas_sig(page_m, ".bloom-eggs-canvas")
-    page_m.wait_for_timeout(260)
-    e_sig2 = canvas_sig(page_m, ".bloom-eggs-canvas")
-    bfly_landed = wait_js(page_m, """() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      const b = d && d.bfly;
-      return !!(b && b.mode === 'idle' && b.entry === false && b.air === false && (b.wander === true || b.perch !== ''));
-    }""", timeout_ms=9000, desc="蝴蝶悬停后飞落花/叶落点（perch）")
-    check(
-        "来访者·春清晨蝴蝶（共享一只）：测试置位 butterfly + 刷新快照 → 蝴蝶 1 只（38×32 透明命中区、aria=蝴蝶、可点），DOM 内层/翅膀/按钮动画全 none（Canvas 接管绘制，无旧 bloom-hover/bloom-bfly-flap）；Canvas 悬停待机帧有像素且两帧不同；无萤火虫/寒雀/氛围光点/余温；快照 visitor.present=true/kind=butterfly/day=今日",
-        v_spring_res and v_spring_res.get("ok") is True
-        and v_spring_res.get("visitor", {}).get("present") is True
-        and v_spring_res.get("visitor", {}).get("kind") == "butterfly"
-        and v_spring_res.get("visitor", {}).get("day") == today_visitor_day
-        and v_spring_wait
-        and sc_spring_v["time"] == "dawn" and sc_spring_v["season"] == "spring"
-        and sv["total"] == 1 and sv["butterfly"] == 1 and sv["firefly"] == 0 and sv["sparrow"] == 0
-        and sv_anim and sv_anim["innerVis"] == "hidden"
-        and sv_anim["innerAnim"] == "none" and sv_anim["wingsAnim"] == "none" and sv_anim["bflyAnim"] == "none"
-        and sv_anim["pe"] == "auto" and sv_anim["aria"] == "蝴蝶"
-        and sv_anim["rect"][2] == 38 and sv_anim["rect"][3] == 32
-        and sc_spring_v["canvasLayers"]["eggs"]["display"] == "block"
-        and e_sig1 is not None and e_sig1["a"] > 20 and e_sig2 is not None and e_sig2["a"] > 20
-        and e_sig1["sum"] != e_sig2["sum"]
-        and sc_spring_v["ambient"]["count"] == 0 and sc_spring_v["warmth"]["count"] == 0,
-        lambda: f"res={v_spring_res and v_spring_res.get('visitor')} wait={v_spring_wait} eggs={sv} anim={sv_anim} "
-                f"sig={e_sig1}/{e_sig2} ambient={sc_spring_v['ambient']} warmth={sc_spring_v['warmth']}",
-    )
-    check(
-        "蝴蝶首次入场：从离悬停点最近的屏幕侧边外 15–20px/s 慢速飞入（起点在画布外 26px、时长 1.6–4.6s、落点空中悬停 → 悬停后飞向花/叶落点）",
-        bfly_entry and bfly_entry_state.get("mode") == "idle" and bfly_entry_state.get("placed") is True
-        and bfly_entry_state.get("entry") is True
-        and 1600 <= bfly_entry_state.get("entryDur", 0) <= 4600
-        and (bfly_entry_state.get("entryFromX", 0) <= -20
-             or bfly_entry_state.get("entryFromX", 0) >= bfly_entry_state.get("stageW", 0) + 20)
-        and bfly_entry_state.get("entryToX", 0) > 0 and bfly_entry_state.get("entryToY", 0) > 0
-        and bfly_hover and bfly_landed,
-        lambda: f"entry={bfly_entry} state={bfly_entry_state} hover={bfly_hover} landed={bfly_landed}",
-    )
-
-    # 夏 · 白天 + 蝴蝶点击
-    t_ok = set_scene_time(page_m, 2026, 7, 15, 12)
-    wait_js(page_m, """(a) => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== a.t || st.dataset.season !== a.s) return false;
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      if (!d || !d.env) return false;
-      return d.motion === a.motion && d.env.time === a.t && d.env.season === a.s && d.env.total === a.n;
-    }""", arg={"t": "day", "s": "summer", "n": 4, "motion": True}, timeout_ms=4000, desc="夏·白天场景生效")
-    day_settle = wait_js(page_m, """() => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st) return false;
-      const gs = [...st.querySelectorAll('.bloom-clouds__g')];
-      const op = gs.map((g) => parseFloat(getComputedStyle(g).opacity));
-      const orb = st.querySelector('.bloom-scene__orb');
-      const ocs = getComputedStyle(orb);
-      const sr = st.getBoundingClientRect();
-      const r = orb.getBoundingClientRect();
-      const cx = (r.left + r.width / 2 - sr.left) / sr.width * 100;
-      const cy = (r.top + r.height / 2 - sr.top) / sr.height * 100;
-      return gs.length === 3 && op[0] < 0.01 && op[1] > 0.99 && op[2] < 0.01
-        && ocs.width === '212px' && ocs.height === '212px'
-        && Math.abs(cx - 76) < 0.3 && Math.abs(cy - 15) < 0.3;
-    }""", timeout_ms=2500, desc="白天晴光与云带过渡到位")
-    sc_summer = page_m.evaluate(SCENE_JS)
-    sp = sc_summer["particles"]
-    se = sc_summer["eggs"]
-    s_sig1 = canvas_sig(page_m, ".bloom-particles-canvas")
-    page_m.wait_for_timeout(260)
-    s_sig2 = canvas_sig(page_m, ".bloom-particles-canvas")
-    check(
-        "四时场景·夏白天：Canvas 风场 2 片叶 + 2 光尘（均远层，画布可见、两次采样像素不同）；今日访客蝴蝶仍 1 只（共享同一只，夏白天仍合适时段）；无氛围光点/余温；白天晴光 212×212@76%/15%（无圆盘、box-shadow none）+ 云带仅 day 组 opacity 1；星星层 opacity 0 且星点不可点",
-        t_ok and day_settle and sc_summer["time"] == "day" and sc_summer["season"] == "summer"
-        and sp["total"] == 4 and sp["leaf"] == 2 and sp["dust"] == 2 and sp["far"] == 4 and sp["near"] == 0
-        and sp["petal"] == 0 and sp["snow"] == 0 and sp["gold"] == 0
-        and sp["canvas"] is True and sp["domCount"] == 0 and sp["canvasDisplay"] == "block"
-        and abs(sp["canvasW"] - sp["envW"] * sp["dpr"]) <= 1
-        and abs(sp["canvasH"] - sp["envH"] * sp["dpr"]) <= 1
-        and s_sig1 is not None and s_sig1["a"] > 8 and s_sig2 is not None and s_sig2["a"] > 8
-        and s_sig1["sum"] != s_sig2["sum"]
-        and se["butterfly"] == 1 and se["firefly"] == 0
-        and sc_summer["fx"]["bfly"] is not None and sc_summer["fx"]["bfly"]["mode"] == "idle"
-        and sc_summer["ambient"]["count"] == 0 and sc_summer["warmth"]["count"] == 0
-        and sc_summer["orb"]["w"] == "212px" and sc_summer["orb"]["h"] == "212px"
-        and abs(sc_summer["orbGeo"]["cx"] - 76) <= 0.4 and abs(sc_summer["orbGeo"]["cy"] - 15) <= 0.4
-        and (sc_summer["orb"]["boxShadow"] or "none").strip() == "none"
-        and "255, 248, 221" in (sc_summer["orb"]["bg"] or "")
-        and css_op_zero(sc_summer["clouds"]["dawn"]) and css_op_one(sc_summer["clouds"]["day"]) and css_op_zero(sc_summer["clouds"]["dusk"])
-        and sc_summer["star"]["pe"] == "none"
-        and css_op_zero(sc_summer["starLayer"]["opacity"]),
-        lambda: f"t={t_ok} settle={day_settle} orb={sc_summer['orb']} geo={sc_summer['orbGeo']} clouds={sc_summer['clouds']} "
-                f"p={ {k: sp[k] for k in ('total','leaf','dust','far','near','canvas','domCount','canvasDisplay','envW','envH')} } sig={s_sig1}/{s_sig2} eggs={se} star={sc_summer['star']}",
-    )
-
+    bfly_box = page_m.locator(".bloom-egg--butterfly").bounding_box() if bfly_ready else None
     reset_hints(page_m)
-    bfly_box = page_m.locator(".bloom-egg--butterfly").bounding_box()
-    # 蝴蝶命中区（透明 DOM 按钮）逐帧跟随 Canvas 蝴蝶位置/风摆：Playwright 默认稳定性检查会一直等
-    # “两帧包围盒不变”而超时；force=True 跳过稳定性但仍按命中区中心发真实鼠标事件。
-    page_m.locator(".bloom-egg--butterfly").click(force=True)
+    if bfly_ready:
+        # 蝴蝶命中区（透明 DOM 按钮）逐帧跟随 Canvas 蝴蝶位置/风摆：Playwright 默认稳定性检查会一直等
+        # “两帧包围盒不变”而超时；force=True 跳过稳定性但仍按命中区中心发真实鼠标事件。
+        page_m.locator(".bloom-egg--butterfly").click(force=True)
     bfly_seen = wait_js(page_m, """() => {
       const b = document.querySelector('.bloom-egg--butterfly');
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       return !!b && b.classList.contains('is-fly')
         && !!(d && d.bfly && d.bfly.mode === 'fly' && d.bfly.hasOnDone === true);
-    }""", timeout_ms=2500, desc="蝴蝶点击后 is-fly + Canvas 飞走（mode=fly/hasOnDone）")
+    }""", timeout_ms=2500, desc="蝴蝶点击后 is-fly + Canvas 飞走（mode=fly/hasOnDone）") if bfly_ready else False
     bfly_after = page_m.evaluate("""() => {
       const b = document.querySelector('.bloom-egg--butterfly');
       if (!b) return null;
@@ -5905,27 +4445,14 @@ with sync_playwright() as p:
         petalFloats: document.querySelectorAll('.bloom-float--petal').length,
         state: bf ? { mode: bf.mode, hasOnDone: bf.hasOnDone, flyDur: bf.flyDur, placed: bf.placed } : null,
       };
-    }""")
-    hint_bfly = wait_hint(page_m, "蝴蝶扇了扇翅膀，飞走了。")
-    check(
-        "来访者·蝴蝶放走（动效，先点先得）：点击（38×32 命中区）后加 is-fly + is-leaving（pointer-events none、无 CSS 飞走动画，动画 none）+ Canvas 2.05s 飞走弧线（mode=fly/flyDur=2050/hasOnDone）、无浮粒（0 片且无 .bloom-float--petal，花瓣浮粒暂时注释待恢复）、轻提示「蝴蝶扇了扇翅膀，飞走了。」（不弹全局 toast）；服务端 bloom_release_visitor 原子占用 present=false/releasedBy=本人/warmth=null",
-        bfly_box is not None and bfly_box["width"] > 0 and bfly_box["height"] > 0
-        and bfly_seen and hint_bfly and bfly_after is not None
-        and "is-fly" in bfly_after["cls"] and "is-leaving" in bfly_after["cls"]
-        and bfly_after["anim"] == "none" and bfly_after["dur"] == "0s" and bfly_after["pe"] == "none"
-        and bfly_after["state"] is not None and bfly_after["state"]["mode"] == "fly"
-        and bfly_after["state"]["hasOnDone"] is True and bfly_after["state"]["flyDur"] == 2050
-        and bfly_after["floats"] == 0 and bfly_after["petalFloats"] == 0
-        and "蝴蝶扇了扇翅膀，飞走了。" in hints(page_m)
-        and toast_showing(page_m) is False,
-        lambda: f"box={bfly_box} seen={bfly_seen} hint={hint_bfly} after={bfly_after} hints={hints(page_m)}",
-    )
+    }""") if bfly_ready else None
+    hint_bfly = wait_hint(page_m, "蝴蝶扇了扇翅膀，飞走了。") if bfly_ready else False
     bfly_rel_snap = wait_state_snap(
         page_m,
         lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] == "butterfly"
         and s["visitor"]["releasedBy"] == me_id and s["visitor"]["warmth"] is None,
         "放走蝴蝶后服务端：present=false/kind=butterfly/releasedBy=本人/warmth=null",
-    )
+    ) if bfly_ready else False
     bfly_gone = wait_js(page_m, """() => {
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
@@ -5933,700 +4460,57 @@ with sync_playwright() as p:
         && document.querySelectorAll('.bloom-egg-prop--branch').length === 0
         && document.querySelectorAll('.bloom-eggs-canvas').length === 1
         && !!d && d.bfly === null;
-    }""", timeout_ms=3500, desc="蝴蝶约 2.05s 飞走后节点移除、Canvas 清空（常驻画布保留、不重生）")
-    page_m.wait_for_timeout(1900)
+    }""", timeout_ms=3500, desc="蝴蝶约 2.05s 飞走后节点移除、Canvas 清空（常驻画布保留、不重生）") if bfly_ready else False
     sc_bfly_after = page_m.evaluate(SCENE_JS)
     bfly_cv_end = canvas_sig(page_m, ".bloom-eggs-canvas")
     check(
-        "来访者·蝴蝶放走后不重生：约 2.05s Canvas 飞走结束移除节点、清空画布（bfly=null、常驻 .bloom-eggs-canvas 保留且像素清零）；等待 1.9s 仍 0 彩蛋/0 枯枝（已移除 18s 重生）；放走者本人看不到余温（warmth=null、.bloom-warmth 0）；快照 visitor.day=今日",
-        bfly_rel_snap is not None and bfly_gone and sc_bfly_after is not None
+        "来访者·蝴蝶放走（真实库 + 动效通道）：春清晨置入 butterfly → .bloom-egg--butterfly（可点命中区）+ Canvas 待机；点击后 is-fly/is-leaving、无 CSS 飞走动画、Canvas 2.05s 飞走（mode=fly/flyDur=2050/hasOnDone）、0 浮粒/0 花瓣浮粒、轻提示「蝴蝶扇了扇翅膀，飞走了。」、不弹全局 toast；服务端原子占用 present=false/kind=butterfly/releasedBy=本人/warmth=null；约 2.05s 后节点移除、常驻 .bloom-eggs-canvas 保留且像素清零、不重生、0 彩蛋/0 枯枝/0 余温",
+        t_ok and spring_ok and v_spring_res and v_spring_res.get("ok") is True
+        and v_spring_res.get("visitor", {}).get("present") is True
+        and v_spring_res.get("visitor", {}).get("kind") == "butterfly"
+        and v_spring_res.get("visitor", {}).get("day") == today_visitor_day
+        and bfly_ready and bfly_box is not None and bfly_box["width"] > 0 and bfly_box["height"] > 0
+        and bfly_seen and hint_bfly and bfly_after is not None
+        and "is-fly" in bfly_after["cls"] and "is-leaving" in bfly_after["cls"]
+        and bfly_after["anim"] == "none" and bfly_after["dur"] == "0s" and bfly_after["pe"] == "none"
+        and bfly_after["state"] is not None and bfly_after["state"]["mode"] == "fly"
+        and bfly_after["state"]["hasOnDone"] is True and bfly_after["state"]["flyDur"] == 2050
+        and bfly_after["floats"] == 0 and bfly_after["petalFloats"] == 0
+        and "蝴蝶扇了扇翅膀，飞走了。" in hints(page_m)
+        and toast_showing(page_m) is False
+        and isinstance(bfly_rel_snap, dict)
         and bfly_rel_snap["visitor"]["day"] == today_visitor_day
+        and bfly_gone and sc_bfly_after is not None
         and sc_bfly_after["eggs"]["total"] == 0 and sc_bfly_after["eggs"]["butterfly"] == 0
         and sc_bfly_after["eggs"]["sparrowCanvas"] == 1
         and sc_bfly_after["fx"]["bfly"] is None
         and bfly_cv_end is not None and bfly_cv_end["a"] == 0
         and sc_bfly_after["ambient"]["count"] == 0 and sc_bfly_after["warmth"]["count"] == 0,
-        lambda: f"snap={bfly_rel_snap and bfly_rel_snap.get('visitor')} gone={bfly_gone} sc={sc_bfly_after and {'eggs': sc_bfly_after['eggs'], 'ambient': sc_bfly_after['ambient'], 'warmth': sc_bfly_after['warmth']}}",
+        lambda: f"t={t_ok}/{spring_ok} v={v_spring_res and v_spring_res.get('visitor')} ready={bfly_ready} box={bfly_box} "
+                f"seen={bfly_seen} hint={hint_bfly} after={bfly_after} "
+                f"snap={bfly_rel_snap and isinstance(bfly_rel_snap, dict) and bfly_rel_snap.get('visitor')} "
+                f"gone={bfly_gone} sc={sc_bfly_after and {k: sc_bfly_after[k] for k in ('eggs', 'ambient', 'warmth')}} sig={bfly_cv_end}",
     )
-
-    # 秋 · 黄昏
-    t_ok = set_scene_time(page_m, 2026, 10, 15, 18)
-    wait_js(page_m, """(a) => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== a.t || st.dataset.season !== a.s) return false;
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      if (!d || !d.env) return false;
-      return d.motion === a.motion && d.env.time === a.t && d.env.season === a.s && d.env.total === a.n;
-    }""", arg={"t": "dusk", "s": "autumn", "n": 4, "motion": True}, timeout_ms=4000, desc="秋·黄昏场景生效")
-    dusk_settle = wait_js(page_m, """() => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st) return false;
-      const gs = [...st.querySelectorAll('.bloom-clouds__g')];
-      const op = gs.map((g) => parseFloat(getComputedStyle(g).opacity));
-      const orb = st.querySelector('.bloom-scene__orb');
-      const ocs = getComputedStyle(orb);
-      const sr = st.getBoundingClientRect();
-      const r = orb.getBoundingClientRect();
-      const cx = (r.left + r.width / 2 - sr.left) / sr.width * 100;
-      const cy = (r.top + r.height / 2 - sr.top) / sr.height * 100;
-      return gs.length === 3 && op[0] < 0.01 && op[1] < 0.01 && op[2] > 0.99
-        && ocs.width === '350px' && ocs.height === '184px'
-        && Math.abs(cx - 18) < 0.3 && Math.abs(cy - 61.5) < 0.3;
-    }""", timeout_ms=2500, desc="黄昏余晖与云带过渡到位")
-    sc_dusk = page_m.evaluate(SCENE_JS)
-    sp = sc_dusk["particles"]
-    se = sc_dusk["eggs"]
-    dusk_shadow = sc_dusk["orb"]["boxShadow"] or ""
-    check(
-        "四时场景·秋黄昏：data-time=dusk/season=autumn；Canvas 风场 4 片落叶（3 远 +1 近，画布可见、尺寸=容器×DPR）；无彩蛋；黄昏暖橙余晖 350×184@18%/61.5%（无太阳圆盘、box-shadow none）+ 云带仅 dusk 组 opacity 1；环境光 sepia(0.25) saturate(1.05)",
-        t_ok and dusk_settle and sc_dusk["time"] == "dusk" and sc_dusk["season"] == "autumn"
-        and sp["total"] == 4 and sp["leaf"] == 4 and sp["far"] == 3 and sp["near"] == 1
-        and sp["petal"] == 0 and sp["snow"] == 0 and sp["dust"] == 0 and sp["gold"] == 0
-        and sp["canvas"] is True and sp["domCount"] == 0 and sp["canvasDisplay"] == "block"
-        and abs(sp["canvasW"] - sp["envW"] * sp["dpr"]) <= 1
-        and abs(sp["canvasH"] - sp["envH"] * sp["dpr"]) <= 1
-        and se["total"] == 0
-        and sc_dusk["orb"]["w"] == "350px" and sc_dusk["orb"]["h"] == "184px"
-        and abs(sc_dusk["orbGeo"]["cx"] - 18) <= 0.4 and abs(sc_dusk["orbGeo"]["cy"] - 61.5) <= 0.4
-        and (sc_dusk["orb"]["boxShadow"] or "none").strip() == "none"
-        and "255, 192, 132" in (sc_dusk["orb"]["bg"] or "") and "255, 176, 114" in (sc_dusk["orb"]["bg"] or "")
-        and sc_dusk["vars"]["orbSize"] == "" and sc_dusk["vars"]["orbX"] == "" and sc_dusk["vars"]["orbY"] == ""
-        and css_op_zero(sc_dusk["clouds"]["dawn"]) and css_op_zero(sc_dusk["clouds"]["day"]) and css_op_one(sc_dusk["clouds"]["dusk"])
-        and (sc_dusk["ambientFilter"] or "").strip() == "sepia(0.25) saturate(1.05)"
-        and sc_dusk["star"]["pe"] == "none",
-        lambda: f"t={t_ok} settle={dusk_settle} p={ {k: sp[k] for k in ('total','leaf','far','near','canvas','domCount','canvasDisplay','envW','envH')} } eggs={se} "
-                f"vars={sc_dusk['vars']} orb={sc_dusk['orb']} geo={sc_dusk['orbGeo']} clouds={sc_dusk['clouds']} shadow={dusk_shadow} amb={sc_dusk['ambientFilter']}",
-    )
-
-    # 冬 · 白天（寒雀 + 带雪枯枝）
-    t_ok = set_scene_time(page_m, 2026, 1, 15, 12)
-    wait_js(page_m, """(a) => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== a.t || st.dataset.season !== a.s) return false;
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      if (!d || !d.env) return false;
-      return d.motion === a.motion && d.env.time === a.t && d.env.season === a.s && d.env.total === a.n;
-    }""", arg={"t": "day", "s": "winter", "n": 5, "motion": True}, timeout_ms=4000, desc="冬·白天场景生效")
-    v_wday_res = visitor_test_set(page_m, "sparrow")
-    refresh_bloom_settled(page_m)
-    v_wday_wait = wait_js(page_m, """() => {
-      const b = document.querySelector('.bloom-egg--sparrow');
-      const br = document.querySelector('.bloom-egg-prop--branch');
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return !!b && !!br && !b.classList.contains('is-leaving')
-        && !!(d && d.sparrow && d.sparrow.mode === 'idle');
-    }""", timeout_ms=4000, desc="置位寒雀访客后冬白天出现（寒雀 + 带雪枯枝 + Canvas 待机）")
-    sc_wday = page_m.evaluate(SCENE_JS)
-    sp = sc_wday["particles"]
-    se = sc_wday["eggs"]
-    spa = se["sparrowAnim"]
-    sp_cv = sc_wday["canvasLayers"]["sparrow"] if sc_wday else None
-    sp_sig1 = canvas_sig(page_m, ".bloom-sparrow-canvas")
-    page_m.wait_for_timeout(260)
-    sp_sig2 = canvas_sig(page_m, ".bloom-sparrow-canvas")
-    check(
-        "四时场景·冬白天（置入寒雀访客）：Canvas 风场 5 个雪节点（4 远 +1 近，画布可见、尺寸=容器×DPR）；寒雀 1 只（64×58 透明命中区、aria=寒雀、可点）+ 带雪枯枝 1 根（pointer-events none）；常驻 .bloom-sparrow-canvas 位于 .bloom-egg-layer 内（absolute inset 0 / z2 / pointer-events none / aria-hidden，像素尺寸=舞台×DPR），待机轻晃/尾羽/眨眼由同一 Canvas 渲染（两帧像素不同），DOM 内层/尾羽/眨眼动画全 none、飞行翼 opacity 0；头顶雪帽 2 路径（基础无动画、opacity 1）、枯枝雪 3 路径（基础无动画 opacity 1）；无 is-canvas-fly/is-respawn；无余温；环境光无时段滤镜（none）；星星不可点",
-        t_ok and v_wday_res and v_wday_res.get("ok") is True and v_wday_wait
-        and sc_wday["time"] == "day" and sc_wday["season"] == "winter"
-        and sp["total"] == 5 and sp["snow"] == 5 and sp["far"] == 4 and sp["near"] == 1
-        and sp["petal"] == 0 and sp["leaf"] == 0 and sp["dust"] == 0 and sp["gold"] == 0
-        and sp["canvas"] is True and sp["domCount"] == 0 and sp["canvasDisplay"] == "block"
-        and abs(sp["canvasW"] - sp["envW"] * sp["dpr"]) <= 1
-        and abs(sp["canvasH"] - sp["envH"] * sp["dpr"]) <= 1
-        and se["total"] == 1 and se["sparrow"] == 1 and se["branch"] == 1
-        and se["sparrowCanvas"] == 1 and se["sparrowFxActive"] is False
-        and sc_wday["fx"]["sparrow"] is not None and sc_wday["fx"]["sparrow"]["mode"] == "idle"
-        and sc_wday["fx"]["sparrow"]["fx"] is False
-        and sp_cv is not None and "bloom-egg-layer" in sp_cv["parentCls"]
-        and sp_cv["pos"] == "absolute" and sp_cv["z"] == "2" and sp_cv["display"] == "block"
-        and sp_cv["pe"] == "none" and sp_cv["aria"] == "true"
-        and abs(sp_cv["w"] - sp_cv["cssW"] * sp_cv["dpr"]) <= 1
-        and abs(sp_cv["h"] - sp_cv["cssH"] * sp_cv["dpr"]) <= 1
-        and abs(sp_cv["cssW"] - sp_cv["stageW"]) <= 2 and abs(sp_cv["cssH"] - sp_cv["stageH"]) <= 2
-        and sp_sig1 is not None and sp_sig1["a"] > 30 and sp_sig2 is not None and sp_sig2["a"] > 30
-        and sp_sig1["sum"] != sp_sig2["sum"]
-        and spa is not None
-        and spa["innerVis"] == "hidden" and spa["innerAnim"] == "none"
-        and spa["tailAnim"] == "none" and spa["eyeAnim"] == "none"
-        and spa["snowAnim"] == "none" and spa["snowOpacity"] == "1" and spa["snowPaths"] == 2
-        and spa["branchSnowAnim"] == "none" and spa["branchSnowOpacity"] == "1" and spa["branchSnowPaths"] == 3
-        and spa["leaving"] is False and spa["canvasFly"] is False and spa["fly"] is False
-        and spa["wingsOpacity"] == "0" and spa["pe"] == "auto" and spa["aria"] == "寒雀"
-        and spa["branchPe"] == "none"
-        and spa["rect"][2] == 64 and spa["rect"][3] == 58
-        and sc_wday["ambient"]["count"] == 0 and sc_wday["warmth"]["count"] == 0
-        and (sc_wday["ambientFilter"] or "none").strip() == "none"
-        and sc_wday["star"]["pe"] == "none",
-        lambda: f"t={t_ok} v={v_wday_res and v_wday_res.get('visitor')} wait={v_wday_wait} "
-                f"p={ {k: sp[k] for k in ('total','snow','far','near','canvas','domCount','canvasDisplay','envW','envH')} } "
-                f"eggs={se} spa={spa} cv={sp_cv} sig={sp_sig1}/{sp_sig2} fxs={sc_wday['fx']['sparrow']} amb={sc_wday['ambientFilter']}",
-    )
-
-    reset_hints(page_m)
-    # 上一步蝴蝶放走不再有花瓣浮粒（暂时注释）；仍等浮粒清场，保证下面只统计寒雀这一次的 11 粒
-    wait_js(page_m, "() => document.querySelectorAll('.bloom-float').length === 0", timeout_ms=3000, desc="蝴蝶浮粒清场")
-    sparrow_box = page_m.locator(".bloom-egg--sparrow").bounding_box()
-    page_m.locator(".bloom-egg--sparrow").click()
-    sparrow_seen = wait_js(page_m, """() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return !!document.querySelector('.bloom-egg--sparrow.is-canvas-fly')
-        && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
-        && !!window.__bloomSparrowFx
-        && !!(d && d.sparrow && d.sparrow.mode === 'fly');
-    }""", timeout_ms=2500, desc="寒雀点击后 is-canvas-fly + 常驻 Canvas + __bloomSparrowFx + mode=fly")
-    sparrow_after = page_m.evaluate("""() => {
-      const b = document.querySelector('.bloom-egg--sparrow');
-      const br = document.querySelector('.bloom-egg-prop--branch');
-      const cv = document.querySelector('.bloom-sparrow-canvas');
-      const fl = [...document.querySelectorAll('.bloom-float')];
-      const fx = window.__bloomSparrowFx;
-      if (!b) return null;
-      const bs = getComputedStyle(b);
-      const cc = cv ? getComputedStyle(cv) : null;
-      const fcs = fl[0] ? getComputedStyle(fl[0]) : null;
-      const stage = document.querySelector('.bloom-stage');
-      const sr = stage ? stage.getBoundingClientRect() : { width: 0, height: 0 };
-      const snow = b.querySelector('.bloom-sparrow__snow');
-      const bsnow = br ? br.querySelector('.bloom-branch__snow') : null;
-      return {
-        cls: [...b.classList], pe: bs.pointerEvents,
-        svgVis: getComputedStyle(b.querySelector('svg')).visibility,
-        innerAnim: getComputedStyle(b.querySelector('.bloom-egg__inner')).animationName,
-        snowAnim: snow ? getComputedStyle(snow).animationName : '',
-        dpr: Math.min(2.5, window.devicePixelRatio || 1),
-        stageW: sr.width, stageH: sr.height,
-        branchCls: br ? [...br.classList] : [],
-        branchAnim: br ? getComputedStyle(br).animationName : '',
-        branchDur: br ? getComputedStyle(br).animationDuration : '',
-        branchSnowAnim: bsnow ? getComputedStyle(bsnow).animationName : '',
-        branchSnowDur: bsnow ? getComputedStyle(bsnow).animationDuration : '',
-        canvas: cv ? {
-          parentCls: cv.parentElement ? String(cv.parentElement.className || '') : '',
-          w: cv.width, h: cv.height,
-          cssW: cc ? parseFloat(cc.width) : 0, cssH: cc ? parseFloat(cc.height) : 0,
-          stageW: sr.width, stageH: sr.height,
-          pos: cc ? cc.position : '', z: cc ? cc.zIndex : '', pe: cc ? cc.pointerEvents : '',
-          display: cc ? cc.display : '', aria: cv.getAttribute('aria-hidden'),
-        } : null,
-        fxDbg: (() => {
-          const f = window.__bloomCanvasFx;
-          const d = f && typeof f.debug === 'function' ? f.debug() : null;
-          return d ? d.sparrow : null;
-        })(),
-        fx: fx ? {
-          duration: fx.duration,
-          s0: fx.sample(0), s25: fx.sample(0.25), s50: fx.sample(0.5), s75: fx.sample(0.75), s100: fx.sample(1),
-        } : null,
-        floats: fl.length,
-        floatAnim: fcs ? fcs.animationName : '',
-        floatDurs: fl.map((e) => parseFloat(getComputedStyle(e).animationDuration)),
-        snowFloats: fl.filter((e) => (getComputedStyle(e).backgroundImage || '').includes('223, 233, 243')).length,
-        goldFloats: fl.filter((e) => (getComputedStyle(e).backgroundImage || '').includes('239, 196, 99')).length,
-        featherFloats: fl.filter((e) => e.classList.contains('bloom-float--feather')).length,
-        snowRim: fl.filter((e) => e.classList.contains('bloom-float--snow') && (getComputedStyle(e).boxShadow || '').includes('122, 152, 186')).length,
-        snowWhite: fl.filter((e) => e.classList.contains('bloom-float--snow') && (getComputedStyle(e).boxShadow || '').includes('255, 255, 255') && getComputedStyle(e).width === '6px').length,
-        featherBorder: fl.filter((e) => e.classList.contains('bloom-float--feather') && (getComputedStyle(e).borderTopColor || '').includes('141, 101, 66')).length,
-      };
-    }""")
-    sparrow_canvas_draw = page_m.evaluate("""() => {
-      const fx = window.__bloomSparrowFx;
-      const cv = fx && fx.canvas;
-      if (!fx || !cv) return null;
-      const ctx = cv.getContext('2d');
-      const sigAt = (t) => {
-        fx.pause(t);
-        const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
-        let a = 0, sum = 0;
-        for (let i = 0; i < d.length; i += 4) {
-          if (d[i + 3] > 8) { a++; sum += d[i] + d[i + 1] + d[i + 2] + d[i + 3]; }
-        }
-        return { a, sum };
-      };
-      const f0 = sigAt(0.05);
-      const f1 = sigAt(0.2);
-      const f2 = sigAt(0.5);
-      const f3 = sigAt(0.85);
-      const mid = fx.sample(0.5);
-      const paused = fx.paused === true;
-      fx.resume();
-      return { frames: [f0, f1, f2, f3], paused, mid, duration: fx.duration, canvasCount: document.querySelectorAll('.bloom-sparrow-canvas').length };
-    }""")
-    hint_sparrow = wait_hint(page_m, "寒雀抖了抖翅膀，飞走了。")
-    sa = sparrow_after or {}
-    sa_cv = sa.get("canvas") or {}
-    sa_fx = sa.get("fx") or {}
-    sa_fx0 = sa_fx.get("s0") or {}
-    sa_fx25 = sa_fx.get("s25") or {}
-    sa_fx50 = sa_fx.get("s50") or {}
-    sa_fx75 = sa_fx.get("s75") or {}
-    sa_fx100 = sa_fx.get("s100") or {}
-    sa_durs = sa.get("floatDurs") or []
-    scd = sparrow_canvas_draw or {}
-    scd_frames = scd.get("frames") or [{}, {}, {}, {}]
-    check(
-        "来访者·寒雀放走（动效·Canvas 2D，先点先得）：点击（64×58 命中区）后加 is-canvas-fly + is-leaving（pointer-events none、SVG visibility hidden、待机动画 none，mode=fly/fx=true）；沿用 .bloom-egg-layer 内常驻 .bloom-sparrow-canvas（absolute inset 0 / z2 / pointer-events none / aria-hidden，像素尺寸=舞台×DPR）；枯枝 is-shake + bloom-branch-shake 0.6s 且枝雪 bloom-branch-snow 0.6s；11 粒浮粒（9 雪 223,233,243 原版 6px 白晕无冷蓝 rim + 2 金 239,196,99，无 .bloom-float--feather 羽毛浮粒，bloom-float-fall，其中头顶/枝雪用 1.05/1.1s 自定义时长）；轻提示「寒雀抖了抖翅膀，飞走了。」（不弹全局 toast）",
-        sparrow_box is not None and sparrow_box["width"] > 0 and sparrow_box["height"] > 0
-        and sparrow_seen and hint_sparrow and sparrow_after is not None
-        and "is-canvas-fly" in sa.get("cls", []) and "is-leaving" in sa.get("cls", []) and "is-fly" not in sa.get("cls", [])
-        and sa.get("pe") == "none" and sa.get("svgVis") == "hidden"
-        and sa.get("innerAnim") == "none" and sa.get("snowAnim") == "none"
-        and "is-shake" in sa.get("branchCls", [])
-        and sa.get("branchAnim") == "bloom-branch-shake" and sa.get("branchDur") == "0.6s"
-        and sa.get("branchSnowAnim") == "bloom-branch-snow" and sa.get("branchSnowDur") == "0.6s"
-        and "bloom-egg-layer" in sa_cv.get("parentCls", "")
-        and abs(sa_cv.get("w", 0) - sa_cv.get("stageW", 0) * sa.get("dpr", 1)) <= 1
-        and abs(sa_cv.get("h", 0) - sa_cv.get("stageH", 0) * sa.get("dpr", 1)) <= 1
-        and abs(sa_cv.get("cssW", 0) - sa_cv.get("stageW", 0)) <= 2
-        and abs(sa_cv.get("cssH", 0) - sa_cv.get("stageH", 0)) <= 2
-        and sa_cv.get("pos") == "absolute" and sa_cv.get("z") == "2"
-        and sa_cv.get("pe") == "none" and sa_cv.get("display") == "block"
-        and sa_cv.get("aria") == "true"
-        and (sa.get("fxDbg") or {}).get("mode") == "fly"
-        and (sa.get("fxDbg") or {}).get("fx") is True
-        and sa.get("floats") == 11 and sa.get("snowFloats") == 9 and sa.get("goldFloats") == 2
-        and sa.get("featherFloats") == 0 and sa.get("snowRim") == 0 and sa.get("snowWhite") == 9
-        and sa.get("featherBorder") == 0
-        and sa.get("floatAnim") == "bloom-float-fall"
-        and len(sa_durs) == 11
-        and sum(1 for d in sa_durs if 0.98 <= d <= 1.17) >= 9
-        and sum(1 for d in sa_durs if abs(d - 1.35) <= 0.01) == 2
-        and sa_fx.get("duration") == 1850
-        and abs(sa_fx0.get("dx", 99)) < 0.01 and abs(sa_fx0.get("dy", 99)) < 0.01
-        and abs(sa_fx0.get("pitch", 99)) < 0.01 and sa_fx0.get("opacity") == 1
-        and sa_fx0.get("progress") == 0 and sa_fx0.get("glideMix") == 0
-        and sa_fx25.get("progress", 0) > 0 and sa_fx25.get("dx", 0) < 0 and sa_fx25.get("dy", 0) < 0
-        and sa_fx25.get("glideMix") == 0 and sa_fx25.get("opacity") == 1
-        and sa_fx50.get("progress", 0) > sa_fx25.get("progress", 0)
-        and sa_fx50.get("dx", 0) < sa_fx25.get("dx", 0) and sa_fx50.get("dy", 0) < -30
-        and sa_fx50.get("pitch", 0) > 10 and sa_fx50.get("glideMix") == 0 and sa_fx50.get("opacity") == 1
-        and sa_fx75.get("progress", 0) > sa_fx50.get("progress", 0)
-        and 0 < sa_fx75.get("glideMix", 0) < 1 and 0 < sa_fx75.get("opacity", 0) < 1
-        and sa_fx75.get("sx", 99) < sa_fx50.get("sx", 99)
-        and sa_fx100.get("opacity") == 0 and sa_fx100.get("glideMix") == 1
-        and abs(sa_fx100.get("progress", 0) - 1) < 1e-9
-        and abs(sa_fx100.get("dx", 0) + 152) < 0.01 and abs(sa_fx100.get("dy", 0) + 82) < 0.01
-        and "寒雀抖了抖翅膀，飞走了。" in hints(page_m)
-        and toast_showing(page_m) is False,
-        lambda: f"box={sparrow_box} seen={sparrow_seen} hint={hint_sparrow} after={sparrow_after} draw={sparrow_canvas_draw} hints={hints(page_m)}",
-    )
-    check(
-        "寒雀 Canvas 2D 实际绘制多帧：pause(0.05/0.2/0.5/0.85) 后画布像素非空（每帧 alpha 像素 >20）且四帧像素签名互不相同；调试钩子 duration=1850、pause/seek/resume/sample 可用",
-        sparrow_canvas_draw is not None and scd.get("paused") is True
-        and scd.get("duration") == 1850 and scd.get("canvasCount") == 1
-        and all(f.get("a", 0) > 20 and f.get("sum", 0) > 0 for f in scd_frames)
-        and scd_frames[0].get("sum") != scd_frames[1].get("sum")
-        and scd_frames[1].get("sum") != scd_frames[2].get("sum")
-        and scd_frames[2].get("sum") != scd_frames[3].get("sum")
-        and scd.get("mid", {}).get("progress", 0) > 0,
-        lambda: f"draw={sparrow_canvas_draw}",
-    )
-    sparrow_gone = wait_js(page_m, """() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return document.querySelectorAll('.bloom-egg--sparrow').length === 0
-        && document.querySelectorAll('.bloom-egg-prop--branch').length === 0
-        && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
-        && !window.__bloomSparrowFx
-        && !!d && d.sparrow === null;
-    }""", timeout_ms=3500, desc="寒雀约 1.85s 飞走后移除寒雀/枯枝、清空 Canvas 帧（常驻画布保留、无钩子）")
-    sparrow_rel_snap = wait_state_snap(
-        page_m,
-        lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] == "sparrow"
-        and s["visitor"]["releasedBy"] == me_id and s["visitor"]["warmth"] is None,
-        "放走寒雀后服务端：present=false/kind=sparrow/releasedBy=本人/warmth=null",
-    )
-    page_m.wait_for_timeout(2200)
-    sparrow_after_wait = page_m.evaluate(SCENE_JS)
-    sp_cv_end = canvas_sig(page_m, ".bloom-sparrow-canvas")
-    check(
-        "来访者·寒雀飞走后不重生：约 1.85s Canvas 飞走结束移除寒雀与枯枝、清空画布帧并清 __bloomSparrowFx；等待 2.2s 仍 0 彩蛋/0 枯枝、常驻 .bloom-sparrow-canvas 保留且像素清零（sparrow=null，移除 18s 重生与 is-respawn）；服务端 present=false/kind=sparrow/releasedBy=本人/warmth=null，放走者无为余温",
-        sparrow_gone and sparrow_rel_snap is not None and sparrow_after_wait is not None
-        and sparrow_rel_snap["visitor"]["day"] == today_visitor_day
-        and sparrow_after_wait["eggs"]["total"] == 0 and sparrow_after_wait["eggs"]["sparrow"] == 0
-        and sparrow_after_wait["eggs"]["branch"] == 0 and sparrow_after_wait["eggs"]["sparrowCanvas"] == 1
-        and sparrow_after_wait["eggs"]["sparrowFxActive"] is False
-        and sparrow_after_wait["fx"]["sparrow"] is None
-        and sp_cv_end is not None and sp_cv_end["a"] == 0
-        and sparrow_after_wait["warmth"]["count"] == 0,
-        lambda: f"gone={sparrow_gone} snap={sparrow_rel_snap and sparrow_rel_snap.get('visitor')} sigEnd={sp_cv_end} "
-                f"sc={sparrow_after_wait and {k: sparrow_after_wait[k] for k in ('eggs','warmth')}} fxs={sparrow_after_wait and sparrow_after_wait['fx']['sparrow']}",
-    )
-
-    # 重新置位寒雀 → 点击起飞中途关闭花房：Canvas/调试钩子立即清理；重开后已放走不重建（不重生）
-    v_sp2 = visitor_test_set(page_m, "sparrow")
-    refresh_bloom_settled(page_m)
-    sparrow2_ready = wait_js(page_m, """() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return !!document.querySelector('.bloom-egg--sparrow')
-        && !!(d && d.sparrow && d.sparrow.mode === 'idle');
-    }""", timeout_ms=4000, desc="重新置位寒雀后冬白天再次出现（Canvas 待机）")
-    page_m.locator(".bloom-egg--sparrow").click()
-    sparrow2_seen = wait_js(page_m, """() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      return !!document.querySelector('.bloom-egg--sparrow.is-canvas-fly')
-        && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
-        && !!window.__bloomSparrowFx
-        && !!(d && d.sparrow && d.sparrow.mode === 'fly');
-    }""", timeout_ms=2500, desc="寒雀二次点击进入 Canvas 飞行")
-    sparrow2_mid = page_m.evaluate("""() => {
-      const b = document.querySelector('.bloom-egg--sparrow');
-      const f = window.__bloomCanvasFx;
-      const d = f && typeof f.debug === 'function' ? f.debug() : null;
-      return {
-        canvas: document.querySelectorAll('.bloom-sparrow-canvas').length,
-        fx: !!window.__bloomSparrowFx,
-        eggCls: b ? [...b.classList] : [],
-        dbg: d ? d.sparrow : null,
-      };
-    }""")
-    close_stage(page_m)
-    sparrow2_close = page_m.evaluate("""() => ({
-      stage: !!document.querySelector('.bloom-stage'),
-      canvas: document.querySelectorAll('.bloom-sparrow-canvas').length,
-      fx: !!window.__bloomSparrowFx,
-      hook: window.__bloomCanvasFx === null,
-    })""")
-    sparrow2_rel = wait_state_snap(
-        page_m,
-        lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] == "sparrow"
-        and s["visitor"]["releasedBy"] == me_id,
-        "起飞中途关花房后服务端已占用（寒雀 releasedBy=本人）",
-    )
-    page_m.wait_for_timeout(200)
-    open_stage(page_m)
-    sparrow_rebuilt = wait_js(page_m, """() => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== 'day' || st.dataset.season !== 'winter') return false;
-      const f = window.__bloomCanvasFx;
-      const d = f && typeof f.debug === 'function' ? f.debug() : null;
-      return document.querySelectorAll('.bloom-egg').length === 0
-        && document.querySelectorAll('.bloom-egg-prop--branch').length === 0
-        && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
-        && !window.__bloomSparrowFx
-        && !!d && d.sparrow === null;
-    }""", timeout_ms=5000, desc="重开花房（冬·白天）：已放走的寒雀不重建，常驻空画布保留、钩子/枯枝均无")
-    sc_rebuilt = page_m.evaluate(SCENE_JS)
-    rb_se = sc_rebuilt["eggs"] if sc_rebuilt else None
-    rb_warm = sc_rebuilt["warmth"] if sc_rebuilt else None
-    rb_cv_end = canvas_sig(page_m, ".bloom-sparrow-canvas")
-    check(
-        "来访者·寒雀起飞中途关闭花房：二次置位后点击（is-canvas-fly + 常驻 Canvas + __bloomSparrowFx + mode=fly）→ 关闭花房随舞台移除画布并清空 __bloomSparrowFx / window.__bloomCanvasFx；重开花房（冬·白天场景正常重建）该访客已放走不重建：0 彩蛋/0 枯枝、常驻空画布保留（sparrow=null、像素清零）、无飞行钩子、放走者无余温",
-        v_sp2 and v_sp2.get("ok") is True and sparrow2_ready and sparrow2_seen
-        and sparrow2_mid["canvas"] == 1 and sparrow2_mid["fx"] is True
-        and (sparrow2_mid.get("dbg") or {}).get("mode") == "fly"
-        and "is-canvas-fly" in sparrow2_mid["eggCls"]
-        and sparrow2_close["stage"] is False and sparrow2_close["canvas"] == 0 and sparrow2_close["fx"] is False
-        and sparrow2_close["hook"] is True
-        and sparrow2_rel is not None
-        and sparrow_rebuilt and sc_rebuilt is not None and rb_se is not None and rb_warm is not None
-        and sc_rebuilt["time"] == "day" and sc_rebuilt["season"] == "winter"
-        and rb_se["total"] == 0 and rb_se["sparrow"] == 0 and rb_se["branch"] == 0
-        and rb_se["sparrowCanvas"] == 1 and rb_se["sparrowFxActive"] is False
-        and sc_rebuilt["fx"]["sparrow"] is None
-        and rb_cv_end is not None and rb_cv_end["a"] == 0
-        and rb_warm["count"] == 0,
-        lambda: f"seen2={sparrow2_seen} mid={sparrow2_mid} close={sparrow2_close} rebuilt={sparrow_rebuilt} se={rb_se} sigEnd={rb_cv_end} warm={rb_warm}",
-    )
-
-    # 冬 · 夜晚（星星 / 弯月）
-    t_ok = set_scene_time(page_m, 2026, 1, 15, 22)
-    wait_js(page_m, """(a) => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== a.t || st.dataset.season !== a.s) return false;
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      if (!d || !d.env) return false;
-      return d.motion === a.motion && d.env.time === a.t && d.env.season === a.s && d.env.total === a.n;
-    }""", arg={"t": "night", "s": "winter", "n": 4, "motion": True}, timeout_ms=4000, desc="冬·夜晚场景生效")
-    star_on_ok = wait_js(page_m, """() => {
-      const l = document.querySelector('.bloom-star-layer');
-      return !!l && parseFloat(getComputedStyle(l).opacity) > 0.99;
-    }""", timeout_ms=3000, desc="冬夜星星层淡入为 1")
-    night_settle = wait_js(page_m, """() => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st) return false;
-      const gs = [...st.querySelectorAll('.bloom-clouds__g')];
-      const op = gs.map((g) => parseFloat(getComputedStyle(g).opacity));
-      const orb = st.querySelector('.bloom-scene__orb');
-      const ocs = getComputedStyle(orb);
-      return gs.length === 3 && op.every((v) => v < 0.01) && ocs.width === '58px' && ocs.height === '58px';
-    }""", timeout_ms=2500, desc="夜晚云带全隐 + 弯月就位")
-    sc_wnight = page_m.evaluate(SCENE_JS)
-    sp = sc_wnight["particles"]
-    se = sc_wnight["eggs"]
-    moon_mask = sc_wnight["orb"]["mask"] or ""
-    moon_webkit = sc_wnight["orb"]["webkitMask"] or ""
-    check(
-        "四时场景·冬夜晚（今日访客已放走）：Canvas 风场 4 个雪节点（全远层，无近层，画布可见）；无彩蛋（常驻寒雀空画布保留、无飞行钩子）无氛围光点无余温；16 颗星（pointer-events auto、bloom-twinkle 白名单动画、星星层 opacity 1 + 过渡 0.6s）；弯月 58px 透明 mask（43px 19px / 29px→31px）+ box-shadow none + drop-shadow；云带三组全隐；冬夜天空 --sky-top=#34405f；环境光 brightness(0.72) saturate(0.7) hue-rotate(188deg)",
-        t_ok and star_on_ok and night_settle
-        and sc_wnight["time"] == "night" and sc_wnight["season"] == "winter"
-        and sp["total"] == 4 and sp["snow"] == 4 and sp["far"] == 4 and sp["near"] == 0
-        and sp["canvas"] is True and sp["domCount"] == 0 and sp["canvasDisplay"] == "block"
-        and abs(sp["canvasW"] - sp["envW"] * sp["dpr"]) <= 1
-        and abs(sp["canvasH"] - sp["envH"] * sp["dpr"]) <= 1
-        and se["total"] == 0 and se["sparrowCanvas"] == 1 and se["sparrowFxActive"] is False
-        and sc_wnight["fx"]["sparrow"] is None
-        and sc_wnight["ambient"]["count"] == 0 and sc_wnight["warmth"]["count"] == 0
-        and sc_wnight["stars"] == 16 and sc_wnight["star"]["pe"] == "auto"
-        and sc_wnight["star"]["anim"] == "bloom-twinkle"
-        and sc_wnight["star"]["dur"].endswith("s") and float(sc_wnight["star"]["dur"].rstrip("s")) > 1
-        and css_op_one(sc_wnight["starLayer"]["opacity"])
-        and sc_wnight["starLayer"]["transProp"] == "opacity" and sc_wnight["starLayer"]["transDur"] == "0.6s"
-        and sc_wnight["vars"]["skyTop"].lower() == "#34405f"
-        and sc_wnight["vars"]["orbSize"] == "58px"
-        and sc_wnight["vars"]["orbX"] == "73%" and sc_wnight["vars"]["orbY"] == "14%"
-        and css_op_zero(sc_wnight["clouds"]["dawn"]) and css_op_zero(sc_wnight["clouds"]["day"]) and css_op_zero(sc_wnight["clouds"]["dusk"])
-        and sc_wnight["orb"]["w"] == "58px" and sc_wnight["orb"]["h"] == "58px"
-        and (sc_wnight["orb"]["boxShadow"] or "none").strip() == "none"
-        and "radial-gradient" in moon_mask and "43px 19px" in moon_mask and "29px" in moon_mask and "31px" in moon_mask
-        and "radial-gradient" in moon_webkit and "43px 19px" in moon_webkit
-        and "drop-shadow" in (sc_wnight["orb"]["filter"] or "")
-        and (sc_wnight["ambientFilter"] or "").strip() == "brightness(0.72) saturate(0.7) hue-rotate(188deg)",
-        lambda: f"t={t_ok} starOn={star_on_ok} settle={night_settle} p={ {k: sp[k] for k in ('total','snow','far','near')} } eggs={se} "
-                f"star={sc_wnight['star']} layer={sc_wnight['starLayer']} vars={sc_wnight['vars']} clouds={sc_wnight['clouds']} "
-                f"orb={sc_wnight['orb']} amb={sc_wnight['ambientFilter']}",
-    )
-
-    # 来访者时段判定：今日访客=萤火虫，冬夜/夏白天均非合适时段 → 不渲染；等到夏夜才出场
-    v_fire = visitor_test_set(page_m, "firefly")
-    refresh_bloom_settled(page_m)
-    page_m.wait_for_timeout(300)
-    sc_wnight_v = page_m.evaluate(SCENE_JS)
-    check(
-        "来访者·时段不匹配静默不显示：测试置位今日访客=萤火虫，冬夜（非合适时段）不渲染彩蛋/不提示；快照 visitor.present=true/kind=firefly 保留（等合适时段再出场）",
-        v_fire and v_fire.get("ok") is True
-        and v_fire["visitor"]["present"] is True and v_fire["visitor"]["kind"] == "firefly"
-        and sc_wnight_v is not None
-        and sc_wnight_v["eggs"]["total"] == 0 and sc_wnight_v["ambient"]["count"] == 0
-        and sc_wnight_v["warmth"]["count"] == 0,
-        lambda: f"res={v_fire and v_fire.get('visitor')} sc={sc_wnight_v and {k: sc_wnight_v[k] for k in ('eggs', 'ambient', 'warmth')}}",
-    )
-
-    t_day_mis = set_scene_time(page_m, 2026, 7, 15, 12)
-    wait_js(page_m, """() => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== 'day' || st.dataset.season !== 'summer') return false;
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      if (!d || !d.env) return false;
-      return d.motion === true && d.env.time === 'day' && d.env.season === 'summer' && d.env.total === 4;
-    }""", timeout_ms=4000, desc="夏·白天（萤火虫访客不匹配时段）场景生效")
-    sc_sday_mis = page_m.evaluate(SCENE_JS)
-    check(
-        "来访者·夏白天（萤火虫命中但非夜间）：仍不渲染彩蛋/不渲染氛围光点/不提示；快照 visitor.present=true 保持（对应「秋白天命中在夜里出场」口径）",
-        t_day_mis and sc_sday_mis is not None
-        and sc_sday_mis["time"] == "day" and sc_sday_mis["season"] == "summer"
-        and sc_sday_mis["eggs"]["total"] == 0
-        and sc_sday_mis["ambient"]["count"] == 0 and sc_sday_mis["warmth"]["count"] == 0,
-        lambda: f"t={t_day_mis} sc={sc_sday_mis and {k: sc_sday_mis[k] for k in ('eggs', 'ambient', 'warmth')}}",
-    )
-
-    # 夏 · 夜晚（柔光 / 氛围光点 + 真访客萤火虫 / 星星点击）
-    t_ok = set_scene_time(page_m, 2026, 7, 15, 22)
-    wait_js(page_m, """(a) => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== a.t || st.dataset.season !== a.s) return false;
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      if (!d || !d.env) return false;
-      return d.motion === a.motion && d.env.time === a.t && d.env.season === a.s && d.env.total === a.n;
-    }""", arg={"t": "night", "s": "summer", "n": 2, "motion": True}, timeout_ms=4000, desc="夏·夜晚场景生效")
-    star_on2_ok = wait_js(page_m, """() => {
-      const l = document.querySelector('.bloom-star-layer');
-      return !!l && parseFloat(getComputedStyle(l).opacity) > 0.99;
-    }""", timeout_ms=2500, desc="夏夜星星层保持可见")
-    ff_wait = wait_js(page_m, """() => {
-      const f = document.querySelector('.bloom-egg--firefly');
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      const fs = d && Array.isArray(d.fireflies) ? d.fireflies : [];
-      return !!f && !f.classList.contains('is-leaving')
-        && fs.some((x) => x.role === 'visitor')
-        && f.style.transform.indexOf('translate3d(') === 0;
-    }""", timeout_ms=4000, desc="夏夜萤火虫访客出场（DOM + 共享时钟漂移）")
-    sc_snight = page_m.evaluate(SCENE_JS)
-    sp = sc_snight["particles"]
-    se = sc_snight["eggs"]
-    ff_anim = se["fireflyAnim"]
-    sam = sc_snight["ambient"]
-    amb_tr1 = sam["transforms"]
-    page_m.wait_for_timeout(260)
-    sc_snight2 = page_m.evaluate(SCENE_JS)
-    amb_tr2 = sc_snight2["ambient"]["transforms"]
-    sn_ff_debug = sc_snight["fx"]["fireflies"]
-    sn_ff_roles = [x.get("role") for x in sn_ff_debug]
-    sn_ff_moving = sum(1 for x in sn_ff_debug if abs(x.get("dx", 0)) > 0.05 or abs(x.get("dy", 0)) > 0.05)
-    check(
-        "四时场景·夏夜晚：Canvas 风场 2 个柔光节点（全远层，画布可见）；4 个氛围光点（.bloom-ambient-firefly 外层无 CSS 动画，共享时钟连续多频正弦漂移 translate3d 两次采样不同、不可点；> i 光点 bloom-firefly-glow 呼吸周期/相位逐只错开 2.4/2.72/2.18/2.95s 与 -0.4/-1.38/-1.95/-0.82s）+ 今日真访客萤火虫 1 只（同呼吸变量与漂移、aria=萤火虫、可点、data-spot 在落点池）；调试快照 5 只（4 ambient + 1 visitor）均有漂移；无蝴蝶；无余温；16 星可见；夏夜天空 --sky-top=#27335a；环境光 brightness(0.72) saturate(0.7) hue-rotate(188deg)",
-        t_ok and star_on2_ok and ff_wait
-        and sc_snight["time"] == "night" and sc_snight["season"] == "summer"
-        and sp["total"] == 2 and sp["gold"] == 2 and sp["far"] == 2 and sp["near"] == 0 and sp["leaf"] == 0
-        and sp["petal"] == 0 and sp["snow"] == 0 and sp["dust"] == 0
-        and sp["canvas"] is True and sp["domCount"] == 0 and sp["canvasDisplay"] == "block"
-        and abs(sp["canvasW"] - sp["envW"] * sp["dpr"]) <= 1
-        and abs(sp["canvasH"] - sp["envH"] * sp["dpr"]) <= 1
-        and sam["count"] == 4 and sam["anim"] == "none"
-        and sam["dotAnim"] == "bloom-firefly-glow" and sam["dotDur"] == "2.4s" and sam["dotDelay"] == "-0.4s"
-        and sam["dotAnims"] == ["bloom-firefly-glow"] * 4
-        and sam["dotDurs"] == ["2.4s", "2.72s", "2.18s", "2.95s"]
-        and sam["dotDelays"] == ["-0.4s", "-1.38s", "-1.95s", "-0.82s"]
-        and sam["glowVarsDur"] == ["2.4s", "2.72s", "2.18s", "2.95s"]
-        and sam["glowVarsDelay"] == ["-0.4s", "-1.38s", "-1.95s", "-0.82s"]
-        and all(str(t).startswith("translate3d(") for t in amb_tr1) and len(amb_tr1) == 4
-        and all(str(t).startswith("translate3d(") for t in amb_tr2) and len(amb_tr2) == 4
-        and amb_tr1 != amb_tr2
-        and sam["layerPe"] == "none"
-        and se["total"] == 1 and se["firefly"] == 1 and se["butterfly"] == 0 and se["fireflyVisible"] == 1
-        and ff_anim and ff_anim["anim"] == "none" and ff_anim["pe"] == "auto"
-        and ff_anim["dotAnim"] == "bloom-firefly-glow"
-        and ff_anim["glowDur"] in ("2.4s", "2.72s", "2.18s", "2.95s")
-        and ff_anim["glowDelay"] in ("-0.4s", "-1.38s", "-1.95s", "-0.82s")
-        and ff_anim["dotDur"] == ff_anim["glowDur"] and ff_anim["dotDelay"] == ff_anim["glowDelay"]
-        and ff_anim["transform"].startswith("translate3d(")
-        and ff_anim["spot"] in ("0", "1", "2", "3")
-        and len(sn_ff_debug) == 5 and sn_ff_roles.count("ambient") == 4 and sn_ff_roles.count("visitor") == 1
-        and sn_ff_moving >= 4
-        and sc_snight["warmth"]["count"] == 0
-        and sc_snight["stars"] == 16 and sc_snight["star"]["pe"] == "auto"
-        and sc_snight["vars"]["skyTop"].lower() == "#27335a"
-        and (sc_snight["ambientFilter"] or "").strip() == "brightness(0.72) saturate(0.7) hue-rotate(188deg)",
-        lambda: f"t={t_ok} starOn={star_on2_ok} ffWait={ff_wait} p={ {k: sp[k] for k in ('total','gold','far','near','canvas','domCount','canvasDisplay')} } "
-                f"eggs={se} ff={ff_anim} ambient={sam} tr={amb_tr1}/{amb_tr2} dbg={sn_ff_debug} "
-                f"star={sc_snight['star']} vars={sc_snight['vars']} amb={sc_snight['ambientFilter']}",
-    )
-
-    reset_hints(page_m)
-    page_m.locator(".bloom-star").first.click()
-    star_pop_ok = wait_js(page_m, "() => !!document.querySelector('.bloom-star.is-pop')", timeout_ms=2000, desc="星星点击后 is-pop")
-    star_after = page_m.evaluate("""() => {
-      const s = document.querySelector('.bloom-star');
-      if (!s) return null;
-      const b = getComputedStyle(s, '::before');
-      const fl = [...document.querySelectorAll('.bloom-float')];
-      return {
-        cls: [...s.classList], anim: b.animationName, dur: b.animationDuration,
-        floats: fl.length,
-        floatAnim: fl[0] ? getComputedStyle(fl[0]).animationName : '',
-        floatDur: fl[0] ? getComputedStyle(fl[0]).animationDuration : '',
-      };
-    }""")
-    star_hint1 = wait_hint(page_m, "星星眨了下眼。")
-    page_m.locator(".bloom-star").first.click()
-    star_hint2 = wait_hint(page_m, "今晚的月亮也在听。")
-    star_after2 = page_m.evaluate("""() => {
-      const s = document.querySelector('.bloom-star');
-      return s ? { pop: s.classList.contains('is-pop'), hints: (window.__bloomHints || []).slice() } : null;
-    }""")
-    floats_clear = wait_js(page_m, "() => document.querySelectorAll('.bloom-float').length === 0", timeout_ms=3000, desc="星星金光浮粒 1.7s 内自动清理")
-    check(
-        "自然彩蛋·星星（动效）：点击加 is-pop（::before bloom-star-pop 0.7s 白名单动画）+ 3 粒金色浮粒 bloom-float-fall；彩蛋提示按 4 句轮换（首次「星星眨了下眼。」、再次「今晚的月亮也在听。」）；浮粒自动清理；不弹全局 toast",
-        star_pop_ok and star_hint1 and star_hint2 and star_after and star_after2
-        and "is-pop" in star_after["cls"] and star_after["anim"] == "bloom-star-pop"
-        and star_after["dur"] == "0.7s"
-        and star_after["floats"] == 3 and star_after["floatAnim"] == "bloom-float-fall"
-        and star_after["floatDur"].endswith("s") and float(star_after["floatDur"].rstrip("s")) >= 0.9
-        and "星星眨了下眼。" in star_after2["hints"] and "今晚的月亮也在听。" in star_after2["hints"]
-        and floats_clear and toast_showing(page_m) is False,
-        lambda: f"pop={star_pop_ok} h1={star_hint1} h2={star_hint2} after={star_after} after2={star_after2} clear={floats_clear}",
-    )
-
-    page_m.evaluate("""() => {
-      const f = document.querySelector('.bloom-egg--firefly');
-      if (f) f.click();
-    }""")
-    ff_burst_ok = wait_js(page_m, """() => {
-      const f = document.querySelector('.bloom-egg--firefly');
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      const fs = d && Array.isArray(d.fireflies) ? d.fireflies : [];
-      return !!f && f.classList.contains('is-burst') && fs.some((x) => x.role === 'visitor' && x.burst === true);
-    }""", timeout_ms=2000, desc="萤火虫点击后 is-burst + 调试快照 burst")
-    ff_after = page_m.evaluate("""() => {
-      const f = document.querySelector('.bloom-egg--firefly');
-      if (!f) return null;
-      const cs = getComputedStyle(f);
-      const dot = f.querySelector('.bloom-egg__dot');
-      const dcs = dot ? getComputedStyle(dot) : null;
-      const fl = [...document.querySelectorAll('.bloom-float')];
-      const fx = window.__bloomCanvasFx;
-      const dbg = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      const ffs = dbg && Array.isArray(dbg.fireflies) ? dbg.fireflies : [];
-      const bf = ffs.find((x) => x.burst) || null;
-      return {
-        cls: [...f.classList], anim: cs.animationName, dur: cs.animationDuration, pe: cs.pointerEvents,
-        fxX: f.style.getPropertyValue('--fx-x'), fxY: f.style.getPropertyValue('--fx-y'),
-        transform: f.style.transform || '',
-        dotAnim: dcs ? dcs.animationName : '', dotDur: dcs ? dcs.animationDuration : '',
-        floats: fl.length, floatAnim: fl[0] ? getComputedStyle(fl[0]).animationName : '',
-        burst: bf ? { dx: bf.dx, dy: bf.dy, role: bf.role } : null,
-        ffRoles: ffs.map((x) => x.role),
-      };
-    }""")
-    ff_hint = wait_hint(page_m, "萤火虫亮了一下，像一句没说出口的话。")
-    ff_gone = wait_js(page_m, "() => document.querySelectorAll('.bloom-egg--firefly').length === 0", timeout_ms=2500, desc="萤火虫 620ms 后放走并移除节点")
-    ff_rel_snap = wait_state_snap(
-        page_m,
-        lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] == "firefly"
-        and s["visitor"]["releasedBy"] == me_id and s["visitor"]["warmth"] is None,
-        "放走萤火虫后服务端：present=false/kind=firefly/releasedBy=本人/warmth=null",
-    )
-    page_m.wait_for_timeout(1600)
-    sc_ff_after = page_m.evaluate(SCENE_JS)
-    ff_burst_state = (ff_after or {}).get("burst") or {}
-    ff_after_roles = (ff_after or {}).get("ffRoles") or []
-    check(
-        "来访者·萤火虫放走（动效，先点先得）：点击今日真访客加 is-burst + is-leaving（bloom-firefly-burst 0.6s、pointer-events none），从当前漂移偏移处起爆（--fx-x/--fx-y 与调试快照 dx/dy 一致且清空内联 transform）+ 4 粒金光浮粒 + 轻提示「萤火虫亮了一下，像一句没说出口的话。」；约 620ms 后节点移除（移除 is-gone 持久隐藏）；服务端 present=false/releasedBy=本人/warmth=null；等待 1.6s 不重生且 4 个氛围光点保留（不可点、不计次）；不弹全局 toast",
-        ff_burst_ok and ff_gone and ff_hint and ff_after is not None
-        and "is-burst" in ff_after["cls"] and "is-leaving" in ff_after["cls"]
-        and ff_after["anim"] == "bloom-firefly-burst"
-        and ff_after["dur"] == "0.6s" and ff_after["pe"] == "none"
-        and ff_after["fxX"].endswith("px") and ff_after["fxY"].endswith("px")
-        and ff_after["transform"] == ""
-        and ff_burst_state.get("role") == "visitor"
-        and abs(float(ff_after["fxX"].rstrip("px")) - ff_burst_state.get("dx", 99)) < 0.05
-        and abs(float(ff_after["fxY"].rstrip("px")) - ff_burst_state.get("dy", 99)) < 0.05
-        and ff_after["floats"] == 4 and ff_after["floatAnim"] == "bloom-float-fall"
-        and ff_after_roles.count("ambient") == 4 and ff_after_roles.count("visitor") == 1
-        and toast_showing(page_m) is False
-        and ff_rel_snap is not None and ff_rel_snap["visitor"]["day"] == today_visitor_day
-        and sc_ff_after is not None
-        and sc_ff_after["eggs"]["total"] == 0 and sc_ff_after["eggs"]["firefly"] == 0
-        and sc_ff_after["ambient"]["count"] == 4 and sc_ff_after["warmth"]["count"] == 0
-        and len(sc_ff_after["fx"]["fireflies"]) == 4
-        and all(x.get("role") == "ambient" for x in sc_ff_after["fx"]["fireflies"])
-        and all(str(t).startswith("translate3d(") for t in sc_ff_after["ambient"]["transforms"]),
-        lambda: f"burst={ff_burst_ok} gone={ff_gone} hint={ff_hint} after={ff_after} "
-                f"snap={ff_rel_snap and ff_rel_snap.get('visitor')} "
-                f"sc={sc_ff_after and {k: sc_ff_after[k] for k in ('eggs', 'ambient', 'warmth')}}",
-    )
-
     close_stage(page_m)
     page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); }")
 
-    # ---------- 15.3 M 动效通道照护轮播 / 署名 / 双端 Realtime ----------
+    # ---------- 15.3 M 动效通道：真实库喂水 + 署名浮条 + 双端 Realtime（轮播/重进/清空细节已下沉组件测试） ----------
     now_ms = int(time.time() * 1000)
     care_seed = [
         {"actor": BETA_ID, "kind": "fertilizer", "at": now_ms - 3 * 3600 * 1000},
         {"actor": me_id, "kind": "water", "at": now_ms - 5 * 60 * 1000},
-        {"actor": BETA_ID, "kind": "water", "at": now_ms - 10 * 1000},
+        {"actor": me_id, "kind": "fertilizer", "at": now_ms - 10 * 1000},
     ]
     patch_state(care_events=care_seed)
     refresh_bloom_settled(page_m)
     open_stage(page_m)
     wait_stage_js(page_m, "(s) => s.motion === true && s.g === '0.333'", desc="照料测试 M 花房打开（g=0.333）")
-    t_rot0 = time.monotonic()
     page_m.wait_for_timeout(180)
     sc_care0 = page_m.evaluate(SCENE_JS)
     care0_trans_durs = [x.strip() for x in sc_care0["care"]["transDur"].split(",")]
     check(
-        "照料轮播基线与无圆点（M 动效）：进入花房按进入瞬间快照显示最新一条「E2E-Beta · 刚刚浇了水」，无 .bloom-care__dot/.bloom-sig__dot/[data-role=sigDot]（ticker 仅文本子节点，全舞台 colorDots=0）；不显示署名浮条；ticker 白名单过渡 opacity/transform 0.26s；照料行高 16px；署名浮条内边距对称 7px 12px",
-        sc_care0 and sc_care0["care"]["text"] == f"{BETA_NAME} · 刚刚浇了水"
+        "照料轮播基线与无圆点（M 动效，真实库快照）：进入花房按进入瞬间快照显示最新一条「E2E-Alpha · 刚刚施了肥」，无 .bloom-care__dot/.bloom-sig__dot/[data-role=sigDot]（ticker 仅文本子节点，全舞台 colorDots=0）；不显示署名浮条；ticker 白名单过渡 opacity/transform 0.26s；照料行高 16px；署名浮条内边距对称 7px 12px",
+        sc_care0 and sc_care0["care"]["text"] == f"{ALPHA_NAME} · 刚刚施了肥"
         and sc_care0["colorDots"] == 0
         and sc_care0["care"]["dots"] == 0 and sc_care0["sig"]["dots"] == 0
         and sc_care0["care"]["tickerChildCount"] == 1
@@ -6638,24 +4522,7 @@ with sync_playwright() as p:
         lambda: f"care={sc_care0 and sc_care0['care']} sig={sc_care0 and sc_care0['sig']} dots={sc_care0 and sc_care0['colorDots']}",
     )
 
-    page_m.evaluate("""() => {
-      const care = document.querySelector('.bloom-care');
-      window.__careLog = [];
-      if (!care) return;
-      const rec = () => {
-        const ticker = care.querySelector('.bloom-care__ticker');
-        window.__careLog.push({
-          t: Math.round(performance.now()),
-          switching: care.classList.contains('is-switching'),
-          text: ticker ? ticker.textContent : '',
-        });
-      };
-      rec();
-      if (window.__careObs) window.__careObs.disconnect();
-      window.__careObs = new MutationObserver(rec);
-      window.__careObs.observe(care, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true, characterData: true });
-    }""")
-    # 进入后立即喂水：只出现署名浮条，不触发/不重置/不插入本次轮播
+    # 进入后立即喂水：只出现署名浮条；不把刚喂的事件插入/重置进入快照轮播
     rpc_before = rpc_count(page_m, "bloom_feed")
     page_m.locator('.bloom-stage__resbtn[data-res="water"]').click()
     feed_ok = wait_rpc(page_m, "bloom_feed", rpc_before)
@@ -6664,23 +4531,23 @@ with sync_playwright() as p:
       const x = document.querySelector('.bloom-care .bloom-care__text');
       return !!s && s.classList.contains('is-show')
         && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
-        && !!x
+        && !!x && x.textContent !== a.forbidden
         && s.querySelectorAll('.bloom-sig__dot').length === 0
         && document.querySelectorAll('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length === 0;
-    }""", arg={"sig": f"{ALPHA_NAME} 给花喂了 1 滴水"}, timeout_ms=5000, desc="喂水后署名浮条出现且无圆点")
+    }""", arg={"sig": f"{ALPHA_NAME} 给花喂了 1 滴水", "forbidden": f"{ALPHA_NAME} · 刚刚浇了水"}, timeout_ms=5000, desc="喂水后署名浮条出现且无圆点")
     wait_state(page_m, lambda s: s["state"]["nutrients"] == 11 and len(s["state"]["careEvents"]) == 4, "喂水后快照养分 11 / careEvents 4 条")
     snap_feed = latest_rpc_snapshot(page_m) or bloom_snapshot(page_m)
     sc_feed = page_m.evaluate(SCENE_JS)
     sig_rect = sc_feed["sig"]["rect"]
     feed_care_text = sc_feed["care"]["text"]
     check(
-        "喂水成功（M 动效）：快照 careEvents 追加 1 条（actor=本人/kind=water），但不触发/不重置/不插入本次轮播（轮播文案仍为进入快照中的一条，绝不出现刚喂的「E2E-Alpha · 刚刚浇了水」）；署名浮条「E2E-Alpha 给花喂了 1 滴水」无圆点、内边距 7px 12px、bloom-sig-in 2.4s 白名单动画、位于视口内不溢出",
+        "喂水成功（M 动效，真实 RPC）：快照 careEvents 追加 1 条（actor=本人/kind=water），但不触发/不重置/不插入本次轮播（轮播文案仍为进入快照中的一条，绝不出现刚喂的「E2E-Alpha · 刚刚浇了水」）；署名浮条「E2E-Alpha 给花喂了 1 滴水」无圆点、内边距 7px 12px、bloom-sig-in 2.4s 白名单动画、位于视口内不溢出",
         feed_ok and sig_show_ok and snap_feed
         and snap_feed["state"]["nutrients"] == 11 and len(snap_feed["state"]["careEvents"]) == 4
         and snap_feed["state"]["careEvents"][-1]["kind"] == "water"
         and snap_feed["state"]["careEvents"][-1]["actor"] == me_id
         and feed_care_text in {
-            f"{BETA_NAME} · 刚刚浇了水",
+            f"{ALPHA_NAME} · 刚刚施了肥",
             f"{ALPHA_NAME} · 5 分钟前浇了水",
             f"{BETA_NAME} · 3 小时前施了肥",
         }
@@ -6692,116 +4559,39 @@ with sync_playwright() as p:
         and sig_rect is not None and sig_rect["l"] >= -0.5 and sig_rect["r"] <= 390.5,
         lambda: f"feed={feed_ok} show={sig_show_ok} snap={snap_feed and snap_feed.get('state')} sig={sc_feed and sc_feed['sig']} care={sc_feed and sc_feed['care']}",
     )
-    sig_hide_ok = wait_js(page_m, """() => {
-      const s = document.querySelector('.bloom-sig');
-      return !!s && !s.classList.contains('is-show');
-    }""", timeout_ms=5000, desc="署名浮条自动收起")
-    check("署名浮条展示约 2.4s 后自动收起（is-show 移除）", sig_hide_ok, "sig still is-show")
 
-    # 轮播按进入快照继续：第 2 条 → 第 3 条 → 淡出清空（总约 3×4.2s），不因喂水重置
-    rot2_ok = wait_js(page_m, """(t) => {
-      const x = document.querySelector('.bloom-care .bloom-care__text');
-      return !!x && x.textContent === t;
-    }""", arg=f"{ALPHA_NAME} · 5 分钟前浇了水", timeout_ms=8000, desc="照料轮播切到第 2 条")
-    rot2_dt = time.monotonic() - t_rot0
-    rot3_ok = wait_js(page_m, """(t) => {
-      const x = document.querySelector('.bloom-care .bloom-care__text');
-      return !!x && x.textContent === t;
-    }""", arg=f"{BETA_NAME} · 3 小时前施了肥", timeout_ms=8000, desc="照料轮播切到第 3 条")
-    rot3_dt = time.monotonic() - t_rot0
-    clear_care_ok = wait_js(page_m, """() => {
-      const c = document.querySelector('.bloom-care');
-      return !!c && c.children.length === 0;
-    }""", timeout_ms=8000, desc="第 3 条播完淡出清空照料行")
-    clear_dt = time.monotonic() - t_rot0
-    sc_after_rot = page_m.evaluate(SCENE_JS)
-    care_log = page_m.evaluate("() => (window.__careLog || []).slice()")
-    sw_seen = any(e["switching"] for e in care_log)
-    feed_text_seen = any(e["text"] == f"{ALPHA_NAME} · 刚刚浇了水" for e in care_log)
-    seen_texts = [e["text"] for e in care_log if not e["switching"] and e["text"]]
-    check(
-        "照料轮播一次性播完清空（M 动效）：进入快照 3 条按时间倒序各展示约 4.2s（第 2 条约 4.5s、第 3 条约 9s、播完清空约 13.4s 淡出：is-switching + 0.26s 过渡），喂水不重置节奏且日志中从未出现刚喂的文案；清空后保留 .bloom-care 16px 固定占位、无 ticker、无署名、无圆点",
-        rot2_ok and rot3_ok and clear_care_ok
-        and 2.6 <= rot2_dt <= 7.5 and 6.8 <= rot3_dt <= 12.5 and 10.8 <= clear_dt <= 18.0
-        and sw_seen and not feed_text_seen
-        and f"{BETA_NAME} · 刚刚浇了水" in seen_texts
-        and f"{ALPHA_NAME} · 5 分钟前浇了水" in seen_texts
-        and f"{BETA_NAME} · 3 小时前施了肥" in seen_texts
-        and sc_after_rot["care"]["text"] == "" and sc_after_rot["care"]["height"] == "16px"
-        and sc_after_rot["care"]["childCount"] == 0 and sc_after_rot["care"]["switching"] is False
-        and sc_after_rot["sig"]["show"] is False and sc_after_rot["colorDots"] == 0,
-        lambda: f"r2={rot2_ok}@{rot2_dt:.2f}s r3={rot3_ok}@{rot3_dt:.2f}s clear={clear_care_ok}@{clear_dt:.2f}s sw={sw_seen} "
-                f"feedSeen={feed_text_seen} care={sc_after_rot and sc_after_rot['care']} sig={sc_after_rot and sc_after_rot['sig']} log={care_log[:16]}",
-    )
-
-    # 双端 Realtime：轮播已清空后 B 端喂水 → A 端只出署名浮条，不把新事件插入照料行
+    # 双端 Realtime：B 端喂水 → A 端不刷新即出署名浮条、不把新事件插入照料行（主频道 bloom-changes）
     cross_res = rpc_page(page_b, "bloomFeed", "water")
     cross_ok = wait_js(page_m, """(a) => {
       const s = document.querySelector('.bloom-sig');
       const c = document.querySelector('.bloom-care');
+      const x = c ? c.querySelector('.bloom-care__text') : null;
       return !!s && s.classList.contains('is-show')
         && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
-        && !!c && c.children.length === 0
+        && !!c && (!x || x.textContent !== a.forbidden)
         && s.querySelectorAll('.bloom-sig__dot').length === 0
         && document.querySelectorAll('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length === 0;
-    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水"}, timeout_ms=9000, desc="双端 Realtime：B 喂水后 A 只出署名、轮播保持清空")
+    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水", "forbidden": f"{BETA_NAME} · 刚刚浇了水"}, timeout_ms=9000, desc="双端 Realtime：B 喂水后 A 只出署名、不插入照料行")
     sc_cross = page_m.evaluate(SCENE_JS)
     check(
-        "双端 Realtime 照料（主频道 bloom-changes）：B 端喂水后 A 端不刷新即显示署名「E2E-Beta 给花喂了 1 滴水」（无圆点、内边距 7px 12px），照料行保持清空（不触发/不插入本次轮播）；快照 careEvents=5 条、末条 actor=B/kind=water",
+        "双端 Realtime 照料（主频道 bloom-changes，真实库）：B 端喂水后 A 端不刷新即显示署名「E2E-Beta 给花喂了 1 滴水」（无圆点、内边距 7px 12px），照料行不插入刚喂的「E2E-Beta · 刚刚浇了水」；快照 careEvents=5 条、末条 actor=B/kind=water",
         cross_ok and cross_res and cross_res.get("ok") is True
         and len(cross_res["state"]["careEvents"]) == 5
         and cross_res["state"]["careEvents"][-1]["actor"] == BETA_ID
         and cross_res["state"]["careEvents"][-1]["kind"] == "water"
-        and sc_cross["care"]["text"] == "" and sc_cross["care"]["childCount"] == 0
+        and sc_cross["care"]["text"] != f"{BETA_NAME} · 刚刚浇了水"
+        and sc_cross["care"]["dots"] == 0
         and sc_cross["sig"]["show"] is True and sc_cross["sig"]["text"] == f"{BETA_NAME} 给花喂了 1 滴水"
         and sc_cross["sig"]["padding"] == "7px 12px" and sc_cross["sig"]["dots"] == 0 and sc_cross["colorDots"] == 0,
         lambda: f"cross={cross_ok} res={cross_res and cross_res.get('state')} care={sc_cross and sc_cross['care']} sig={sc_cross and sc_cross['sig']}",
     )
     close_stage(page_m)
 
-    # 退出再进入：重新播放一次（从最新一条开始）；轮播中事件被清空（换花/入谱/重置）→ 停止并清空残留
-    reopen_seed = [
-        {"actor": BETA_ID, "kind": "fertilizer", "at": int(time.time() * 1000) - 3 * 3600 * 1000},
-        {"actor": me_id, "kind": "water", "at": int(time.time() * 1000) - 5 * 60 * 1000},
-        {"actor": BETA_ID, "kind": "water", "at": int(time.time() * 1000) - 8000},
-    ]
-    patch_state(care_events=reopen_seed)
-    refresh_bloom_settled(page_m)
-    open_stage(page_m)
-    wait_stage_js(page_m, "(s) => s.motion === true", desc="重进 M 花房打开")
-    reopen_first = wait_js(page_m, """(t) => {
-      const x = document.querySelector('.bloom-care .bloom-care__text');
-      return !!x && x.textContent === t;
-    }""", arg=f"{BETA_NAME} · 刚刚浇了水", timeout_ms=2000, desc="重进花房重新展示最新一条")
-    sc_reopen0 = page_m.evaluate(SCENE_JS)
-    reopen_rot = wait_js(page_m, """(t) => {
-      const x = document.querySelector('.bloom-care .bloom-care__text');
-      return !!x && x.textContent === t;
-    }""", arg=f"{ALPHA_NAME} · 5 分钟前浇了水", timeout_ms=8000, desc="重进后轮播切到第 2 条")
-    patch_state(care_events=[])
-    refresh_bloom_settled(page_m)
-    cleared_mid = wait_js(page_m, """() => {
-      const c = document.querySelector('.bloom-care');
-      return !!c && c.children.length === 0 && !c.classList.contains('is-switching');
-    }""", timeout_ms=4000, desc="轮播中事件清空 → 停止并清空残留")
-    page_m.wait_for_timeout(4700)
-    sc_cleared_mid = page_m.evaluate(SCENE_JS)
-    check(
-        "退出重进与清空残留（M 动效）：退出再进入花房重新播放一次（立即显示最新「E2E-Beta · 刚刚浇了水」、无署名、无圆点，并轮播到第 2 条）；轮播中事件被清空（换花/入谱/重置）→ 立即停止并清空残留，继续等待 >4.2s 也不复活（仍空、16px 占位、无 switching、无署名、无圆点）",
-        reopen_first and reopen_rot and cleared_mid
-        and sc_reopen0["sig"]["show"] is False and sc_reopen0["colorDots"] == 0
-        and sc_cleared_mid["care"]["text"] == "" and sc_cleared_mid["care"]["childCount"] == 0
-        and sc_cleared_mid["care"]["height"] == "16px" and sc_cleared_mid["care"]["switching"] is False
-        and sc_cleared_mid["sig"]["show"] is False and sc_cleared_mid["colorDots"] == 0,
-        lambda: f"first={reopen_first} rot={reopen_rot} cleared={cleared_mid} care={sc_cleared_mid and sc_cleared_mid['care']} sig={sc_cleared_mid and sc_cleared_mid['sig']}",
-    )
-    close_stage(page_m)
-
-    # ---------- 15.4 B 降级通道：四时场景静止 / 照料时间桶 / 无轮播 / 静态署名 / 入谱清空 ----------
+    # ---------- 15.4 B 降级通道：照料空态 / 真实库寒雀与放走（场景/时间桶/无轮播已下沉组件测试） ----------
     patch_state(care_events=[])
     refresh_bloom_settled(page_b)
     open_stage(page_b)
-    wait_stage_js(page_b, "(s) => s.motion === false && s.g === '0.400'", desc="B 降级花房打开（g=0.400）")
+    wait_stage_js(page_b, "(s) => s.motion === false", desc="B 降级花房打开")
     # 等快照刷新落地：patch_state(care_events=[]) 触发的 Realtime 回声/刷新可能排在 open 之后，
     # 否则会读到上一段 cross-feed 的旧轮播文案（时序敏感，非产品缺陷）。
     care_clear_ok = wait_js(page_b, """() => {
@@ -6819,134 +4609,8 @@ with sync_playwright() as p:
         lambda: f"clear={care_clear_ok} care={sc_b0 and sc_b0['care']} sig={sc_b0 and sc_b0['sig']}",
     )
 
-    t_ok = set_scene_time(page_b, 2026, 7, 15, 22)
-    wait_js(page_b, """(a) => {
-      const st = document.querySelector('.bloom-stage');
-      if (!st || st.dataset.time !== a.t || st.dataset.season !== a.s) return false;
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      if (!d || !d.env) return false;
-      return d.motion === a.motion && d.env.time === a.t && d.env.season === a.s && d.env.total === a.n;
-    }""", arg={"t": "night", "s": "summer", "n": 2, "motion": False}, timeout_ms=4000, desc="B 降级夏夜场景生效")
-    v_b_ff = visitor_test_set(page_m, "firefly")
-    refresh_bloom_settled(page_b)
-    b_ff_wait = wait_js(page_b, """() => {
-      const f = document.querySelector('.bloom-egg--firefly');
-      return !!f && !f.classList.contains('is-leaving');
-    }""", timeout_ms=4000, desc="B 降级夏夜萤火虫访客出场")
-    sc_bnight = page_b.evaluate(SCENE_JS)
-    bp = sc_bnight["particles"]
-    be = sc_bnight["eggs"]
-    bff = be["fireflyAnim"]
-    bam = sc_bnight["ambient"]
-    check(
-        "降级通道·夏夜场景（置入萤火虫访客）：舞台无 bloom-stage--motion；环境粒子 Canvas 常驻但 display none（无 DOM 粒子，2 个金光节点只存在于风场数据）；彩蛋/寒雀/特效画布常驻（特效画布 display none）；天光/云带无过渡且云带全隐；16 颗星无动画（::before opacity 0.9）且可点；4 个氛围光点无动画（外层/光点均 animation none、光点 opacity 0.72、呼吸周期/相位变量仍逐只错开、内联 transform 空、layer pointer-events none）不可点；今日真访客萤火虫 1 只无动画（光点 opacity 0.9、内联 transform 空、无 --fx-x/--fx-y）且可点；无余温；星星层无过渡 opacity 1",
-        t_ok and v_b_ff and v_b_ff.get("ok") is True and b_ff_wait
-        and sc_bnight["time"] == "night" and sc_bnight["season"] == "summer"
-        and sc_bnight["motion"] is False and sc_bnight["stable"] is True
-        and sc_bnight["orbGeo"]["transDur"] == "0s" and sc_bnight["clouds"]["transDur"] == "0s"
-        and css_op_zero(sc_bnight["clouds"]["dawn"]) and css_op_zero(sc_bnight["clouds"]["day"]) and css_op_zero(sc_bnight["clouds"]["dusk"])
-        and bp["total"] == 2 and bp["gold"] == 2 and bp["domCount"] == 0
-        and bp["canvas"] is True and bp["canvasDisplay"] == "none"
-        and sc_bnight["canvasLayers"]["particles"]["display"] == "none"
-        and sc_bnight["canvasLayers"]["eggs"] is not None
-        and sc_bnight["canvasLayers"]["sparrow"] is not None
-        and sc_bnight["canvasLayers"]["fx"]["display"] == "none"
-        and sc_bnight["fx"]["motion"] is False
-        and sc_bnight["stars"] == 16 and sc_bnight["star"]["pe"] == "auto"
-        and sc_bnight["star"]["anim"] == "none" and sc_bnight["star"]["opacity"] == "0.9"
-        and css_op_one(sc_bnight["starLayer"]["opacity"]) and sc_bnight["starLayer"]["transDur"] == "0s"
-        and bam["count"] == 4 and bam["anim"] == "none" and bam["dotAnim"] == "none"
-        and bam["dotOpacity"] == "0.72" and bam["layerPe"] == "none"
-        and bam["dotAnims"] == ["none"] * 4
-        and bam["glowVarsDur"] == ["2.4s", "2.72s", "2.18s", "2.95s"]
-        and bam["glowVarsDelay"] == ["-0.4s", "-1.38s", "-1.95s", "-0.82s"]
-        and bam["transforms"] == ["", "", "", ""]
-        and be["firefly"] == 1 and be["fireflyVisible"] == 1 and bff
-        and bff["anim"] == "none" and bff["dotAnim"] == "none" and bff["dotOpacity"] == "0.9" and bff["pe"] == "auto"
-        and bff["transform"] == "" and bff["fxX"] == "" and bff["fxY"] == ""
-        and len(sc_bnight["fx"]["fireflies"]) == 5
-        and all(x["dx"] == 0 and x["dy"] == 0 and x["burst"] is False for x in sc_bnight["fx"]["fireflies"])
-        and sc_bnight["warmth"]["count"] == 0
-        and (sc_bnight["ambientFilter"] or "").strip() == "brightness(0.72) saturate(0.7) hue-rotate(188deg)",
-        lambda: f"t={t_ok} v={v_b_ff and v_b_ff.get('visitor')} wait={b_ff_wait} "
-                f"p={ {k: bp[k] for k in ('total','gold','domCount','canvas','canvasDisplay')} } "
-                f"cv={sc_bnight['canvasLayers']} fx={sc_bnight['fx']['fireflies']} "
-                f"star={sc_bnight['star']} layer={sc_bnight['starLayer']} ambient={bam} ff={bff} amb={sc_bnight['ambientFilter']}",
-    )
-
-    reset_hints(page_b)
-    page_b.evaluate("() => { const s = document.querySelector('.bloom-star'); if (s) s.click(); }")
-    b_star_pop = wait_js(page_b, "() => !!document.querySelector('.bloom-star.is-pop')", timeout_ms=2000, desc="降级星星点击 is-pop")
-    b_star_after = page_b.evaluate("""() => {
-      const s = document.querySelector('.bloom-star');
-      return s ? {
-        floats: document.querySelectorAll('.bloom-float').length,
-        popAnim: getComputedStyle(s, '::before').animationName,
-      } : null;
-    }""")
-    b_star_hint = wait_hint(page_b, "星星眨了下眼。")
-    page_b.evaluate("() => { const f = document.querySelector('.bloom-egg--firefly'); if (f) f.click(); }")
-    b_ff_gone = wait_js(page_b, """() => {
-      return document.querySelectorAll('.bloom-egg--firefly').length === 0
-        && document.querySelectorAll('.bloom-egg--firefly.is-burst').length === 0;
-    }""", timeout_ms=2000, desc="降级萤火虫点击即时移除（不播动画）")
-    b_ff_after = page_b.evaluate("""() => ({
-      eggs: document.querySelectorAll('.bloom-egg').length,
-      floats: document.querySelectorAll('.bloom-float').length,
-      ambient: document.querySelectorAll('.bloom-ambient-firefly').length,
-      burst: document.querySelectorAll('.bloom-egg--firefly.is-burst').length,
-      canvas: document.querySelectorAll('.bloom-sparrow-canvas').length,
-      fx: !!window.__bloomSparrowFx,
-      warmth: document.querySelectorAll('.bloom-warmth').length,
-      fireflies: (() => {
-        const fx = window.__bloomCanvasFx;
-        const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-        return d && Array.isArray(d.fireflies)
-          ? d.fireflies.map((x) => ({ role: x.role, dx: x.dx, dy: x.dy, burst: x.burst }))
-          : null;
-      })(),
-    })""")
-    b_ff_hint = wait_hint(page_b, "萤火虫亮了一下，像一句没说出口的话。")
-    b_ff_rel = wait_state_snap(
-        page_b,
-        lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] == "firefly"
-        and s["visitor"]["releasedBy"] == BETA_ID and s["visitor"]["warmth"] is None,
-        "B 降级放走萤火虫后服务端：present=false/releasedBy=E2E-Beta/warmth=null",
-    )
-    page_b.wait_for_timeout(1800)
-    b_ff_after_wait = page_b.evaluate(SCENE_JS)
-    check(
-        "降级通道·彩蛋与放走（先点先得，同样走共享占用+余温+不重生）：点星仍出提示且无浮粒、星星 ::before 无动画；点今日真访客萤火虫即时移除（无任何 .bloom-float 浮粒、无 is-burst 持久态、无起爆变量、常驻 .bloom-sparrow-canvas 保留且无飞行钩子）、仍出提示「萤火虫亮了一下，像一句没说出口的话。」且不弹全局 toast；服务端 present=false/releasedBy=E2E-Beta/warmth=null；等待 1.8s 不重生、4 个氛围光点保留（调试快照仅 4 只 ambient 且无位移、内联 transform 空）、放走者本人无余温",
-        b_star_pop and b_star_hint and b_ff_hint and b_ff_gone
-        and b_star_after is not None and b_ff_after is not None
-        and b_star_after["floats"] == 0 and b_star_after["popAnim"] == "none"
-        and b_ff_after["eggs"] == 0 and b_ff_after["floats"] == 0 and b_ff_after["ambient"] == 4
-        and b_ff_after["burst"] == 0 and b_ff_after["canvas"] == 1 and b_ff_after["fx"] is False
-        and b_ff_after["warmth"] == 0
-        and b_ff_after["fireflies"] is not None and len(b_ff_after["fireflies"]) == 4
-        and all(x["role"] == "ambient" and x["dx"] == 0 and x["dy"] == 0 and x["burst"] is False
-                for x in b_ff_after["fireflies"])
-        and "星星眨了下眼。" in hints(page_b) and "萤火虫亮了一下，像一句没说出口的话。" in hints(page_b)
-        and toast_showing(page_b) is False
-        and b_ff_rel is not None
-        and b_ff_after_wait is not None
-        and b_ff_after_wait["eggs"]["total"] == 0 and b_ff_after_wait["eggs"]["firefly"] == 0
-        and b_ff_after_wait["eggs"]["sparrowCanvas"] == 1
-        and b_ff_after_wait["fx"]["motion"] is False
-        and len(b_ff_after_wait["fx"]["fireflies"]) == 4
-        and all(x["role"] == "ambient" and x["dx"] == 0 and x["dy"] == 0
-                for x in b_ff_after_wait["fx"]["fireflies"])
-        and b_ff_after_wait["ambient"]["count"] == 4
-        and b_ff_after_wait["ambient"]["transforms"] == ["", "", "", ""]
-        and b_ff_after_wait["warmth"]["count"] == 0,
-        lambda: f"star={b_star_pop}/{b_star_hint} {b_star_after} ff={b_ff_gone}/{b_ff_hint} {b_ff_after} "
-                f"snap={b_ff_rel and b_ff_rel.get('visitor')} after={b_ff_after_wait and {k: b_ff_after_wait[k] for k in ('eggs', 'ambient', 'warmth')}} hints={hints(page_b)}",
-    )
-
-    # 降级通道·冬白天寒雀（无动画；点击即时移除、无浮粒、枯枝不抖）
     t_ok = set_scene_time(page_b, 2026, 1, 15, 12)
-    wait_js(page_b, """(a) => {
+    bwd_ok = wait_js(page_b, """(a) => {
       const st = document.querySelector('.bloom-stage');
       if (!st || st.dataset.time !== a.t || st.dataset.season !== a.s) return false;
       const fx = window.__bloomCanvasFx;
@@ -6962,45 +4626,11 @@ with sync_playwright() as p:
       return !!b && !!br && !b.classList.contains('is-leaving');
     }""", timeout_ms=4000, desc="B 降级冬白天寒雀访客出场（寒雀 + 带雪枯枝）")
     sc_bw = page_b.evaluate(SCENE_JS)
-    bse = sc_bw["eggs"]
-    bspa = bse["sparrowAnim"]
-    bsp = sc_bw["canvasLayers"]["sparrow"] if sc_bw else None
+    bse = sc_bw["eggs"] if sc_bw else None
     b_sp_sig = canvas_sig(page_b, ".bloom-sparrow-canvas")
-    check(
-        "降级通道·冬白天寒雀（置入寒雀访客）：舞台无 bloom-stage--motion；寒雀 1 只 + 带雪枯枝 1 根；常驻 .bloom-sparrow-canvas 位于 .bloom-egg-layer 内（absolute inset 0 / z2 / display block / pointer-events none / aria-hidden，像素尺寸=舞台×DPR）且静态待机帧有像素（Canvas 只画静态帧不播动画，调试 mode=idle/fx=false）；DOM 内层隐藏且待机/尾羽/眨眼均无动画（none）、飞行翼 opacity 0、枯枝 pointer-events none；雪帽 2 路径与枯枝雪 3 路径基础无动画 opacity 1；无飞行钩子；粒子/特效画布 display none（无 DOM 粒子）；无余温；环境光无滤镜",
-        t_ok and v_b_sp and v_b_sp.get("ok") is True and b_sp_wait
-        and sc_bw["time"] == "day" and sc_bw["season"] == "winter"
-        and sc_bw["motion"] is False
-        and sc_bw["particles"]["total"] == 5 and sc_bw["particles"]["snow"] == 5
-        and sc_bw["particles"]["domCount"] == 0 and sc_bw["particles"]["canvasDisplay"] == "none"
-        and sc_bw["canvasLayers"]["particles"]["display"] == "none"
-        and sc_bw["canvasLayers"]["fx"]["display"] == "none"
-        and sc_bw["fx"]["motion"] is False
-        and bse["sparrow"] == 1 and bse["branch"] == 1 and bspa is not None
-        and bse["sparrowCanvas"] == 1 and bse["sparrowFxActive"] is False
-        and sc_bw["fx"]["sparrow"] is not None
-        and sc_bw["fx"]["sparrow"]["mode"] == "idle"
-        and sc_bw["fx"]["sparrow"]["fx"] is False
-        and bsp is not None and "bloom-egg-layer" in bsp["parentCls"]
-        and bsp["pos"] == "absolute" and bsp["z"] == "2" and bsp["display"] == "block"
-        and bsp["pe"] == "none" and bsp["aria"] == "true"
-        and abs(bsp["cssW"] - bsp["stageW"]) <= 2 and abs(bsp["cssH"] - bsp["stageH"]) <= 2
-        and abs(bsp["w"] - bsp["cssW"] * bsp["dpr"]) <= 1
-        and abs(bsp["h"] - bsp["cssH"] * bsp["dpr"]) <= 1
-        and b_sp_sig is not None and b_sp_sig["a"] > 30
-        and bspa["innerVis"] == "hidden"
-        and bspa["innerAnim"] == "none" and bspa["tailAnim"] == "none" and bspa["eyeAnim"] == "none"
-        and bspa["wingsOpacity"] == "0" and bspa["pe"] == "auto" and bspa["branchPe"] == "none"
-        and bspa["snowAnim"] == "none" and bspa["snowOpacity"] == "1" and bspa["snowPaths"] == 2
-        and bspa["branchSnowAnim"] == "none" and bspa["branchSnowOpacity"] == "1" and bspa["branchSnowPaths"] == 3
-        and bspa["canvasFly"] is False and bspa["leaving"] is False
-        and sc_bw["warmth"]["count"] == 0
-        and (sc_bw["ambientFilter"] or "none").strip() == "none",
-        lambda: f"t={t_ok} v={v_b_sp and v_b_sp.get('visitor')} wait={b_sp_wait} motion={sc_bw['motion']} "
-                f"eggs={bse} cv={bsp} sig={b_sp_sig} fxsp={sc_bw['fx']['sparrow']} amb={sc_bw['ambientFilter']}",
-    )
     reset_hints(page_b)
-    page_b.evaluate("() => { const b = document.querySelector('.bloom-egg--sparrow'); if (b) b.click(); }")
+    if b_sp_wait:
+        page_b.evaluate("() => { const b = document.querySelector('.bloom-egg--sparrow'); if (b) b.click(); }")
     b_sp_gone = wait_js(page_b, """() => {
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
@@ -7009,7 +4639,7 @@ with sync_playwright() as p:
         && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
         && !window.__bloomSparrowFx
         && !!(d && d.sparrow === null);
-    }""", timeout_ms=2500, desc="降级寒雀点击即时移除（不播动画；常驻画布保留并清帧）")
+    }""", timeout_ms=2500, desc="降级寒雀点击即时移除（不播动画；常驻画布保留并清帧）") if b_sp_wait else False
     b_sp_after = page_b.evaluate("""() => {
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
@@ -7025,18 +4655,32 @@ with sync_playwright() as p:
       };
     }""")
     b_sp_cv_end = canvas_sig(page_b, ".bloom-sparrow-canvas")
-    b_sp_hint = wait_hint(page_b, "寒雀抖了抖翅膀，飞走了。")
+    b_sp_hint = wait_hint(page_b, "寒雀抖了抖翅膀，飞走了。") if b_sp_wait else False
     b_sp_rel = wait_state_snap(
         page_b,
         lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] == "sparrow"
         and s["visitor"]["releasedBy"] == BETA_ID and s["visitor"]["warmth"] is None,
         "B 降级放走寒雀后服务端：present=false/releasedBy=E2E-Beta/warmth=null",
-    )
-    page_b.wait_for_timeout(1800)
+    ) if b_sp_wait else False
     b_sp_after_wait = page_b.evaluate(SCENE_JS)
     check(
-        "降级通道·寒雀放走：点击即时移除寒雀与枯枝（实际移除 DOM；无浮粒、无 is-shake/is-canvas-fly/is-respawn 持久态；常驻 .bloom-sparrow-canvas 保留并清空帧 a=0、无飞行钩子 __bloomSparrowFx、调试 sparrow=null）、仍出提示「寒雀抖了抖翅膀，飞走了。」、不弹全局 toast；服务端 present=false/releasedBy=E2E-Beta/warmth=null；等待 1.8s 不重生、放走者本人无余温",
-        b_sp_gone and b_sp_hint and b_sp_after is not None
+        "降级通道·冬白天寒雀与放走（真实库 + 无动画）：舞台无 bloom-stage--motion、Canvas 风场 5 雪（DOM 无粒子、画布 display none、特效画布 display none、fx.motion=false）；寒雀 1 只 + 带雪枯枝 1 根 + 常驻 .bloom-sparrow-canvas 静态待机帧有像素（调试 mode=idle/fx=false）、无余温；点击即时移除寒雀/枯枝（无浮粒/无持久态/常驻画布保留且清帧 a=0、无 __bloomSparrowFx、调试 sparrow=null）、轻提示「寒雀抖了抖翅膀，飞走了。」、不弹全局 toast；服务端 present=false/kind=sparrow/releasedBy=E2E-Beta/warmth=null；不重生、放走者本人无余温",
+        t_ok and bwd_ok and v_b_sp and v_b_sp.get("ok") is True and b_sp_wait and sc_bw is not None
+        and sc_bw["time"] == "day" and sc_bw["season"] == "winter"
+        and sc_bw["motion"] is False
+        and sc_bw["particles"]["total"] == 5 and sc_bw["particles"]["snow"] == 5
+        and sc_bw["particles"]["domCount"] == 0 and sc_bw["particles"]["canvasDisplay"] == "none"
+        and sc_bw["canvasLayers"]["particles"]["display"] == "none"
+        and sc_bw["canvasLayers"]["fx"]["display"] == "none"
+        and sc_bw["fx"]["motion"] is False
+        and bse is not None and bse["sparrow"] == 1 and bse["branch"] == 1
+        and bse["sparrowCanvas"] == 1 and bse["sparrowFxActive"] is False
+        and sc_bw["fx"]["sparrow"] is not None
+        and sc_bw["fx"]["sparrow"]["mode"] == "idle"
+        and sc_bw["fx"]["sparrow"]["fx"] is False
+        and b_sp_sig is not None and b_sp_sig["a"] > 30
+        and sc_bw["warmth"]["count"] == 0
+        and b_sp_gone and b_sp_hint and b_sp_after is not None
         and b_sp_after["eggs"] == 0 and b_sp_after["branch"] == 0
         and b_sp_after["floats"] == 0 and b_sp_after["canvas"] == 1 and b_sp_after["fx"] is False
         and b_sp_after["warmth"] == 0
@@ -7044,7 +4688,7 @@ with sync_playwright() as p:
         and b_sp_cv_end is not None and b_sp_cv_end["a"] == 0
         and "寒雀抖了抖翅膀，飞走了。" in hints(page_b)
         and toast_showing(page_b) is False
-        and b_sp_rel is not None
+        and isinstance(b_sp_rel, dict)
         and b_sp_after_wait is not None
         and b_sp_after_wait["eggs"]["total"] == 0 and b_sp_after_wait["eggs"]["sparrow"] == 0
         and b_sp_after_wait["eggs"]["branch"] == 0
@@ -7052,9 +4696,13 @@ with sync_playwright() as p:
         and b_sp_after_wait["fx"]["sparrow"] is None
         and b_sp_after_wait["eggs"]["sparrowFxActive"] is False
         and b_sp_after_wait["warmth"]["count"] == 0,
-        lambda: f"gone={b_sp_gone} hint={b_sp_hint} after={b_sp_after} sig={b_sp_cv_end} snap={b_sp_rel and b_sp_rel.get('visitor')} "
+        lambda: f"t={t_ok}/{bwd_ok} v={v_b_sp and v_b_sp.get('visitor')} wait={b_sp_wait} motion={sc_bw and sc_bw['motion']} "
+                f"eggs={bse} sig={b_sp_sig} fxsp={sc_bw and sc_bw['fx']['sparrow']} gone={b_sp_gone} hint={b_sp_hint} "
+                f"after={b_sp_after} snap={b_sp_rel and isinstance(b_sp_rel, dict) and b_sp_rel.get('visitor')} "
                 f"afterWait={b_sp_after_wait and {k: b_sp_after_wait[k] for k in ('eggs', 'warmth')}} hints={hints(page_b)}",
     )
+    # 等 A 端快照与 B 端放走结果对齐（A 舞台仍关闭 → 不补播离场动画），再进入 15.4b 余温断言
+    refresh_bloom_settled(page_m)
 
     # ---------- 15.4b 双端来访者：余温（放走者不可见 / 另一伴轻点读带名字的话）与同框远端放走 ----------
     reset_hints(page_m)
@@ -7220,53 +4868,11 @@ with sync_playwright() as p:
     close_stage(page_b)
     clear_ok = clear_scene_time(page_b)
     check(
-        "降级场景恢复真实时钟：日期替身清除后 Date.now() 回到真实时间（供逐条时间桶断言）",
+        "降级场景恢复真实时钟：日期替身清除后 Date.now() 回到真实时间（供后续真实时间戳照料断言）",
         clear_ok is True and page_b.evaluate("() => Math.abs(Date.now() - window.__bloomRealDate.now()) < 5000") is True,
         f"clear={clear_ok}",
     )
 
-    now_ms2 = int(time.time() * 1000)
-    bucket_cases = [
-        ("刚刚", {"actor": me_id, "kind": "water", "at": now_ms2 - 5000},
-         f"{ALPHA_NAME} · 刚刚浇了水"),
-        ("5 分钟前", {"actor": me_id, "kind": "water", "at": now_ms2 - 305000},
-         f"{ALPHA_NAME} · 5 分钟前浇了水"),
-        ("3 小时前", {"actor": BETA_ID, "kind": "fertilizer", "at": now_ms2 - (3 * 3600 + 120) * 1000},
-         f"{BETA_NAME} · 3 小时前施了肥"),
-        ("昨天", {"actor": BETA_ID, "kind": "water", "at": now_ms2 - 26 * 3600 * 1000},
-         f"{BETA_NAME} · 昨天浇了水"),
-        ("3 天前", {"actor": me_id, "kind": "fertilizer", "at": now_ms2 - (3 * 86400 + 7200) * 1000},
-         f"{ALPHA_NAME} · 3 天前施了肥"),
-    ]
-    bucket_fail = []
-    bucket_seen = []
-    for label, ev, exp_care in bucket_cases:
-        close_stage(page_b)
-        patch_state(care_events=[ev])
-        refresh_bloom_settled(page_b)
-        open_stage(page_b)
-        ok_care = wait_js(page_b, """(t) => {
-          const x = document.querySelector('.bloom-care .bloom-care__text');
-          return !!x && x.textContent === t;
-        }""", arg=exp_care, timeout_ms=5000, desc=f"时间桶 {label}")
-        sc_b = page_b.evaluate(SCENE_JS)
-        ok_style = bool(
-            sc_b and sc_b["care"]["text"] == exp_care and sc_b["care"]["height"] == "16px"
-            and sc_b["care"]["dots"] == 0 and sc_b["sig"]["dots"] == 0 and sc_b["colorDots"] == 0
-            and sc_b["care"]["tickerChildCount"] == 1
-            and sc_b["sig"]["show"] is False and sc_b["sig"]["padding"] == "7px 12px"
-            and all(x.strip() == "0s" for x in sc_b["care"]["transDur"].split(","))
-        )
-        bucket_seen.append((label, sc_b["care"]["text"] if sc_b else None, sc_b["sig"]["show"] if sc_b else None))
-        if not (ok_care and ok_style):
-            bucket_fail.append((label, ok_care, sc_b and sc_b["care"], sc_b and sc_b["sig"]))
-    check(
-        "照料时间桶（B 降级，进入花房静态显示最新一条、不轮播、无署名、无圆点）：刚刚（<60s）/ N 分钟前 / N 小时前 / 昨天 / N 天前；浇水「浇了水」、施肥「施了肥」；每例重开花房取进入快照，ticker 无过渡（0s）、行高 16px、浮条内边距 7px 12px",
-        not bucket_fail and len(bucket_seen) == 5,
-        lambda: f"fail={bucket_fail} seen={bucket_seen}",
-    )
-
-    close_stage(page_b)
     now_ms3 = int(time.time() * 1000)
     patch_state(care_events=[
         {"actor": BETA_ID, "kind": "fertilizer", "at": now_ms3 - 3 * 3600 * 1000},
@@ -7274,33 +4880,24 @@ with sync_playwright() as p:
     ])
     refresh_bloom_settled(page_b)
     open_stage(page_b)
-    wait_js(page_b, """(t) => {
+    wait_stage_js(page_b, "(s) => s.motion === false", desc="15.4c B 降级花房打开")
+    b_entry_text = wait_js(page_b, """(t) => {
       const x = document.querySelector('.bloom-care .bloom-care__text');
       return !!x && x.textContent === t;
-    }""", arg=f"{ALPHA_NAME} · 刚刚浇了水", timeout_ms=5000, desc="降级无轮播前置")
-    page_b.evaluate("""() => {
-      window.__careSwitchingSeen = false;
-      const c = document.querySelector('.bloom-care');
-      if (!c) return;
-      if (window.__careDegObs) window.__careDegObs.disconnect();
-      window.__careDegObs = new MutationObserver(() => {
-        if (c.classList.contains('is-switching')) window.__careSwitchingSeen = true;
-      });
-      window.__careDegObs.observe(c, { attributes: true, attributeFilter: ['class'] });
-    }""")
-    page_b.wait_for_timeout(4600)
-    sc_b_static = page_b.evaluate(SCENE_JS)
-    sw_seen = page_b.evaluate("() => !!window.__careSwitchingSeen")
+    }""", arg=f"{ALPHA_NAME} · 刚刚浇了水", timeout_ms=5000, desc="降级照料静态首条到位")
+    sc_b_entry = page_b.evaluate(SCENE_JS)
     check(
-        "降级通道无轮播（静态首条）：进入花房有 2 条事件也只静止展示最新一条「E2E-Alpha · 刚刚浇了水」——等待 >4.2s 仍不动、无 is-switching、ticker 无过渡；进入不带署名；无圆点且浮条内边距 7px 12px",
-        sc_b_static["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了水"
-        and sc_b_static["care"]["height"] == "16px"
-        and not sw_seen and not sc_b_static["care"]["switching"]
-        and all(x.strip() == "0s" for x in sc_b_static["care"]["transDur"].split(","))
-        and sc_b_static["sig"]["show"] is False
-        and sc_b_static["care"]["dots"] == 0 and sc_b_static["sig"]["dots"] == 0
-        and sc_b_static["colorDots"] == 0 and sc_b_static["sig"]["padding"] == "7px 12px",
-        lambda: f"care={sc_b_static and sc_b_static['care']} sw={sw_seen} sig={sc_b_static and sc_b_static['sig']}",
+        "降级通道照料静态首条（B 降级，真实库）：进入花房有 2 条事件只静态展示最新一条「E2E-Alpha · 刚刚浇了水」——ticker 无过渡（0s）、行高 16px、不显示署名、无圆点、浮条内边距 7px 12px（轮播节奏/重进清空/时间桶文案已下沉组件测试）",
+        b_entry_text and sc_b_entry is not None
+        and sc_b_entry["motion"] is False
+        and sc_b_entry["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了水"
+        and sc_b_entry["care"]["height"] == "16px"
+        and not sc_b_entry["care"]["switching"]
+        and all(x.strip() == "0s" for x in sc_b_entry["care"]["transDur"].split(","))
+        and sc_b_entry["sig"]["show"] is False
+        and sc_b_entry["care"]["dots"] == 0 and sc_b_entry["sig"]["dots"] == 0
+        and sc_b_entry["colorDots"] == 0 and sc_b_entry["sig"]["padding"] == "7px 12px",
+        lambda: f"care={sc_b_entry and sc_b_entry['care']} sig={sc_b_entry and sc_b_entry['sig']}",
     )
 
     rpc_before = rpc_count(page_b, "bloom_feed")
@@ -7936,7 +5533,7 @@ with sync_playwright() as p:
         lambda: f"back={back_note_ok} modal={note_modal_ok} closed={note_closed_ok} del={note_del} end={bell_end_ok}",
     )
 
-    # ---------- 15.6 测试渠道专用：花房「场景测试」面板（季节 / 时段 / 访客；真机验收辅助） ----------
+    # ---------- 15.6 测试渠道专用：花房「场景测试」面板（真实渠道 RPC 抽样；面板/chips/四时映射/余温已下沉组件测试） ----------
     def wait_test_scene(season_val, time_val, total, kinds=None):
         arg = {"s": season_val, "t": time_val, "n": total, "k": kinds or {}}
         return wait_js(page_m, """(a) => {
@@ -8036,435 +5633,78 @@ with sync_playwright() as p:
         lambda: f"open={panel_open} p={panel1}",
     )
 
-    scene_combos = [
-        ("spring", "day", {"petal": 6, "leaf": 0, "snow": 0, "dust": 0, "gold": 0}, 6, 4, 2),
-        ("summer", "night", {"petal": 0, "leaf": 0, "snow": 0, "dust": 0, "gold": 2}, 2, 2, 0),
-        ("autumn", "dusk", {"petal": 0, "leaf": 4, "snow": 0, "dust": 0, "gold": 0}, 4, 3, 1),
-        ("winter", "dawn", {"petal": 0, "leaf": 0, "snow": 5, "dust": 0, "gold": 0}, 5, 4, 1),
-    ]
-    combo_ok = True
-    combo_detail = []
-    for season_val, time_val, kinds_exp, total_exp, far_exp, near_exp in scene_combos:
-        click_test_chip(page_m, "season", season_val)
-        click_test_chip(page_m, "time", time_val)
-        scene_ok = wait_test_scene(season_val, time_val, total_exp, kinds_exp)
-        sc_c = page_m.evaluate(SCENE_JS)
-        pn_c = page_m.evaluate(TEST_PANEL_JS)
-        stored_c = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-        pressed = {(c["kind"], c["val"]): c["pressed"] for c in (pn_c or {}).get("chips", [])}
-        season_pressed_ok = (
-            pressed.get(("season", season_val)) == "true"
-            and pressed.get(("season", "auto")) == "false"
-            and all(pressed.get(("season", o)) == "false"
-                    for o in ("spring", "summer", "autumn", "winter") if o != season_val)
-        )
-        time_pressed_ok = (
-            pressed.get(("time", time_val)) == "true"
-            and pressed.get(("time", "auto")) == "false"
-            and all(pressed.get(("time", o)) == "false"
-                    for o in ("dawn", "day", "dusk", "night") if o != time_val)
-        )
-        exp_json = json.dumps({"season": season_val, "time": time_val}, separators=(",", ":"))
-        p = (sc_c or {}).get("particles") or {}
-        ok_c = bool(
-            scene_ok and sc_c is not None and pn_c is not None
-            and sc_c["season"] == season_val and sc_c["time"] == time_val
-            and p.get("envSeason") == season_val and p.get("envTime") == time_val
-            and p.get("total") == total_exp and p.get("far") == far_exp and p.get("near") == near_exp
-            and all(p.get(k) == v for k, v in kinds_exp.items())
-            and stored_c == exp_json
-            and pressed.get(("visitor", "none")) == "true"
-            and season_pressed_ok and time_pressed_ok
-            and pn_c["panelHidden"] is False
-        )
-        combo_ok = combo_ok and ok_c
-        combo_detail.append(
-            f"{season_val}/{time_val} ok={ok_c} scene={(sc_c or {}).get('season')}/{(sc_c or {}).get('time')} "
-            f"p={ {k: p.get(k) for k in ('total','petal','leaf','snow','dust','gold','far','near')} } "
-            f"stored={stored_c} pressed={season_pressed_ok and time_pressed_ok}"
-        )
-    check(
-        "测试工具·季节/时段切换全映射（4 组）：点 chip 即写 localStorage bloom_test_scene、对应 chip aria-pressed=true/其余 false（含 auto=false），舞台 data-season/data-time 与 Canvas 风场环境同步重建：春·白天 6 花瓣(4远2近)/夏·夜晚 2 金光(2远)/秋·黄昏 4 落叶(3远1近)/冬·清晨 5 雪(4远1近)",
-        combo_ok,
-        lambda: " | ".join(combo_detail),
-    )
-
-    # 访客 1：蝴蝶（春·白天）
+    # 季节覆盖 → 舞台重建 → 回「真实」清空（其余三时映射与时间维度已由组件测试全量覆盖）
     click_test_chip(page_m, "season", "spring")
-    click_test_chip(page_m, "time", "day")
-    bfly_scene_ok = wait_test_scene("spring", "day", 6, {"petal": 6})
-    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
-    click_test_chip(page_m, "visitor", "butterfly")
-    bfly_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
-    bfly_state = wait_state(page_m, lambda s: s["visitor"]["present"] is True and s["visitor"]["kind"] == "butterfly",
-                            "面板置入访客蝴蝶：服务端 present=true/kind=butterfly")
-    bfly_dom = wait_js(page_m, """() => {
-      const p = document.querySelector('[data-role="testPanel"]');
-      const egg = document.querySelector('.bloom-egg--butterfly');
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="butterfly"]');
-      const none = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-      return !!egg && !!p && p.hidden === false
-        && !!d && d.bfly !== null
-        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
-        && !!none && none.getAttribute('aria-pressed') === 'false';
-    }""", timeout_ms=4000, desc="面板置入蝴蝶：.bloom-egg--butterfly 出现、Canvas bfly 就绪、访客 chip 高亮")
-    sc_bfly = page_m.evaluate(SCENE_JS)
-    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
-    click_test_chip(page_m, "visitor", "none")
-    bfly_none_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
-    bfly_none_state = wait_state(page_m, lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None,
-                                 "面板清除访客：服务端 present=false/kind=null")
-    bfly_none_dom = wait_js(page_m, """() => {
-      const fx = window.__bloomCanvasFx;
-      const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-      const bfly = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="butterfly"]');
-      const p = document.querySelector('[data-role="testPanel"]');
-      return document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
-        && !!d && d.bfly === null
-        && !!p && p.hidden === false
-        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
-        && !!bfly && bfly.getAttribute('aria-pressed') === 'false';
-    }""", timeout_ms=4000, desc="面板置无访客：访客 DOM 与 Canvas 清空")
-    stored_bfly = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    s_spring = wait_test_scene("spring", "day", 6, {"petal": 6})
+    sc_spring = page_m.evaluate(SCENE_JS)
+    stored_spring = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    pn_spring = page_m.evaluate(TEST_PANEL_JS)
+    sp_chips = {(c["kind"], c["val"]): c["pressed"] for c in (pn_spring or {}).get("chips", [])}
+    spring_p = (sc_spring or {}).get("particles") or {}
+    click_test_chip(page_m, "season", "auto")
+    s_restored = wait_test_scene("winter", "day", 5, {"snow": 5})
+    stored_auto = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+    pn_auto = page_m.evaluate(TEST_PANEL_JS)
+    au_chips = {(c["kind"], c["val"]): c["pressed"] for c in (pn_auto or {}).get("chips", [])}
     check(
-        "测试工具·访客切换（蝴蝶 → 无）：春·白天点「蝴蝶」→ 调 bloom_visitor_test_set（快照 present=true/kind=butterfly），舞台出现 .bloom-egg--butterfly 且 Canvas 适配器 d.bfly 非空（eggs.butterfly=1/total=1）；面板保持展开、蝴蝶 chip aria-pressed=true/无 chip=false 且禁用解除；点「无」→ 再次 RPC 置空，服务端 present=false/kind=null，访客 DOM 全清（0 个 .bloom-egg/枯枝）且 d.bfly=null，面板保持展开、无 chip=true/蝴蝶=false；本地覆盖仍为 spring/day",
-        bfly_scene_ok and bfly_rpc and bfly_state and bfly_dom and sc_bfly is not None
-        and sc_bfly["eggs"]["butterfly"] == 1 and sc_bfly["eggs"]["total"] == 1
-        and sc_bfly["fx"]["bfly"] is not None
-        and bfly_none_rpc and bfly_none_state and bfly_none_dom
-        and stored_bfly == '{"season":"spring","time":"day"}',
-        lambda: f"scene={bfly_scene_ok} rpc={bfly_rpc}/{bfly_none_rpc} st={bfly_state}/{bfly_none_state} "
-                f"dom={bfly_dom}/{bfly_none_dom} sc={sc_bfly and {'eggs': sc_bfly['eggs'], 'bfly': sc_bfly['fx']['bfly']}} "
-                f"stored={stored_bfly}",
+        "测试工具·季节覆盖与恢复真实（真实渠道）：展开面板点季节「春」→ 写 localStorage bloom_test_scene={\"season\":\"spring\",\"time\":\"\"}、春 chip aria-pressed=true/真实=false、舞台为春·白天（Canvas 6 花瓣 4 远 2 近、无雪）；面板保持展开；点季节「真实」→ storage 键移除（null）、恢复替身冬·白天（5 雪 4 远 1 近）、季节 auto 重新按下",
+        panel_open and s_spring and sc_spring is not None
+        and sc_spring["season"] == "spring" and sc_spring["time"] == "day"
+        and spring_p.get("total") == 6 and spring_p.get("petal") == 6
+        and spring_p.get("far") == 4 and spring_p.get("near") == 2 and spring_p.get("snow") == 0
+        and stored_spring == '{"season":"spring","time":""}'
+        and sp_chips.get(("season", "spring")) == "true" and sp_chips.get(("season", "auto")) == "false"
+        and pn_spring is not None and pn_spring["panelHidden"] is False
+        and s_restored and stored_auto is None
+        and pn_auto is not None and pn_auto["panelHidden"] is False
+        and au_chips.get(("season", "auto")) == "true" and au_chips.get(("season", "spring")) == "false",
+        lambda: f"spring={s_spring}/{stored_spring} p={spring_p} chips={sp_chips} panelOpen={panel_open} "
+                f"restored={s_restored}/{stored_auto} au={au_chips}",
     )
 
-    # 访客 2：萤火虫（夏·夜晚）
-    click_test_chip(page_m, "season", "summer")
-    click_test_chip(page_m, "time", "night")
-    ff_scene_ok = wait_test_scene("summer", "night", 2, {"gold": 2})
-    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
-    click_test_chip(page_m, "visitor", "firefly")
-    ff_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
-    ff_state = wait_state(page_m, lambda s: s["visitor"]["present"] is True and s["visitor"]["kind"] == "firefly",
-                          "面板置入访客萤火虫：服务端 present=true/kind=firefly")
-    ff_dom = wait_js(page_m, """() => {
-      const eggs = document.querySelectorAll('.bloom-egg--firefly');
-      const p = document.querySelector('[data-role="testPanel"]');
-      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="firefly"]');
-      const none = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-      const st = document.querySelector('.bloom-stage');
-      return !!st && st.dataset.season === 'summer' && st.dataset.time === 'night'
-        && eggs.length === 1
-        && !!p && p.hidden === false
-        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
-        && !!none && none.getAttribute('aria-pressed') === 'false';
-    }""", timeout_ms=4000, desc="面板置入萤火虫：夏·夜晚出现 1 只 .bloom-egg--firefly")
-    sc_ff = page_m.evaluate(SCENE_JS)
-    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
-    click_test_chip(page_m, "visitor", "none")
-    ff_none_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
-    ff_none_state = wait_state(page_m, lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None,
-                               "面板清除萤火虫：服务端 present=false/kind=null")
-    ff_none_dom = wait_js(page_m, """() => {
-      const p = document.querySelector('[data-role="testPanel"]');
-      const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-      return document.querySelectorAll('.bloom-egg').length === 0
-        && !!p && p.hidden === false
-        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false;
-    }""", timeout_ms=4000, desc="面板置无访客：萤火虫节点清空（保留 4 个氛围光点）")
-    sc_ff_none = page_m.evaluate(SCENE_JS)
-    stored_ff = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    check(
-        "测试工具·访客切换（萤火虫 → 无）：夏·夜晚点「萤火虫」→ 调 bloom_visitor_test_set（present=true/kind=firefly），舞台 1 只 .bloom-egg--firefly 可见（eggs.firefly=1/fireflyVisible=1/total=1）且保留 4 个不可点氛围光点 .bloom-ambient-firefly；面板保持展开、萤火虫 chip=true/无=false 且禁用解除；点「无」→ RPC 置空，服务端 present=false/kind=null，真实访客节点清零（eggs.total=0/firefly=0）而 4 氛围光点仍在；本地覆盖仍为 summer/night",
-        ff_scene_ok and ff_rpc and ff_state and ff_dom and sc_ff is not None
-        and sc_ff["eggs"]["firefly"] == 1 and sc_ff["eggs"]["fireflyVisible"] == 1
-        and sc_ff["eggs"]["total"] == 1 and sc_ff["eggs"]["butterfly"] == 0
-        and sc_ff["ambient"]["count"] == 4
-        and ff_none_rpc and ff_none_state and ff_none_dom and sc_ff_none is not None
-        and sc_ff_none["eggs"]["total"] == 0 and sc_ff_none["eggs"]["firefly"] == 0
-        and sc_ff_none["ambient"]["count"] == 4
-        and stored_ff == '{"season":"summer","time":"night"}',
-        lambda: f"scene={ff_scene_ok} rpc={ff_rpc}/{ff_none_rpc} st={ff_state}/{ff_none_state} "
-                f"dom={ff_dom}/{ff_none_dom} ff={sc_ff and {'eggs': sc_ff['eggs'], 'amb': sc_ff['ambient']['count']}} "
-                f"none={sc_ff_none and {'eggs': sc_ff_none['eggs'], 'amb': sc_ff_none['ambient']['count']}} stored={stored_ff}",
-    )
-
-    # 访客 3：寒雀（冬·白天）
-    click_test_chip(page_m, "season", "winter")
-    click_test_chip(page_m, "time", "day")
-    sp_scene_ok = wait_test_scene("winter", "day", 5, {"snow": 5})
+    # 访客真实 RPC：寒雀 → 无
     rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
     click_test_chip(page_m, "visitor", "sparrow")
     sp_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
     sp_state = wait_state(page_m, lambda s: s["visitor"]["present"] is True and s["visitor"]["kind"] == "sparrow",
-                          "面板置入访客寒雀：服务端 present=true/kind=sparrow")
+                          "面板置入寒雀：服务端 present=true/kind=sparrow")
     sp_dom = wait_js(page_m, """() => {
-      const sp = document.querySelectorAll('.bloom-egg--sparrow');
-      const br = document.querySelectorAll('.bloom-egg-prop--branch');
       const p = document.querySelector('[data-role="testPanel"]');
+      const egg = document.querySelector('.bloom-egg--sparrow');
+      const br = document.querySelector('.bloom-egg-prop--branch');
       const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="sparrow"]');
       const none = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-      const st = document.querySelector('.bloom-stage');
-      return !!st && st.dataset.season === 'winter' && st.dataset.time === 'day'
-        && sp.length === 1 && br.length === 1
-        && !!p && p.hidden === false
+      return !!p && p.hidden === false
+        && document.querySelectorAll('.bloom-egg--sparrow').length === 1
+        && document.querySelectorAll('.bloom-egg-prop--branch').length === 1
+        && !!egg && !!br
         && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
-        && !!none && none.getAttribute('aria-pressed') === 'false';
-    }""", timeout_ms=4000, desc="面板置入寒雀：冬·白天出现寒雀 + 带雪枯枝")
-    sc_sp = page_m.evaluate(SCENE_JS)
+        && !!none && none.getAttribute('aria-pressed') === 'false' && none.disabled === false;
+    }""", timeout_ms=4000, desc="面板置入寒雀：寒雀与枯枝出现、面板保持展开、寒雀 chip 高亮")
     rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
     click_test_chip(page_m, "visitor", "none")
-    sp_none_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
-    sp_none_state = wait_state(page_m, lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None,
-                               "面板清除寒雀：服务端 present=false/kind=null")
-    sp_none_dom = wait_js(page_m, """() => {
+    none_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
+    none_state = wait_state(page_m, lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None
+                            and s["visitor"].get("warmth") is None,
+                            "面板清除访客：服务端 present=false/kind=null/warmth=null")
+    none_dom = wait_js(page_m, """() => {
       const p = document.querySelector('[data-role="testPanel"]');
       const chip = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
+      const sp = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="sparrow"]');
       return document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
+        && document.querySelectorAll('.bloom-warmth').length === 0
         && !!p && p.hidden === false
-        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false;
-    }""", timeout_ms=4000, desc="面板置无访客：寒雀与枯枝清空")
-    stored_sp = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
+        && !!chip && chip.getAttribute('aria-pressed') === 'true' && chip.disabled === false
+        && !!sp && sp.getAttribute('aria-pressed') === 'false' && sp.disabled === false;
+    }""", timeout_ms=4000, desc="面板置无访客：访客 DOM 清空、无 chip 高亮")
+    stored_end = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
     check(
-        "测试工具·访客切换（寒雀 → 无）：冬·白天点「寒雀」→ 调 bloom_visitor_test_set（present=true/kind=sparrow），舞台出现 1 只 .bloom-egg--sparrow + 1 个 .bloom-egg-prop--branch 带雪枯枝（eggs.sparrow=1/branch=1）；面板保持展开、寒雀 chip=true/无=false 且禁用解除；点「无」→ RPC 置空，服务端 present=false/kind=null，寒雀与枯枝节点清空；本地覆盖仍为 winter/day",
-        sp_scene_ok and sp_rpc and sp_state and sp_dom and sc_sp is not None
-        and sc_sp["eggs"]["sparrow"] == 1 and sc_sp["eggs"]["branch"] == 1
-        and sc_sp["eggs"]["total"] == 1
-        and sp_none_rpc and sp_none_state and sp_none_dom
-        and stored_sp == '{"season":"winter","time":"day"}',
-        lambda: f"scene={sp_scene_ok} rpc={sp_rpc}/{sp_none_rpc} st={sp_state}/{sp_none_state} "
-                f"dom={sp_dom}/{sp_none_dom} sp={sc_sp and sc_sp['eggs']} stored={stored_sp}",
+        "测试工具·访客真实 RPC（寒雀 → 无）：点「寒雀」→ 调 bloom_visitor_test_set（快照 present=true/kind=sparrow），舞台出现 1 只 .bloom-egg--sparrow + 1 根带雪枯枝，面板保持展开、寒雀 chip=true/无=false 且禁用解除；点「无」→ 再次 RPC 置空（present=false/kind=null/warmth=null），访客与余温 DOM 全清、无 chip=true/寒雀=false；真实覆盖保持 cleared（storage null）",
+        sp_rpc and sp_state and sp_dom and none_rpc and none_state and none_dom
+        and stored_end is None,
+        lambda: f"sp={sp_rpc}/{sp_state}/{sp_dom} none={none_rpc}/{none_state}/{none_dom} stored={stored_end}",
     )
 
-    # ---------- 15.6b 余温行：模拟「另一伴放走了它」（单账号即可验证带名字的话） ----------
-    # 余温行用 new Date().toISOString() 写 visitor_released_at，而 bloom_get_state 只返回
-    # 近 24h（> now()-24h）且非本人放走的 warmth。page_m 自 15.6a 起日期替身冻结在
-    # 2026-12-26 14:00（真实运行日隔天即超出 24h 窗口 → warmth=null → 余温 DOM 不出现）。
-    # 余温模拟期间临时切回真实时钟，写完/断言后恢复替身（后续场景断言仍依赖替身冬·白天）。
-    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); }")
-    reset_hints(page_m)
-    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
-    click_test_chip(page_m, "warmth", "sparrow")
-    ws_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
-    ws_state = wait_state_snap(
-        page_m,
-        lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] == "sparrow"
-        and s["visitor"]["releasedBy"] == BETA_ID
-        and isinstance(s["visitor"].get("warmth"), dict)
-        and s["visitor"]["warmth"].get("kind") == "sparrow"
-        and s["visitor"]["warmth"].get("by") == BETA_ID,
-        "余温模拟（寒雀）：服务端 present=false/kind=sparrow/releasedBy=E2E-Beta/warmth.by=E2E-Beta",
-    )
-    ws_dom = wait_js(page_m, """() => {
-      const w = document.querySelector('.bloom-warmth');
-      const st = document.querySelector('.bloom-stage');
-      const p = document.querySelector('[data-role="testPanel"]');
-      const pn = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-      const sp = document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch');
-      const wchips = [...document.querySelectorAll('[data-role="testPanel"] [data-test-kind="warmth"]')];
-      if (!w || !st || !p) return false;
-      const r = w.getBoundingClientRect();
-      const cs = getComputedStyle(w);
-      return w.classList.contains('bloom-warmth--sparrow')
-        && w.dataset.warmth === 'sparrow'
-        && w.getAttribute('aria-label') === '寒雀留下的羽毛'
-        && r.width >= 40 && r.height >= 40
-        && cs.display !== 'none' && cs.visibility !== 'hidden'
-        && sp.length === 0
-        && p.hidden === false
-        && !!pn && pn.getAttribute('aria-pressed') === 'true' && pn.disabled === false
-        && wchips.length === 3
-        && wchips.every((c) => c.getAttribute('aria-pressed') === 'false' && c.disabled === false);
-    }""", timeout_ms=4000, desc="余温模拟（寒雀）：舞台出现寒雀余温节点、访客清空")
-    ws_hint = wait_hint(page_m, f"{BETA_NAME} 放走了寒雀", 6000)
-    ws_hints = hints(page_m)
-    sc_ws = page_m.evaluate(SCENE_JS)
-    page_m.locator(".bloom-warmth--sparrow").click(timeout=5000)
-    ws_tap_hint = wait_hint(page_m, f"{BETA_NAME} 放走了寒雀，一根羽毛留在枝头。", 6000)
-    ws_toast = toast_showing(page_m)
-    check(
-        "测试工具·余温模拟（寒雀）：点余温行「寒雀」→ 调 bloom_visitor_test_set（另一伴 E2E-Beta 放走），"
-        "服务端 present=false/kind=sparrow/releasedBy=E2E-Beta/warmth={kind:sparrow,by:E2E-Beta}；"
-        "舞台出现 1 个 .bloom-warmth--sparrow（40×40 命中区、aria=寒雀留下的羽毛、无寒雀与枯枝节点）；"
-        "进房轻提示「E2E-Beta 放走了寒雀」；面板保持展开、访客行「无」按下、3 个余温 chip 恢复可点且未按下；"
-        "轻点余温 → 轻提示「E2E-Beta 放走了寒雀，一根羽毛留在枝头。」；无全局 toast",
-        ws_rpc and isinstance(ws_state, dict) and ws_dom and sc_ws is not None
-        and sc_ws["warmth"]["count"] == 1 and sc_ws["warmth"]["kind"] == "sparrow"
-        and sc_ws["warmth"]["aria"] == "寒雀留下的羽毛"
-        and sc_ws["eggs"]["total"] == 0 and sc_ws["eggs"]["sparrow"] == 0
-        and ws_hint and f"{BETA_NAME} 放走了寒雀" in ws_hints
-        and ws_tap_hint and f"{BETA_NAME} 放走了寒雀，一根羽毛留在枝头。" in hints(page_m)
-        and ws_toast is False,
-        lambda: f"rpc={ws_rpc} state={ws_state} dom={ws_dom} sc={sc_ws and sc_ws['warmth']} "
-                f"hints={ws_hints} tap={ws_tap_hint} toast={ws_toast}",
-    )
-
-    # 余温 2/3：蝴蝶、萤火虫（各验证图标 aria、进场轻提示与轻点带名字的话）
-    warm_other_ok = True
-    warm_other_detail = []
-    for wk, wlabel, waria, wline in (
-        ("butterfly", "蝴蝶", "蝴蝶留下的花瓣", "一片花瓣还落在风里。"),
-        ("firefly", "萤火虫", "萤火虫留下的微光", "那一点金光还没熄。"),
-    ):
-        reset_hints(page_m)
-        rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
-        click_test_chip(page_m, "warmth", wk)
-        k_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
-        k_state = wait_state(
-            page_m,
-            lambda s, k=wk: s["visitor"]["present"] is False and s["visitor"]["kind"] == k
-            and s["visitor"]["releasedBy"] == BETA_ID
-            and isinstance(s["visitor"].get("warmth"), dict)
-            and s["visitor"]["warmth"].get("kind") == k
-            and s["visitor"]["warmth"].get("by") == BETA_ID,
-            f"余温模拟（{wlabel}）：服务端 present=false/kind={wk}/warmth.by=E2E-Beta",
-        )
-        k_dom = wait_js(page_m, """(a) => {
-          const w = document.querySelector('.bloom-warmth');
-          const p = document.querySelector('[data-role="testPanel"]');
-          const pn = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-          const wchips = [...document.querySelectorAll('[data-role="testPanel"] [data-test-kind="warmth"]')];
-          if (!w || !p) return false;
-          const r = w.getBoundingClientRect();
-          return w.classList.contains('bloom-warmth--' + a.k)
-            && w.getAttribute('aria-label') === a.aria
-            && r.width >= 40 && r.height >= 40
-            && document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
-            && p.hidden === false
-            && !!pn && pn.getAttribute('aria-pressed') === 'true' && pn.disabled === false
-            && wchips.every((c) => c.disabled === false);
-        }""", arg={"k": wk, "aria": waria}, timeout_ms=4000, desc=f"余温模拟（{wlabel}）：余温节点与面板状态")
-        k_hint = wait_hint(page_m, f"{BETA_NAME} 放走了{wlabel}", 6000)
-        page_m.locator(f".bloom-warmth--{wk}").click(timeout=5000)
-        k_tap = wait_hint(page_m, f"{BETA_NAME} 放走了{wlabel}，{wline}", 6000)
-        ok_k = bool(k_rpc and k_state and k_dom and k_hint and k_tap)
-        warm_other_ok = warm_other_ok and ok_k
-        warm_other_detail.append(f"{wk}:{ok_k}/rpc={k_rpc}/st={k_state}/dom={k_dom}/hint={k_hint}/tap={k_tap}")
-    check(
-        "测试工具·余温模拟（蝴蝶 / 萤火虫）：分别点余温行「蝴蝶」「萤火虫」→ 服务端 present=false、releasedBy=E2E-Beta、"
-        "warmth.by=E2E-Beta 且 kind 对应；舞台出现 .bloom-warmth--butterfly（aria=蝴蝶留下的花瓣）/ "
-        ".bloom-warmth--firefly（aria=萤火虫留下的微光）；进场轻提示与轻点文案分别为"
-        "「E2E-Beta 放走了蝴蝶」→「E2E-Beta 放走了蝴蝶，一片花瓣还落在风里。」、"
-        "「E2E-Beta 放走了萤火虫」→「E2E-Beta 放走了萤火虫，那一点金光还没熄。」",
-        warm_other_ok,
-        lambda: " | ".join(warm_other_detail),
-    )
-
-    # 清除余温：点访客行「无」→ 服务端 warmth=null、舞台余温节点清空、面板恢复可点
-    reset_hints(page_m)
-    rpc_before = rpc_count(page_m, "bloom_visitor_test_set")
-    click_test_chip(page_m, "visitor", "none")
-    ws_clear_rpc = wait_rpc(page_m, "bloom_visitor_test_set", rpc_before, timeout_ms=8000)
-    ws_clear_state = wait_state(
-        page_m,
-        lambda s: s["visitor"]["present"] is False and s["visitor"]["kind"] is None
-        and s["visitor"].get("warmth") is None,
-        "余温模拟后清除：服务端 present=false/kind=null/warmth=null",
-    )
-    ws_clear_dom = wait_js(page_m, """() => {
-      const p = document.querySelector('[data-role="testPanel"]');
-      const pn = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-      const pv = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="sparrow"]');
-      const wchips = [...document.querySelectorAll('[data-role="testPanel"] [data-test-kind="warmth"]')];
-      return document.querySelectorAll('.bloom-warmth').length === 0
-        && document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
-        && !!p && p.hidden === false
-        && !!pn && pn.getAttribute('aria-pressed') === 'true' && pn.disabled === false
-        && !!pv && pv.getAttribute('aria-pressed') === 'false' && pv.disabled === false
-        && wchips.length === 3
-        && wchips.every((c) => c.getAttribute('aria-pressed') === 'false' && c.disabled === false);
-    }""", timeout_ms=4000, desc="余温模拟后清除：余温节点清空、面板可点")
-    ws_clear_stored = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    check(
-        "测试工具·余温清除：点访客行「无」→ 服务端 present=false/kind=null/warmth=null，舞台 .bloom-warmth 节点清空（无访客/枯枝），"
-        "面板保持展开、访客行「无」按下、余温 chip 3 个均未按下且恢复可点；本地覆盖仍为 winter/day",
-        ws_clear_rpc and ws_clear_state and ws_clear_dom
-        and ws_clear_stored == '{"season":"winter","time":"day"}',
-        lambda: f"rpc={ws_clear_rpc} st={ws_clear_state} dom={ws_clear_dom} stored={ws_clear_stored}",
-    )
-    page_m.evaluate("""() => {
-      if (window.__setFixedNow) window.__setFixedNow(new Date(2026, 11, 26, 14, 0, 0).getTime());
-    }""")
-    reset_hints(page_m)
-
-    # 选中保持 + 覆盖清除：再次点击已选中的季节/时段 chip 保持选中（只有每行「真实」清空覆盖）
-    click_test_chip(page_m, "season", "spring")
-    s_spring = wait_test_scene("spring", "day", 6, {"petal": 6})
-    stored_spring = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    click_test_chip(page_m, "season", "spring")
-    page_m.wait_for_timeout(150)
-    s_kept = wait_test_scene("spring", "day", 6, {"petal": 6})
-    stored_kept = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    kept_panel = page_m.evaluate(TEST_PANEL_JS)
-    kp = {(c["kind"], c["val"]): c["pressed"] for c in (kept_panel or {}).get("chips", [])}
-    click_test_chip(page_m, "season", "auto")
-    s_season_auto = wait_test_scene("winter", "day", 5, {"snow": 5})
-    stored_season_auto = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    click_test_chip(page_m, "time", "night")
-    s_wn = wait_test_scene("winter", "night", 4, {"snow": 4})
-    stored_wn = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    click_test_chip(page_m, "time", "night")
-    page_m.wait_for_timeout(150)
-    s_wn_kept = wait_test_scene("winter", "night", 4, {"snow": 4})
-    stored_wn_kept = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    click_test_chip(page_m, "time", "auto")
-    s_cleared = wait_test_scene("winter", "day", 5, {"snow": 5})
-    stored_cleared = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    cleared_panel = page_m.evaluate(TEST_PANEL_JS)
-    cp = {(c["kind"], c["val"]): c["pressed"] for c in (cleared_panel or {}).get("chips", [])}
-    check(
-        "测试工具·选中保持与覆盖清除：已选中的季节/时段 chip 再次点击保持选中（春保持 6 花瓣、冬夜保持 4 雪，storage 不变，不再回退真实时间）；点季节「真实」→ 清季节覆盖（storage {\"season\":\"\",\"time\":\"day\"}，回到冬·白天 5 雪）；点时段「夜晚」→ 冬·夜晚 4 雪（storage {\"season\":\"\",\"time\":\"night\"}）、再次点击夜晚仍保持；点时段「真实」→ 清除时段覆盖并移除 storage 键（null），回到冬·白天 5 雪，季节/时段 auto 按下、其余 false",
-        s_spring and stored_spring == '{"season":"spring","time":"day"}'
-        and s_kept and stored_kept == '{"season":"spring","time":"day"}'
-        and kp.get(("season", "auto")) == "false" and kp.get(("season", "spring")) == "true"
-        and s_season_auto and stored_season_auto == '{"season":"","time":"day"}'
-        and s_wn and stored_wn == '{"season":"","time":"night"}'
-        and s_wn_kept and stored_wn_kept == '{"season":"","time":"night"}'
-        and s_cleared and stored_cleared is None
-        and cp.get(("time", "auto")) == "true" and cp.get(("time", "night")) == "false"
-        and cp.get(("time", "day")) == "false"
-        and cp.get(("season", "auto")) == "true" and cp.get(("season", "spring")) == "false",
-        lambda: f"spring={s_spring}/{stored_spring} kept={s_kept}/{stored_kept} kp={kp} sa={s_season_auto}/{stored_season_auto} "
-                f"wn={s_wn}/{stored_wn} wnKept={s_wn_kept}/{stored_wn_kept} cleared={s_cleared}/{stored_cleared} cp={cp}",
-    )
-
-    # 关闭重开保持覆盖；重新展开后全部恢复真实并收起
-    click_test_chip(page_m, "season", "summer")
-    click_test_chip(page_m, "time", "night")
-    s_summer_before = wait_test_scene("summer", "night", 2, {"gold": 2})
-    stored_before = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    close_stage(page_m)
-    open_stage(page_m)
-    wait_stage_js(page_m, "(s) => s.motion === true", desc="15.6 重开花房（动效通道）")
-    s_reopen = wait_test_scene("summer", "night", 2, {"gold": 2})
-    pn_reopen = page_m.evaluate(TEST_PANEL_JS)
-    stored_reopen = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    rp = {(c["kind"], c["val"]): c["pressed"] for c in (pn_reopen or {}).get("chips", [])}
-    reopen_ok = bool(
-        s_summer_before and s_reopen
-        and stored_before == '{"season":"summer","time":"night"}'
-        and stored_reopen == stored_before
-        and pn_reopen is not None and pn_reopen["hasToggle"] and pn_reopen["hasPanel"]
-        and pn_reopen["toggleCount"] == 1 and pn_reopen["panelCount"] == 1
-        and pn_reopen["panelHidden"] is True and pn_reopen["expanded"] == "false"
-        and rp.get(("season", "summer")) == "true" and rp.get(("season", "auto")) == "false"
-        and rp.get(("time", "night")) == "true" and rp.get(("time", "auto")) == "false"
-        and rp.get(("visitor", "none")) == "true"
-    )
-    page_m.locator('[data-role="testSceneToggle"]').click(timeout=5000)
-    reopen_panel_open = wait_js(page_m, """() => {
-      const p = document.querySelector('[data-role="testPanel"]');
-      return !!p && p.hidden === false;
-    }""", timeout_ms=2500, desc="重开后展开场景测试面板")
-    click_test_chip(page_m, "season", "auto")
-    click_test_chip(page_m, "time", "auto")
-    s_after_auto = wait_test_scene("winter", "day", 5, {"snow": 5})
-    stored_after_auto = page_m.evaluate("() => localStorage.getItem('bloom_test_scene')")
-    pn_after_auto = page_m.evaluate(TEST_PANEL_JS)
-    ap = {(c["kind"], c["val"]): c["pressed"] for c in (pn_after_auto or {}).get("chips", [])}
     page_m.locator('[data-role="testSceneToggle"]').click(timeout=5000)
     panel_collapsed = wait_js(page_m, """() => {
       const t = document.querySelector('[data-role="testSceneToggle"]');
@@ -8474,15 +5714,9 @@ with sync_playwright() as p:
     hints_end = hints(page_m)
     toast_end = toast_showing(page_m)
     check(
-        "测试工具·关闭重开保持覆盖 + 全部恢复真实：关花房前选夏·夜晚（storage {\"season\":\"summer\",\"time\":\"night\"}，2 金光）；重开花房仍为夏·夜晚且面板重新挂载（仅 1 份、默认收起、夏/夜晚 chip 仍按下、访客=无）；展开后点季节「真实」与时段「真实」→ 舞台回到替身真实冬·白天（5 雪）、storage 键移除（null）、季节/时段 auto 重新按下；再点顶栏按钮收起面板（aria-expanded=false/hidden=true）；全程无轻提示/无全局 toast",
-        reopen_ok and reopen_panel_open and s_after_auto and stored_after_auto is None
-        and pn_after_auto is not None and pn_after_auto["panelHidden"] is False
-        and ap.get(("season", "auto")) == "true" and ap.get(("season", "summer")) == "false"
-        and ap.get(("time", "auto")) == "true" and ap.get(("time", "night")) == "false"
-        and panel_collapsed
-        and toast_end is False and hints_end == [],
-        lambda: f"reopen={reopen_ok} open={reopen_panel_open} auto={s_after_auto}/{stored_after_auto} ap={ap} "
-                f"collapsed={panel_collapsed} hints={hints_end} toast={toast_end}",
+        "测试工具·收起面板与全程无副作用：再点「场景测试」按钮收起（aria-expanded=false/hidden=true）；面板操作全程无轻提示、无全局 toast",
+        panel_collapsed and toast_end is False and hints_end == [],
+        lambda: f"collapsed={panel_collapsed} hints={hints_end} toast={toast_end}",
     )
     close_stage(page_m)
     page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); }")

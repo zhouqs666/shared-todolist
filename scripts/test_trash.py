@@ -1,8 +1,4 @@
-"""
-回收站 + 删除撤销 E2E：真实 DB 链路（删除→撤销→回收站恢复→两段彻底删除）。
-弹层语义/两段确认/失败回滚等组件断言已下沉 PR 门禁 scripts/test_trash_component.mjs。
-铁律一：独立测试库（serve-test + e2e_common 自证）；数据用 E2E-测试- 前缀，测后硬删清理。
-"""
+"""回收站 + 删除撤销 E2E：真实 DB 链路（删除→撤销→回收站恢复→两段彻底删除）；弹层/两段确认/失败回滚等组件断言已下沉 scripts/test_trash_component.mjs；铁律一：独立测试库自证，E2E-测试- 前缀，测后硬删。"""
 import os
 import sys
 
@@ -26,10 +22,12 @@ check, results = make_checker()
 
 
 def delete_todo(page, text):
-    """右键 → 删除，等到撤销 toast 出现（= 软删除已落库的真实信号）。"""
+    """右键 → 删除，等本次软删除 PATCH（deleted_at）响应落库再返回；撤销 toast 串行 5s 会命中旧按钮，不能当落库信号。"""
     page.locator('.todo', has_text=text).first.click(button='right')
     page.wait_for_selector('.action-sheet__icon-btn[aria-label="删除"]', timeout=5000)
-    page.locator('.action-sheet__icon-btn[aria-label="删除"]').click()
+    with page.expect_response(lambda r: r.request.method == 'PATCH' and '/rest/v1/todos' in r.url
+                              and 'deleted_at' in (r.request.post_data or ''), timeout=15000):
+        page.locator('.action-sheet__icon-btn[aria-label="删除"]').click()
     page.wait_for_selector('.toast__action', timeout=8000)
 
 
@@ -128,9 +126,9 @@ with sync_playwright() as p:
     for e in real[:5]:
         print(f"    {e}", flush=True)
 
-    # UI 删除/彻底删除后仍有行残留（软删除打时间戳），统一硬删一次
-    cleanup_test_data()  # UI 删除是软删除（行仍在表里），统一硬删一次
     browser.close()
+    # UI 删除/彻底删除后仍有行残留（软删除打时间戳），关闭页面后统一硬删一次（避免仍连接页面回写残留）
+    cleanup_test_data()
 
 print("=" * 40, flush=True)
 print(f"通过: {results['pass']}  失败: {results['fail']}", flush=True)

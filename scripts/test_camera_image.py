@@ -181,8 +181,8 @@ with sync_playwright() as p:
     for e in real[:5]:
         print(f"    {e}", flush=True)
 
-    # 测试图走真实上传（测试库 Storage），行数据统一硬删；孤儿文件留在测试项目可接受
-    cleanup_test_data()
+    # 测试图走真实上传（测试库 Storage），行数据统一硬删；跑批器已归零，单跑时兜底清理
+    if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()
     browser.close()
 
 print("=" * 40, flush=True)

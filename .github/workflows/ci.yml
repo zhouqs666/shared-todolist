@@ -180,6 +180,9 @@ jobs:
             scripts/test_note_ceremony_component.mjs \
             scripts/test_edit_todo_contract.mjs \
             scripts/test_pin_contract.mjs \
+            scripts/test_bloom_scene_component.mjs \
+            scripts/test_bloom_care_tools_component.mjs \
+            scripts/test_bloom_fx_sweep_component.mjs \
             scripts/test_prod_clean.mjs \
             scripts/test_thenable_guard.mjs \
             scripts/test_credentials_guard.mjs \

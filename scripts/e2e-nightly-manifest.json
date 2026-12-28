@@ -29,7 +29,7 @@
           "name": "删除 → 回收站 → 恢复/永久删除与删除撤销"
         }
       ],
-      "maxLines": 137,
+      "maxLines": 135,
       "maxChecks": 10,
       "maxDurationSec": 24.0,
       "owner": "zhouqs666",
@@ -127,7 +127,7 @@
           "name": "编辑待办文案 → 保存 → 刷新回读落库"
         }
       ],
-      "maxLines": 177,
+      "maxLines": 176,
       "maxChecks": 11,
       "maxDurationSec": 10.8,
       "owner": "zhouqs666",
@@ -153,8 +153,8 @@
           "name": "来访者玩法：今日访客（蝴蝶/萤火虫/寒雀）确定性置位 → 可见/先点先得放走 → 余温与双端同步（含测试渠道专用「余温」模拟行）"
         }
       ],
-      "maxLines": 8511,
-      "maxChecks": 274,
+      "maxLines": 5745,
+      "maxChecks": 211,
       "maxDurationSec": 260.0,
       "owner": "zhouqs666",
       "lastReviewed": "2026-12-28"
@@ -181,7 +181,7 @@
           "name": "长按头像切换测试/生产环境 → 角标/提醒隔离，切换期间零生产出网"
         }
       ],
-      "maxLines": 182,
+      "maxLines": 181,
       "maxChecks": 15,
       "maxDurationSec": 4.8,
       "owner": "zhouqs666",
