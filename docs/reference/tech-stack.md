@@ -138,7 +138,8 @@
   manifest 行数/`check(` 上限逐文件下调（bloom 5,744/211、blindbox 1,101/159、trash 134/10、camera 162/10、
   edit 171/11、env 178/15 等），并压缩固定开销（`E2E_RUNNER=1` 跑批模式跳过重复自清理、Realtime `joined`+3s
   推送就绪缓冲且 comments 与其它检查重叠、`wait_until` 默认 30ms、login/click/reload 去冗余等待、camera
-  被动 response 计数与原生等待、note 3 次登录与 camera 登录不读待办列表改 wait_list=False 只等 app-ready、
+  被动 response 计数与原生等待、note 3 次登录不读待办列表改 wait_list=False 只等 app-ready、camera 登录保持等首屏
+  基线落地（wait_list=False 实测更慢，且有启动基线整份替换列表的已知边界）、
   note 内容/按钮文案读取改 text_content（避开 --show 淡入首帧 opacity=0 时 Chromium innerText 空串）、
   reminder/bloom/env 按 response 实锤抵扣 track.js 幂等补投 events 409 噪声；
   env_switch 离线草稿入队前等 `data-list-ready`（防 app init 末尾补发已有离线队列当成待联网重放清空
@@ -161,8 +162,8 @@
   11 直接通过/1 失败、总 351.4s（含重试）：note 两次因 `--show` 淡入首帧 `opacity=0` 时 `innerText` 空串失败
   （本地 CPU 4× 复现、DOM `textContent` 完整）→ 读取改 `text_content`（行数 227/checks 23 不变，CPU 4× 三连
   23/0），慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算；`run 52310051241`（a01fe3d）12/12 直接通过、
-  0 flaky、总 321.0s（note 27.7s 修复生效），仅 camera 10.6>10.3 超旧基线封顶 0.3s → camera 登录改
-  `wait_list=False` 只等 app-ready（不读既有列表、步骤自有显式等待兜底；本机三连 10/0、登录约 6s→4s）；
+  0 flaky、总 321.0s（note 27.7s 修复生效），仅 camera 10.6>10.3 超旧基线封顶 0.3s → camera 登录已回退为等首屏
+  基线落地（CI 分步计时：wait_list=False 单跑 10.3s vs 默认 9.7s，且有启动基线整份替换列表的已知边界）；
   `run 52312737521`（3b4fcba）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：`test_env_switch.py` 首次仅
   末步 1 条 track.js 幂等补投 `/rest/v1/events` 409 网络层 console 噪声失败（3.6s、14/1），重试 3.9s 通过
   （合计 7.5>4.0）；camera 11.1>10.3 为慢环境窗口 → 已为 env_switch 接入同一 response 实锤精确抵扣

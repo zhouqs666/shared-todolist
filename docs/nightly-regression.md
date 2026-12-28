@@ -239,8 +239,9 @@ node scripts/nightly-stats.mjs --days 14
       `textContent` 完整）。已把该文件 `#noteContent` / `.note-read__dismiss-text` 读取由 `inner_text`
       改 `text_content`（行数 227/checks 23 不变，断言等价，弹窗可见性仍由「阅读态打开」校验；CPU 4×
       三连 23/0）。run 52310051241（a01fe3d）12/12 直接通过、0 flaky、总 321.0s（note 27.7s 修复生效），
-      仅 camera 10.6>10.3 超旧基线封顶 0.3s → 已将 camera 登录改 `wait_list=False` 只等 app-ready（该文件
-      不读既有列表，缩略图/徽标/toast 等均有显式等待兜底；本机三连 10/0、登录约 6s→4s）。run 52312737521
+      仅 camera 10.6>10.3 超旧基线封顶 0.3s → 曾把 camera 登录改 `wait_list=False` 只等 app-ready，但 CI 分步计时
+      （临时基准分支）证明更慢，且只等 app-ready 时启动基线可能在首条待办建好后整份替换列表（app.js 已知边界），
+      已回退为等首屏基线落地（单跑 9.7s vs 10.3s）。run 52312737521
       （3b4fcba）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：`test_env_switch.py` 首次仅末步「全程无
       页面 JS 错误」收到 1 条 track.js 幂等补投 `/rest/v1/events` 409 网络层 console 噪声失败（3.6s，14/1）、
       重试 3.9s 通过（合计 7.5>4.0）；camera 11.1>10.3 为慢环境窗口（其余文件普遍慢 10–25%）→ 已为
@@ -263,7 +264,8 @@ node scripts/nightly-stats.mjs --days 14
   复现、DOM `textContent` 完整）→ 内容/按钮文案读取改 `text_content`（行数 227/checks 23 不变，CPU 4× 三连
   23/0）；同轮慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算、其余 10 文件预算内；run
   52310051241（a01fe3d）12/12 直接通过、0 flaky、总 321.0s（note 27.7s 修复生效），仅 camera 10.6>10.3
-  超旧基线封顶 0.3s → 已将 camera 登录改 wait_list=False 只等 app-ready（本机三连 10/0、登录约 6s→4s）；
+  超旧基线封顶 0.3s → camera 登录已回退为等首屏基线落地（CI 分步计时：wait_list=False 单跑 10.3s vs 默认 9.7s，
+  且只等 app-ready 有启动基线整份替换列表的已知边界）；
   run 52312737521（3b4fcba）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：env_switch 首次 409 噪声
   （3.6s 14/1）+ 重试通过 3.9s（合计 7.5>4.0）、camera 11.1>10.3（慢环境窗口）→ 已为 env_switch 接入
   events 409 精确抵扣（行数 178/checks 15 不变、本机 15/0）→ 最终提交重跑验证）。

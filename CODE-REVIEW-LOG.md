@@ -1568,9 +1568,9 @@
       `commit` + 既有就绪信号；note 3 处 reload 同样改 `commit` + `data-app-ready`，且 note 3 次登录不读
       待办列表改 `wait_list=False` 只等 app-ready（铃铛/弹窗就绪由后续显式等待兜住；本机 profiler 47.7→43.0s）；
       run 52304983354 中 note 两次在阅读态内容断言空串（根因见维度 F）→ 内容/按钮文案读取改 `text_content`
-      （行数 227/checks 23 不变）；run 52310051241 中仅 camera 10.6>10.3 超旧基线封顶 0.3s → camera 登录
-      同样改 `wait_list=False` 只等 app-ready（该文件不依赖既有列表，缩略图/徽标/toast 均有显式等待兜底；
-      行数 162/checks 10 不变，本机三连 10/0、登录约 6s→4s）；
+      （行数 227/checks 23 不变）；run 52310051241 中仅 camera 10.6>10.3 超旧基线封顶 0.3s → camera 登录曾改 `wait_list=False`
+      只等 app-ready，后按 CI 分步计时（临时基准分支）回退为等首屏基线落地：只等 app-ready 时启动基线可能在
+      首条待办建好后整份替换列表（app.js 已知边界），且实测更慢（单跑 10.3s vs 9.7s）；行数 162/checks 10 不变；
       env 去掉 600ms 空等、
       登录后徽标等待与结尾多余可见性等待；trash 软删等 PATCH `deleted_at` 响应、清理移到 `browser.close()`
       后避免页面回写残留；runner 注入 `E2E_RUNNER=1` 让 12 文件跑批跳过每文件重复自清理（单跑仍清理）；
@@ -1673,8 +1673,9 @@
     `#noteContent`/`.note-read__dismiss-text` 读取改 `text_content`（行数 227/checks 23 不变，断言等价；
     CPU 4× 三连 23/0、常规单跑 23/0）；同轮慢环境 camera 15.5>10.3、note 55.1>35.8（含重试）超预算、
     其余 10 文件预算内；run 52310051241（a01fe3d，预算 451.7s）12/12 直接通过、0 flaky、总 321.0s
-    （note 27.7s<35.8s 修复生效），仅 camera 10.6>10.3 超旧基线封顶 0.3s → 已把 camera 登录改
-    `wait_list=False` 只等 app-ready（本机三连 10/0、登录约 6s→4s）；run 52312737521（3b4fcba，预算
+    （note 27.7s<35.8s 修复生效），仅 camera 10.6>10.3 超旧基线封顶 0.3s → camera 登录已回退为等首屏基线
+    落地（CI 分步计时：wait_list=False 单跑 10.3s vs 默认 9.7s，且只等 app-ready 有启动基线整份替换列表的
+    已知边界）；run 52312737521（3b4fcba，预算
     451.7s）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：`test_env_switch.py` 首次 3.6s 仅末步「全程
     无页面 JS 错误」收到 1 条 track.js 幂等补投 `/rest/v1/events` 409 网络层 console 噪声失败（14/1）、
     重试 3.9s 通过（合计 7.5>4.0），已接入同一 response 实锤精确抵扣（行数 178/checks 15 不变，本机单跑
@@ -1696,8 +1697,8 @@
     在预算内；run 52300736691 慢环境 12/12 直接通过但 camera/comments/env 超预算；run 52302503148 12/12
     直接通过 298.6s 仅 note 37.3 超预算，已改为 note 登录跳过列表就绪等待；run 52304983354 12 项中
     11 直接通过/1 失败（note 两次因淡入首帧 `innerText` 空串，已改 `text_content`）且 camera/note 超预算；
-    run 52310051241（a01fe3d）12/12 直接通过 321.0s 仅 camera 10.6>10.3 超旧基线封顶 0.3s，已改 camera 登录
-    `wait_list=False` 只等 app-ready；run 52312737521（3b4fcba）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：
+    run 52310051241（a01fe3d）12/12 直接通过 321.0s 仅 camera 10.6>10.3 超旧基线封顶 0.3s，camera 登录
+    已按 CI 分步计时回退为等首屏基线落地；run 52312737521（3b4fcba）11 直接通过/1 flaky/0 失败、总 357.1s（含重试）：
     env_switch 首次 3.6s 仅末步 1 条 `/rest/v1/events` 409 console 噪声失败（14/1）、重试 3.9s 通过合计
     7.5>4.0，已接入同一 response 实锤精确抵扣（178 行/15 checks 不变、本机单跑 15/0）；camera 11.1>10.3
     为慢环境窗口（其余文件普遍慢 10–25%；不抬预算，旧基线封顶 10.3）），需推送最终提交后手动触发

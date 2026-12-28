@@ -100,7 +100,7 @@ with sync_playwright() as p:
             f.write(make_png(w, h))
 
     print("== 1. 登录 ==", flush=True)
-    check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD, wait_list=False), page.url)  # 不依赖基线列表，步骤自有显式等待
+    check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD), page.url)  # 登录等首屏基线落地（wait_list 默认 True）：只等 app-ready 时启动基线可能在首条待办建好后整份替换列表（app.js 已知边界）；CI 分步计时 wait_list=False 反而更慢（10.3s vs 9.7s）
 
     text_cam = 'E2E-测试-拍照预挂图'
     text_album = 'E2E-测试-相册预挂图'
