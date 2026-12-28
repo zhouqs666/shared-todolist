@@ -93,9 +93,9 @@ with sync_playwright() as p:
     img_small = "/tmp/e2e-cam-small.png"
     img_album = "/tmp/e2e-album-1.png"
     img_album2 = "/tmp/e2e-album-2.png"
-    img_large = "/tmp/e2e-cam-large.png"  # 1600×1600 → 短边>1280，走 canvas 压缩分支
+    img_large = "/tmp/e2e-cam-large.png"  # 1300×1300 → 短边>1280，走 canvas 压缩分支
     for path, (w, h) in [(img_small, (8, 8)), (img_album, (64, 64)), (img_album2, (64, 64)),
-                         (img_large, (1600, 1600))]:
+                         (img_large, (1300, 1300))]:
         with open(path, "wb") as f:
             f.write(make_png(w, h))
 

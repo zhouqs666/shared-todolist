@@ -141,11 +141,12 @@
   被动 response 计数与原生等待、reminder 按 response 实锤抵扣 track.js 幂等补投 events 409 噪声）；
   P2 `run-web-e2e.mjs` 新增 `--enforce-budget` 硬约束（显式传 flag 且超单文件/全量预算 → 退出码 1；
   默认只报告；`--files` 子集不比较总时长；夜间 workflow 显式启用；`shouldFailForBudget` 由守卫负例自证），
-  时长预算以 2026-12-28 四轮 CI 实测较慢值 ×1.15 且逐项不超旧基线重新校准（`totalMaxDurationSec = 439.6`，
+  时长预算以 2026-12-28 五轮 CI 实测较慢值 ×1.15 且逐项不超旧基线重新校准（`totalMaxDurationSec = 440.0`，
   bloom 168.3 / blindbox 93.3 等；旧 574.8s 基线 -23.5%），`run 52283910114` 277.0s、`run 52286259723` 276.6s
   均 12/12 直接通过、0 flaky（后者初版预算下 undo 9.5>9.0 判 1 项超预算；`run 52288002179` 慢环境 408.1s
-  且 `test_trash.py` 删除→撤销竞态失败 → 已改为刷新验真并清回声，按四轮较慢值重校准，待重跑确认）；
-  上层归属：纯逻辑/数值/时序/
+  且 `test_trash.py` 删除→撤销竞态失败 → 已改为刷新验真并清回声，按五轮较慢值重校准；`run 52290336438`
+  383.6s，trash 修复后 PASS 8.1s，`test_bloom_stage.py` 蝴蝶提前点击缺陷已修复为等停驻花/叶后点击，
+  camera 10.8s 略超旧基线封顶 10.3s → 最终提交重跑确认）；上层归属：纯逻辑/数值/时序/
   布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、`test_bloom_logic.mjs` 用
   静态页 import）；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)

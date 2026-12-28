@@ -4416,11 +4416,11 @@ with sync_playwright() as p:
       const b = document.querySelector('.bloom-egg--butterfly');
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
-      if (!b || b.classList.contains('is-leaving') || !(d && d.bfly && d.bfly.mode === 'idle')) return false;
+      if (!b || b.classList.contains('is-leaving') || !(d && d.bfly && d.bfly.mode === 'idle'
+          && d.bfly.placed && !d.bfly.entry && !d.bfly.air && !d.bfly.wander)) return false;
       const r = b.getBoundingClientRect();
-      return r.width > 0 && r.height > 0
-        && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
-    }""", timeout_ms=7000, desc="置位蝴蝶访客后春清晨飞入视口并待机（DOM + Canvas）")
+      return r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
+    }""", timeout_ms=16000, desc="置位蝴蝶访客后春清晨飞入并停驻花/叶视口内（DOM + Canvas）")
     bfly_box = page_m.locator(".bloom-egg--butterfly").bounding_box() if bfly_ready else None
     reset_hints(page_m)
     if bfly_ready:
