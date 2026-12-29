@@ -31,7 +31,7 @@
  *         1 = 有文件重试后仍失败，或开启 --enforce-budget 且有时长超限；2 = 隔离校验不通过 / 参数用法错误（不碰任何测试）。
  */
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -185,28 +185,65 @@ function runNode(script, { quiet = true } = {}) {
   return { ok: r.status === 0, out };
 }
 
-/** 跑一个用例文件一次；返回 { ok, seconds, output, tail } */
+/** 跑一个用例文件一次；返回 { ok, seconds, output }
+ *
+ * P3（2026-12-30）：由 spawnSync 改为 spawn 流式转发。spawnSync 会把子进程 stdout 全部缓冲到
+ * 退出才打印，CI 日志里同一文件的所有行时间戳相同 → 拿不到「哪个步骤吃了时间」（步骤级归因）；
+ * 改为逐块按行转发后，行到达即打，Actions 日志时间戳即真实步骤时间（多数脚本 print 已带
+ * flush=True，其余由 PYTHONUNBUFFERED=1 兜底）。output 仍完整累积供 summaryLine 解析；
+ * 600s 硬超时与退出码判定保持不变。
+ */
 function runOnce(file) {
-  const started = Date.now();
-  const r = spawnSync(PYTHON, [join(SCRIPTS, `${file}.py`)], {
-    encoding: 'utf8',
-    env: { ...process.env, E2E_BASE: BASE, E2E_RUNNER: '1', ...(KEEP_DATA ? { E2E_KEEP_DATA: '1' } : {}) },
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let output = '';
+    let pending = '';
+    let settled = false;
+    let timedOut = false;
     // 单用例硬超时 600s：全链路用例（如 test_bloom_stage：花房视觉/动效/入谱/种子袋/降级/FX/
     // reduced-motion/30 次逐档真实点击）在高 RTT 网络（单次 ~0.5s）下实测 250–313s，300s 只剩
     // 极窄余量，一次网络抖动就会把「断言全过」误杀成超时；2026-12-16 扩到 30 种花后本机实测
     // 343–401s（新增 25 种 probe 全帧 + 真实舞台 390/360 测量），420s 余量不足一分钟，调到 600s；
     // CI 快网下其它用例远早于此完成。
-    timeout: 600000,
+    const child = spawn(PYTHON, [join(SCRIPTS, `${file}.py`)], {
+      // PYTHONUNBUFFERED=1：管道模式下 Python 的 print 默认块缓冲（blindbox/env_switch 的 check
+      // 没带 flush=True），不设它则整份输出仍在进程退出时才到达，流式就白做了。
+      env: { ...process.env, PYTHONUNBUFFERED: '1', E2E_BASE: BASE, E2E_RUNNER: '1', ...(KEEP_DATA ? { E2E_KEEP_DATA: '1' } : {}) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    // setEncoding('utf8') 用内部 StringDecoder 缓冲跨 chunk 的多字节字符（等同旧 spawnSync 的
+    // encoding:'utf8'）；直接 chunk.toString('utf8') 在管道 64KB 边界切到中文半截时会产生乱码，
+    // 既污染日志也会让 summaryLine 抓不到「通过: X 失败: Y」。
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    const forward = (chunk) => {
+      const s = String(chunk);
+      output += s;
+      pending += s;
+      let nl;
+      while ((nl = pending.indexOf('\n')) !== -1) {
+        process.stdout.write(pending.slice(0, nl + 1));
+        pending = pending.slice(nl + 1);
+      }
+    };
+    child.stdout.on('data', forward);
+    child.stderr.on('data', forward);
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 600000);
+    const finish = (ok, errorMsg) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (pending) { process.stdout.write(pending); pending = ''; }
+      if (timedOut) console.error(`\n✗ ${file}.py 超过 600s 硬超时，已强制结束\n`);
+      if (errorMsg) {
+        console.error(`\n✗ 无法执行 ${PYTHON}（${errorMsg}）`);
+        console.error('  CI 上需要 pip install -r scripts/requirements-e2e.txt 并 playwright install chromium\n');
+      }
+      resolve({ ok, seconds: (Date.now() - started) / 1000, output });
+    };
+    child.on('error', (err) => finish(false, err.message));
+    child.on('close', (code) => finish(code === 0, null));
   });
-  const seconds = (Date.now() - started) / 1000;
-  const output = `${r.stdout || ''}${r.stderr || ''}`;
-  process.stdout.write(output);
-  if (r.error) {
-    console.error(`\n✗ 无法执行 ${PYTHON}（${r.error.message}）`);
-    console.error('  CI 上需要 pip install -r scripts/requirements-e2e.txt 并 playwright install chromium\n');
-  }
-  // 退出码非 0 = 失败；r.error（如命令不存在）也算失败，不让它静默变成「通过」
-  return { ok: r.status === 0 && !r.error, seconds, output };
 }
 
 /** 从输出里抓最后一行「通过: X  失败: Y」，让汇总表能显示断言级结果 */
@@ -240,7 +277,7 @@ for (const [i, file] of runFiles.entries()) {
   }
 
   console.log(`  → 第 1 次运行…`);
-  const first = runOnce(file);
+  const first = await runOnce(file);
 
   if (first.ok) {
     results.push({ file, attempt1: 'PASS', attempt2: '-', seconds: first.seconds, note: summaryLine(first.output) });
@@ -258,7 +295,7 @@ for (const [i, file] of runFiles.entries()) {
   console.log(`  ✗ 第 1 次失败（${first.seconds.toFixed(1)}s）。重试前再归零一次，排除上次残留的干扰…`);
   if (!KEEP_DATA) runNode('reset-test-db.mjs');
   console.log(`  → 第 2 次运行…`);
-  const second = runOnce(file);
+  const second = await runOnce(file);
 
   if (second.ok) {
     results.push({
