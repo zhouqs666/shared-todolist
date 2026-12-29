@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>花架原型工作台 · 送花/收花 v2（待拆不入架）</title>
+<!--
+  花架原型（设计评估用，非产品代码）
+  · 定位：docs/design-todo-v2/ 的第三个实验台（与 reveal-card-lab.html / style-lab.html 同级）。
+  · 目的：在动产品代码之前，先把「共享花架」的真实观感做出来给业主看：
+      1) 花架放进**花谱弹层的第二个页签**（不占花房画面 —— 花房已核对过：无稳定空位且语义错位）；
+      2) **待拆封的花不进花架**（业主 2026-12-29 决定）；未拆状态由花架页顶部一条「未拆提示条」承担（回执）；
+      3) 收花卡列表化（对方可能攒了多朵未拆）；送花面板额度行合并成一行。
+  · 视觉：直接链接产品真实样式 ../../public/css/style.css，并复用真实类名
+    （.bloom-book* / .bloom-gift* / .bloom-sheet* / .bloom-pill），花朵图是产品真实 SVG
+    （从 scripts/bloom_harness.mjs 台架抽出的 SPECIES[x].stages.bloom.svg，见文件底部注释）。
+    因此这里看到的就是实现后的样子，不是另画一张图。
+  · 零依赖、零网络、零数据库：双击用浏览器打开即可（file:// 亦可）。
+-->
+<link rel="icon" href="data:,"/>
+<link rel="stylesheet" href="../../public/css/style.css"/>
+<style>
+  /* ===== 工作台外壳（非产品 UI） ===== */
+  /* style.css 的 @font-face 用的是站点绝对路径 /fonts/…（app 根 = public/），
+     本页在 docs/ 下打开会 404 → 这里用仓库内相对路径重声明一份同名字体。 */
+  @font-face{
+    font-family:"LXGW WenKai Local";
+    src:url("../../public/fonts/lxgw-wenkai-regular.woff2") format("woff2");
+    font-weight:400; font-style:normal; font-display:swap;
+  }
+  :root{
+    --font-cn:"LXGW WenKai Local","LXGW WenKai","Source Han Serif SC","Songti SC","Noto Serif CJK SC","SimSun",serif;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0; background:#f3efe7; color:#4b4347; overflow:auto;
+    font-family:-apple-system,"PingFang SC","Noto Sans SC",sans-serif;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .lab-bar{
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:12px 18px; background:#fffdf9; border-bottom:1px solid #e7ddd0;
+    position:sticky; top:0; z-index:5;
+  }
+  .lab-title{ font-size:14.5px; font-weight:700; letter-spacing:.02em; }
+  .lab-title .lab-no{ color:#c2527e; margin-right:5px; }
+  .lab-sub{ font-size:11.5px; color:#a08b6e; margin-top:3px; font-weight:400; letter-spacing:0; }
+  .lab-actions{ display:flex; gap:8px; align-items:center; }
+  .lab-actions button{
+    font-size:12px; padding:7px 13px; border-radius:9px; border:1px solid #e3d5c8;
+    background:#fff; color:#6b574a; cursor:pointer;
+  }
+  .lab-actions button[aria-pressed="false"]{ color:#b3a294; background:#f7f3ec; }
+  .lab-actions button:active{ transform:scale(.97); }
+
+  #picker{
+    display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px;
+    padding:10px 18px; background:#fffdf9; border-bottom:1px solid #f0e6dc;
+  }
+  .pk-label{ font-size:11px; color:#b3a294; flex:none; }
+  .pk-chip{
+    font-size:12px; padding:6px 12px; border-radius:999px; cursor:pointer;
+    border:1px solid #e3d5c8; background:#fff; color:#6b574a;
+  }
+  .pk-chip.active{ background:#c2527e; border-color:#c2527e; color:#fff; font-weight:700; }
+  .pk-note{ font-size:11px; color:#9d8f80; }
+
+  #stage{ display:flex; gap:26px; align-items:flex-start; padding:26px 18px 40px; overflow-x:auto; }
+  .frame{ flex:0 0 auto; }
+  .phone{
+    position:relative; width:390px; height:844px; overflow:hidden;
+    border-radius:26px; border:1px solid #ddd2c2; background:#faf8f3;
+    box-shadow:0 18px 44px rgba(120,96,64,.18);
+    /* 建立包含块：让 .bloom-gift / .bloom-sheet 这类 position:fixed 的浮层留在手机框内 */
+    transform:translateZ(0);
+  }
+  .frame__cap{ margin-top:10px; width:390px; font-size:11.5px; line-height:1.7; color:#8a7d6a; }
+  .frame__cap b{ color:#5f4a24; }
+  .frame__cap .tag{
+    display:inline-block; margin-right:6px; padding:2px 7px; border-radius:999px;
+    background:#f1ece2; color:#8a7d6a; font-size:10px; letter-spacing:.06em;
+  }
+  .frame__cap .tag.new{ background:#fbe9ee; color:#c05a7a; }
+
+  /* ===== 原型专属组件（产品里还不存在，这里先试） ===== */
+  /* 页签（花谱弹层头部） */
+  .gs-tabs{ display:flex; gap:4px; padding:3px; border-radius:999px; background:rgba(201,149,63,.10); }
+  .gs-tabs button{
+    font-family:var(--font-cn); font-size:12.5px; letter-spacing:.12em; text-indent:.12em;
+    padding:6px 16px; border:none; border-radius:999px; background:transparent; color:#9d8f80; cursor:pointer;
+  }
+  .gs-tabs button.on{ background:#fffdf8; color:#5f4a24; font-weight:700; box-shadow:0 2px 8px rgba(150,120,70,.14); }
+
+  /* 花架横条（花谱页顶部的入口 + 计数） */
+  .gs-bar{
+    display:flex; align-items:center; gap:9px; margin:10px 18px 2px; padding:10px 13px;
+    border:1px solid rgba(201,149,63,.26); border-radius:14px; background:linear-gradient(180deg,#fffaf0,#fdf4e4);
+    cursor:pointer;
+  }
+  .gs-bar__art{ flex:0 0 26px; width:26px; height:26px; }
+  .gs-bar__art svg{ width:100%; height:100%; display:block; }
+  .gs-bar__t{ font-family:var(--font-cn); font-size:13px; color:#5f4a24; letter-spacing:.06em; }
+  .gs-bar__t i{ font-style:normal; color:#b08a3a; }
+  .gs-bar__dot{
+    margin-left:auto; width:7px; height:7px; border-radius:50%; background:#e0607f;
+    box-shadow:0 0 0 3px rgba(224,96,127,.16);
+  }
+  .gs-bar__go{ font-family:var(--font-cn); font-size:11px; color:#b08a3a; }
+
+  /* 未拆提示条（回执：只有「我送出的还没被拆」时才出现） */
+  .gs-pending{
+    display:flex; align-items:center; gap:9px; margin:10px 18px 2px; padding:9px 13px;
+    border:1px dashed rgba(190,90,110,.42); border-radius:14px; background:rgba(255,246,240,.72);
+  }
+  .gs-pending__art{ flex:0 0 22px; width:22px; height:22px; opacity:.5; filter:grayscale(.35); }
+  .gs-pending__art svg{ width:100%; height:100%; display:block; }
+  .gs-pending__t{ font-family:var(--font-cn); font-size:12px; color:#a3707f; letter-spacing:.04em; }
+  .gs-pending__t b{ color:#b25679; font-weight:700; }
+
+  /* 月份分组头 */
+  .gs-month{
+    display:flex; align-items:center; gap:9px; margin:16px 0 2px;
+    font-family:var(--font-cn); font-size:11.5px; letter-spacing:.14em; color:#a08b6e;
+  }
+  .gs-month::after{ content:''; flex:1; height:1px; background:rgba(201,149,63,.20); }
+
+  /* 花架行（复用真实花谱卡外观 + 花架语义） */
+  .gs-item{ align-items:center; gap:12px; }
+  .gs-item .bloom-book__art{ flex:0 0 46px; width:46px; height:46px; }
+  .gs-item__who{ font-family:var(--font-cn); font-size:10.5px; color:#a79ea2; letter-spacing:.02em; margin-top:3px; }
+  .gs-joint{
+    display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px;
+    background:linear-gradient(135deg,#f3d9a4,#e2bd78); color:#5f4a24;
+    font-size:10px; letter-spacing:.08em; vertical-align:1px;
+  }
+  .gs-foot{ padding:6px 18px 0; font-family:var(--font-cn); font-size:10.5px; color:#b3abae; letter-spacing:.04em; }
+
+  /* 收花卡：多朵未拆 → 列表 */
+  .bloom-gift__list{ margin:10px 0 2px; display:flex; flex-direction:column; gap:8px; }
+  .gs-grow{ display:flex; align-items:center; gap:11px; padding:9px 11px; border:1px solid rgba(201,149,63,.22); border-radius:14px; background:rgba(255,253,248,.92); }
+  .gs-grow__art{ flex:0 0 42px; width:42px; height:42px; }
+  .gs-grow__art svg{ width:100%; height:100%; display:block; }
+  .gs-grow__m{ flex:1 1 auto; min-width:0; text-align:left; }
+  .gs-grow__n{ font-family:var(--font-cn); font-size:14px; color:#4b4347; letter-spacing:.08em; }
+  .gs-grow__d{ font-family:var(--font-cn); font-size:10.5px; color:#a79ea2; margin-top:2px; letter-spacing:.04em; }
+  .gs-grow__b{
+    flex:0 0 auto; font-family:var(--font-cn); font-size:12px; letter-spacing:.1em;
+    padding:7px 15px; border:none; border-radius:999px; cursor:pointer;
+    background:linear-gradient(135deg,#f3d9a4,#e2bd78); color:#5f4a24;
+  }
+  .gs-grow__b:active{ transform:scale(.96); }
+
+  /* 送花面板：额度行合并 */
+  .bloom-sheet__quota .gs-quota-split{ display:inline-flex; gap:8px; align-items:center; }
+  .bloom-sheet__quota .gs-quota-split em{ font-style:normal; color:#c08a9a; }
+
+  /* 空态 */
+  .gs-empty{ padding:54px 30px; text-align:center; }
+  .gs-empty__t{ font-family:var(--font-cn); font-size:14px; color:#8a7d6a; letter-spacing:.08em; }
+  .gs-empty__s{ font-family:var(--font-cn); font-size:11.5px; color:#b3abae; margin-top:7px; line-height:1.8; }
+  .gs-empty__art{ width:74px; height:74px; margin:0 auto 14px; opacity:.28; }
+  .gs-empty__art svg{ width:100%; height:100%; }
+
+  /* 入场动效（可关 → 模拟降级通道） */
+  @keyframes gs-in{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
+  body:not(.no-fx) .gs-item, body:not(.no-fx) .gs-bar, body:not(.no-fx) .gs-month, body:not(.no-fx) .gs-pending{
+    animation:gs-in .28s ease both;
+  }
+</style>
+</head>
+<body>
+
+<div class="lab-bar">
+  <div class="lab-title">
+    <span class="lab-no">工作台 · 花架</span>送花 / 收花 v2 原型
+    <div class="lab-sub">花架进「花谱弹层」第二页签 · <b>待拆封的花不进花架</b> · 真实样式 + 真实花朵 SVG</div>
+  </div>
+  <div class="lab-actions">
+    <button id="btnFx" aria-pressed="true" type="button">动效：开</button>
+  </div>
+</div>
+
+<div id="picker">
+  <span class="pk-label">架上朵数</span>
+  <button class="pk-chip" data-set="empty" type="button">空架</button>
+  <button class="pk-chip" data-set="small" type="button">3 朵</button>
+  <button class="pk-chip active" data-set="full" type="button">9 朵</button>
+  <span class="pk-label">行内花语</span>
+  <button class="pk-chip active" data-lang="on" type="button">显示</button>
+  <button class="pk-chip" data-lang="off" type="button">隐藏</button>
+  <span class="pk-note">切到「空架 / 3 朵 / 9 朵」看不同数据量下的观感；「行内花语」用来比同一行放不放花语；每屏下方有该屏改了什么</span>
+</div>
+
+<div id="stage"></div>
+
+<script>
+/* 真实品种数据（name / 花语 / accent）取自 public/js/bloom.js 的 SPECIES 注册表；
+   flowers[].svg 为产品真实盛开 SVG，由 scripts/bloom_harness.mjs 台架抽出
+   （SPECIES[x].stages.bloom.svg）—— 不是手绘替代品。 */
+const SPECIES = {"rose":{"name":"玫瑰","language":"偏爱 · 爱","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\">\n  <g class=\"bloom-entry__sway\">\n    \n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,20) scale(0.62)\" data-role=\"miniFlower\"><g transform=\"rotate(0) translate(0,-5.2)\"><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#7a2f47\" stroke=\"#7a2f47\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#f3a3bd\"/></g><g transform=\"rotate(72) translate(0,-5.2)\"><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#7a2f47\" stroke=\"#7a2f47\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#f3a3bd\"/></g><g transform=\"rotate(144) translate(0,-5.2)\"><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#7a2f47\" stroke=\"#7a2f47\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#f3a3bd\"/></g><g transform=\"rotate(216) translate(0,-5.2)\"><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#7a2f47\" stroke=\"#7a2f47\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#f3a3bd\"/></g><g transform=\"rotate(288) translate(0,-5.2)\"><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#7a2f47\" stroke=\"#7a2f47\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#f3a3bd\"/></g><g transform=\"rotate(30) translate(0,-2.6)\"><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#7a2f47\" stroke=\"#7a2f47\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#e883a4\"/></g><g transform=\"rotate(150) translate(0,-2.6)\"><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#7a2f47\" stroke=\"#7a2f47\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#e883a4\"/></g><g transform=\"rotate(270) translate(0,-2.6)\"><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#7a2f47\" stroke=\"#7a2f47\" stroke-width=\"2.3\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-4.5,-1 -7.5,-5.5 -6.6,-10.5 C-5.6,-13 -1.8,-13.6 0,-12 C1.8,-13.6 5.6,-13 6.6,-10.5 C7.5,-5.5 4.5,-1 0,0 Z\" fill=\"#e883a4\"/></g><circle cx=\"0\" cy=\"-1.5\" r=\"2.1\" fill=\"#a03f5e\"/></g>\n  </g>\n  <path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"},"tulip":{"name":"郁金香","language":"温柔且热烈","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\">\n  <g class=\"bloom-entry__sway\">\n    \n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,20) scale(0.62)\" data-role=\"miniFlower\">\n      <path d=\"M0,2 C-10,0 -13,-9 -10,-19 C-8,-24 -3,-25 0,-21 C3,-25 8,-24 10,-19 C13,-9 10,0 0,2 Z\" fill=\"#f29a6e\" stroke=\"#a8432a\" stroke-width=\"2.6\" stroke-linejoin=\"round\"/>\n      <path d=\"M-1,1 C-6,-3 -8,-11 -5,-19 C-2,-14 0,-7 -1,1 Z\" fill=\"#d9623f\"/>\n      <path d=\"M1,1 C6,-3 8,-11 5,-19 C2,-14 0,-7 1,1 Z\" fill=\"#d9623f\"/>\n      <path d=\"M0,0 C-4,-4 -4,-12 0,-20 C4,-12 4,-4 0,0 Z\" fill=\"#f7b48c\" stroke=\"#a8432a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/>\n      <path d=\"M-2,-7 C-2.5,-11 -1.5,-15 0,-18\" fill=\"none\" stroke=\"#ffe1cc\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>\n    </g>\n  </g>\n  <path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"},"lily":{"name":"百合","language":"长久顺遂","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\">\n  <g class=\"bloom-entry__sway\">\n    \n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,19) scale(0.7)\" data-role=\"miniFlower\"><g transform=\"rotate(0) translate(0,-1.5)\"><path d=\"M0,0 C-3.2,-2.5 -4.4,-7 -3,-11.5 C-2,-14.5 -0.6,-16 0,-17 C0.6,-16 2,-14.5 3,-11.5 C4.4,-7 3.2,-2.5 0,0 Z\" fill=\"#fffaf0\" stroke=\"#b79f74\" stroke-width=\"1.9\" stroke-linejoin=\"round\"/><path d=\"M0,-4 L0,-12\" stroke=\"#e2c37a\" stroke-width=\".9\" stroke-linecap=\"round\"/></g><g transform=\"rotate(60) translate(0,-1.5)\"><path d=\"M0,0 C-3.2,-2.5 -4.4,-7 -3,-11.5 C-2,-14.5 -0.6,-16 0,-17 C0.6,-16 2,-14.5 3,-11.5 C4.4,-7 3.2,-2.5 0,0 Z\" fill=\"#f6e6c2\" stroke=\"#b79f74\" stroke-width=\"1.9\" stroke-linejoin=\"round\"/><path d=\"M0,-4 L0,-12\" stroke=\"#e2c37a\" stroke-width=\".9\" stroke-linecap=\"round\"/></g><g transform=\"rotate(120) translate(0,-1.5)\"><path d=\"M0,0 C-3.2,-2.5 -4.4,-7 -3,-11.5 C-2,-14.5 -0.6,-16 0,-17 C0.6,-16 2,-14.5 3,-11.5 C4.4,-7 3.2,-2.5 0,0 Z\" fill=\"#fffaf0\" stroke=\"#b79f74\" stroke-width=\"1.9\" stroke-linejoin=\"round\"/><path d=\"M0,-4 L0,-12\" stroke=\"#e2c37a\" stroke-width=\".9\" stroke-linecap=\"round\"/></g><g transform=\"rotate(180) translate(0,-1.5)\"><path d=\"M0,0 C-3.2,-2.5 -4.4,-7 -3,-11.5 C-2,-14.5 -0.6,-16 0,-17 C0.6,-16 2,-14.5 3,-11.5 C4.4,-7 3.2,-2.5 0,0 Z\" fill=\"#f6e6c2\" stroke=\"#b79f74\" stroke-width=\"1.9\" stroke-linejoin=\"round\"/><path d=\"M0,-4 L0,-12\" stroke=\"#e2c37a\" stroke-width=\".9\" stroke-linecap=\"round\"/></g><g transform=\"rotate(240) translate(0,-1.5)\"><path d=\"M0,0 C-3.2,-2.5 -4.4,-7 -3,-11.5 C-2,-14.5 -0.6,-16 0,-17 C0.6,-16 2,-14.5 3,-11.5 C4.4,-7 3.2,-2.5 0,0 Z\" fill=\"#fffaf0\" stroke=\"#b79f74\" stroke-width=\"1.9\" stroke-linejoin=\"round\"/><path d=\"M0,-4 L0,-12\" stroke=\"#e2c37a\" stroke-width=\".9\" stroke-linecap=\"round\"/></g><g transform=\"rotate(300) translate(0,-1.5)\"><path d=\"M0,0 C-3.2,-2.5 -4.4,-7 -3,-11.5 C-2,-14.5 -0.6,-16 0,-17 C0.6,-16 2,-14.5 3,-11.5 C4.4,-7 3.2,-2.5 0,0 Z\" fill=\"#f6e6c2\" stroke=\"#b79f74\" stroke-width=\"1.9\" stroke-linejoin=\"round\"/><path d=\"M0,-4 L0,-12\" stroke=\"#e2c37a\" stroke-width=\".9\" stroke-linecap=\"round\"/></g><circle cx=\"0\" cy=\"0\" r=\"2.6\" fill=\"#f3d66b\" stroke=\"#a8842a\" stroke-width=\"1.2\"/><circle cx=\"0\" cy=\"0\" r=\"1\" fill=\"#c99a35\"/></g>\n  </g>\n  <path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"},"sunflower":{"name":"向日葵","language":"向着你","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\">\n  <g class=\"bloom-entry__sway\">\n    \n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,20) scale(0.86)\" data-role=\"miniFlower\"><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(0)\" fill=\"#f7c948\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(30)\" fill=\"#f2b233\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(60)\" fill=\"#f7c948\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(90)\" fill=\"#f2b233\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(120)\" fill=\"#f7c948\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(150)\" fill=\"#f2b233\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(180)\" fill=\"#f7c948\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(210)\" fill=\"#f2b233\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(240)\" fill=\"#f7c948\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(270)\" fill=\"#f2b233\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(300)\" fill=\"#f7c948\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><path d=\"M0,-4 C-2.2,-6 -2.4,-10.5 0,-14 C2.4,-10.5 2.2,-6 0,-4 Z\" transform=\"rotate(330)\" fill=\"#f2b233\" stroke=\"#b2741a\" stroke-width=\"1.4\" stroke-linejoin=\"round\"/><circle cx=\"0\" cy=\"0\" r=\"5.2\" fill=\"#5b3a22\" stroke=\"#3b2414\" stroke-width=\"1.4\"/><circle cx=\"0\" cy=\"0\" r=\"2.6\" fill=\"#7a4f2c\"/><circle cx=\"3.7\" cy=\"0.0\" r=\".7\" fill=\"#2f1c0e\"/><circle cx=\"1.9\" cy=\"3.2\" r=\".7\" fill=\"#2f1c0e\"/><circle cx=\"-1.8\" cy=\"3.2\" r=\".7\" fill=\"#2f1c0e\"/><circle cx=\"-3.7\" cy=\"0.0\" r=\".7\" fill=\"#2f1c0e\"/><circle cx=\"-1.9\" cy=\"-3.2\" r=\".7\" fill=\"#2f1c0e\"/><circle cx=\"1.9\" cy=\"-3.2\" r=\".7\" fill=\"#2f1c0e\"/></g>\n  </g>\n  <path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"},"bellflower":{"name":"桔梗","language":"真诚永恒","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\">\n  <g class=\"bloom-entry__sway\">\n    \n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,20) scale(0.68)\" data-role=\"miniFlower\"><g transform=\"rotate(0) translate(0,-1)\"><path d=\"M0,0 C-5,-1.5 -8.5,-6 -7.5,-11.5 C-6.5,-15.5 -2.5,-18 0,-20 C2.5,-18 6.5,-15.5 7.5,-11.5 C8.5,-6 5,-1.5 0,0 Z\" fill=\"#9289e3\" stroke=\"#463b8f\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M-1.4,-5 C-3,-9 -2.6,-13 0,-16\" fill=\"none\" stroke=\"#c9c3ff\" stroke-width=\"1.1\" stroke-linecap=\"round\"/></g><g transform=\"rotate(72) translate(0,-1)\"><path d=\"M0,0 C-5,-1.5 -8.5,-6 -7.5,-11.5 C-6.5,-15.5 -2.5,-18 0,-20 C2.5,-18 6.5,-15.5 7.5,-11.5 C8.5,-6 5,-1.5 0,0 Z\" fill=\"#7d73d4\" stroke=\"#463b8f\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M-1.4,-5 C-3,-9 -2.6,-13 0,-16\" fill=\"none\" stroke=\"#c9c3ff\" stroke-width=\"1.1\" stroke-linecap=\"round\"/></g><g transform=\"rotate(144) translate(0,-1)\"><path d=\"M0,0 C-5,-1.5 -8.5,-6 -7.5,-11.5 C-6.5,-15.5 -2.5,-18 0,-20 C2.5,-18 6.5,-15.5 7.5,-11.5 C8.5,-6 5,-1.5 0,0 Z\" fill=\"#9289e3\" stroke=\"#463b8f\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M-1.4,-5 C-3,-9 -2.6,-13 0,-16\" fill=\"none\" stroke=\"#c9c3ff\" stroke-width=\"1.1\" stroke-linecap=\"round\"/></g><g transform=\"rotate(216) translate(0,-1)\"><path d=\"M0,0 C-5,-1.5 -8.5,-6 -7.5,-11.5 C-6.5,-15.5 -2.5,-18 0,-20 C2.5,-18 6.5,-15.5 7.5,-11.5 C8.5,-6 5,-1.5 0,0 Z\" fill=\"#7d73d4\" stroke=\"#463b8f\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M-1.4,-5 C-3,-9 -2.6,-13 0,-16\" fill=\"none\" stroke=\"#c9c3ff\" stroke-width=\"1.1\" stroke-linecap=\"round\"/></g><g transform=\"rotate(288) translate(0,-1)\"><path d=\"M0,0 C-5,-1.5 -8.5,-6 -7.5,-11.5 C-6.5,-15.5 -2.5,-18 0,-20 C2.5,-18 6.5,-15.5 7.5,-11.5 C8.5,-6 5,-1.5 0,0 Z\" fill=\"#9289e3\" stroke=\"#463b8f\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M-1.4,-5 C-3,-9 -2.6,-13 0,-16\" fill=\"none\" stroke=\"#c9c3ff\" stroke-width=\"1.1\" stroke-linecap=\"round\"/></g><circle cx=\"0\" cy=\"0\" r=\"2.8\" fill=\"#f3d66b\" stroke=\"#a8842a\" stroke-width=\"1.1\"/></g>\n  </g>\n  <path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"},"cherry_blossom":{"name":"樱花","language":"希望 · 纯真","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\"><g class=\"bloom-entry__sway\">\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g><g transform=\"translate(23,20) scale(0.62)\" data-role=\"miniFlower\"><g transform=\"scale(0.6685)\"><g transform=\"rotate(0.00) translate(0,-13.80) rotate(9.00) scale(0.570,0.510)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#c56a86\" stroke=\"#c56a86\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#fbd3de\"/></g><g transform=\"rotate(72.00) translate(0,-13.80) rotate(9.00) scale(0.570,0.510)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#c56a86\" stroke=\"#c56a86\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#fbd3de\"/></g><g transform=\"rotate(144.00) translate(0,-13.80) rotate(9.00) scale(0.570,0.510)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#c56a86\" stroke=\"#c56a86\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#fbd3de\"/></g><g transform=\"rotate(216.00) translate(0,-13.80) rotate(9.00) scale(0.570,0.510)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#c56a86\" stroke=\"#c56a86\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#fbd3de\"/></g><g transform=\"rotate(288.00) translate(0,-13.80) rotate(9.00) scale(0.570,0.510)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#c56a86\" stroke=\"#c56a86\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#fbd3de\"/></g><g transform=\"rotate(36.00) translate(0,-3.84) rotate(-3.00) scale(0.334,0.387)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#b95c7c\" stroke=\"#b95c7c\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#f7b9cc\"/></g><g transform=\"rotate(108.00) translate(0,-3.84) rotate(-3.00) scale(0.334,0.387)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#b95c7c\" stroke=\"#b95c7c\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#f7b9cc\"/></g><g transform=\"rotate(180.00) translate(0,-3.84) rotate(-3.00) scale(0.334,0.387)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#b95c7c\" stroke=\"#b95c7c\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#f7b9cc\"/></g><g transform=\"rotate(252.00) translate(0,-3.84) rotate(-3.00) scale(0.334,0.387)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#b95c7c\" stroke=\"#b95c7c\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#f7b9cc\"/></g><g transform=\"rotate(324.00) translate(0,-3.84) rotate(-3.00) scale(0.334,0.387)\"><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#b95c7c\" stroke=\"#b95c7c\" stroke-width=\"3.89\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-10,-2 -17,-10 -17,-19 C-17,-26 -11,-31 -5,-30 C-3,-29 -2,-28 -1.5,-26.5 C-1,-28 -0.5,-29 0,-30 C0.5,-29 1,-28 1.5,-26.5 C2,-28 3,-29 5,-30 C11,-31 17,-26 17,-19 C17,-10 10,-2 0,0 Z\" fill=\"#f7b9cc\"/></g><circle cx=\"0\" cy=\"0\" r=\"2.8\" fill=\"#f0d27a\" stroke=\"#a8842a\" stroke-width=\"1.2\"/></g></g></g><path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"},"lavender":{"name":"薰衣草","language":"静候 · 等待爱情","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\"><g class=\"bloom-entry__sway\">\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g><g transform=\"translate(23,20) scale(0.62)\" data-role=\"miniFlower\"><g><ellipse cx=\"-6.25\" cy=\"15.18\" rx=\"3.75\" ry=\"4.08\" fill=\"#8f7dd2\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"-6.25\" cy=\"15.18\" r=\"1.22\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"6.25\" cy=\"16.00\" rx=\"3.75\" ry=\"4.08\" fill=\"#b2a2e6\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"6.25\" cy=\"16.00\" r=\"1.22\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"-7.50\" cy=\"7.79\" rx=\"3.96\" ry=\"4.3\" fill=\"#8f7dd2\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"-7.50\" cy=\"7.79\" r=\"1.29\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"7.50\" cy=\"8.62\" rx=\"3.96\" ry=\"4.3\" fill=\"#b2a2e6\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"7.50\" cy=\"8.62\" r=\"1.29\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"-6.25\" cy=\"2.05\" rx=\"3.72\" ry=\"4.04\" fill=\"#8f7dd2\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"-6.25\" cy=\"2.05\" r=\"1.21\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"6.25\" cy=\"1.23\" rx=\"3.72\" ry=\"4.04\" fill=\"#b2a2e6\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"6.25\" cy=\"1.23\" r=\"1.21\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"-5.50\" cy=\"-4.51\" rx=\"3.4\" ry=\"3.7\" fill=\"#8f7dd2\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"-5.50\" cy=\"-4.51\" r=\"1.11\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"5.50\" cy=\"-5.33\" rx=\"3.4\" ry=\"3.7\" fill=\"#b2a2e6\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"5.50\" cy=\"-5.33\" r=\"1.11\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"-4.25\" cy=\"-10.67\" rx=\"3.01\" ry=\"3.27\" fill=\"#8f7dd2\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"-4.25\" cy=\"-10.67\" r=\"0.98\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"4.25\" cy=\"-11.32\" rx=\"3.01\" ry=\"3.27\" fill=\"#b2a2e6\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"4.25\" cy=\"-11.32\" r=\"0.98\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/><ellipse cx=\"0.00\" cy=\"-16.00\" rx=\"2.61\" ry=\"2.84\" fill=\"#8f7dd2\" stroke=\"#51418c\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"0.00\" cy=\"-16.00\" r=\"0.85\" fill=\"#e9d98a\" stroke=\"#9a8a4a\" stroke-width=\"1\"/></g></g></g><path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"},"iris":{"name":"鸢尾","language":"想念你","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\"><g class=\"bloom-entry__sway\">\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g><g transform=\"translate(23,20) scale(0.62)\" data-role=\"miniFlower\"><g transform=\"scale(0.6430)\"><g transform=\"rotate(60.00) translate(0,-11.96) rotate(24.00) scale(0.675,0.510)\"><path d=\"M0,0 C-3,-3 -4,-12 -6,-20 C-10,-26 -10,-32 -7,-36 C-4,-39 4,-39 7,-36 C10,-32 10,-26 6,-20 C4,-12 3,-3 0,0 Z\" fill=\"#40307f\" stroke=\"#40307f\" stroke-width=\"4.04\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-3,-3 -4,-12 -6,-20 C-10,-26 -10,-32 -7,-36 C-4,-39 4,-39 7,-36 C10,-32 10,-26 6,-20 C4,-12 3,-3 0,0 Z\" fill=\"#7a5fc9\"/></g><g transform=\"rotate(180.00) translate(0,-11.96) rotate(24.00) scale(0.675,0.510)\"><path d=\"M0,0 C-3,-3 -4,-12 -6,-20 C-10,-26 -10,-32 -7,-36 C-4,-39 4,-39 7,-36 C10,-32 10,-26 6,-20 C4,-12 3,-3 0,0 Z\" fill=\"#40307f\" stroke=\"#40307f\" stroke-width=\"4.04\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-3,-3 -4,-12 -6,-20 C-10,-26 -10,-32 -7,-36 C-4,-39 4,-39 7,-36 C10,-32 10,-26 6,-20 C4,-12 3,-3 0,0 Z\" fill=\"#7a5fc9\"/></g><g transform=\"rotate(300.00) translate(0,-11.96) rotate(24.00) scale(0.675,0.510)\"><path d=\"M0,0 C-3,-3 -4,-12 -6,-20 C-10,-26 -10,-32 -7,-36 C-4,-39 4,-39 7,-36 C10,-32 10,-26 6,-20 C4,-12 3,-3 0,0 Z\" fill=\"#40307f\" stroke=\"#40307f\" stroke-width=\"4.04\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-3,-3 -4,-12 -6,-20 C-10,-26 -10,-32 -7,-36 C-4,-39 4,-39 7,-36 C10,-32 10,-26 6,-20 C4,-12 3,-3 0,0 Z\" fill=\"#7a5fc9\"/></g><g transform=\"rotate(0.00) translate(0,-4.48) rotate(-16.00) scale(0.378,0.378)\"><path d=\"M0,0 C-7,-3 -11,-11 -10,-19 C-9,-26 -4,-33 0,-40 C4,-33 9,-26 10,-19 C11,-11 7,-3 0,0 Z\" fill=\"#4c3a94\" stroke=\"#4c3a94\" stroke-width=\"4.04\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-7,-3 -11,-11 -10,-19 C-9,-26 -4,-33 0,-40 C4,-33 9,-26 10,-19 C11,-11 7,-3 0,0 Z\" fill=\"#9a82de\"/></g><g transform=\"rotate(120.00) translate(0,-4.48) rotate(-16.00) scale(0.378,0.378)\"><path d=\"M0,0 C-7,-3 -11,-11 -10,-19 C-9,-26 -4,-33 0,-40 C4,-33 9,-26 10,-19 C11,-11 7,-3 0,0 Z\" fill=\"#4c3a94\" stroke=\"#4c3a94\" stroke-width=\"4.04\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-7,-3 -11,-11 -10,-19 C-9,-26 -4,-33 0,-40 C4,-33 9,-26 10,-19 C11,-11 7,-3 0,0 Z\" fill=\"#9a82de\"/></g><g transform=\"rotate(240.00) translate(0,-4.48) rotate(-16.00) scale(0.378,0.378)\"><path d=\"M0,0 C-7,-3 -11,-11 -10,-19 C-9,-26 -4,-33 0,-40 C4,-33 9,-26 10,-19 C11,-11 7,-3 0,0 Z\" fill=\"#4c3a94\" stroke=\"#4c3a94\" stroke-width=\"4.04\" stroke-linejoin=\"round\"/><path d=\"M0,0 C-7,-3 -11,-11 -10,-19 C-9,-26 -4,-33 0,-40 C4,-33 9,-26 10,-19 C11,-11 7,-3 0,0 Z\" fill=\"#9a82de\"/></g><circle cx=\"0\" cy=\"0\" r=\"2.8\" fill=\"#f2d15c\" stroke=\"#a8842a\" stroke-width=\"1.2\"/></g></g></g><path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"},"lily_of_the_valley":{"name":"铃兰","language":"幸福归来","svg":"<svg viewBox=\"0 0 46 46\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\" data-form=\"bloom\"><g class=\"bloom-entry__sway\">\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#3d5c40\" stroke-width=\"3.6\" stroke-linecap=\"round\"/>\n    <path d=\"M23,43 C22.4,36 23.3,29 23,21\" fill=\"none\" stroke=\"#6f9e66\" stroke-width=\"1.9\" stroke-linecap=\"round\"/>\n    <g transform=\"translate(23,40) rotate(-26) scale(0.86)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g>\n    <g transform=\"translate(23,36) rotate(-154) scale(0.92)\"><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#3d5c40\" stroke=\"#3d5c40\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M0,0 C3,-5.5 10,-8 15,-5.5 C12.5,-.5 6.5,2.5 0,0 Z\" fill=\"#6f9e66\"/></g><g transform=\"translate(23,20) scale(0.62)\" data-role=\"miniFlower\"><g><ellipse cx=\"6.14\" cy=\"16.00\" rx=\"3.96\" ry=\"4.3\" fill=\"#fffdf5\" stroke=\"#9a9678\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"6.14\" cy=\"16.00\" r=\"1.29\" fill=\"#f2d98a\" stroke=\"#a8842a\" stroke-width=\"1\"/><ellipse cx=\"-7.50\" cy=\"8.00\" rx=\"3.72\" ry=\"4.04\" fill=\"#f4efd9\" stroke=\"#9a9678\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"-7.50\" cy=\"8.00\" r=\"1.21\" fill=\"#f2d98a\" stroke=\"#a8842a\" stroke-width=\"1\"/><ellipse cx=\"7.50\" cy=\"0.00\" rx=\"3.56\" ry=\"3.87\" fill=\"#fffdf5\" stroke=\"#9a9678\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"7.50\" cy=\"0.00\" r=\"1.16\" fill=\"#f2d98a\" stroke=\"#a8842a\" stroke-width=\"1\"/><ellipse cx=\"-6.14\" cy=\"-8.00\" rx=\"3.25\" ry=\"3.53\" fill=\"#f4efd9\" stroke=\"#9a9678\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"-6.14\" cy=\"-8.00\" r=\"1.06\" fill=\"#f2d98a\" stroke=\"#a8842a\" stroke-width=\"1\"/><ellipse cx=\"4.77\" cy=\"-16.00\" rx=\"2.93\" ry=\"3.18\" fill=\"#fffdf5\" stroke=\"#9a9678\" stroke-width=\"2\" stroke-linejoin=\"round\"/><circle cx=\"4.77\" cy=\"-16.00\" r=\"0.95\" fill=\"#f2d98a\" stroke=\"#a8842a\" stroke-width=\"1\"/></g></g></g><path d=\"M13.5,44.6 C16.5,40.6 29.5,40.6 32.5,44.6 Z\" fill=\"#8f6551\" stroke=\"#553628\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"}};
+
+/* 架上（已拆封）的花：按月份分组 */
+const STAND_SETS = {
+  empty: [],
+  small: [
+    { sp: 'rose',        from: '小宝宝', day: '12 月 28 日', joint: true },
+    { sp: 'tulip',       from: '大宝贝', day: '12 月 24 日' },
+    { sp: 'lily',        from: '小宝宝', day: '12 月 20 日' },
+  ],
+  full: [
+    { sp: 'rose',        from: '小宝宝', day: '12 月 28 日', joint: true },
+    { sp: 'tulip',       from: '大宝贝', day: '12 月 24 日' },
+    { sp: 'lily',        from: '小宝宝', day: '12 月 20 日' },
+    { sp: 'sunflower',   from: '大宝贝', day: '12 月 18 日' },
+    { sp: 'bellflower',  from: '小宝宝', day: '12 月 14 日' },
+    { sp: 'cherry_blossom', from: '大宝贝', day: '12 月 9 日' },
+    { sp: 'lavender',    from: '小宝宝', day: '11 月 30 日' },
+    { sp: 'iris',        from: '大宝贝', day: '11 月 22 日' },
+    { sp: 'lily_of_the_valley', from: '小宝宝', day: '11 月 8 日' },
+  ],
+};
+
+/* 我送出的、TA 还没拆的（不进花架，只在顶部提示条出现） */
+const PENDING_OUT = { sp: 'rose', to: '大宝贝' };
+/* TA 送我的、还没拆的（收花卡列表化） */
+const PENDING_IN = [
+  { sp: 'tulip', from: '小宝宝', day: '12 月 29 日' },
+  { sp: 'lily',  from: '小宝宝', day: '12 月 29 日' },
+];
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const art = (id) => (SPECIES[id] && SPECIES[id].svg) || '';
+const monthOf = (d) => (/^11/.test(d) ? '2026 年 11 月' : '2026 年 12 月');
+
+/* ---------- 花谱页（花架横条 + 现状花谱卡） ---------- */
+function bookPage(setKey) {
+  const n = STAND_SETS[setKey].length;
+  const dot = setKey === 'full' ? '<span class="gs-bar__dot" title="有刚拆开的花"></span>' : '';
+  return `
+  <div class="bloom-book bloom-book--show">
+    <div class="bloom-book__head">
+      <button class="bloom-book__back" type="button" aria-label="返回花房">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>
+      </button>
+      <div class="gs-tabs" role="tablist">
+        <button class="on" type="button" role="tab" data-tab="book">花谱</button>
+        <button type="button" role="tab" data-tab="stand">花架</button>
+      </div>
+      <span class="bloom-book__headspacer" aria-hidden="true"></span>
+    </div>
+    <div class="gs-bar" data-goto="stand">
+      <span class="gs-bar__art">${art('rose')}</span>
+      <span class="gs-bar__t">花架 · <i>${n}</i> 朵</span>
+      <span class="gs-bar__go">去看看 ›</span>
+      ${dot}
+    </div>
+    <div class="bloom-book__list">
+      ${bookCard('rose', '盛开于 2026.12.28', '小宝宝 送的')}
+      ${bookCard('tulip', '盛开于 2026.12.24', '大宝贝 送的')}
+      ${bookCard('lily', '盛开于 2026.12.20', '')}
+      ${bookCard('sunflower', '盛开于 2026.12.18', '')}
+      ${bookCard('bellflower', '还没有盛开', '')}
+      ${bookCard('cherry_blossom', '还没有盛开', '')}
+    </div>
+  </div>`;
+}
+
+/* ---------- 花架页（未拆提示条 + 月份分组 + 花朵行） ---------- */
+function standPage(setKey) {
+  const items = STAND_SETS[setKey];
+  const n = items.length;
+  const pending = setKey === 'empty' ? '' : `
+    <div class="gs-pending">
+      <span class="gs-pending__art">${art(PENDING_OUT.sp)}</span>
+      <span class="gs-pending__t">还有 <b>1 朵</b>没拆开 · ${esc(SPECIES[PENDING_OUT.sp].name)}（${esc(PENDING_OUT.to)} 还没拆）</span>
+    </div>`;
+  const body = items.length ? items.map((it, i) => {
+    const month = monthOf(it.day);
+    const prev = i > 0 ? monthOf(items[i - 1].day) : null;
+    const head = (month !== prev) ? `<div class="gs-month">${month}</div>` : '';
+    const sp = SPECIES[it.sp];
+    const joint = it.joint ? '<span class="gs-joint">并蒂</span>' : '';
+    return `${head}
+      <div class="bloom-book__card gs-item" data-species="${it.sp}">
+        <div class="bloom-book__art bloom-book__art--bloom" aria-hidden="true">${art(it.sp)}</div>
+        <div class="bloom-book__meta">
+          <div class="bloom-book__name">${esc(sp.name)}${joint}</div>
+          ${SHOW_LANG ? `<div class="bloom-book__lang">花语 · ${esc(sp.language)}</div>` : ''}
+          <div class="gs-item__who">${esc(it.from)} 送的 · ${esc(it.day)}</div>
+        </div>
+      </div>`;
+  }).join('') : `
+    <div class="gs-empty">
+      <div class="gs-empty__art">${art('rose')}</div>
+      <div class="gs-empty__t">花架还是空的</div>
+      <div class="gs-empty__s">送出的花被对方拆开后<br/>就会留在这里，一朵一朵攒起来</div>
+    </div>`;
+  return `
+  <div class="bloom-book bloom-book--show">
+    <div class="bloom-book__head">
+      <button class="bloom-book__back" type="button" aria-label="返回花房">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>
+      </button>
+      <div class="gs-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="book">花谱</button>
+        <button class="on" type="button" role="tab" data-tab="stand">花架</button>
+      </div>
+      <span class="bloom-book__headspacer" aria-hidden="true"></span>
+    </div>
+    ${pending}
+    <div class="bloom-book__list">
+      ${body}
+      ${n ? `<div class="gs-foot">共 ${n} 朵 · 只增不删</div>` : ''}
+    </div>
+  </div>`;
+}
+
+function bookCard(id, dateLine, gifted) {
+  const sp = SPECIES[id];
+  const chip = gifted ? `<span class="bloom-book__gifted">${esc(gifted)}</span>` : '';
+  const bloomed = dateLine.indexOf('盛开于') === 0;
+  return `
+  <div class="bloom-book__card ${bloomed ? 'bloom-book__card--bloomed' : ''}" data-species="${id}">
+    <div class="bloom-book__art ${bloomed ? 'bloom-book__art--bloom' : 'bloom-book__art--silhouette'}" aria-hidden="true">${art(id)}</div>
+    <div class="bloom-book__meta">
+      <div class="bloom-book__name">${esc(sp.name)}${chip}</div>
+      <div class="bloom-book__lang">花语 · ${esc(sp.language)}</div>
+      <div class="bloom-book__info">
+        <span>${esc(dateLine)}</span>
+        ${bloomed ? '<span class="bloom-book__status">已盛开</span>' : ''}
+      </div>
+    </div>
+    ${bloomed ? '<span class="bloom-book__go">赏花 ›</span>' : ''}
+  </div>`;
+}
+
+/* ---------- 收花卡（多朵未拆 → 列表化） ---------- */
+function giftCard() {
+  const rows = PENDING_IN.map((g) => `
+    <div class="gs-grow">
+      <span class="gs-grow__art">${art(g.sp)}</span>
+      <span class="gs-grow__m">
+        <span class="gs-grow__n">${esc(SPECIES[g.sp].name)}</span>
+        <span class="gs-grow__d">花语 · ${esc(SPECIES[g.sp].language)} · ${esc(g.day)}</span>
+      </span>
+      <button class="gs-grow__b" type="button">收 下</button>
+    </div>`).join('');
+  return `
+  <div class="bloom-gift bloom-gift--show">
+    <div class="bloom-gift__card">
+      <svg class="bloom-gift__bow" viewBox="0 0 46 34" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M23 17 C15 5 4 6 5 15 C6 22 16 21 23 18 Z" fill="#f3a3bd" stroke="#b9547a" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M23 17 C31 5 42 6 41 15 C40 22 30 21 23 18 Z" fill="#f3a3bd" stroke="#b9547a" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M20 20 L13 32 M26 20 L33 32" stroke="#b9547a" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="23" cy="17.5" r="4" fill="#f7c3d4" stroke="#b9547a" stroke-width="1.6"/>
+      </svg>
+      <div class="bloom-gift__eyebrow"><b style="--who-c:#e884a8">小宝宝</b> 送你 ${PENDING_IN.length} 朵花</div>
+      <div class="bloom-gift__list">${rows}</div>
+      <button class="bloom-gift__again" type="button">也送 ta 一朵</button>
+    </div>
+  </div>`;
+}
+
+/* ---------- 送花面板（额度行合并成一行） ---------- */
+function giftSheet() {
+  const sp = SPECIES['iris'];
+  return `
+  <div class="bloom-sheet bloom-sheet--show">
+    <div class="bloom-sheet__card">
+      <div class="bloom-sheet__grab" aria-hidden="true"></div>
+      <div class="bloom-sheet__title">送 ta 一朵</div>
+      <div class="bloom-sheet__flower">
+        <div class="bloom-book__art">${art('iris')}</div>
+        <div>
+          <div class="bloom-sheet__flower-name">${esc(sp.name)}</div>
+          <div class="bloom-sheet__flower-lang">花语 · ${esc(sp.language)}</div>
+        </div>
+      </div>
+      <div class="bloom-sheet__quota">
+        <span class="gs-quota-split">今天还可送 1 朵<em>· ta 那里还有 1 朵没拆</em></span>
+      </div>
+      <div class="bloom-sheet__btns">
+        <button class="bloom-pill bloom-pill--ghost" type="button">再想想</button>
+        <button class="bloom-pill bloom-pill--rose" type="button">送出去</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------- 组装 ---------- */
+function frame(inner, title, capHtml) {
+  return `<div class="frame">
+    <div class="phone">${inner}</div>
+    <div class="frame__cap"><span class="tag">${title}</span>${capHtml}</div>
+  </div>`;
+}
+
+let SET_KEY = 'full';
+let SHOW_LANG = true;
+
+function render() {
+  const stage = document.getElementById('stage');
+  stage.innerHTML = [
+    frame(bookPage(SET_KEY), '屏 1 · 花谱页',
+      `新增<b>「花架 · N 朵」横条</b>（>0 才显示，有刚拆开的花时带小圆点）作为花架入口；头部加「花谱 / 花架」页签。`),
+    frame(standPage(SET_KEY), '屏 2 · 花架页',
+      `<b>只放已拆封的花</b>；我送出还没被拆的那朵不进架，改为顶部一条「未拆提示条」（承担回执）；按月分组；并蒂标。`),
+    frame(giftCard(), '屏 3 · 收花卡（多朵未拆）',
+      `对方可能攒了多朵 → 卡片<b>列表化</b>，逐朵「收 下」；标题改复数「送你 2 朵花」。`),
+    frame(giftSheet(), '屏 4 · 送花面板',
+      `额度行<b>合并成一行</b>：「今天还可送 1 朵 · ta 那里还有 1 朵没拆」（不新增行）。`),
+  ].join('');
+}
+
+/* 页签 / 横条点击：屏 1 在花谱页与花架页之间切换 */
+document.getElementById('stage').addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-tab]');
+  const go = e.target.closest('[data-goto]');
+  if (!tab && !go) return;
+  const phone = (tab || go).closest('.phone');
+  const frameEl = phone.closest('.frame');
+  const idx = Array.prototype.indexOf.call(frameEl.parentNode.children, frameEl);
+  const want = tab ? tab.dataset.tab : go.dataset.goto;
+  const inner = want === 'stand' ? standPage(SET_KEY) : bookPage(SET_KEY);
+  phone.innerHTML = inner;
+});
+
+/* 数据量 / 行内花语切换 */
+document.getElementById('picker').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-set]');
+  const langChip = e.target.closest('[data-lang]');
+  if (chip) {
+    SET_KEY = chip.dataset.set;
+    document.querySelectorAll('[data-set]').forEach((c) => c.classList.toggle('active', c === chip));
+  } else if (langChip) {
+    SHOW_LANG = langChip.dataset.lang === 'on';
+    document.querySelectorAll('[data-lang]').forEach((c) => c.classList.toggle('active', c === langChip));
+  } else {
+    return;
+  }
+  render();
+});
+
+/* 动效开关（模拟降级通道） */
+const btnFx = document.getElementById('btnFx');
+btnFx.addEventListener('click', () => {
+  const on = btnFx.getAttribute('aria-pressed') === 'true';
+  btnFx.setAttribute('aria-pressed', String(!on));
+  btnFx.textContent = on ? '动效：关' : '动效：开';
+  document.body.classList.toggle('no-fx', on);
+});
+
+render();
+</script>
+</body>
+</html>
