@@ -54,8 +54,8 @@ from e2e_common import (
     add_todo,
     login,
     wait_add_settled,
-    wait_toast_gone,
     wait_until,
+    strip_events_409_noise,
 )
 
 BASE = resolve_base()
@@ -182,7 +182,7 @@ def wait_db_todo(text, pred, desc, timeout_ms=15000):
                 return last
         except Exception:  # noqa: BLE001 - 谓词异常视为未成立
             pass
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(100)
     print(f"    [等待超时] {desc}（{timeout_ms}ms）；最后取值：{last}", flush=True)
     return None
 
@@ -209,15 +209,19 @@ with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     page = browser.new_page()
     page.set_default_timeout(15000)
-    errors = []
+    errors, events_409 = [], []
     page.on("console", lambda m: errors.append(f"[{m.type}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: errors.append(f"[pageerror] {e}"))
+    page.on("response", lambda r: events_409.append(r.url) if r.status == 409 and "/rest/v1/events" in r.url else None)
 
     print("== 0. 置 E2E 钩子（未登录先过一遍 index，把 localStorage 标记写上）==", flush=True)
-    # login() 走 login.html → 登录后整页跳 index，查询参数会丢；
-    # 钩子靠 localStorage 持久，这里只负责让 reminder.js 的模块级检测跑一次。
+    # login() 跳转会丢查询参数，钩子靠 localStorage 持久；这里让 reminder.js 的模块级检测跑一次。
     page.goto(f"{BASE}/index.html?e2e_reminder=1", wait_until="domcontentloaded")
-    page.wait_for_timeout(500)
+    check("E2E 钩子标记已写入（模块加载期）", wait_until(
+        page,
+        lambda: page.evaluate("() => localStorage.getItem('youai_e2e_reminder') === '1'"),
+        desc="localStorage youai_e2e_reminder=1",
+    ))
 
     print("== 1. 登录 ==", flush=True)
     check("登录成功进入主页", login(page, BASE, TEST_USER, TEST_PASSWORD), page.url)
@@ -238,7 +242,6 @@ with sync_playwright() as p:
     check("提醒面板打开", wait_until(
         page, lambda: page.locator(".reminder-panel-overlay").count() == 1, desc="面板出现",
     ))
-    page.screenshot(path="/tmp/reminder-e2e-panel.png", full_page=True)
 
     print("== 3. H2 快捷档 5 分钟 → 保存 ==", flush=True)
     saved_at = datetime.now(timezone.utc)
@@ -252,16 +255,14 @@ with sync_playwright() as p:
     ))
     check("徽标未置灰（提醒在未来）", (badge_of(page, A) or {}).get("expired") is False,
           f"实际 {badge_of(page, A)}")
-    check("测试库可查到甲（SSL 查询通道正常）", wait_until(
-        page, lambda: db_get_todo(A) is not None, desc="测试库可查到甲",
-    ))
-    row = db_get_todo(A)
+    row = wait_db_todo(A, lambda r: bool(r.get("remind_at")), "甲提醒落库")
     got_at = parse_iso(row and row["remind_at"])
     check("remind_at ≈ now+5min（±25s）", got_at is not None and abs(
         (got_at - (saved_at + timedelta(minutes=5))).total_seconds()
     ) <= 25, f"实际 remind_at={row and row['remind_at']}")
-    check("remind_scope 默认 both", row and row["remind_scope"] == "both", f"实际 {row and row['remind_scope']}")
-    check("remind_by 已记录（本人 id，非空）", row and bool(row["remind_by"]))
+    check("remind_scope 默认 both 且 remind_by 已记录",
+          row and row["remind_scope"] == "both" and bool(row["remind_by"]),
+          f"实际 {row and (row['remind_scope'], row['remind_by'])}")
     # 轮询而不是取一次快照：对账（reconcile）是异步的，徽标出现 ≠ stub 已记下调度。
     # 实测这条与下面的「对账记录了取消」交替挂（40 次里 18 次非 PASS），形态是时序竞态而非功能坏了。
     scheduled_ok = wait_until(
@@ -278,11 +279,8 @@ with sync_playwright() as p:
     set_scope(page, "self")
     page.locator(".reminder-panel__actions .note-input-panel__save").click()
     wait_until(page, lambda: page.locator(".reminder-panel-overlay").count() == 0, desc="面板关闭")
-    check("scope=self 落库", wait_until(
-        page, lambda: (db_get_todo(A) or {}).get("remind_scope") == "self", desc="scope=self 落库",
-    ))
-    row = db_get_todo(A)
-    check("remind_scope='self' 已落库", row and row["remind_scope"] == "self", f"实际 {row and row['remind_scope']}")
+    row = wait_db_todo(A, lambda r: r.get("remind_scope") == "self", "scope=self 落库")
+    check("remind_scope='self' 已落库", row is not None, f"实际 {row}")
 
     print("== 5. H4 自定义时间（+2 小时）==", flush=True)
     custom_local = (datetime.now().astimezone() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
@@ -292,22 +290,16 @@ with sync_playwright() as p:
     page.locator(".reminder-panel__actions .note-input-panel__save").click()
     wait_until(page, lambda: page.locator(".reminder-panel-overlay").count() == 0, desc="面板关闭")
     expect_utc = datetime.fromisoformat(custom_local).astimezone(timezone.utc)
-    check("scope=partner 落库", wait_until(
-        page,
-        lambda: (db_get_todo(A) or {}).get("remind_scope") == "partner",
-        desc="scope=partner 落库",
-    ))
-    row = db_get_todo(A)
+    row = wait_db_todo(A, lambda r: r.get("remind_scope") == "partner", "scope=partner 落库")
     got = parse_iso(row and row["remind_at"])
-    check("自定义时刻落库（UTC 换算一致，±60s）", got and abs((got - expect_utc).total_seconds()) <= 60,
-          f"期望≈{expect_utc.isoformat()} 实际 {row and row['remind_at']}")
-    check("remind_scope='partner' 已落库", row and row["remind_scope"] == "partner",
-          f"实际 {row and row['remind_scope']}")
+    check("自定义时刻（UTC 换算 ±60s）与 scope=partner 均已落库",
+          bool(row) and got is not None and abs((got - expect_utc).total_seconds()) <= 60
+          and row["remind_scope"] == "partner",
+          f"期望≈{expect_utc.isoformat()} 实际 {row}")
 
     print("== 6. H6 完成待办 → 提醒被对账取消 ==", flush=True)
     todo_id_a = row["id"]
     page.locator(".todo", has_text=A).first.locator(".todo__check").click()
-    wait_toast_gone(page)
     check("完成后徽标消失", wait_until(
         page, lambda: badge_of(page, A) is None, desc="已完成不显示提醒徽标",
     ))
@@ -319,6 +311,10 @@ with sync_playwright() as p:
         and any(c.get("id") == nid_a for c in (log_of(page).get("canceled") or [])),
         desc="stub 取消甲的通知",
     ), f"实际 canceled={log_of(page).get('canceled')} pendingIds={log_of(page).get('pendingIds')}")
+    # 完成撤销 toast 仍占 5s 展示窗口；reload 清队列（hook 在 localStorage，重登后 stub 仍生效）
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
+    page.wait_for_selector("body[data-list-ready='1']", timeout=30000)
 
     print("== 7. H5 清除提醒（新条目走完整设置→清除）==", flush=True)
     check("乙已添加", add_todo(page, B))
@@ -350,9 +346,6 @@ with sync_playwright() as p:
     row_b2 = wait_db_todo(B, lambda r: all(r.get(k) is None for k in ("remind_at", "remind_scope", "remind_by")),
                           "乙的三件套置 NULL")
     check("remind_at/scope/by 全部 NULL", row_b2 is not None, f"实际 {row_b2}")
-    check("remind_at/scope/by 全部 NULL", all(
-        row_b2.get(k) is None for k in ("remind_at", "remind_scope", "remind_by")
-    ), f"实际 {row_b2}")
     # 同上：取消记录由对账异步写入，按通知 id 精确匹配（不误认甲的取消记录），并确认 stub 已移除
     canceled_ok = wait_until(
         page,
@@ -385,7 +378,8 @@ with sync_playwright() as p:
     page2.set_default_timeout(15000)
     # 对端也要过一遍钩子（各自 context 的 localStorage 独立）
     page2.goto(f"{BASE}/index.html?e2e_reminder=1", wait_until="domcontentloaded")
-    page2.wait_for_timeout(500)
+    wait_until(page2, lambda: page2.evaluate("() => localStorage.getItem('youai_e2e_reminder') === '1'"),
+               desc="对端 E2E 钩子标记写入")
     second_user = os.environ.get("E2E_SECOND_ACCOUNT", "e2e-beta")
     check("第二账号登录成功", login(page2, BASE, second_user, TEST_PASSWORD), page2.url)
     page2.wait_for_timeout(4000)  # Realtime 订阅生效窗口（已知时序，同 test_pin.py）
@@ -397,7 +391,6 @@ with sync_playwright() as p:
     check("对端也调了度（both 范围：两台设备各自响）", log2 and any(
         s.get("todoId") == (row_c or {}).get("id") for s in (log2.get("scheduled") or [])
     ), f"对端 scheduled={log2 and log2.get('scheduled')}")
-    page2.screenshot(path="/tmp/reminder-e2e-partner.png", full_page=True)
 
     print("== 9. H8 过期提醒 → 徽标置灰 + 不再调度 ==", flush=True)
     db_patch_remind_past(row_c["id"])
@@ -411,23 +404,22 @@ with sync_playwright() as p:
     # 过期后对账不得再调度它：清掉本端 stub 再触发一次对账（回前台路径 = reload）
     page.reload(wait_until="domcontentloaded")
     page.wait_for_selector("body[data-app-ready='1']", timeout=30000)
-    page.wait_for_timeout(1500)  # 等首次对账（防抖 300ms + stub 往返）
+    page.wait_for_selector("body[data-list-ready='1']", timeout=30000)
+    page.wait_for_timeout(450)  # 等首次对账（防抖 300ms + stub 往返；无 syncCount 可观测）
     log_after = log_of(page)
     nid_c = notification_id_for((row_c or {}).get("id"))
     check("过期提醒未被重新调度（pendingIds 不含丙且无丙的 scheduled 记录）",
           nid_c not in (log_after.get("pendingIds") or [])
           and not any(s.get("todoId") == (row_c or {}).get("id") for s in (log_after.get("scheduled") or [])),
           f"实际 pendingIds={log_after and log_after.get('pendingIds')} scheduled={log_after and log_after.get('scheduled')}")
-    page.screenshot(path="/tmp/reminder-e2e-expired.png", full_page=True)
-
     print("== 10. 页面报错检查 ==", flush=True)
-    real = [e for e in errors if "Failed to fetch" not in e and "net::" not in e and "favicon" not in e]
+    real = strip_events_409_noise([e for e in errors if "Failed to fetch" not in e and "net::" not in e and "favicon" not in e], events_409)
     check("无模块级报错", len(real) == 0, f"错误数 {len(real)}")
     for e in real[:5]:
         print(f"    {e}", flush=True)
 
-    cleanup_test_data()
     browser.close()
+    if os.environ.get("E2E_RUNNER") != "1": cleanup_test_data()  # 跑批器每文件前已归零
 
 print("=" * 40, flush=True)
 print(f"通过: {results['pass']}  失败: {results['fail']}", flush=True)
