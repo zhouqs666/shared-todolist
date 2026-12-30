@@ -1711,3 +1711,10 @@
     （慢环境窗口下 camera 10.8–10.9s 仍受旧基线封顶 10.3s 约束，可能触发预算硬约束，正常窗口约
     8.6–9.7s 可过）；③最终提交后的 PR required CI 待重跑记录；④本 PR 不改 `public/`，无需发布/热更/APK，
     生产库零触碰。
+
+[2026-12-30] 第二册「我们的故事」史诗款三张卡面重做（初遇 / 深夜 / 和好；工作台 → 提取 → 测试 → 待业主确认后发布）：🔴0 🟡0 → 通过
+  · 范围：只改未开出卡面的 scene/hero（`docs/design-todo-v2/reveal-card-lab.html` SETS2 的 5/6/7 号卡）+ 图鉴格子三枚剪影图标（`public/js/sticker-series-story.js`，渐变 id 仍 story5a/b、story6a/b、story7a/b）；卡名/短句/序号/rarity/顺序/no、共享档位参数（TIERS/CSS/卡背/全息）、已解锁卡与「小心」(08) 均未动；无 DB 迁移 / 无 SQL；文案（三张短句，或含卡名）待业主另定
+  · 意象从单物件隐喻（购物袋 / 亮灯的窗 / 碰杯）改为「两个小人 + 互动」的可读场面：初遇 = 大型购物中心玻璃穹顶 + 两层店铺 + 扶手电梯 + 两小人招手 + 对话气泡；深夜 = 倾斜手机 + 聊天气泡 + 弯月星空 + 天际线；和好 = 两小人闭眼拥抱 + 彩虹 + 爱心；隐私红线（陌生人看不出具体事实；SVG 无 text/image/外链）由提取脚本与 `test_reveal_card_data.mjs` 断言
+  · `public/js/reveal-card-data.js` 由 `extract-reveal-card-story.mjs` 机械重提取（12 张名称/短句与 STORY_META 逐字一致、序号连续、渐变 id 全局唯一、生成后重新 import 自证通过）；`public/sw.js` VERSION v52 → v53（`reveal-card-data.js` 在 PRECACHE_URLS）；lab 注释同步渐变 id 范围（ss{n}{a-h} / sh{n}{a-d}）
+  · 验证：`test_reveal_card_data.mjs` 146/0、`npm run lint`、`npm run typecheck`、`check-doc-drift` / `check-instructions-budget` / `check-thenable-plugins` / `check-credentials` / `check-test-guards`、`test_sticker_key` 31/0、`test_blindbox_logic` 24/0、`test_sakura_colors` 57/0（本地 serve 后跑）、`test_image_source_contract` 7/0、`test_bloom_static_guards` 33/0、`test_update_count` / `test_update_checksum` / `test_release_guards` 均通过；三张卡面（特效开/关）与三枚图标（彩色 150px / 74px / 剪影）截图人工核验
+  · 未验证（硬限制）：仅 Playwright Chromium 无头与本机浏览器渲染；Android 真机 / 模拟器 WebView 未验证；未重跑双账号 E2E 全量（改动为静态 SVG 数据与格子图标字符串，运行时 DOM/接口/DB 零变化）；设计待业主逐张确认后再合并与通道 A 热更发布，本分支不自行 merge
