@@ -1711,3 +1711,37 @@
     （慢环境窗口下 camera 10.8–10.9s 仍受旧基线封顶 10.3s 约束，可能触发预算硬约束，正常窗口约
     8.6–9.7s 可过）；③最终提交后的 PR required CI 待重跑记录；④本 PR 不改 `public/`，无需发布/热更/APK，
     生产库零触碰。
+[2026-12-30] 夜间 E2E 测量升级（流式日志 + check 步骤耗时）与 P3 时长预算重校（同代码 4 轮包络 ×1.1）：🔴0 🟡0 → 通过
+  · A 数据安全：只改 `scripts/` 运行器 / 测试断言输出格式与 manifest / 文档，未改 `public/`、未动 SQL / 凭据 /
+    发布链路；E2E 仍只连 3100 测试库（本机实跑 `__dbinfo` 自证 isolated=true），生产库零触碰。
+  · B 正确性：①`run-web-e2e.mjs` `runOnce` 由 `spawnSync` 改 `spawn` 流式：`output` 仍完整累积供
+    `summaryLine` 解析、600s 硬超时 + `child.kill('SIGKILL')` 与退出码判定同旧（`code===0`，信号终止即
+    false，`settled` 守 error/close 重入）；`child.stdout/stderr.setEncoding('utf8')` 用内部 StringDecoder
+    保留旧 `encoding:'utf8'` 对跨 chunk 多字节中文字符的容错（否则管道边界可能乱码并影响 summaryLine）；
+    `PYTHONUNBUFFERED=1` 兜底未带 flush 的 print（blindbox/env_switch）。②`e2e_common.make_checker` 与
+    `test_blindbox.py`/`test_env_switch.py` 的 check 仅在行尾追加 `⏱ +本步 / 累计`（`StepClock` 用
+    `time.monotonic()`），判定条件与 pass/fail 计数零改动；行数/行首 `check(` 数不变（1101/159、178/15），
+    `test_e2e_layering.mjs` 18/0 通过。③预算：同代码 4 轮（52408379056 295.4s / 52410771075 282.7s /
+    52413909064 379.0s 慢窗口 / 52600936876 294.7s 定时，均 12/12 直接通过 0 flaky；run 52397920134 为
+    8d06ff5 代码极端慢窗口 886.6s 且 bloom 470.6s 失败，不作为同代码锚）逐文件上界 ×1.1 向上取整到 0.1s：
+    pin 22.2→24.0（21.8）、camera 10.3→15.1（13.7）、comments 16.1→23.9（21.7）、env 4.0→4.6（4.1）；
+    其余 8 文件现值 ≥ 包络×1.1 维持（undo 12.7×1.1=14.0 持平），`totalMaxDurationSec` 451.7→466.7（逐文件
+    预算之和，脚本实算一致）；`--enforce-budget` 判定未动（单轮超限即红）。
+  · C 安全：无新外部输入 / 凭据 / 网络出口；流式转发只把子进程输出原样打印到 stdout（与旧一次性打印内容
+    等价，含 `::warning`/`::error` 注解行）。
+  · D 可维护性：`StepClock`/`format_timing` 集中在 `e2e_common.py` 供三处复用，注释写明「为什么」；
+    manifest note 与 docs/nightly-regression.md §6.1、docs/reference/tech-stack.md 同步 P3 公式与数据（铁律四）。
+  · E 性能：仅测量 / 日志形态变化，不改变 E2E 执行路径与耗时；本地 `test_env_switch` 改后 6.7–6.8s 与改前
+    同量级（本地约为 CI 的 1.3–2.2×，本机默认报告模式会显示超预算但不判失败，以 CI 夜跑为准）。
+  · F 测试：本地实跑 `run-web-e2e.mjs --files test_env_switch`（3100 测试库，15/0、6.7–6.8s，逐行输出含
+    `⏱` 且进入汇总与预算行）；`test_e2e_layering` 18/0、`check-doc-drift` 0 触发、`check-instructions-budget`
+    通过、`check-test-guards` 17 脚本全挂守卫、`check-credentials` 0 违规；`test_doc_drift_guard` 25/0、
+    `test_instructions_budget_guard` 12/0、`test_instruction_compliance` 8/8、`test_e2e_env_schema` 31/0、
+    `test_guard_registry` 6/0、`test_quarantine_guard` 17/0、`test_nightly_stats` 12/0、
+    `test_nightly_watchdog` 13/0 全过。本轮不改 camera/comments 测试代码（本地步骤数据显示耗时集中在
+    登录 / 上传 / Realtime 真实往返：camera 18.5s 中登录 5.0s + 4 次上传 11.5s 占 89%；comments 23.5s 中
+    双账号登录 9.2s + Realtime 往返约 8s 占 73%，且 comments 首登播种语义数据依赖不可并发）。
+  · 未验证（硬限制）：①新阈值待下一轮 CI 全量 `e2e-web-full.yml` 实跑验证（慢窗口 52413909064 的超限项
+    camera/comments/env 新预算覆盖 13.7 / 21.7 / 4.1，pin 21.8 余量 2.2s）；②步骤级耗时只做了本地实跑，
+    CI 日志逐行时间戳效果待下次夜跑确认；③本分支 PR #261 required CI 全绿（Admin E2E 1m25s / Node
+    Regression 3m20s / Workflow Lint 6s / Analyze 57s / CodeQL 2s，MERGEABLE/CLEAN）；合并需业主明确授权。
