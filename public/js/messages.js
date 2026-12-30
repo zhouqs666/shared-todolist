@@ -7,17 +7,20 @@
  * 形态：
  *   - 写入口：藏在纪念日面板里，一个不违和的小图标（羽毛笔）
  *   - 提醒：顶栏一个神秘小图标，有对方留言时淡淡呼吸灯
- *   - 阅读：点开弹窗，看完点「收下了」即焚，不留存
+ *   - 阅读：点开弹窗，看完长按「珍藏」即焚，不留存
  *
  * 数据语义：每条留言独立保留，互不覆盖。连发多条，对方全部可见。
  * 阅后即焚是逐条的：读一条焚一条，不碰其他留言。
+ *
+ * 动效（2026-12-30 定稿落地）：3D 玩具 / 弹簧果冻，全部为 DOM/CSS/sprite（无 canvas），
+ * 由 note-motion.js 驱动；顶栏桃心接收跳动仍由 heart-flight.js 的 pulseHeart 负责。
  */
 
 import { db } from './db.js';
-import { textToHeart } from './text-to-heart.js';
 import { showToast } from './toast.js';
 import { track } from './track.js';
-import { flyToHeart as flyToHeartShared, pulseHeart } from './heart-flight.js';
+import { pulseHeart, prefersReducedMotion } from './heart-flight.js';
+import { runNoteSend, runNoteCherish, createChargeFx } from './note-motion.js';
 
 /** @type {Object|null} 当前用户 */
 let currentUser = null;
@@ -52,8 +55,14 @@ let contentEl = null;
 let dismissBtn = null;
 let countEl = null;       // 字数显示
 let counterEl = null;     // 字数指示器容器
-let echoEl = null;        // 送达回响文案
 let dismissTextEl = null; // "阅/下一条" 文案节点
+let heartEl = null;       // 顶栏桃心（第二收点）
+let actionEl = null;      // 阅读态按钮容器（充能暖光）
+let hintEl = null;        // 阅读态提示文案
+let readCloseBtn = null;  // 阅读态「先不看，收起」
+
+// 长按充能光珠（已点亮字面冒头的小光珠 / 小星）
+let chargeFx = null;
 
 // ===== 长按珍藏状态 =====
 const PRESS_DURATION = 600; // 长按阈值（ms），超过即珍藏
@@ -71,12 +80,16 @@ let draftTimer = null;
 let closeTimer = null;
 
 /**
- * 发送动画的两个收尾句柄（见 submitNote）。同样必须可取消：
- * 1050ms 那个会把 writePane 置 hidden 并清按钮的 --gone，
- * 若用户在这之前重开了面板，它会把新面板打回隐藏 / 让按钮留在不可点状态。
+ * 发送动效的收尾句柄（见 submitNote）。同样必须可取消：
+ * 260ms 那个会给 writePane 加 leaving 并关弹窗，1720ms 那个会把 writePane 置 hidden
+ * 并清按钮的动效类，112ms 那个会给按钮加 nm-gone；
+ * 若用户在这些延时到期前重开了面板，它们会把新面板打回隐藏 / 让按钮留在不可点状态。
+ * sendMotion 是 runNoteSend 返回的动效句柄（取消时移除动效层）。
  */
+let sendGoneTimer = null;
 let sendCloseTimer = null;
 let sendResetTimer = null;
+let sendMotion = null;
 
 /** 取消尚未到期的关闭收尾（重开面板时必须调用）。 */
 function cancelPendingClose() {
@@ -88,6 +101,14 @@ function cancelPendingClose() {
 
 /** 取消尚未到期的发送收尾（重开面板 / 发送失败时调用）。 */
 function cancelPendingSendAnim() {
+  if (sendMotion) {
+    try { sendMotion.cancel(); } catch { /* ignore */ }
+    sendMotion = null;
+  }
+  if (sendGoneTimer !== null) {
+    clearTimeout(sendGoneTimer);
+    sendGoneTimer = null;
+  }
   if (sendCloseTimer !== null) {
     clearTimeout(sendCloseTimer);
     sendCloseTimer = null;
@@ -115,11 +136,6 @@ const PLACEHOLDER_POOL = [
   'ta 打开时会看到这句话…',
   '写下来，就不算没说过',
 ];
-const ECHO_POOL = [
-  '心意已悄悄飞出去啦',
-  '飞向 ta 的路上，请安心',
-  '写下的每个字，都被小心收着',
-];
 
 /**
  * 初始化
@@ -141,8 +157,12 @@ export async function initMessages({ currentUser: user, userMap: map }) {
   dismissBtn = document.getElementById('noteDismiss');
   countEl = document.getElementById('noteCount');
   counterEl = document.getElementById('noteCounter');
-  echoEl = document.getElementById('noteEcho');
   dismissTextEl = dismissBtn ? dismissBtn.querySelector('.note-read__dismiss-text') : null;
+  heartEl = document.getElementById('anniHeart');
+  actionEl = document.getElementById('noteAction');
+  hintEl = document.getElementById('noteHint');
+  readCloseBtn = document.getElementById('noteReadClose');
+  chargeFx = createChargeFx({ root: document.body, contentEl });
   if (!bellEl || !modalEl) return;
 
   // 绑定事件
@@ -183,6 +203,12 @@ export async function initMessages({ currentUser: user, userMap: map }) {
   // 写入态按钮
   sendBtn.addEventListener('click', submitNote);
   document.getElementById('noteCancel').addEventListener('click', closeModal);
+  // 阅读态「先不看，收起」：只关闭弹层，不消费留言（铃铛保持亮起）
+  if (readCloseBtn) {
+    readCloseBtn.addEventListener('click', () => {
+      if (!ceremonyRunning) closeModal();
+    });
+  }
   // "阅/下一条"：最后一条长按珍藏，多条时点按翻页（长按手势在下方单独绑定）
   document.getElementById('noteDismiss').addEventListener('click', onDismiss);
 
@@ -289,20 +315,25 @@ function refreshBell() {
 // ===== 写入态 =====
 
 function openWriteMode() {
-  // 上一次关闭 / 发送的收尾可能还没到期（淡出 300ms、发送 620/1050ms 三个窗口）——
+  if (ceremonyRunning) return;
+  // 上一次关闭 / 发送的收尾可能还没到期（淡出 300ms、发送 112/260/1720ms）——
   // 必须先取消，否则它们到期会把本次刚打开的面板重新隐藏。见 closeModal 与 submitNote 的注释。
   cancelPendingClose();
   cancelPendingSendAnim();
-  // 干净重置上一次发送留下的中间态：按钮化作光点（--gone 期间 pointer-events 被关掉）、
-  // 回响文案、面板的 leaving 态。不重置的话第二次打开会出现「按钮点不动」。
+  // 干净重置上一次发送留下的中间态：按钮挤压/塌缩/光点消失期间的类。
+  // 不重置的话第二次打开会出现「按钮点不动」。
   if (sendBtn) {
     sendBtn.disabled = false;
-    sendBtn.classList.remove('note-write__send--gone');
+    sendBtn.classList.remove('note-write__send--gone', 'nm-press', 'nm-gone');
   }
-  if (echoEl) {
-    echoEl.classList.remove('note-write__echo--show');
-    echoEl.hidden = true;
+  clearChargingUi();
+  // 清理阅读态可能残留的动效态（仪式进行中已被上面拦住）
+  if (readPane) {
+    readPane.classList.remove('note-read--leaving', 'note-read--ceremony');
+    const seal = readPane.querySelector('.note-read__seal');
+    if (seal) seal.classList.remove('note-read__seal--receive');
   }
+  if (contentEl) contentEl.classList.remove('note-read__content--erode');
   // 埋点：漏斗第一段「产生了想写的意图」。
   // 口径 = 写作面板真的打开了（不是纪念日面板里那个按钮被点了一下），
   // 每次打开记一条 —— 这一段的绝对值不重要，重要的是它和后两段的比例。
@@ -354,35 +385,73 @@ function clearDraft() {
 }
 
 async function submitNote() {
-  if (!inputEl || !currentUser) return;
+  if (!inputEl || !currentUser || ceremonyRunning) return;
   const content = inputEl.value.trim();
   if (!content) return;
 
-  sendBtn.disabled = true;
-  // 按钮化作光点：点下瞬间立即淡出按钮 + 光点从按钮飞向桃心（不等网络）
-  sendBtn.classList.add('note-write__send--gone');
-  // 送达回响：按钮原位淡入一句温柔的话
-  showEcho();
-  writePane.classList.add('note-write--leaving');
-  flyToHeart(sendBtn); // 光点 950ms 后入顶栏跳动（接收可见）
-  // 两段收点编排（P1-8）**与网络解耦**：620ms 关弹窗（300ms 淡出）→ 950ms 光点入顶栏接收。
-  // 曾经这两步排在 await db.sendNote 之后 —— 网络一慢，接收跳动就又落回弹窗未关的时段
-  // （2026-10-03 E2E 实测：heartAdd 2242ms 早于 modalHidden 2783ms，语义被破坏）
-  // 句柄用模块级的：面板可能在这两个延时到期前被重新打开（发完一条立刻再写一条），
-  // 那时必须能取消 —— 否则 620ms 那个会把新面板关掉，1050ms 那个会把它隐藏、
-  // 并把按钮留在 --gone（不可点）态。
   cancelPendingSendAnim();
-  sendCloseTimer = setTimeout(() => {
-    sendCloseTimer = null;
-    hideEcho();
-    closeModal();
-  }, 620);
-  sendResetTimer = setTimeout(() => {
+  sendBtn.disabled = true;
+  inputEl.blur();
+  sendBtn.classList.remove('nm-press', 'nm-gone', 'note-write__send--gone');
+
+  const reduce = prefersReducedMotion();
+
+  const resetWrite = () => {
     sendResetTimer = null;
     writePane.hidden = true;
     writePane.classList.remove('note-write--leaving');
-    sendBtn.classList.remove('note-write__send--gone');
-  }, 1050);
+    sendBtn.classList.remove('nm-press', 'nm-gone', 'note-write__send--gone');
+    sendBtn.disabled = false;
+  };
+
+  if (reduce) {
+    // 降级（reduced-motion）：不蓄力不飞行，按钮缩成一点淡出，直接送达
+    sendBtn.classList.add('note-write__send--gone');
+    closeModal();
+    pulseHeart(heartEl, 'flat');
+    sendResetTimer = setTimeout(resetWrite, 1050);
+  } else {
+    // 动效层任何同步异常都不能挡住下面的 db.sendNote（表现层异常不得挡住数据层）
+    try {
+      // 1) 0–120ms 按下蓄力（按钮挤压 + 暖光涨起；note-motion 内部负责暖光/小星）
+      sendBtn.classList.add('nm-press');
+      // 2) 112ms 按钮塌缩、胖心从按钮蹦出；260ms 弹层退场给飞行让位
+      sendGoneTimer = setTimeout(() => {
+        sendGoneTimer = null;
+        sendBtn.classList.add('nm-gone');
+      }, 112);
+      sendCloseTimer = setTimeout(() => {
+        sendCloseTimer = null;
+        writePane.classList.add('note-write--leaving');
+        // 两段收点编排与网络解耦：260ms（+300ms 淡出）关弹窗 → 320ms 起飞 →
+        // 1100ms 撞进顶栏桃心接收（onArrived）。曾经这两步排在 await db.sendNote 之后 ——
+        // 网络一慢，接收跳动就又落回弹窗未关的时段（2026-10-03 E2E 实测：heartAdd 早于 modalHidden，
+        // 语义被破坏）。句柄用模块级的：面板可能在这些延时到期前被重新打开（发完一条立刻再写一条），
+        // 那时必须能取消，否则新面板会被关掉/隐藏、按钮留在不可点态。
+        closeModal();
+      }, 260);
+      // 3) 胖心沿弧线飞行（320–1100ms）→ 撞进顶栏桃心（1100–1650ms，onArrived）
+      sendMotion = runNoteSend({
+        root: document.body,
+        sendBtn,
+        heartEl,
+        badgeEl: null,
+        onArrived: () => pulseHeart(heartEl, 'motion'),
+        onDone: () => { sendMotion = null; },
+      });
+      sendResetTimer = setTimeout(resetWrite, 1720);
+    } catch (err) {
+      console.error('[messages] 发送动效启动失败，降级继续发送:', err);
+      cancelPendingSendAnim();
+      // 清掉可能已创建了一半的动效覆盖层
+      document.querySelectorAll('.nm-layer--send').forEach((el) => el.remove());
+      sendBtn.classList.remove('nm-press', 'nm-gone');
+      sendBtn.classList.add('note-write__send--gone');
+      closeModal();
+      pulseHeart(heartEl, 'flat');
+      sendResetTimer = setTimeout(resetWrite, 1050);
+    }
+  }
 
   try {
     const note = await db.sendNote(content, currentUser.id);
@@ -397,53 +466,48 @@ async function submitNote() {
   } catch (err) {
     // 失败：撤销动画收尾（弹窗别关），恢复按钮和卡片
     cancelPendingSendAnim();
-    sendBtn.classList.remove('note-write__send--gone');
+    cancelPendingClose();
+    sendBtn.disabled = false;
+    sendBtn.classList.remove('nm-press', 'nm-gone', 'note-write__send--gone');
     writePane.classList.remove('note-write--leaving');
-    hideEcho();
+    writePane.hidden = false;
+    readPane.hidden = true;
+    modalEl.hidden = false;
+    requestAnimationFrame(() => modalEl.classList.add('note-modal--show'));
     const detail = err && (err.message || err.code) ? `${err.code || ''} ${err.message}` : '未知错误';
     showToast(`发送失败：${detail}`, { urgent: true });
-  } finally {
-    sendBtn.disabled = false;
   }
-}
-
-/** 送达回响：按钮化作光点后，原位淡入一句随机的话 */
-function showEcho() {
-  if (!echoEl) return;
-  echoEl.textContent = ECHO_POOL[Math.floor(Math.random() * ECHO_POOL.length)];
-  echoEl.hidden = false;
-  requestAnimationFrame(() => echoEl.classList.add('note-write__echo--show'));
-}
-function hideEcho() {
-  if (!echoEl) return;
-  echoEl.classList.remove('note-write__echo--show');
-  setTimeout(() => { echoEl.hidden = true; }, 400);
 }
 
 /** 当前正在阅读的那条留言（阅后即焚时用它定位删除） */
 let readingNote = null;
-/** 珍藏仪式进行中 —— 此间禁止遮罩/ESC 关弹窗（否则收点被弹窗淡出吞掉，2026-10-03 实测） */
+/** 珍藏仪式进行中 —— 此间禁止遮罩/ESC/关闭按钮关弹窗（否则收点被弹窗淡出吞掉，2026-10-03 实测） */
 let ceremonyRunning = false;
 
 // ===== 阅读态（阅后即焚，逐条）=====
 
 function openReadMode(note) {
-  // 同 openWriteMode：取消上一次关闭的收尾，避免刚打开就被隐藏
+  if (!note || ceremonyRunning) return;
+  // 同 openWriteMode：取消上一次关闭/发送的收尾，避免刚打开就被隐藏
   cancelPendingClose();
+  cancelPendingSendAnim();
+  clearChargingUi();
+  clearPress();
   // 埋点：接收侧「对方真的打开了这条」。每次打开记一条（连读多条就是多条）。
   // 注意这不是「读完」——中途点遮罩关掉不会焚毁，留言还在；
   // 焚毁发生在 flipToNext / 长按珍藏里。
   track('note_read');
   readingNote = note;
-  // 清理可能的 leaving 残留（连续阅多条时），再显示
-  readPane.classList.remove('note-read--leaving');
-  // 时段氛围：按对方写下时的小时数切换（清旧态再加新态）
-  // v2.7.51 P3.3：四档清理（dawn/noon/dusk/night）；2026-10-03 补 afternoon（14-18 空窗）
-  readPane.classList.remove('note-read--dawn', 'note-read--noon', 'note-read--afternoon', 'note-read--dusk', 'note-read--night');
-  const mood = moodForNote(note);
-  if (mood) readPane.classList.add(mood);
-  readPane.hidden = false;
+  pressDismissed = false;
+
   writePane.hidden = true;
+  writePane.classList.remove('note-write--leaving');
+  // 清理可能的 leaving / 仪式残留（连续阅多条时），再显示
+  readPane.classList.remove('note-read--leaving', 'note-read--ceremony');
+  const seal = readPane.querySelector('.note-read__seal');
+  if (seal) seal.classList.remove('note-read__seal--receive');
+  if (contentEl) contentEl.classList.remove('note-read__content--erode');
+
   const author = userMap[note.authorId] || { displayName: 'ta' };
   // 显示还有几条未读（多条时给个轻提示）
   const remaining = getIncomingNotes().filter((n) => n.id !== note.id).length;
@@ -463,39 +527,26 @@ function openReadMode(note) {
       contentEl.appendChild(s);
     }
   }
-  // 按钮文案：还有下一条时显示「下一条」（点按翻页），最后一条显示「阅」（长按珍藏）
+  // 按钮文案：还有下一条时显示「下一条」（点按翻页），最后一条显示「长按珍藏」
   // 只更新文案子节点，避免抹掉进度环结构
   const isLast = remaining === 0;
   if (dismissTextEl) dismissTextEl.textContent = isLast ? '长按珍藏' : '下一条';
+  if (hintEl) {
+    hintEl.textContent = isLast
+      ? '轻轻阅过，珍藏于心 · 长按「珍藏」'
+      : '轻点「下一条」阅下一篇 · 最后一条长按珍藏';
+  }
   // 最后一条：长按手势；多条：点按翻页
   bindDismissGesture(isLast);
+  readPane.hidden = false;
   modalEl.hidden = false;
   requestAnimationFrame(() => modalEl.classList.add('note-modal--show'));
 }
 
-/** 根据留言写下时的时段返回氛围 class
- *  v2.7.51 P3.3 纪念日时段配色微调：从二档（晨/夜）升级为四档（晨/午/昏/夜），覆盖 10-22 长段空白
- *  2026-10-03 补午后档：此前 14-18 无档位、落默认浅底（五档里最寡淡），现全覆盖
- *   晨光 dawn（5-10）：金粉暖色调
- *   午间 noon（10-14）：阳光奶油调，更明亮
- *   午后 afternoon（14-18）：暖杏奶调
- *   黄昏 dusk（18-22）：暮色蜜桃调，更温柔
- *   星空 night（22-5）：深蓝夜幕 + 微光粒子
- */
-function moodForNote(note) {
-  if (!note || !note.createdAt) return '';
-  const h = new Date(note.createdAt).getHours();
-  if (h >= 5 && h < 10) return 'note-read--dawn';
-  if (h >= 10 && h < 14) return 'note-read--noon';
-  if (h >= 14 && h < 18) return 'note-read--afternoon';
-  if (h >= 18 && h < 22) return 'note-read--dusk';
-  return 'note-read--night'; // 22-5
-}
-
 /**
  * 绑定"阅/下一条"手势：
- *   - 最后一条（isLast）：pointerdown 长按 600ms 才珍藏；按住期间逐字点亮 + 进度环填满，
- *     松手取消回退（字暗回、环归零）
+ *   - 最后一条（isLast）：pointerdown 长按 600ms 才珍藏；按住期间逐字点亮 + 进度环填满
+ *     + 已点亮字面冒头的小光珠/小星，松手取消回退（字暗回、环归零）
  *   - 多条：click 即翻页
  * 每次打开重绑（先移除旧监听），避免上一条的 handler 残留。
  */
@@ -509,12 +560,14 @@ function bindDismissGesture(isLast) {
   dismissBtn.onpointercancel = null;
 
   if (isLast) {
-    // 长按珍藏：充能感 = 文字随进度逐字点亮 + 按钮进度环；满阈值进入仪式
+    // 长按珍藏：充能感 = 文字随进度逐字点亮 + 按钮进度环 + 光珠冒头；满阈值进入仪式
     dismissBtn.onpointerdown = () => {
+      if (ceremonyRunning) return;
       isPressing = true;
       pressDismissed = false;
       pressStart = performance.now();
       dismissBtn.classList.add('note-read__dismiss--pressing');
+      if (actionEl) actionEl.classList.add('is-charging');
       cancelAnimationFrame(pressTimer);
       const step = () => {
         if (!isPressing) return;
@@ -525,7 +578,10 @@ function bindDismissGesture(isLast) {
           return;
         }
         pressDismissed = true; // 长按成功，抑制后续 click
+        isPressing = false; // 仪式已接管，松手不再回退充能态（避免 pointerup 时 resetCharge 干扰仪式）
         dismissBtn.classList.remove('note-read__dismiss--pressing');
+        if (actionEl) actionEl.classList.remove('is-charging');
+        if (chargeFx) chargeFx.reset();
         onCherish(); // 仪式开始：文字透亮 → 逐字溶解 → 化心 → 两段飞行
       };
       pressTimer = requestAnimationFrame(step);
@@ -545,18 +601,26 @@ function bindDismissGesture(isLast) {
   // 最后一条时若长按已成功（pressDismissed），onDismiss 里会跳过。
 }
 
-/** 充能可视化：逐字点亮（左→右）+ 按钮进度环（progress 0-1） */
+/** 充能可视化：逐字点亮（左→右）+ 按钮进度环（progress 0-1）+ 光珠冒头 */
 function updateCharge(progress) {
   if (contentEl) {
     const chars = contentEl.querySelectorAll('.note-read__char');
     const lit = progress * chars.length;
     chars.forEach((c, i) => c.classList.toggle('note-read__char--lit', i < lit));
   }
-  const circle = dismissBtn && dismissBtn.querySelector('.note-read__dismiss-ring rect');
-  if (circle) circle.style.strokeDashoffset = String(100 - progress * 100);
+  const ring = dismissBtn && dismissBtn.querySelector('.note-read__dismiss-ring rect');
+  if (ring) ring.style.strokeDashoffset = String(100 - progress * 100);
+  // 小光珠 / 小星从已点亮字面冒头（越按越多）
+  if (progress > 0 && chargeFx) chargeFx.update(progress);
 }
 function resetCharge() {
+  if (actionEl) actionEl.classList.remove('is-charging');
+  if (chargeFx) chargeFx.reset();
   updateCharge(0);
+}
+function clearChargingUi() {
+  if (actionEl) actionEl.classList.remove('is-charging');
+  if (chargeFx) chargeFx.reset();
 }
 
 function clearPress() {
@@ -568,8 +632,10 @@ function clearPress() {
 
 /** 「阅/下一条」点击：多条翻页；最后一条由长按珍藏触发，长按成功后跳过此次 click */
 function onDismiss() {
-  // 长按刚刚成功触发了珍藏，跳过这次 click（pointerup 会紧接着触发 click）
+  // 长按刚刚成功触发了珍藏，跳过这次 click（pointerup 会紧接着触发 click）。
+  // 必须先于 ceremonyRunning 判断，否则抑制标记会残留。
   if (pressDismissed) { pressDismissed = false; return; }
+  if (ceremonyRunning) return;
   // 最后一条必须长按，单击不响应
   if (readingNote) {
     const remaining = getIncomingNotes().filter((n) => n.id !== readingNote.id).length;
@@ -583,6 +649,8 @@ function flipToNext() {
   if (!readingNote) { closeModal(); return; }
   const current = readingNote;
   readingNote = null;
+  clearPress();
+  if (contentEl) contentEl.classList.remove('note-read__content--erode');
   // 阅后即焚：本地移除 + 后台即焚当前条
   notes = notes.filter((n) => n.id !== current.id);
   refreshBell();
@@ -594,6 +662,9 @@ function flipToNext() {
   if (next) {
     readPane.classList.add('note-read--leaving');
     setTimeout(() => {
+      if (ceremonyRunning) return;
+      // 这 300ms 里用户若已关闭弹窗，就不要再把下一条顶出来
+      if (!modalEl || !modalEl.classList.contains('note-modal--show')) return;
       readPane.classList.remove('note-read--leaving');
       openReadMode(next);
     }, 300);
@@ -603,51 +674,83 @@ function flipToNext() {
 }
 
 /**
- * 长按珍藏（最后一条）：珍藏仪式 v2 —— 逐字溶解化心 → 心被卡内印章桃心吸收（第一收点，
- * 弹窗仍可见）→ 弹窗淡出 → 光种二段飞顶栏桃心（第二收点）→ 即焚。
- * 两段收点全程可见（v1 的终点在弹窗遮挡处、接收跳动没人看得见，是实测最大缺陷）。
+ * 长按珍藏（最后一条）：3D 玩具版四段收点（≈4.05s）——
+ * 字化糖珠 → 聚成 3D 胖心 + 果冻心跳 → 印章桃心吸收（第一收点，弹窗仍可见）→
+ * 弹窗淡出 / 丝绒舞台接住暗场 → 光心二段飞行 → 顶栏桃心（第二收点）→ 即焚。
  */
 function onCherish() {
   if (!readingNote) { closeModal(); return; }
+  if (ceremonyRunning) return;
   const current = readingNote;
   readingNote = null;
-
   const stageEl = readPane ? readPane.querySelector('.note-read__seal') : null;
   ceremonyRunning = true;
-  // 氛围档传给舞台层（夜间仪式的星空身份要延续到光种飞行段，否则高潮段两套底合流）
-  const moodCls = readPane ? Array.from(readPane.classList).find((c) => c.startsWith('note-read--')) : '';
-  document.body.dataset.cherishMood = moodCls ? moodCls.replace('note-read--', '') : '';
-  textToHeart({
-    textEl: contentEl,
-    stageEl,
-    heartEl: document.getElementById('anniHeart'),
-    onStageArrive: () => {
-      // 第一收点：印章桃心现身「咚-咚」接收（其余元素已在仪式中淡出让位）
-      if (stageEl) stageEl.classList.add('note-read__seal--receive');
-    },
-    onModalFade: closeModal, // 光种即将起飞：弹窗淡出，露出顶栏 = 第二收点可见
-    onArrive: pulseHeart,    // 第二收点：顶栏桃心接收跳动
-    done: () => {
-      ceremonyRunning = false;
-      delete document.body.dataset.cherishMood;
-      // 仪式结束：本地移除 + 后台删库（即焚）
-      notes = notes.filter((n) => n.id !== current.id);
-      refreshBell();
-      db.markNoteRead(current.id, currentUser.id)
-        .then(() => db.deleteNote(current.id))
-        .catch((err) => console.error('[messages] 阅后即焚失败:', err));
+  clearChargingUi();
 
-      if (stageEl) stageEl.classList.remove('note-read__seal--receive');
-      if (readPane) readPane.hidden = true;
-      closeModal(); // 幂等兜底（onModalFade 已关时无副作用）
-    },
-  });
+  let finishCalled = false;
+  const finish = () => {
+    if (finishCalled) return;
+    finishCalled = true;
+    ceremonyRunning = false;
+    pressDismissed = false;
+    cancelPendingClose();
+    clearChargingUi();
+    clearPress();
+    document.body.classList.remove('cherish-stage-on');
+    // 仪式结束：本地移除 + 后台删库（即焚）
+    notes = notes.filter((n) => n.id !== current.id);
+    refreshBell();
+    db.markNoteRead(current.id, currentUser.id)
+      .then(() => db.deleteNote(current.id))
+      .catch((err) => console.error('[messages] 阅后即焚失败:', err));
+
+    if (stageEl) stageEl.classList.remove('note-read__seal--receive');
+    if (contentEl) contentEl.classList.remove('note-read__content--erode');
+    if (readPane) {
+      readPane.classList.remove('note-read--leaving', 'note-read--ceremony');
+      readPane.hidden = true;
+    }
+    if (writePane) writePane.hidden = true;
+    cancelPendingClose();
+    if (modalEl) {
+      modalEl.classList.remove('note-modal--show');
+      modalEl.hidden = true;
+    }
+    showToast('阅后即焚 · 这条心里话化作星光啦');
+  };
+
+  try {
+    runNoteCherish({
+      root: document.body,
+      textEl: contentEl,
+      stageEl,
+      heartEl,
+      onStageArrive: () => {
+        // 第一收点：印章桃心现身「咚-咚」接收（其余元素已在仪式中淡出让位）
+        if (stageEl) stageEl.classList.add('note-read__seal--receive');
+      },
+      onModalFade: closeModal, // 光种即将起飞：弹窗淡出，露出顶栏 = 第二收点可见
+      onArrive: () => pulseHeart(heartEl, prefersReducedMotion() ? 'flat' : 'motion'), // 第二收点
+      done: finish,
+    });
+  } catch (err) {
+    // 动效启动异常也必须收尾：否则 ceremonyRunning 永远为 true（弹窗不可关）+ 留言不焚毁
+    console.error('[messages] 珍藏动效启动失败，强制收尾:', err);
+    document.body.classList.remove('cherish-stage-on');
+    document.querySelectorAll('.nm-layer--cherish, .cherish-stage').forEach((el) => el.remove());
+    finish();
+  }
 }
 
 // ===== 通用 =====
 
 function closeModal() {
   if (!modalEl || modalEl.hidden) return;
+  // 非仪式关闭时顺手停掉充能 rAF / 光珠，避免弹窗收起后还在空转
+  if (!ceremonyRunning) {
+    clearPress();
+    clearChargingUi();
+  }
   modalEl.classList.remove('note-modal--show');
   // 为什么这个收尾必须可取消（2026-12-07）：
   // 它延迟 300ms 等淡出动画结束，然后才把 hidden 置 true。若用户在这个窗口里
@@ -665,16 +768,6 @@ function closeModal() {
     if (writePane) writePane.hidden = true;
     if (readPane) readPane.hidden = true;
   }, 300);
-}
-
-/**
- * 留言化作光点飞向桃心（爱意送达/珍藏的视觉隐喻）。
- * 与花礼共用 heart-flight.js Canvas 弧线（kind='note' 为 Canvas 柔光点 + 950ms 到达节奏，无 DOM 飞行元素）。
- * @param {HTMLElement} fromEl 飞行起点的元素（留言卡片中心）
- * @param {Function} done 飞行结束回调
- */
-function flyToHeart(fromEl, done) {
-  flyToHeartShared(fromEl, { kind: 'note', done });
 }
 
 // ===== Realtime 回调（由 realtime.js 调用）=====

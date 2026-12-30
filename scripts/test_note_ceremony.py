@@ -1,10 +1,10 @@
 """
-心里话 · 珍藏仪式 v2 E2E 测试（2026-10 动画重设计）
+心里话 · 3D 玩具 / 弹簧果冻动效 E2E 测试（2026-12-30 定稿落地）
 
-覆盖真实双端链路：发送两段收点顺序、铃铛首亮、逐字充能/暗场/印章第一收点/弹窗淡出/
-顶栏第二收点、阅后即焚（deleteNote PATCH 落库 + 重载铃铛熄灭）、多条翻页逐条即焚、
-reduced-motion 降级即时收尾。逐字渲染/阶段回调/降级分支等组件断言已下沉 PR 门禁
-scripts/test_note_ceremony_component.mjs（真实模块 + 假时钟/真实短时序）。
+覆盖真实双端链路：发送两段收点顺序（弹窗先关、顶栏接收后至）与收尾复位、铃铛首亮、
+阅读态（奶油玩具底 + 关闭按钮不消费可重开）、逐字充能/印章第一收点/弹窗淡出/顶栏第二收点、
+阅后即焚（deleteNote PATCH 落库 + 重载铃铛熄灭）、多条翻页逐条即焚、reduced-motion 降级即时收尾。
+逐字渲染/样式/阶段回调/充能光珠等细节断言已下沉 PR 门禁 scripts/test_note_ceremony_component.mjs。
 
 跑法（铁律二）：node scripts/serve-test.mjs（:3100）→ python3 scripts/test_note_ceremony.py。
 """
@@ -79,17 +79,18 @@ def send_note(page, text, wait_closed=True):
 
 
 def long_press_cherish(page, hold_ms=700, sample_lit=True):
-    """在「长按珍藏」按钮上真实长按；可抽样中途的逐字点亮。返回抽样结果。"""
+    """在「长按珍藏」按钮上真实长按；可抽样中途的逐字点亮与充能暖光态。返回 (lit, charging)。"""
     box = page.locator("#noteDismiss").bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
-    lit_mid = 0
+    lit_mid, charging = 0, False
     if sample_lit:
         page.wait_for_timeout(min(300, hold_ms // 2))
         lit_mid = page.locator(".note-read__char--lit").count()
+        charging = "is-charging" in (page.locator("#noteAction").get_attribute("class") or "")
     page.wait_for_timeout(max(0, hold_ms - (300 if sample_lit else 0)))
     page.mouse.up()
-    return lit_mid
+    return lit_mid, charging
 
 
 with sync_playwright() as p:
@@ -108,24 +109,17 @@ with sync_playwright() as p:
     # 顺序探针语义「弹窗先关、接收后至」；绝对值受 click actionability 影响会 flaky。
     a.evaluate(ORDER_PROBE)
     send_note(a, NOTE_SEND, wait_closed=False)
-    check("回响文案出现且发送按钮化作光点", wait_until(
-        a, lambda: not a.locator("#noteEcho").is_hidden(), 6000, "回响"
-    ) and wait_until(
-        a, lambda: "note-write__send--gone" in (a.locator("#noteSend").get_attribute("class") or ""), 6000, "按钮消失"
+    check("发送动效启动：按钮蓄力（nm-press）+ 全屏动效层 .nm-layer--send", wait_until(
+        a, lambda: "nm-press" in (a.locator("#noteSend").get_attribute("class") or "")
+        and a.locator(".nm-layer--send").count() > 0, 6000, "发送动效启动",
     ))
-    # 等飞行与接收落定（顺序探针两个事件都记录到），不再固定睡 1200ms
-    wait_until(
+    check("发送收点顺序正确（弹窗先关、接收后至）且动效收尾复位", wait_until(
         a,
-        lambda: (lambda o: o and o.get("modalHidden") is not None and o.get("heartAdd") is not None)(
-            a.evaluate("() => window.__order")
-        ),
-        timeout_ms=6000,
-        desc="发送收点顺序探针落定",
-    )
-    seq = a.evaluate("() => window.__order")
-    check("发送收点顺序正确：弹窗先关、桃心接收后至（接收可见）",
-          seq.get("modalHidden") is not None and seq.get("heartAdd") is not None
-          and seq["modalHidden"] < seq["heartAdd"], f"轨迹: {seq}")
+        lambda: (lambda o: bool(o) and o["modalHidden"] is not None and o["heartAdd"] is not None
+                and o["modalHidden"] < o["heartAdd"])(a.evaluate("() => window.__order"))
+        and a.locator(".nm-layer--send").count() == 0 and not a.locator("#noteSend").is_disabled(),
+        8000, "发送收点顺序与收尾复位",
+    ))
 
     print("\n== 2. 铃铛首亮（B 端 Realtime 收到）+ 阅读态 ==", flush=True)
     check("B 登录成功", login(b, BASE, SECOND_USER, TEST_PASSWORD, wait_list=False), b.url)
@@ -137,14 +131,21 @@ with sync_playwright() as p:
     b.click("#noteBell")
     check("阅读态打开", wait_until(b, lambda: b.locator("#noteRead").is_visible(), 5000, "阅读态"))
     content = b.locator("#noteContent").text_content() or ""  # --show 首帧 opacity=0 时 innerText 为空串
-    check("留言内容正确且单条按钮文案为「长按珍藏」",
-          NOTE_SEND in content and b.locator(".note-read__dismiss-text").text_content() == "长按珍藏",
-          f"实际: {content[:30]}")
+    b.click("#noteReadClose")
+    check("留言正确/按钮「长按珍藏」，关闭按钮不消费（铃铛仍亮 1 条）且可重开同一条", wait_until(
+        b,
+        lambda: NOTE_SEND in content and b.locator(".note-read__dismiss-text").text_content() == "长按珍藏"
+        and b.locator("#noteModal").is_hidden() and b.locator("#noteBell").is_visible()
+        and "1 条" in (b.locator("#noteBell").get_attribute("aria-label") or ""),
+        5000, "收起不消费",
+    ) and b.click("#noteBell") is None and wait_until(
+        b, lambda: b.locator("#noteRead").is_visible()
+        and NOTE_SEND in (b.locator("#noteContent").text_content() or ""), 5000, "重开阅读态"))
 
-    print("\n== 3. 充能 + 珍藏仪式 v2：两段收点 + 阅后即焚 ==", flush=True)
+    print("\n== 3. 充能 + 珍藏仪式（3D 玩具 / 弹簧果冻）：两段收点 + 阅后即焚 ==", flush=True)
     burn_before = burn_patches["B"]
-    lit_mid = long_press_cherish(b, hold_ms=700)
-    check("长按中途逐字点亮（充能感，P0#5）", lit_mid > 0, f"点亮字数 {lit_mid}")
+    lit_mid, charging = long_press_cherish(b, hold_ms=700)
+    check("长按中途逐字点亮 + 充能暖光态（充能感，P0#5）", lit_mid > 0 and charging, f"lit={lit_mid} charging={charging}")
     # 收点必须弹窗仍在（曾被长按 click 穿透误关），连暗场 class 与可见性一起断言。
     check("仪式暗场 + 第一收点：印章桃心接收（弹窗仍在，收点可见）", wait_until(
         b,
@@ -198,15 +199,14 @@ with sync_playwright() as p:
     watch(b2, "B2")
     send_note(a, NOTE_RM)
     check("降级端登录成功", login(b2, BASE, SECOND_USER, TEST_PASSWORD, wait_list=False), b2.url)
-    check("降级端铃铛亮起",
-          wait_until(b2, lambda: b2.locator("#noteBell").is_visible(), 15000, "铃铛出现"))
+    check("降级端铃铛亮起", wait_until(b2, lambda: b2.locator("#noteBell").is_visible(), 15000, "铃铛出现"))
     b2.click("#noteBell")
     check("降级端阅读态打开",
           wait_until(b2, lambda: b2.locator("#noteRead").is_visible(), 5000, "阅读态"))
     burn_before_rm = burn_patches["B2"]
     long_press_cherish(b2, hold_ms=700, sample_lit=False)
-    # 降级路径应立即收尾（textToHeart 直接 done），不进 5s 仪式
-    check("降级路径立即关闭弹窗（不等 5s 仪式）",
+    # 降级路径应立即收尾（note-motion.js runNoteCherish 直接 done），不进 4s 仪式
+    check("降级路径立即关闭弹窗（不等 4s 仪式）",
           wait_until(b2, lambda: b2.locator("#noteModal").is_hidden(), 8000, "弹窗关闭"))
     burned_rm = wait_burn_persisted(b2, "B2", burn_before_rm)
     b2.reload(wait_until="commit")
