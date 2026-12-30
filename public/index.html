@@ -107,53 +107,39 @@
   <!-- 顶部加载进度条 -->
   <div id="loadingBar" class="loading-bar" aria-hidden="true"></div>
 
-  <!-- 纪念日详情面板（点击顶栏桃心展开） -->
+  <!-- 纪念日详情面板（点击顶栏桃心展开；3D 童话定版：时段背景图 + 三行倒计时） -->
   <div id="anniPanel" class="anni-panel" hidden>
-    <div class="anni-panel__card">
-      <!-- 跳动爱心：渐变填充，与顶栏爱心配色统一 -->
-      <div class="anni-panel__heart" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="48" height="48">
-          <defs>
-            <linearGradient id="anniHeartGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#f3b9cd"/>
-              <stop offset="100%" stop-color="#e884a8"/>
-            </linearGradient>
-          </defs>
-          <path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="url(#anniHeartGrad)"/>
-        </svg>
+    <button id="anniScrim" class="anni-panel__scrim" type="button" aria-label="关闭纪念日面板"></button>
+    <div class="anni-panel__card" role="dialog" aria-modal="true" aria-label="纪念日">
+      <button id="anniClose" class="anni-panel__close" type="button" aria-label="关闭">✕</button>
+      <!-- 时段背景图：双层叠放交叉淡入（清晨 05–11 / 中午 11–17 / 晚上 17–05） -->
+      <div class="anni-panel__hero" id="anniHero">
+        <img class="anni-panel__hero-img is-active" id="anniHeroImgA" src="/images/anni-noon.webp" alt="" aria-hidden="true" data-slot="noon" />
+        <img class="anni-panel__hero-img" id="anniHeroImgB" src="/images/anni-noon.webp" alt="" aria-hidden="true" data-slot="noon" />
+        <div class="anni-panel__hero-text">
+          <span>在一起</span><strong id="anniPanelDays">0</strong><span>天</span>
+        </div>
       </div>
-      <!-- 主区：相识天数（正计时） -->
-      <div class="anni-panel__main">
-        <span class="anni-panel__pre">在一起</span>
-        <span id="anniPanelDays" class="anni-panel__days">0</span>
-        <span class="anni-panel__suf">天</span>
-      </div>
-      <!-- 分隔线 -->
-      <div class="anni-panel__divider"></div>
-      <!-- 倒计时列表 -->
+      <!-- 倒计时列表：三行错峰入场 + 数字从 0 滚动到目标 -->
       <ul class="anni-panel__list">
         <li class="anni-panel__item">
-          <span class="anni-panel__icon anni-panel__icon--wedding">💍</span>
+          <span class="anni-panel__ico" aria-hidden="true">💍</span>
           <span class="anni-panel__label">结婚纪念日</span>
           <span class="anni-panel__count" id="anniPanelWedding">—</span>
         </li>
         <li class="anni-panel__item">
-          <span class="anni-panel__icon anni-panel__icon--cake">🎂</span>
+          <span class="anni-panel__ico" aria-hidden="true">🎂</span>
           <span class="anni-panel__label">小宝宝的生日</span>
           <span class="anni-panel__count" id="anniPanelBirthday1">—</span>
         </li>
         <li class="anni-panel__item">
-          <span class="anni-panel__icon anni-panel__icon--cake">🎂</span>
+          <span class="anni-panel__ico" aria-hidden="true">🎂</span>
           <span class="anni-panel__label">大宝贝的生日</span>
           <span class="anni-panel__count" id="anniPanelBirthday2">—</span>
         </li>
       </ul>
-      <!-- 写留言入口：藏在纪念日面板里，不违和的小图标 -->
+      <!-- 写留言入口：留在纪念日面板里的心里话入口 -->
       <button id="writeNoteBtn" class="anni-panel__writenote" type="button" aria-label="给 ta 留一句说不出口的话">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 20h9"/>
-          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
-        </svg>
         <span>留一句心里话</span>
       </button>
     </div>
@@ -190,15 +176,10 @@
       <button id="noteReadClose" class="note-read__close" type="button" aria-label="先不看，收起">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
-      <div class="note-read__seal" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="38" height="38"><path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="currentColor"/></svg>
-      </div>
       <div class="note-read__from" id="noteFrom">ta 悄悄对你说</div>
       <div class="note-read__content" id="noteContent"></div>
       <p class="note-read__hint" id="noteHint">轻轻阅过，珍藏于心</p>
       <div class="note-read__action" id="noteAction">
-        <span class="note-read__dismiss-glow" aria-hidden="true"></span>
-        <span class="note-read__dismiss-warmring" aria-hidden="true"></span>
         <button id="noteDismiss" class="note-read__dismiss" type="button">
           <!-- 进度环：圆角矩形描边贴合按钮轮廓。
                刻意不写 viewBox —— viewBox 的 1:1 固有比例会把 svg 盒撑成正方形、

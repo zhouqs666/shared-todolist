@@ -1,0 +1,713 @@
+#!/usr/bin/env node
+/**
+ * 三屏视觉定版组件测试（PR 门禁 Node 回归，**不连库、不登录、零网络**）。
+ *
+ * 覆盖 2026-12-30「3D 童话风」定版（设计真值 .probe/bloom-prototype/style-lab）：
+ *   ① 登录页（真实 public/login.html + login.css + login.js 模块加载）：
+ *      - 任务板背景图加载、品牌徽章/标题/副标题、真实表单 id（#loginForm/#username/
+ *        #password/#errorMsg/#submitBtn）与提交文案「进入我们的小世界」保留
+ *      - 无原型「样板模式」提示文案
+ *      - 定版 computed style：天空蓝底、暖白毛玻璃卡片、暖奶油输入框、3D 果冻主按钮
+ *      - 真实登录逻辑：空提交提示「请输入用户名和密码」，输入时清空错误
+ *   ② 纪念日面板（真实 public/index.html 的 #anniPanel 片段 + style.css + 真实 anniversary.js）：
+ *      - 结构：scrim / ✕ 关闭 / hero 双层 img / 三个倒计时 id / 写入口
+ *      - slotByHour 边界（05–11 清晨 / 11–17 中午 / 17–05 晚上）与 ANNI_SLOTS 三张图映射
+ *      - 固定本地时间 08 / 13 / 20 打开：立即显示对应时段图（active src / alt / data-slot）、
+ *        面板显示、天数/三行倒计时从 0 开始滚动并在 1.5s/0.9s 后到达目标、三行错峰入场
+ *      - 跨时段：定版「按时间换图」在时段变化时双层 img 交叉淡入切到新图
+ *      - 关闭/切换 API、reduced-motion 下数字直达终值且无入场动画
+ *      - app.js 接线（scrim / ✕ / ESC → closeAnniversaryPanel）
+ *   ③ 空状态（app.js 源码 + style.css 真实 CSS）：
+ *      - 空篮子插画 / 文案 / 单 CTA「＋ 加一条」→ openAddPanel('empty_state')，无旧心 SVG/双按钮
+ *      - 定版 computed style：插画 196、multiply + 径向遮罩、overline 暖棕、果冻 CTA
+ *   ④ 资源与缓存：5 张新图落盘、sw.js 预缓存登记
+ *
+ * 用法：node scripts/test_theme_screens_component.mjs
+ */
+import { chromium } from 'playwright';
+import http from 'node:http';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { guardReadOnly } from './_lib-readonly-guard.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC = join(ROOT, 'public');
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+function check(name, cond, detail = '') {
+  if (cond) {
+    passed++;
+    console.log(`  OK ${name}`);
+  } else {
+    failed++;
+    failures.push(`${name}${detail ? ` —— ${detail}` : ''}`);
+    console.error(`  FAIL ${name}${detail ? ` —— ${detail}` : ''}`);
+  }
+}
+
+const MIME = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+};
+
+const indexHtml = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
+const appJs = readFileSync(join(PUBLIC, 'js/app.js'), 'utf8');
+const anniJs = readFileSync(join(PUBLIC, 'js/anniversary.js'), 'utf8');
+const swJs = readFileSync(join(PUBLIC, 'sw.js'), 'utf8');
+
+/** 按 id 从真实 index.html 抽取一个元素（按同名标签嵌套计数找到闭合），保证台架 DOM 与线上一致 */
+function extractById(html, id) {
+  const open = new RegExp(`<([a-zA-Z0-9]+)[^>]*\\bid="${id}"[^>]*>`);
+  const m = open.exec(html);
+  if (!m) return '';
+  const tag = m[1];
+  const re = new RegExp(`<\\/?${tag}\\b[^>]*>`, 'g');
+  re.lastIndex = m.index;
+  let depth = 0;
+  let mm;
+  while ((mm = re.exec(html))) {
+    if (mm[0].startsWith('</')) depth--;
+    else depth++;
+    if (depth === 0) return html.slice(m.index, re.lastIndex);
+  }
+  return '';
+}
+
+const anniMarkup = extractById(indexHtml, 'anniPanel');
+const ANNI_HARNESS_HTML = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>anni harness</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="/css/style.css">
+<style>body { margin: 0; background: #fdfbf9; font-family: -apple-system, "PingFang SC", sans-serif; }</style>
+</head><body>
+${anniMarkup}
+<script type="module">
+import * as anni from '/js/anniversary.js';
+window.__anni = anni;
+window.__anniReady = true;
+</script>
+</body></html>`;
+
+function safeStaticPath(urlPath) {
+  const rel = decodeURIComponent(urlPath);
+  const file = normalize(join(PUBLIC, rel));
+  if (!file.startsWith(PUBLIC + sep)) return null;
+  return file;
+}
+
+const server = http.createServer((req, res) => {
+  try {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' });
+      res.end('method not allowed');
+      return;
+    }
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (u.pathname === '/__anni_harness.html') {
+      res.writeHead(200, { 'Content-Type': MIME['.html'] });
+      res.end(req.method === 'HEAD' ? '' : ANNI_HARNESS_HTML);
+      return;
+    }
+    const file = safeStaticPath(u.pathname);
+    if (!file || !existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
+    if (req.method === 'HEAD') res.end();
+    else res.end(readFileSync(file));
+  } catch (err) {
+    res.writeHead(500);
+    res.end(String(err && err.message ? err.message : err));
+  }
+});
+
+await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+const { port } = server.address();
+const BASE = `http://127.0.0.1:${port}`;
+
+const pageErrors = [];
+const externalRequests = [];
+const guard = guardReadOnly();
+let browser = null;
+
+async function openPage({ reducedMotion = 'no-preference', fixedTime = null } = {}) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion });
+  const page = await context.newPage();
+  guard.attach(page);
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  // 允许本地静态资源与 /rest/v1/（交给只读守卫拦截写入），其余外网一律 abort 并记账
+  await page.route('**/*', (route) => {
+    const url = route.request().url();
+    if (url.startsWith(BASE + '/') || url.includes('/rest/v1/')) return route.fallback();
+    externalRequests.push(url);
+    return route.abort();
+  });
+  if (fixedTime) await page.clock.setFixedTime(fixedTime);
+  return { context, page };
+}
+
+async function openAnniHarness(opts = {}) {
+  const { context, page } = await openPage(opts);
+  await page.goto(`${BASE}/__anni_harness.html`, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.__anniReady === true, null, { timeout: 5000 });
+  return { context, page };
+}
+
+/** 与 anniversary.js 相同的期望值计算（使用页面内固定后的本地时间） */
+function expectedNumbersInPage() {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayMs = 24 * 60 * 60 * 1000;
+  const days = Math.round((today - new Date(2019, 11, 12)) / dayMs);
+  const next = (m, d) => {
+    let t = new Date(now.getFullYear(), m - 1, d);
+    if (t < today) t = new Date(now.getFullYear() + 1, m - 1, d);
+    return Math.round((t - today) / dayMs);
+  };
+  return { days, counts: [next(5, 27), next(4, 19), next(4, 11)] };
+}
+
+try {
+  browser = await chromium.launch();
+
+  /* ───────────── ① 登录页 ───────────── */
+  console.log('=== ① 登录页：3D 童话定版 + 真实登录逻辑 ===');
+  {
+    const { context, page } = await openPage();
+    await page.goto(`${BASE}/login.html`, { waitUntil: 'load' });
+    await page.waitForSelector('.login__card', { timeout: 10000 });
+    // 等 login.js 异步 init（auth.getCurrentUser）完成后再做表单交互
+    await page.waitForTimeout(700);
+
+    const info = await page.evaluate(() => {
+      const q = (s) => document.querySelector(s);
+      const bg = q('.login__bg');
+      const card = q('.login__card');
+      const login = q('.login');
+      const submit = q('#submitBtn');
+      const input = q('#username');
+      const pass = q('#password');
+      const autoFocused = document.activeElement === input;
+      // 非测试环境 login.js 会自动聚焦用户名（聚焦态描边 #ffb19a，0.18s 过渡到基础描边）
+      // 先关过渡 + 失焦，量完基础态后恢复
+      if (autoFocused) input.style.transition = 'none';
+      if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
+      const csCard = getComputedStyle(card);
+      const csInput = getComputedStyle(input);
+      const csSubmit = getComputedStyle(submit);
+      const result = {
+        formId: q('form')?.id,
+        formClass: q('form')?.className,
+        hasUser: !!input,
+        hasPass: !!pass,
+        userPlaceholder: input?.getAttribute('placeholder'),
+        passPlaceholder: pass?.getAttribute('placeholder'),
+        hasError: !!q('#errorMsg'),
+        submitText: submit?.textContent.trim(),
+        bgSrc: bg?.getAttribute('src'),
+        bgComplete: bg?.complete,
+        bgW: bg?.naturalWidth,
+        bgFit: bg ? getComputedStyle(bg).objectFit : null,
+        title: q('.login__title')?.textContent,
+        subtitle: q('.login__subtitle')?.textContent,
+        hasBadge: !!q('.login__badge'),
+        envBadge: q('.login__env')?.getAttribute('data-env-badge'),
+        hintExists: !!q('.login__hint'),
+        bodyText: document.body.innerText || '',
+        loginBgColor: getComputedStyle(login).backgroundColor,
+        cardRadius: csCard.borderRadius,
+        cardDisplay: csCard.display,
+        cardBackdrop: csCard.backdropFilter || csCard.webkitBackdropFilter || '',
+        cardBorder: csCard.borderTopColor,
+        inputHeight: csInput.height,
+        inputBorderWidth: csInput.borderTopWidth,
+        inputBorderColor: csInput.borderTopColor,
+        inputBg: csInput.backgroundImage,
+        inputPlaceholderColor: getComputedStyle(input, '::placeholder').color,
+        submitHeight: csSubmit.height,
+        submitBg: csSubmit.backgroundImage,
+        submitShadow: csSubmit.boxShadow,
+        submitRadius: csSubmit.borderRadius,
+        autoFocused,
+      };
+      if (autoFocused) input.style.transition = '';
+      return result;
+    });
+
+    check('login 真实表单结构保留：#loginForm.form.login__card / #username / #password / #errorMsg / #submitBtn',
+      info.formId === 'loginForm' && /\blogin__card\b/.test(info.formClass || '')
+      && info.hasUser && info.hasPass && info.hasError
+      && info.userPlaceholder === '大宝贝 / 小宝宝' && info.passPlaceholder === '输入密码'
+      && info.submitText === '进入我们的小世界',
+      JSON.stringify(info));
+    check('login 品牌区：徽章 + 标题「爱的清单」+ 副标题「一起消灭琐碎事项」+ 环境角标挂载点',
+      info.hasBadge && info.title === '爱的清单' && info.subtitle === '一起消灭琐碎事项'
+      && info.envBadge === '测试环境',
+      JSON.stringify({ hasBadge: info.hasBadge, title: info.title, subtitle: info.subtitle, envBadge: info.envBadge }));
+    check('login 任务板背景插画已加载（/images/login-bg-taskboard.webp，cover 铺满）',
+      info.bgSrc === '/images/login-bg-taskboard.webp' && info.bgComplete && info.bgW > 0
+      && info.bgFit === 'cover',
+      JSON.stringify({ src: info.bgSrc, complete: info.bgComplete, w: info.bgW, fit: info.bgFit }));
+    check('login 无原型「样板模式」提示（样板文案不搬进正式页）',
+      info.hintExists === false && !/样板/.test(info.bodyText),
+      JSON.stringify({ hintExists: info.hintExists }));
+    check('login 定版样式：天空蓝底 #bfe9ff / 暖白卡片 radius 30 / backdrop blur / 暖奶油输入框 48px',
+      info.loginBgColor === 'rgb(191, 233, 255)'
+      && info.cardRadius === '30px' && info.cardDisplay === 'flex' && /blur\(14px\)/.test(info.cardBackdrop)
+      && /255,\s*255,\s*255/.test(info.cardBorder)
+      && info.inputHeight === '48px' && info.inputBorderWidth === '2px'
+      && /255,\s*227,\s*207/.test(info.inputBorderColor)
+      && /255,\s*249,\s*240/.test(info.inputBg)
+      && /195,\s*180,\s*162/.test(info.inputPlaceholderColor),
+      JSON.stringify({
+        loginBgColor: info.loginBgColor, cardRadius: info.cardRadius, cardBackdrop: info.cardBackdrop,
+        cardBorder: info.cardBorder, inputHeight: info.inputHeight, inputBorderColor: info.inputBorderColor,
+        inputBg: info.inputBg, placeholder: info.inputPlaceholderColor,
+      }));
+    check('login 3D 果冻主按钮：暖色渐变 #ff9a7c→#ff6f6f→#f25a6a + 5px 立体底边 + 52px 高',
+      /255,\s*154,\s*124/.test(info.submitBg) && /255,\s*111,\s*111/.test(info.submitBg)
+      && /242,\s*90,\s*106/.test(info.submitBg) && /201,\s*74,\s*94/.test(info.submitShadow)
+      && info.submitHeight === '52px' && info.submitRadius === '999px',
+      JSON.stringify({ bg: info.submitBg, shadow: info.submitShadow, h: info.submitHeight, r: info.submitRadius }));
+
+    // 真实登录逻辑：空提交 → 错误提示；输入 → 清空错误
+    await page.click('#submitBtn');
+    await page.waitForFunction(() => {
+      const el = document.getElementById('errorMsg');
+      return el && !el.hidden && el.textContent.trim().length > 0;
+    }, null, { timeout: 4000 });
+    const errText = await page.evaluate(() => document.getElementById('errorMsg').textContent.trim());
+    check('login 真实表单校验保留：空提交提示「请输入用户名和密码」',
+      errText === '请输入用户名和密码', `got ${errText}`);
+    await page.fill('#username', 'smoke-test');
+    const errHidden = await page.evaluate(() => document.getElementById('errorMsg').hidden);
+    check('login 真实登录逻辑：输入时清空错误提示', errHidden === true, `hidden=${errHidden}`);
+    await context.close();
+  }
+
+  /* ───────────── ② 纪念日面板：结构与时段逻辑 ───────────── */
+  console.log('=== ② 纪念日面板：定版结构 / 三时段图 / 选 A 动效 ===');
+  {
+    check('index.html #anniPanel 定版结构齐全（scrim / ✕ / hero 双层 img / 天数 / 三行倒计时 / 写入口）',
+      ['id="anniScrim"', 'id="anniClose"', 'id="anniHero"', 'id="anniHeroImgA"', 'id="anniHeroImgB"',
+        'id="anniPanelDays"', 'id="anniPanelWedding"', 'id="anniPanelBirthday1"', 'id="anniPanelBirthday2"',
+        'id="writeNoteBtn"'].every((s) => anniMarkup.includes(s))
+      && /aria-label="纪念日"/.test(anniMarkup) && / aria-modal="true"/.test(anniMarkup),
+      `anniMarkup ${anniMarkup.length} chars`);
+    check('index.html 纪念日面板已移除旧结构（无粉心/渐变 id/分隔线/旧主区）',
+      !/anni-panel__heart|anniHeartGrad|anni-panel__divider|anni-panel__main/.test(anniMarkup));
+    check('app.js 纪念日关闭接线齐全（scrim / ✕ / ESC → closeAnniversaryPanel）',
+      appJs.includes("closeAnniversaryPanel") && appJs.includes("'anniScrim'")
+      && appJs.includes("'anniClose'") && appJs.includes("e.key !== 'Escape'"));
+    check('anniversary.js 保留三时段图与 30s 跨时段巡检 / 1.5s + 0.9s 动效节奏常量',
+      ['/images/anni-morning.webp', '/images/anni-noon.webp', '/images/anni-night.webp'].every((s) => anniJs.includes(s))
+      && /SLOT_WATCH_MS\s*=\s*30000/.test(anniJs)
+      && /DAYS_ROLL_MS\s*=\s*1500/.test(anniJs) && /COUNT_ROLL_MS\s*=\s*900/.test(anniJs));
+
+    const { context, page } = await openAnniHarness();
+    const initialHidden = await page.evaluate(() => document.getElementById('anniPanel').hidden);
+    check('纪念日面板初始 hidden（不拦截页面）', initialHidden === true);
+
+    const slotMap = await page.evaluate(() => {
+      const out = {};
+      for (const h of [0, 4, 5, 10, 11, 16, 17, 23]) out[h] = window.__anni.slotByHour(h);
+      return out;
+    });
+    const wantMap = { 0: 'evening', 4: 'evening', 5: 'morning', 10: 'morning', 11: 'noon', 16: 'noon', 17: 'evening', 23: 'evening' };
+    check('slotByHour 边界正确：清晨 05–11 / 中午 11–17 / 晚上 17–05',
+      JSON.stringify(slotMap) === JSON.stringify(wantMap), JSON.stringify(slotMap));
+
+    const slots = await page.evaluate(() => window.__anni.ANNI_SLOTS);
+    check('ANNI_SLOTS 三张时段图映射正确（清晨/中午/晚上 → 对应 webp 与 alt）',
+      slots.morning && slots.morning.label === '清晨' && slots.morning.src === '/images/anni-morning.webp'
+      && slots.noon && slots.noon.label === '中午' && slots.noon.src === '/images/anni-noon.webp'
+      && slots.evening && slots.evening.label === '晚上' && slots.evening.src === '/images/anni-night.webp'
+      && [slots.morning.alt, slots.noon.alt, slots.evening.alt].every((a) => typeof a === 'string' && a.length > 4),
+      JSON.stringify(slots));
+    await context.close();
+  }
+
+  /* ───────────── ②-b 三个本地时间打开：图 / 数字滚动 / 错峰入场 ───────────── */
+  const slotCases = [
+    { hour: 8, slot: 'morning', src: '/images/anni-morning.webp', alt: '清晨 · 小兔一家在晨光山坡看日出' },
+    { hour: 13, slot: 'noon', src: '/images/anni-noon.webp', alt: '中午 · 小兔一家在花坡野餐' },
+    { hour: 20, slot: 'evening', src: '/images/anni-night.webp', alt: '晚上 · 小兔一家在星光下露营' },
+  ];
+  let hour8Page = null;
+  let hour8Expected = null;
+  for (const { hour, slot, src, alt } of slotCases) {
+    const { context, page } = await openAnniHarness({ fixedTime: new Date(2026, 5, 15, hour, 30, 0) });
+    const openInfo = await page.evaluate(() => {
+      window.__anni.openAnniversaryPanel();
+      const panel = document.getElementById('anniPanel');
+      const active = document.querySelector('.anni-panel__hero-img.is-active');
+      const other = document.querySelector('.anni-panel__hero-img:not(.is-active)');
+      const nums = [...document.querySelectorAll('.anni-panel__count-num')];
+      const items = [...document.querySelectorAll('.anni-panel__item')];
+      return {
+        hour: new Date().getHours(),
+        hidden: panel.hidden,
+        daysText: document.getElementById('anniPanelDays').textContent,
+        numsText: nums.map((n) => n.textContent),
+        numsCount: nums.length,
+        activeSlot: active?.dataset.slot,
+        activeSrc: active?.getAttribute('src'),
+        activeAlt: active?.getAttribute('alt'),
+        activeAriaHidden: active?.getAttribute('aria-hidden'),
+        otherActive: other?.classList.contains('is-active'),
+        otherAlt: other?.getAttribute('alt'),
+        otherAriaHidden: other?.getAttribute('aria-hidden'),
+        items: items.map((el) => {
+          const cs = getComputedStyle(el);
+          return { name: cs.animationName, delay: parseFloat(cs.animationDelay), dur: parseFloat(cs.animationDuration) };
+        }),
+      };
+    });
+    check(`本地时间 ${hour} 点：打开即显示${slot === 'morning' ? '清晨' : slot === 'noon' ? '中午' : '晚上'}图（src/alt/data-slot），双层 img 只有一层 active`,
+      openInfo.hour === hour && openInfo.hidden === false
+      && openInfo.activeSlot === slot && openInfo.activeSrc === src && openInfo.activeAlt === alt
+      && openInfo.activeAriaHidden === null && openInfo.otherActive === false
+      && openInfo.otherAlt === '' && openInfo.otherAriaHidden === 'true',
+      JSON.stringify(openInfo));
+    check(`本地时间 ${hour} 点：天数与三行倒计时起始为 0（选 A：0→目标滚动）`,
+      openInfo.daysText === '0' && openInfo.numsCount === 3 && openInfo.numsText.every((t) => t === '0'),
+      JSON.stringify({ days: openInfo.daysText, nums: openInfo.numsText, n: openInfo.numsCount }));
+    check(`本地时间 ${hour} 点：三行错峰上浮入场（anniItemIn，延迟 120/210/300ms，时长 0.44s）`,
+      openInfo.items.length === 3
+      && openInfo.items.every((it) => it.name === 'anniItemIn' && Math.abs(it.dur - 0.44) < 0.02)
+      && Math.abs(openInfo.items[0].delay - 0.12) < 0.02
+      && Math.abs(openInfo.items[1].delay - 0.21) < 0.02
+      && Math.abs(openInfo.items[2].delay - 0.3) < 0.02,
+      JSON.stringify(openInfo.items));
+
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.anni-panel__hero-img.is-active');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 3000 });
+    await page.waitForTimeout(80);
+    const showAndLayout = await page.evaluate(() => {
+      const panel = document.getElementById('anniPanel');
+      const card = document.querySelector('.anni-panel__card');
+      const hero = document.querySelector('.anni-panel__hero');
+      const scrim = document.querySelector('.anni-panel__scrim');
+      const close = document.querySelector('.anni-panel__close');
+      const active = document.querySelector('.anni-panel__hero-img.is-active');
+      const other = document.querySelector('.anni-panel__hero-img:not(.is-active)');
+      const write = document.getElementById('writeNoteBtn');
+      const csClose = getComputedStyle(close);
+      return {
+        show: panel.classList.contains('anni-panel--show'),
+        cardRadius: getComputedStyle(card).borderRadius,
+        cardMaxWidth: getComputedStyle(card).maxWidth,
+        heroHeight: getComputedStyle(hero).height,
+        scrimBg: getComputedStyle(scrim).backgroundColor,
+        scrimBackdrop: getComputedStyle(scrim).backdropFilter || '',
+        closeSize: `${parseFloat(csClose.width)}x${parseFloat(csClose.height)}`,
+        activeOpacity: getComputedStyle(active).opacity,
+        otherOpacity: getComputedStyle(other).opacity,
+        writeText: write.textContent.trim(),
+        writeBg: getComputedStyle(write).backgroundImage,
+        writeRadius: getComputedStyle(write).borderRadius,
+        writeShadow: getComputedStyle(write).boxShadow,
+      };
+    });
+    check(`本地时间 ${hour} 点：定版样式（卡片 radius30/暖白、hero 164、scrim 遮罩、圆形 ✕、果冻写入口、激活图 opacity 1）`,
+      showAndLayout.show && showAndLayout.cardRadius === '30px' && showAndLayout.cardMaxWidth === '420px'
+      && showAndLayout.heroHeight === '164px'
+      && /26,\s*46,\s*58/.test(showAndLayout.scrimBg) && /blur\(3px\)/.test(showAndLayout.scrimBackdrop)
+      && showAndLayout.closeSize === '32x32'
+      && showAndLayout.activeOpacity === '1' && showAndLayout.otherOpacity === '0'
+      && showAndLayout.writeText === '留一句心里话'
+      && /255,\s*154,\s*124/.test(showAndLayout.writeBg)
+      && showAndLayout.writeRadius === '999px' && /201,\s*74,\s*94/.test(showAndLayout.writeShadow),
+      JSON.stringify(showAndLayout));
+
+    const expected = await page.evaluate(expectedNumbersInPage);
+    if (hour === 8) {
+      // 选 A：1.5s 天数滚动（中段采样验证不是瞬间直达）
+      await page.waitForTimeout(120);
+      const mid = await page.evaluate(() => ({
+        days: Number(document.getElementById('anniPanelDays').textContent),
+      }));
+      check('选 A 天数滚动中：打开约 0.4s 时处于 0 < 当前 < 目标（1.5s ease-out 滚动）',
+        mid.days > 0 && mid.days < expected.days, JSON.stringify({ mid: mid.days, target: expected.days }));
+      hour8Page = { context, page };
+      hour8Expected = expected;
+    }
+    await page.waitForFunction((exp) => {
+      const days = document.getElementById('anniPanelDays').textContent;
+      const nums = [...document.querySelectorAll('.anni-panel__count-num')].map((n) => n.textContent);
+      return days === String(exp.days) && nums.length === exp.counts.length
+        && nums.every((v, i) => v === String(exp.counts[i]));
+    }, expected, { timeout: 4000 });
+    const finalNums = await page.evaluate(() => {
+      const counts = [...document.querySelectorAll('.anni-panel__count')];
+      return {
+        texts: counts.map((el) => el.textContent.replace(/\s+/g, ' ').trim()),
+        allHaveNumSpan: counts.every((el) => !!el.querySelector('.anni-panel__count-num')),
+        itemOpacity: [...document.querySelectorAll('.anni-panel__item')].map((el) => getComputedStyle(el).opacity),
+        days: document.getElementById('anniPanelDays').textContent,
+      };
+    });
+    const wantTexts = expected.counts.map((n) => `还有 ${n} 天`);
+    check(`本地时间 ${hour} 点：1.5s 天数 + 0.9s 错峰倒计时滚动到目标值（${expected.days} 天 / ${wantTexts.join('，')}）`,
+      finalNums.days === String(expected.days) && JSON.stringify(finalNums.texts) === JSON.stringify(wantTexts)
+      && finalNums.allHaveNumSpan && finalNums.itemOpacity.every((o) => o === '1'),
+      JSON.stringify({ days: finalNums.days, texts: finalNums.texts, wantTexts, op: finalNums.itemOpacity }));
+
+    if (hour !== 8) await context.close();
+  }
+
+  /* ───────────── ②-c 跨时段交叉淡入 + 关闭 API（复用 8 点页面） ───────────── */
+  {
+    const { context, page } = hour8Page;
+    // 8 点页面已跑完滚动；把时间推到 13 点并触发时段同步（面板打开期间 30s 定时器调用的同一函数）
+    await page.clock.setFixedTime(new Date(2026, 5, 15, 13, 5, 0));
+    await page.evaluate(() => window.__anni.syncAnniversarySlot());
+    await page.waitForFunction(() => {
+      const actives = [...document.querySelectorAll('.anni-panel__hero-img.is-active')];
+      return actives.length === 1 && actives[0].dataset.slot === 'noon'
+        && actives[0].getAttribute('src') === '/images/anni-noon.webp'
+        && actives[0].complete && actives[0].naturalWidth > 0;
+    }, null, { timeout: 4000 });
+    const noon = await page.evaluate(() => {
+      const imgs = [...document.querySelectorAll('.anni-panel__hero-img')];
+      const active = imgs.find((i) => i.classList.contains('is-active'));
+      const inactive = imgs.find((i) => !i.classList.contains('is-active'));
+      return {
+        count: imgs.length,
+        activeId: active?.id, activeAlt: active?.getAttribute('alt'),
+        activeAriaHidden: active?.getAttribute('aria-hidden'),
+        inactiveId: inactive?.id, inactiveAlt: inactive?.getAttribute('alt'),
+        inactiveAriaHidden: inactive?.getAttribute('aria-hidden'),
+        transition: getComputedStyle(active).transitionDuration,
+      };
+    });
+    check('跨时段同步：08→13 点双层 img 交叉淡入切到中午图（0.55s opacity 过渡，唯一 active + aria/alt 正确）',
+      noon.count === 2 && noon.activeId === 'anniHeroImgB' && noon.activeAlt === '中午 · 小兔一家在花坡野餐'
+      && noon.activeAriaHidden === null && noon.inactiveId === 'anniHeroImgA'
+      && noon.inactiveAlt === '' && noon.inactiveAriaHidden === 'true'
+      && /0\.55s/.test(noon.transition),
+      JSON.stringify(noon));
+
+    await page.clock.setFixedTime(new Date(2026, 5, 15, 20, 5, 0));
+    await page.evaluate(() => window.__anni.syncAnniversarySlot());
+    await page.waitForFunction(() => {
+      const actives = [...document.querySelectorAll('.anni-panel__hero-img.is-active')];
+      return actives.length === 1 && actives[0].dataset.slot === 'evening'
+        && actives[0].getAttribute('src') === '/images/anni-night.webp'
+        && actives[0].complete && actives[0].naturalWidth > 0;
+    }, null, { timeout: 4000 });
+    const evening = await page.evaluate(() => {
+      const active = document.querySelector('.anni-panel__hero-img.is-active');
+      return { id: active?.id, slot: active?.dataset.slot, alt: active?.getAttribute('alt') };
+    });
+    check('跨时段同步：13→20 点切到晚上图 anni-night.webp（回到第一层 active）',
+      evening.id === 'anniHeroImgA' && evening.slot === 'evening'
+      && evening.alt === '晚上 · 小兔一家在星光下露营', JSON.stringify(evening));
+
+    const lifecycle = await page.evaluate(() => {
+      const panel = document.getElementById('anniPanel');
+      const out = {};
+      out.open = { hidden: panel.hidden, show: panel.classList.contains('anni-panel--show') };
+      window.__anni.closeAnniversaryPanel();
+      out.closed = { hidden: panel.hidden, show: panel.classList.contains('anni-panel--show') };
+      window.__anni.toggleAnniversaryPanel();
+      out.toggledOpen = panel.hidden === false;
+      window.__anni.toggleAnniversaryPanel();
+      out.toggledClose = panel.hidden === true;
+      return out;
+    });
+    check('面板关闭/切换 API：close 立即 hidden 且移除 show 类；toggle 开→关',
+      lifecycle.open.hidden === false && lifecycle.open.show === true
+      && lifecycle.closed.hidden === true && lifecycle.closed.show === false
+      && lifecycle.toggledOpen === true && lifecycle.toggledClose === true,
+      JSON.stringify(lifecycle));
+    await context.close();
+  }
+
+  /* ───────────── ②-d reduced-motion：数字直达终值 + 无入场动画 ───────────── */
+  {
+    const { context, page } = await openAnniHarness({
+      reducedMotion: 'reduce',
+      fixedTime: new Date(2026, 5, 15, 13, 0, 0),
+    });
+    const rm = await page.evaluate(() => {
+      window.__anni.openAnniversaryPanel();
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const dayMs = 24 * 60 * 60 * 1000;
+      const next = (m, d) => {
+        let t = new Date(now.getFullYear(), m - 1, d);
+        if (t < today) t = new Date(now.getFullYear() + 1, m - 1, d);
+        return Math.round((t - today) / dayMs);
+      };
+      const expected = {
+        days: Math.round((today - new Date(2019, 11, 12)) / dayMs),
+        counts: [next(5, 27), next(4, 19), next(4, 11)],
+      };
+      const card = document.querySelector('.anni-panel__card');
+      const items = [...document.querySelectorAll('.anni-panel__item')];
+      return {
+        expected,
+        days: document.getElementById('anniPanelDays').textContent,
+        nums: [...document.querySelectorAll('.anni-panel__count-num')].map((n) => n.textContent),
+        cardAnim: getComputedStyle(card).animationName,
+        itemAnims: items.map((el) => getComputedStyle(el).animationName),
+        itemOpacities: items.map((el) => getComputedStyle(el).opacity),
+        itemTransforms: items.map((el) => getComputedStyle(el).transform),
+      };
+    });
+    check('reduced-motion：打开即直达天数/倒计时终值（无滚动），卡片与三行无入场动画且完全可见',
+      rm.days === String(rm.expected.days)
+      && JSON.stringify(rm.nums) === JSON.stringify(rm.expected.counts.map(String))
+      && rm.cardAnim === 'none' && rm.itemAnims.every((a) => a === 'none')
+      && rm.itemOpacities.every((o) => o === '1')
+      && rm.itemTransforms.every((t) => t === 'none'),
+      JSON.stringify(rm));
+    await context.close();
+  }
+
+  /* ───────────── ③ 空状态：源码契约 + 真实 CSS ───────────── */
+  console.log('=== ③ 空状态：定版文案 / 单 CTA / 真实 CSS ===');
+  {
+    const emptySourceChecks = [
+      ["art.src = '/images/empty-illus.webp'", '插画路径'],
+      ["art.className = 'todo-list__empty-art'", '插画类'],
+      ["overline.textContent = '清单空空的'", 'overline 文案'],
+      ["text.textContent = '今天想和 ta 一起做点什么？'", '标题文案'],
+      ["sub.textContent = '哪怕是「买一盒牛奶」这样的小事'", '副文案'],
+      ["cta.textContent = '＋ 加一条'", 'CTA 文案'],
+      ["openAddPanel('empty_state')", '真实加一条逻辑'],
+    ];
+    const missing = emptySourceChecks.filter(([needle]) => !appJs.includes(needle)).map(([, name]) => name);
+    check('app.js 空状态定版源码契约齐全（插画/三段文案/单 CTA/openAddPanel(\'empty_state\')）',
+      missing.length === 0, `缺失：${missing.join('、')}`);
+    const oldTokens = ['EMPTY · TODAY', 'todo-list__empty-heart', "'写第一条'", "'看看图鉴'", 'emptyHeartGrad'];
+    const stale = oldTokens.filter((t) => appJs.includes(t));
+    check('app.js 空状态旧实现已清除（无旧 overline/心 SVG/双按钮/图鉴入口）',
+      stale.length === 0, `残留：${stale.join('、')}`);
+
+    const { context, page } = await openAnniHarness();
+    const emptyStyle = await page.evaluate(async () => {
+      const ul = document.createElement('ul');
+      ul.className = 'todo-list';
+      ul.style.width = '280px';
+      const li = document.createElement('li');
+      li.className = 'todo-list__empty';
+      const art = document.createElement('img');
+      art.className = 'todo-list__empty-art';
+      art.src = '/images/empty-illus.webp';
+      art.alt = '';
+      const overline = document.createElement('p');
+      overline.className = 'todo-list__empty-overline';
+      overline.textContent = '清单空空的';
+      const text = document.createElement('p');
+      text.className = 'todo-list__empty-text';
+      text.textContent = '今天想和 ta 一起做点什么？';
+      const sub = document.createElement('p');
+      sub.className = 'todo-list__empty-sub';
+      sub.textContent = '哪怕是「买一盒牛奶」这样的小事';
+      const cta = document.createElement('button');
+      cta.type = 'button';
+      cta.className = 'todo-list__empty-cta';
+      cta.textContent = '＋ 加一条';
+      li.append(art, overline, text, sub, cta);
+      ul.appendChild(li);
+      document.body.appendChild(ul);
+      await new Promise((res) => {
+        if (art.complete && art.naturalWidth > 0) return res();
+        art.addEventListener('load', res, { once: true });
+        art.addEventListener('error', res, { once: true });
+        setTimeout(res, 2500);
+      });
+      const cs = (el) => getComputedStyle(el);
+      return {
+        artLoaded: art.complete && art.naturalWidth > 0,
+        art: {
+          w: cs(art).width, h: cs(art).height, fit: cs(art).objectFit,
+          blend: cs(art).mixBlendMode, mask: cs(art).maskImage || cs(art).webkitMaskImage || '',
+        },
+        li: { display: cs(li).display, dir: cs(li).flexDirection, align: cs(li).alignItems, anim: cs(li).animationName },
+        overline: { color: cs(overline).color, size: cs(overline).fontSize, spacing: cs(overline).letterSpacing },
+        text: { color: cs(text).color, size: cs(text).fontSize },
+        sub: { color: cs(sub).color, size: cs(sub).fontSize, marginBottom: cs(sub).marginBottom },
+        cta: {
+          bg: cs(cta).backgroundImage, radius: cs(cta).borderRadius, shadow: cs(cta).boxShadow,
+          padding: cs(cta).padding, fontSize: cs(cta).fontSize,
+        },
+      };
+    });
+    check('空状态定版样式：插画 196×196 加载成功 + multiply 融底 + 径向遮罩',
+      emptyStyle.artLoaded && emptyStyle.art.w === '196px' && emptyStyle.art.h === '196px'
+      && emptyStyle.art.fit === 'contain' && emptyStyle.art.blend === 'multiply'
+      && /radial-gradient/.test(emptyStyle.art.mask),
+      JSON.stringify(emptyStyle.art));
+    check('空状态排版：居中纵向 + 入场动画 emptyCardPop / overline #d18a5a / 标题 19px / 副文案 #60737c',
+      emptyStyle.li.display === 'flex' && emptyStyle.li.dir === 'column' && emptyStyle.li.align === 'center'
+      && emptyStyle.li.anim === 'emptyCardPop'
+      && emptyStyle.overline.color === 'rgb(209, 138, 90)' && emptyStyle.overline.size === '11.5px'
+      && emptyStyle.text.color === 'rgb(44, 62, 70)' && emptyStyle.text.size === '19px'
+      && emptyStyle.sub.color === 'rgb(96, 115, 124)' && emptyStyle.sub.size === '13px'
+      && emptyStyle.sub.marginBottom === '18px',
+      JSON.stringify({ li: emptyStyle.li, overline: emptyStyle.overline, text: emptyStyle.text, sub: emptyStyle.sub }));
+    check('空状态 3D 果冻 CTA：暖色渐变 + 立体底边 + 全圆角 + padding 12×24',
+      /255,\s*154,\s*124/.test(emptyStyle.cta.bg) && /255,\s*111,\s*111/.test(emptyStyle.cta.bg)
+      && /242,\s*90,\s*106/.test(emptyStyle.cta.bg) && /201,\s*74,\s*94/.test(emptyStyle.cta.shadow)
+      && emptyStyle.cta.radius === '999px' && emptyStyle.cta.padding === '12px 24px'
+      && emptyStyle.cta.fontSize === '15.5px',
+      JSON.stringify(emptyStyle.cta));
+    await context.close();
+  }
+
+  /* ───────────── ④ 静态资源与 SW 预缓存 ───────────── */
+  console.log('=== ④ 新素材落盘与 sw.js 预缓存 ===');
+  {
+    const assets = ['anni-morning.webp', 'anni-noon.webp', 'anni-night.webp', 'empty-illus.webp', 'login-bg-taskboard.webp'];
+    const missing = assets.filter((name) => {
+      const f = join(PUBLIC, 'images', name);
+      return !existsSync(f) || statSync(f).size === 0;
+    });
+    check('public/images 5 张定版素材已落盘且非空', missing.length === 0, `缺失：${missing.join('、')}`);
+    const pre = [
+      '/js/anniversary.js', '/images/login-bg-taskboard.webp', '/images/empty-illus.webp',
+      '/images/anni-morning.webp', '/images/anni-noon.webp', '/images/anni-night.webp',
+    ];
+    const preMissing = pre.filter((u) => !swJs.includes(`'${u}'`));
+    check('sw.js PRECACHE_URLS 已登记 anniversary.js 与 5 张新图', preMissing.length === 0,
+      `缺失：${preMissing.join('、')}`);
+  }
+
+  const cleanErrors = pageErrors.filter((e) => !/favicon/i.test(e));
+  check('页面加载/执行零 pageerror', cleanErrors.length === 0, cleanErrors.slice(0, 3).join(' | '));
+  check('零外网请求（本地台架 + 只读守卫，未出网）', externalRequests.length === 0,
+    externalRequests.slice(0, 3).join(' | '));
+  if (!guard.assertClean()) {
+    failed++;
+    failures.push('只读守卫拦截了写请求');
+  }
+} catch (err) {
+  failed++;
+  failures.push(`组件测试异常：${err && err.stack ? err.stack : err}`);
+  console.error('  FAIL 组件测试异常：', err);
+} finally {
+  if (browser) await browser.close();
+  server.close();
+}
+
+console.log(`\n== 三屏定版组件测试：${passed} 通过 / ${failed} 失败 ==`);
+if (failed > 0) {
+  for (const f of failures) console.error(`  ✗ ${f}`);
+  process.exit(1);
+}

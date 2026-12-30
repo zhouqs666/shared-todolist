@@ -11,14 +11,15 @@
  *   这类事故的源头。
  *   这里用本地静态台架 + 真实产品模块 note-motion.js + 真实 style.css / note-motion.css，
  *   在真实时序下驱动：
- *     · reduced-motion（context reducedMotion=reduce）：同步走 onStageArrive → onArrive → done，
+ *     · reduced-motion（context reducedMotion=reduce）：同步走 onArrive → done，
  *       不创建动效层/舞台层、不加仪式 class
  *     · textEl 缺失：同样立即收尾（不卡死）
  *     · 正常珍藏（1× 真实时序约 4.05s，一次性验证）：
  *       - 同步起始：.nm-layer--cherish[data-phase=erode]（fixed 全屏、无 canvas）、
  *         .cherish-stage 挂 body（初始 opacity 0）、.note-read__content--erode 与父级 .note-read--ceremony
- *       - 回调顺序严格为 onStageArrive → onModalFade → onArrive → done，各只触发一次
- *       - 第一收点（onStageArrive）时：弹窗仍可见、全部字符已熄灭（opacity=0）、body 尚未挂舞台态
+ *       - 回调顺序严格为 onModalFade → onArrive → done，各只触发一次
+ *       - 第一收点（phase=seal，原印章位置）：弹窗仍可见、光爆/波纹环/小云朵已生成（无印章 DOM）、
+ *         全部字符已熄灭（opacity=0）、body 尚未挂舞台态
  *       - 暗场交接（onModalFade）时：.cherish-stage 已落位（opacity=1）+ body.cherish-stage-on
  *         （舞台先落位再放弹窗淡出，反序会闪白）
  *       - 第二收点（onArrive）时：层 phase=arrive、小桃心飘散 sprite 已生成
@@ -26,7 +27,7 @@
  *     · 发送动效（1× 真实时序约 1.65s）：press → pop → flight → receive，onArrived 先于 onDone，
  *       结束后动效层移除、无 canvas
  *   真实 E2E 仍保留：发送路径两段收点、铃铛首亮入场 class、阅读态、长按逐字点亮样式、
- *   印章接收 class、弹窗真实隐藏、顶栏 heart--receive、阅后即焚（重载铃铛熄灭）与多条翻页。
+ *   弹窗真实隐藏、顶栏 heart--receive、阅后即焚（重载铃铛熄灭）与多条翻页。
  *
  * 用法：node scripts/test_note_ceremony_component.mjs
  */
@@ -75,12 +76,9 @@ const HARNESS_HTML = `<!doctype html>
   </div>
   <div class="note-read" id="noteRead">
     <button class="note-read__close" id="noteReadClose" type="button" aria-label="先不看，收起"></button>
-    <div class="note-read__seal" id="noteSeal" aria-hidden="true"></div>
     <div class="note-read__content" id="noteContent"><span class="note-read__char">心</span><span class="note-read__char">里</span><span class="note-read__char">话</span></div>
     <p class="note-read__hint" id="noteHint">轻轻阅过，珍藏于心</p>
     <div class="note-read__action" id="noteAction">
-      <span class="note-read__dismiss-glow" aria-hidden="true"></span>
-      <span class="note-read__dismiss-warmring" aria-hidden="true"></span>
       <button class="note-read__dismiss" id="noteDismiss" type="button">
         <svg class="note-read__dismiss-ring" aria-hidden="true"><rect class="note-read__dismiss-ring-rect" x="0" y="0" width="100%" height="100%" rx="22" pathLength="100"/></svg>
         <span class="note-read__dismiss-text">长按珍藏</span>
@@ -192,12 +190,32 @@ try {
       && msgSrc.includes("from './note-motion.js'")
       && !msgSrc.includes('text-to-heart'),
       'stale module reference');
-    check('messages.js 保留充能暖光态（is-charging）与光珠驱动（chargeFx.update）、阅读态新结构齐全、关闭按钮不消费且长按完成先于释放冻结',
-      msgSrc.includes('actionEl.classList.add(\'is-charging\')')
-      && msgSrc.includes('chargeFx.update(progress)')
+    check('messages.js 保留光珠驱动（chargeFx.update）与逐字点亮、阅读态提示仅精简文案、无印章/外圈暖光/is-charging/珍藏 toast、关闭按钮不消费且长按完成先于释放冻结',
+      msgSrc.includes('chargeFx.update(progress)')
+      && !msgSrc.includes('is-charging')
+      && !msgSrc.includes('actionEl')
+      && !msgSrc.includes('note-read__seal')
+      && !msgSrc.includes('note-read__dismiss-glow')
+      && !msgSrc.includes('note-read__dismiss-warmring')
+      && !msgSrc.includes('阅后即焚 · 这条心里话化作星光啦')
       && msgSrc.includes('readCloseBtn.addEventListener')
       && msgSrc.includes('isPressing = false; // 仪式已接管'),
       'messages.js charge/close contract');
+    check('定版精简静态守卫：index.html/note-motion.css 去掉白圈粉心与外圈暖光、仅保留紧贴按钮进度环、珍藏起点用原印章中心 (w/2,145)',
+      !indexHtml.includes('note-read__seal')
+      && !indexHtml.includes('note-read__dismiss-glow')
+      && !indexHtml.includes('note-read__dismiss-warmring')
+      && indexHtml.includes('note-read__dismiss-ring')
+      && !nmCss.includes('.note-read__seal')
+      && !nmCss.includes('is-charging')
+      && !nmCss.includes('note-read__dismiss-glow')
+      && !nmCss.includes('note-read__dismiss-warmring')
+      && !nmCss.includes('stage-receive')
+      && nmCss.includes('.note-read__dismiss-ring')
+      && nmJs.includes('const sx = L.w / 2')
+      && nmJs.includes('const sy = 145')
+      && !nmJs.includes('stageEl'),
+      'seal/glow removal guard');
     check('note-motion.js 发送帧与珍藏帧均有异常兜底（force 收尾），messages.js 发送/珍藏启动均在 try/catch 内',
       nmJs.includes('发送动效异常，强制收尾') && nmJs.includes('珍藏动效异常，强制收尾')
       && /try \{\s*runNoteCherish\(/.test(msgSrc)
@@ -207,7 +225,7 @@ try {
   }
 
   /* ───────────── ① reduced-motion 降级 ───────────── */
-  console.log('=== ① reduced-motion：同步收尾（onStageArrive → onArrive → done），不建动画节点 ===');
+  console.log('=== ① reduced-motion：同步收尾（onArrive → done），不建动画节点 ===');
   {
     const { context, page } = await openHarness(browser, guard, pageErrors, { reducedMotion: 'reduce' });
     const out = await page.evaluate(() => {
@@ -215,9 +233,7 @@ try {
       window.__nm.runNoteCherish({
         root: document.body,
         textEl: document.getElementById('noteContent'),
-        stageEl: document.getElementById('noteDismiss'),
         heartEl: document.getElementById('anniHeart'),
-        onStageArrive: () => events.push('stageArrive'),
         onModalFade: () => events.push('modalFade'),
         onArrive: () => events.push('arrive'),
         done: () => events.push('done'),
@@ -234,8 +250,8 @@ try {
       };
     });
     check('reduced-motion 命中', out.reduceMatches === true, JSON.stringify(out));
-    check('降级路径同步完成：仅 onStageArrive → onArrive → done（无 onModalFade）',
-      JSON.stringify(out.events) === JSON.stringify(['stageArrive', 'arrive', 'done']), JSON.stringify(out.events));
+    check('降级路径同步完成：仅 onArrive → done（无 onModalFade）',
+      JSON.stringify(out.events) === JSON.stringify(['arrive', 'done']), JSON.stringify(out.events));
     check('降级路径不创建动效层/舞台层/canvas，不加仪式 class（不卡死、不残留）',
       out.layers === 0 && out.canvas === 0 && out.stage === 0
       && out.ceremony === false && out.erode === false && out.bodyStageOn === false,
@@ -252,9 +268,7 @@ try {
       window.__nm.runNoteCherish({
         root: document.body,
         textEl: null,
-        stageEl: document.getElementById('noteDismiss'),
         heartEl: document.getElementById('anniHeart'),
-        onStageArrive: () => events.push('stageArrive'),
         onModalFade: () => events.push('modalFade'),
         onArrive: () => events.push('arrive'),
         done: () => events.push('done'),
@@ -264,8 +278,8 @@ try {
         nodes: document.querySelectorAll('.nm-layer, .cherish-stage, canvas').length,
       };
     });
-    check('textEl 缺失走降级：onStageArrive → onArrive → done，无动画节点',
-      JSON.stringify(out.events) === JSON.stringify(['stageArrive', 'arrive', 'done']) && out.nodes === 0,
+    check('textEl 缺失走降级：onArrive → done，无动画节点',
+      JSON.stringify(out.events) === JSON.stringify(['arrive', 'done']) && out.nodes === 0,
       JSON.stringify(out));
     await context.close();
   }
@@ -277,32 +291,38 @@ try {
     const start = await page.evaluate(() => {
       const modal = document.getElementById('noteModal');
       const textEl = document.getElementById('noteContent');
-      const stageEl = document.getElementById('noteSeal');
       const heartEl = document.getElementById('anniHeart');
-      window.__ev = { events: [], samples: {}, errors: [] };
+      window.__ev = { events: [], samples: {}, errors: [], phases: [] };
       const t0 = performance.now();
       const record = (name) => {
         window.__ev.events.push(name);
         window.__ev.samples[name] = Math.round(performance.now() - t0);
       };
+      const watch = () => {
+        const layer = document.querySelector('.nm-layer--cherish');
+        const phase = layer ? layer.dataset.phase : null;
+        const last = window.__ev.phases[window.__ev.phases.length - 1];
+        if (phase && (!last || last.phase !== phase)) {
+          const chars = [...textEl.querySelectorAll('.note-read__char')];
+          window.__ev.phases.push({
+            phase,
+            t: Math.round(performance.now() - t0),
+            modalVisible: !modal.hidden && modal.classList.contains('note-modal--show'),
+            bodyStageOn: document.body.classList.contains('cherish-stage-on'),
+            charsAllFaded: chars.length > 0 && chars.every((c) => c.style.opacity === '0'),
+            clouds: layer.querySelectorAll('.nm-sprite--cloud').length,
+            rings: layer.querySelectorAll('.nm-ring').length,
+            glow: layer.querySelectorAll('.nm-glow').length,
+            sealDom: !!document.querySelector('.note-read__seal'),
+          });
+        }
+        if (!document.querySelector('.nm-layer--cherish') && window.__ev.events.includes('done')) return;
+        requestAnimationFrame(watch);
+      };
       window.__nm.runNoteCherish({
         root: document.body,
         textEl,
-        stageEl,
         heartEl,
-        onStageArrive: () => {
-          record('stageArrive');
-          // 与生产 messages.js 同款：第一收点给印章桃心加接收 class
-          stageEl.classList.add('note-read__seal--receive');
-          const chars = [...textEl.querySelectorAll('.note-read__char')];
-          window.__ev.samples.atStage = {
-            modalVisible: !modal.hidden && modal.classList.contains('note-modal--show'),
-            sealReceive: stageEl.classList.contains('note-read__seal--receive'),
-            charCount: chars.length,
-            charsAllFaded: chars.length > 0 && chars.every((c) => c.style.opacity === '0'),
-            bodyStageOn: document.body.classList.contains('cherish-stage-on'),
-          };
-        },
         onModalFade: () => {
           record('modalFade');
           const stage = document.querySelector('.cherish-stage');
@@ -347,12 +367,14 @@ try {
           };
         },
       });
+      requestAnimationFrame(watch);
       const layer = document.querySelector('.nm-layer--cherish');
       const stage = document.querySelector('.cherish-stage');
       const ls = layer ? getComputedStyle(layer) : null;
       const ss = stage ? getComputedStyle(stage) : null;
       return {
         charSpansImmediate: textEl.querySelectorAll('.note-read__char').length,
+        sealDomCount: document.querySelectorAll('.note-read__seal').length,
         canvasCount: document.querySelectorAll('canvas').length,
         layerCount: document.querySelectorAll('.nm-layer--cherish').length,
         layerPhase: layer ? layer.dataset.phase : null,
@@ -374,8 +396,8 @@ try {
         bodyStageImmediate: document.body.classList.contains('cherish-stage-on'),
       };
     });
-    check('起始为已创建的 3 个 .note-read__char 字符 span',
-      start.charSpansImmediate === 3, JSON.stringify(start));
+    check('起始为已创建的 3 个 .note-read__char 字符 span，且阅读态无 .note-read__seal 印章 DOM',
+      start.charSpansImmediate === 3 && start.sealDomCount === 0, JSON.stringify(start));
     check('起始创建全屏动效层 .nm-layer--cherish：fixed / z-index 300 / pointer-events none / inset 0 / phase=erode / 无 canvas',
       start.layerCount === 1 && start.layerPhase === 'erode' && start.canvasCount === 0 && start.layerStyle
       && start.layerStyle.position === 'fixed' && start.layerStyle.zIndex === '300'
@@ -395,16 +417,17 @@ try {
     const after = await page.evaluate(() => ({
       events: window.__ev.events,
       samples: window.__ev.samples,
+      phases: window.__ev.phases,
     }));
-    check('回调顺序严格唯一：onStageArrive → onModalFade → onArrive → done（各一次）',
-      JSON.stringify(after.events) === JSON.stringify(['stageArrive', 'modalFade', 'arrive', 'done']),
+    check('回调顺序严格唯一：onModalFade → onArrive → done（各一次）',
+      JSON.stringify(after.events) === JSON.stringify(['modalFade', 'arrive', 'done']),
       JSON.stringify(after.events));
-    check('第一收点（onStageArrive）：弹窗仍可见（收点可见不被淡出吞掉）+ 印章接收 class + 逐字已全部熄灭 + 舞台态尚未出现',
-      after.samples.atStage && after.samples.atStage.modalVisible === true
-      && after.samples.atStage.sealReceive === true
-      && after.samples.atStage.charCount === 3 && after.samples.atStage.charsAllFaded === true
-      && after.samples.atStage.bodyStageOn === false,
-      JSON.stringify(after.samples.atStage));
+    const sealPhase = after.phases.find((p) => p.phase === 'seal');
+    check('第一收点（phase=seal，原印章位置）：弹窗仍可见 + 光爆/波纹环/小云朵已生成 + 无印章 DOM + 逐字已全部熄灭 + 舞台态尚未出现',
+      !!sealPhase && sealPhase.modalVisible === true && sealPhase.bodyStageOn === false
+      && sealPhase.charsAllFaded === true && sealPhase.sealDom === false
+      && sealPhase.clouds >= 5 && sealPhase.rings > 0 && sealPhase.glow > 0,
+      JSON.stringify(sealPhase));
     check('暗场交接（onModalFade）：舞台层 opacity=1、body 挂 cherish-stage-on、动效层进入 stage 段（先落位再关弹窗）',
       after.samples.atFade && after.samples.atFade.modalVisible === true
       && after.samples.atFade.stageExists === true
@@ -423,13 +446,17 @@ try {
       && after.samples.atDone.charsAllReset === true && after.samples.atDone.bodyStageOn === false
       && after.samples.atDone.stageOpacity === '0',
       JSON.stringify(after.samples.atDone));
-    const timingsOk = after.samples.stageArrive > 2400 && after.samples.stageArrive < 3100
-      && after.samples.modalFade > after.samples.stageArrive
+    const phaseSeq = after.phases.map((p) => p.phase);
+    const expectedSeq = ['erode', 'form', 'beat', 'absorb', 'seal', 'stage', 'seed', 'arrive', 'out'];
+    check('动效 phase 顺序完整：erode → form → beat → absorb → seal → stage → seed → arrive → out',
+      JSON.stringify(phaseSeq) === JSON.stringify(expectedSeq), JSON.stringify(phaseSeq));
+    const timingsOk = !!sealPhase && sealPhase.t > 2400 && sealPhase.t < 3100
+      && after.samples.modalFade > sealPhase.t
       && after.samples.arrive > after.samples.modalFade
       && after.samples.done > after.samples.arrive
       && after.samples.done > 3900 && after.samples.done < 5200;
     check('阶段时序单调递增且符合 4.05s 新节奏（第一收点≈2.6s 早于弹窗淡出≈3.05s、早于第二收点≈3.62s、done≈4.05s）',
-      timingsOk, JSON.stringify(after.samples));
+      timingsOk, JSON.stringify({ seal: sealPhase && sealPhase.t, samples: after.samples }));
 
     // 舞台层在 endStage 的 420ms 定时器后从 DOM 摘除
     await page.waitForFunction(() => !document.querySelector('.cherish-stage'), null, { timeout: 3000 });
@@ -538,14 +565,16 @@ try {
         hint: hint ? hint.textContent : '',
         closeVisible: !!close && cs.display !== 'none' && cs.visibility !== 'hidden'
           && cs.opacity !== '0' && rect.width > 0 && rect.height > 0,
+        sealExists: !!document.querySelector('.note-read__seal'),
         actionFx: !!document.querySelector('#noteAction .note-read__dismiss-glow')
-          && !!document.querySelector('#noteAction .note-read__dismiss-warmring'),
+          || !!document.querySelector('#noteAction .note-read__dismiss-warmring'),
+        ringExists: !!document.querySelector('#noteDismiss .note-read__dismiss-ring rect'),
       };
     });
-    check('阅读态定稿样式：背景 note-read-cozy-bg.webp、正文色 rgb(61, 51, 64)、#noteHint 在场、关闭按钮可见、充能光晕节点齐全',
+    check('阅读态定稿样式：背景 note-read-cozy-bg.webp、正文色 rgb(61, 51, 64)、#noteHint 仅「轻轻阅过，珍藏于心」、关闭按钮可见、无印章/外圈暖光、保留进度环',
       readStyle.bg.includes('note-read-cozy-bg.webp') && readStyle.color === 'rgb(61, 51, 64)'
-      && readStyle.hint.includes('轻轻阅过，珍藏于心') && readStyle.closeVisible === true
-      && readStyle.actionFx === true,
+      && readStyle.hint === '轻轻阅过，珍藏于心' && readStyle.closeVisible === true
+      && readStyle.sealExists === false && readStyle.actionFx === false && readStyle.ringExists === true,
       JSON.stringify(readStyle));
     const charge = await page.evaluate(() => {
       const fx = window.__nm.createChargeFx({ root: document.body, contentEl: document.getElementById('noteContent') });

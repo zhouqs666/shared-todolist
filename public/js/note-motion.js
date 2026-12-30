@@ -17,12 +17,12 @@
  *      140  逐字左→右熄灭（sweep 460ms）：字面抽丝成糖珠 / 小星 → 弧线旋向中心（≈900ms）
  *      1460 聚成 3D 胖心（sprite 172px @ 视口中央 / 38% 高度）
  *      1500 果冻心跳两下 1→1.11→1→1.055→1（620ms）+ 圆润波纹环
- *      2170 被印章桃心吸走（430ms，缩成一小捧）
- *      2600 印章回弹 1.0→1.32→1.0 + 光爆 + 小云朵尾迹
+ *      2170 被光心吸走（430ms，缩成一小捧）
+ *      2600 第一收点：原印章位置的光爆 + 波纹环 + 小云朵尾迹（不再有白圈粉心图案）
  *      3020 丝绒舞台层落位（接住暗场）→ 3050 弹窗淡出
  *      3100 光心二段飞行（520ms）：先向左下软弹，再拐进顶栏桃心；3 团云朵 + 小星
  *      3620 撞进顶栏桃心：果冻弹跳 1.0→1.34→0.95→1 + 光环 + 小桃心飘散
- *      3950 舞台淡出 → 4050 完成（由 messages.js 负责 toast / 阅后即焚）
+ *      3950 舞台淡出 → 4050 完成（由 messages.js 负责阅后即焚）
  *
  * 坐标系：视口坐标（fixed 全屏覆盖层 `.nm-layer` z300）+ 实际设备像素，无缩放换算；
  * 弧线 viewBox 跟随当前视口宽高，聚心位置按视口居中/比例高度自适应。
@@ -671,9 +671,9 @@ export function createChargeFx({ root, contentEl }) {
 }
 
 /* ============================================================
-   3) 珍藏动效（字化珠 → 胖心 → 心跳 → 印章吸收 → 二段飞行 → 顶栏到达）
+   3) 珍藏动效（字化珠 → 胖心 → 心跳 → 光心吸收 → 二段飞行 → 顶栏到达）
    ============================================================ */
-export function runNoteCherish({ root, textEl, stageEl, heartEl, onStageArrive, onModalFade, onArrive, done }) {
+export function runNoteCherish({ root, textEl, heartEl, onModalFade, onArrive, done }) {
   let finished = false;
   const finishOnce = () => {
     if (finished) return;
@@ -682,7 +682,6 @@ export function runNoteCherish({ root, textEl, stageEl, heartEl, onStageArrive, 
   };
   const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!textEl || reduce) {
-    if (onStageArrive) onStageArrive();
     if (onArrive) onArrive();
     finishOnce();
     return { cancel() {} };
@@ -699,10 +698,11 @@ export function runNoteCherish({ root, textEl, stageEl, heartEl, onStageArrive, 
   document.body.appendChild(stageLayer);
 
   const textBox = L.box(textEl);
-  const sealBox = stageEl ? L.box(stageEl) : { cx: L.w / 2, cy: 145 };
+  // 吸收 / 光爆 / 二段飞行的起点：原阅读态顶部印章中心（390×844 定稿 195,145）。
+  // 印章 DOM 已移除（2026-12-30 定版），这里直接用视口水平居中 + 145px 的固定坐标。
+  const sx = L.w / 2;
+  const sy = 145;
   const hBox = heartEl ? L.box(heartEl) : { cx: 37, cy: 80 };
-  const sx = sealBox.cx;
-  const sy = sealBox.cy;
   const ex = hBox.cx;
   const ey = hBox.cy;
   // 聚心位置：视口水平居中 + 38% 高度（390×844 时即定稿的 195,320）
@@ -872,7 +872,7 @@ export function runNoteCherish({ root, textEl, stageEl, heartEl, onStageArrive, 
     }
   }
 
-  /* --- 吸收 / 印章 --- */
+  /* --- 吸收 / 第一收点（光爆 + 波纹环 + 小云朵，无印章图案） --- */
   const absP0 = { x: formX, y: formY };
   const absC = { x: (formX + sx) / 2, y: Math.min(formY, sy) - 46 };
   const absP1 = { x: sx, y: sy };
@@ -885,7 +885,6 @@ export function runNoteCherish({ root, textEl, stageEl, heartEl, onStageArrive, 
     for (const fl of floats) fl.el.style.opacity = '0';
     if (formGlow) formGlow.style.opacity = '0';
     for (const rp of ripples) { rp.el.style.opacity = '0'; }
-    if (onStageArrive) onStageArrive();
 
     const glow = addGlow(layer, sx, sy, 270, 250, 'rgba(255,160,200,.62)', 'rgba(255,140,180,.22)');
     sealFx.push({ el: glow, kind: 'glow', it: { from: 0.4, op: 1, inDur: 70 }, t0: now, dur: 130, hold: 150, fade: 200 });
@@ -900,7 +899,7 @@ export function runNoteCherish({ root, textEl, stageEl, heartEl, onStageArrive, 
       sealRings.push({ el, t0: now + rd.delay, dur: 460, from: 0.35, op: 0.95 });
     }
     sealFx = sealFx.concat(createBurst(layer, sx, sy, [
-      // 小云朵尾迹（印章下方，被吸上来时拖出的云朵泡泡）
+      // 小云朵尾迹（光心下方，被吸上来时拖出的云朵泡泡）
       { kind: 'sprite', variant: 'cloud', dx: 5, dy: 117, w: 58, rot: 4, op: 0.85 },
       { kind: 'sprite', variant: 'cloud', dx: 1, dy: 159, w: 44, rot: 0, op: 0.55, delay: 50 },
       { kind: 'sprite', variant: 'cloud', dx: -5, dy: 201, w: 34, rot: -4, op: 0.34, delay: 100 },
@@ -916,7 +915,7 @@ export function runNoteCherish({ root, textEl, stageEl, heartEl, onStageArrive, 
     ], now, { dur: 340, hold: 30, fade: 200 }));
   }
 
-  /* --- 二段飞行（印章 → 先左下软弹 → 拐进顶栏桃心）--- */
+  /* --- 二段飞行（光心 → 先左下软弹 → 拐进顶栏桃心）--- */
   let seedCurve = null;
   let seedHeart = null;
   let seedGlow = null;
@@ -1216,7 +1215,7 @@ export function runNoteCherish({ root, textEl, stageEl, heartEl, onStageArrive, 
       rp.el.style.opacity = (rp.op * Math.pow(1 - p, 1.4)).toFixed(3);
     }
 
-    /* 印章回弹 */
+    /* 第一收点：光爆 + 波纹环 + 小云朵（原印章位置，无印章图案） */
     if (!flags.seal && now >= ABSORB_END) { flags.seal = true; setupSeal(now); }
     if (flags.seal) {
       updateBurst(sealFx, now, sx, sy);

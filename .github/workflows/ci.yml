@@ -178,6 +178,7 @@ jobs:
             scripts/test_reminder_component.mjs \
             scripts/test_comments_component.mjs \
             scripts/test_note_ceremony_component.mjs \
+            scripts/test_theme_screens_component.mjs \
             scripts/test_edit_todo_contract.mjs \
             scripts/test_pin_contract.mjs \
             scripts/test_bloom_scene_component.mjs \

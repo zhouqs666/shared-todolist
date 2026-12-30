@@ -3,7 +3,8 @@
  *
  * 验证目标：
  *   1. :root token 层全为新樱白粉值（主色/背景/边框/阴影基色）
- *   2. login 页关键组件 computed style 使用新色（body 底色、卡片描边）
+ *   2. login 页关键组件 computed style 使用新色（2026-12-30 3D 童话定版：天空蓝底 +
+ *      小屋任务板插画 + 暖白毛玻璃卡片 + 暖色 3D 果冻主按钮，见 style-lab 样板）
  *   3. index 页 CSS 同源（:root token 一致，心跳时段色为樱粉系）
  *   4. 全程无页面 JS 错误
  *   5. 【v2.7.75 新增】静态色值全形态扫描 —— 退役色板残留清零
@@ -114,6 +115,15 @@ const WARM_HUE_ALLOWLIST = [
   { value: 'rgba(120, 90, 60, 0.2)', reason: '寒雀余温图标暖棕投影（.bloom-warmth--sparrow svg drop-shadow，2026-12-26 来访者玩法定稿）' },
   // 2026-12-27 坠落物可见性打磨：寒雀放走羽毛浮粒暖棕投影（与余温羽毛同源，刻意保留）
   { value: 'rgba(90, 70, 50, 0.28)', reason: '寒雀放走羽毛浮粒暖棕投影（.bloom-float--feather box-shadow，2026-12-27 可见性打磨）' },
+  // 2026-12-30 3D 童话定版（设计真值 style-lab）：登录页 / 纪念日面板 / 空状态
+  { value: '#ff9a7c', reason: '3D 果冻主按钮渐变起点（登录按钮 .login__submit / 空状态 CTA / 纪念日写入口，2026-12-30 style-lab 定版）' },
+  { value: '#ffb19a', reason: '登录输入框聚焦描边暖珊瑚色（.login .field__input:focus，2026-12-30 style-lab 定版）' },
+  { value: '#ffe3cf', reason: '登录输入框暖奶油描边（.login .field__input，2026-12-30 style-lab 定版）' },
+  { value: '#c3b4a2', reason: '登录输入框 placeholder 暖灰（.login .field__input::placeholder，2026-12-30 style-lab 定版）' },
+  { value: '#d18a5a', reason: '空状态 overline 小标签暖棕橙（.todo-list__empty-overline，2026-12-30 style-lab 定版）' },
+  { value: 'rgba(255, 165, 140, 0.22)', reason: '登录输入框聚焦暖色光晕（.login .field__input:focus box-shadow，2026-12-30 style-lab 定版）' },
+  { value: 'rgba(60, 50, 30, 0.22)', reason: '登录卡片暖棕大投影（.login__card box-shadow，2026-12-30 style-lab 定版）' },
+  { value: 'rgba(120, 70, 50, 0.18)', reason: '纪念日时段图暖棕投影（.anni-panel__hero box-shadow，2026-12-30 style-lab 定版）' },
 ];
 
 /**
@@ -273,19 +283,31 @@ try {
       check(`login.html token ${prop} = ${want}`, got === want, `got ${got}`);
     }
 
-    // 2. 组件 computed style
-    const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundImage);
-    check('login body 背景渐变为樱白粉冷白（含 #fffbfc / rgb(255,251,252)）',
-      /fffbfc|255,\s*251,\s*252/i.test(bodyBg), `got ${bodyBg.slice(0, 100)}`);
+    // 2. 组件 computed style（2026-12-30 3D 童话定版：天空蓝底 + 小屋任务板插画 + 暖白毛玻璃卡片 + 暖色果冻按钮）
+    const loginBg = await page.evaluate(() => getComputedStyle(document.querySelector('.login')).backgroundColor);
+    check('login 底色为天空蓝 #bfe9ff / rgb(191, 233, 255)',
+      /191,\s*233,\s*255/.test(loginBg), `got ${loginBg}`);
+
+    const bgImg = await page.evaluate(() => {
+      const img = document.querySelector('.login__bg');
+      return img ? { src: img.getAttribute('src') || '', complete: img.complete, w: img.naturalWidth } : null;
+    });
+    check('login 任务板插画已加载（/images/login-bg-taskboard.webp 且 naturalWidth > 0）',
+      !!bgImg && bgImg.src.includes('/images/login-bg-taskboard.webp') && bgImg.complete && bgImg.w > 0,
+      JSON.stringify(bgImg));
 
     const cardBorder = await page.evaluate(() => getComputedStyle(document.querySelector('.login__card')).borderColor);
-    check('login 卡片描边为樱粉系 rgba(232, 132, 168)',
-      cardBorder.includes('232, 132, 168'), `got ${cardBorder}`);
+    check('login 卡片描边为暖白 rgba(255, 255, 255, 0.9)',
+      /255,\s*255,\s*255/.test(cardBorder), `got ${cardBorder}`);
 
     const submitBg = await page.evaluate(
       () => getComputedStyle(document.querySelector('.login__submit')).backgroundImage);
-    check('login 提交按钮背景含樱粉主色 #e884a8 / rgb(232, 132, 168)',
-      /e884a8|232,\s*132,\s*168/i.test(submitBg), `got ${submitBg.slice(0, 80)}`);
+    check('login 提交按钮为暖色 3D 果冻渐变（#ff9a7c / #ff6f6f / #f25a6a）',
+      /255,\s*154,\s*124/.test(submitBg) && /255,\s*111,\s*111/.test(submitBg) && /242,\s*90,\s*106/.test(submitBg),
+      `got ${submitBg.slice(0, 120)}`);
+
+    const submitText = await page.evaluate(() => (document.querySelector('.login__submit')?.textContent || '').trim());
+    check('login 提交按钮文案为「进入我们的小世界」', submitText === '进入我们的小世界', `got ${submitText}`);
 
     check('login.html 无页面 JS 错误', errors.length === 0, errors.join(' | '));
     await page.screenshot({ path: '/tmp/sakura-shots/login.png' });

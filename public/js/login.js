@@ -6,6 +6,8 @@
 import { auth } from './auth.js';
 import { applyEnvBadges, isTestEnv } from './env-switch.js';
 
+const SUBMIT_LABEL = '进入我们的小世界';
+
 (async function init() {
   const form = document.getElementById('loginForm');
   const usernameInput = document.getElementById('username');
@@ -50,7 +52,7 @@ import { applyEnvBadges, isTestEnv } from './env-switch.js';
     }
 
     submitBtn.disabled = true;
-    submitBtn.textContent = '登录中...';
+    submitBtn.textContent = '进入中...';
 
     try {
       await auth.login(username, password);
@@ -69,7 +71,7 @@ import { applyEnvBadges, isTestEnv } from './env-switch.js';
       if (!isTestEnv()) passwordInput.focus();
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = '登录';
+      submitBtn.textContent = SUBMIT_LABEL;
     }
   });
 

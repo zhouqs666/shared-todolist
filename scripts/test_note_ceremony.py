@@ -2,7 +2,7 @@
 心里话 · 3D 玩具 / 弹簧果冻动效 E2E 测试（2026-12-30 定稿落地）
 
 覆盖真实双端链路：发送两段收点顺序（弹窗先关、顶栏接收后至）与收尾复位、铃铛首亮、
-阅读态（奶油玩具底 + 关闭按钮不消费可重开）、逐字充能/印章第一收点/弹窗淡出/顶栏第二收点、
+阅读态（奶油玩具底 + 关闭按钮不消费可重开）、逐字充能/光爆第一收点/弹窗淡出/顶栏第二收点、
 阅后即焚（deleteNote PATCH 落库 + 重载铃铛熄灭）、多条翻页逐条即焚、reduced-motion 降级即时收尾。
 逐字渲染/样式/阶段回调/充能光珠等细节断言已下沉 PR 门禁 scripts/test_note_ceremony_component.mjs。
 
@@ -79,7 +79,7 @@ def send_note(page, text, wait_closed=True):
 
 
 def long_press_cherish(page, hold_ms=700, sample_lit=True):
-    """在「长按珍藏」按钮上真实长按；可抽样中途的逐字点亮与充能暖光态。返回 (lit, charging)。"""
+    """在「长按珍藏」按钮上真实长按；抽样中途逐字点亮 + 紧贴按钮进度环充能（无外圈暖光/印章）。"""
     box = page.locator("#noteDismiss").bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
@@ -87,11 +87,12 @@ def long_press_cherish(page, hold_ms=700, sample_lit=True):
     if sample_lit:
         page.wait_for_timeout(min(300, hold_ms // 2))
         lit_mid = page.locator(".note-read__char--lit").count()
-        charging = "is-charging" in (page.locator("#noteAction").get_attribute("class") or "")
+        ring_off = page.evaluate("() => parseFloat(document.querySelector('.note-read__dismiss-ring rect')?.style.strokeDashoffset || '100')")
+        charging = ("note-read__dismiss--pressing" in (page.locator("#noteDismiss").get_attribute("class") or "")
+                    and ring_off < 100 and page.locator(".note-read__dismiss-glow, .note-read__dismiss-warmring, .note-read__seal").count() == 0)
     page.wait_for_timeout(max(0, hold_ms - (300 if sample_lit else 0)))
     page.mouse.up()
     return lit_mid, charging
-
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -145,13 +146,13 @@ with sync_playwright() as p:
     print("\n== 3. 充能 + 珍藏仪式（3D 玩具 / 弹簧果冻）：两段收点 + 阅后即焚 ==", flush=True)
     burn_before = burn_patches["B"]
     lit_mid, charging = long_press_cherish(b, hold_ms=700)
-    check("长按中途逐字点亮 + 充能暖光态（充能感，P0#5）", lit_mid > 0 and charging, f"lit={lit_mid} charging={charging}")
+    check("长按中途逐字点亮 + 进度环充能（紧贴按钮，无外圈暖光/印章，P0#5）", lit_mid > 0 and charging, f"lit={lit_mid} charging={charging}")
     # 收点必须弹窗仍在（曾被长按 click 穿透误关），连暗场 class 与可见性一起断言。
-    check("仪式暗场 + 第一收点：印章桃心接收（弹窗仍在，收点可见）", wait_until(
+    check("仪式暗场 + 第一收点：原印章位置光爆（弹窗仍在，收点可见）", wait_until(
         b,
         lambda: "note-read--ceremony" in (b.locator("#noteRead").get_attribute("class") or "")
-        and b.locator(".note-read__seal--receive").count() > 0 and b.locator("#noteModal").is_visible(),
-        6000, "暗场与印章接收"))
+        and b.locator('.nm-layer--cherish[data-phase="seal"]').count() > 0 and b.locator("#noteModal").is_visible(),
+        6000, "暗场与光爆接收"))
     check("弹窗在仪式尾段淡出（onModalFade）",
           wait_until(b, lambda: b.locator("#noteModal").is_hidden(), 8000, "弹窗关闭"))
     check("第二收点：顶栏桃心接收（弹窗已隐，全程可见）",
@@ -184,8 +185,8 @@ with sync_playwright() as p:
           flipped and (NOTE_FLIP_A in second_content or NOTE_FLIP_B in second_content),
           f"实际: {second_content[:30]}")
     long_press_cherish(b, hold_ms=700, sample_lit=False)
-    check("最后一条仪式完成（弹窗关闭）",
-          wait_until(b, lambda: b.locator("#noteModal").is_hidden(), 10000, "弹窗关闭"))
+    check("最后一条仪式完成（弹窗关闭且无珍藏 toast）",
+          wait_until(b, lambda: b.locator("#noteModal").is_hidden() and b.locator(".toast").count() == 0, 10000, "弹窗关闭"))
     burned2 = wait_burn_persisted(b, "B", burn_before2, count=2)
     b.reload(wait_until="commit")
     b.wait_for_selector("body[data-app-ready='1']", timeout=20000)
@@ -213,7 +214,6 @@ with sync_playwright() as p:
     b2.wait_for_selector("body[data-app-ready='1']", timeout=20000)
     check("降级路径照常焚毁（PATCH 落库）且铃铛熄灭",
           burned_rm and wait_until(b2, lambda: b2.locator("#noteBell").is_hidden(), 8000, "铃铛熄灭"))
-
     # 汇总
     print(f"\n== 结果: {results['pass']} 通过 / {results['fail']} 失败 ==", flush=True)
     if errors:

@@ -239,7 +239,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: calc(112px + var(--safe-top)) 26px calc(32px + var(--safe-bottom));
+  padding: calc(96px + var(--safe-top)) 26px calc(32px + var(--safe-bottom));
   overflow: hidden;
   text-align: center;
   background:
@@ -283,30 +283,6 @@
     inset 0 2px 0 #fff,
     0 1px 0 rgba(214, 164, 104, 0.4),
     0 4px 8px rgba(140, 90, 60, 0.16);
-}
-.note-read__seal {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 66px;
-  height: 66px;
-  margin-bottom: 18px;
-  border-radius: 50%;
-  color: #ff7fa6;
-  background: linear-gradient(180deg, #fffdf8, #ffeede);
-  box-shadow:
-    inset 0 2px 0 #fff,
-    inset 0 -5px 8px rgba(230, 150, 120, 0.2),
-    0 4px 0 rgba(214, 150, 110, 0.42),
-    0 0 0 7px rgba(255, 255, 255, 0.38),
-    0 12px 22px rgba(150, 90, 70, 0.22);
-  animation: note-seal-pulse 2s ease-in-out 3;
-}
-@keyframes note-seal-pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.05); }
 }
 .note-read__from {
   position: relative;
@@ -403,41 +379,10 @@
     inset 0 2px 0 rgba(255, 255, 255, 0.45),
     inset 0 -2px 4px rgba(160, 30, 50, 0.25),
     0 2px 0 #c94a5e,
-    0 8px 16px rgba(226, 90, 105, 0.4),
-    0 0 0 8px rgba(255, 170, 150, 0.16);
+    0 8px 16px rgba(226, 90, 105, 0.4);
 }
 
-/* ---------- 长按充能：按钮压扁下陷 + 暖光椭圆 + 进度环走满 ---------- */
-.note-read__dismiss-glow,
-.note-read__dismiss-warmring {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0;
-  transform: translate(-50%, -50%) scale(0.72);
-}
-.note-read__dismiss-glow {
-  width: 240px;
-  height: 100px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(255, 176, 146, 0.42) 0%, rgba(255, 160, 140, 0.14) 46%, rgba(255, 160, 140, 0) 72%);
-  transition: opacity 0.16s ease, transform 0.18s ease;
-}
-.note-read__dismiss-warmring {
-  width: 206px;
-  height: 86px;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 196, 150, 0.82);
-  box-shadow: 0 0 18px rgba(255, 170, 130, 0.55), inset 0 0 12px rgba(255, 190, 150, 0.3);
-  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.note-read__action.is-charging .note-read__dismiss-glow,
-.note-read__action.is-charging .note-read__dismiss-warmring {
-  opacity: 1;
-  transform: translate(-50%, -50%) scale(1);
-}
+/* ---------- 长按充能：按钮压扁下陷 + 紧贴按钮的进度环走满（无外圈暖光） ---------- */
 /* 进度环：按住时沿按钮外圈填满（rect pathLength=100，dashoffset 由 JS 按进度驱动）。
    几何约束（2026-10-03 两次实测定型）：
    ① svg 不写 viewBox —— viewBox 的 1:1 固有比例会把盒撑成正方形、圆心错位；
@@ -500,27 +445,6 @@
   background: transparent !important;
   box-shadow: none !important;
   transition: background 0.24s var(--ease), box-shadow 0.24s var(--ease), border-color 0.24s var(--ease);
-}
-.note-read--ceremony .note-read__seal {
-  opacity: 0;
-  transition: opacity 0.26s var(--ease);
-}
-.note-read--ceremony .note-read__seal--receive {
-  opacity: 1;
-  box-shadow:
-    inset 0 2px 0 #fff,
-    0 0 0 8px rgba(255, 180, 210, 0.22),
-    0 0 46px 16px rgba(255, 130, 175, 0.62),
-    0 10px 18px rgba(30, 10, 30, 0.4);
-  transition: opacity 0.16s var(--ease), box-shadow 0.3s var(--ease);
-  animation: stage-receive 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-@keyframes stage-receive {
-  0% { transform: scale(1); }
-  28% { transform: scale(1.32); }
-  58% { transform: scale(0.95); }
-  80% { transform: scale(1.06); }
-  100% { transform: scale(1); }
 }
 .note-read::before {
   content: "";
@@ -725,7 +649,6 @@ body.cherish-stage-on .topbar { z-index: 170; }
   .note-read__content--erode .note-read__char { text-shadow: none; }
   .note-read--leaving,
   .note-write--leaving { transform: none !important; }
-  .note-read--ceremony .note-read__seal--receive { animation: none; }
   .note-read::before { transition: none; }
 }
 

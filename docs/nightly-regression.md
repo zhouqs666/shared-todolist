@@ -247,6 +247,14 @@ node scripts/nightly-stats.mjs --days 14
       重试 3.9s 通过（合计 7.5>4.0）；camera 11.1>10.3 为慢环境窗口（其余文件普遍慢 10–25%）→ 已为
       env_switch 接入同一 response 实锤精确抵扣（行数 178/checks 15 不变，本机单跑 15/0），camera 不抬预算
       （旧基线封顶 10.3）。run 52408379056（6664e75）12/12 直接通过、0 flaky、总 295.4s，camera 回退等首屏基线后 9.6s≤10.3s（wait_list=False 时实测 10.3–11.5s：启动基线可能在首条待办建好后整份替换列表），--enforce-budget 通过。
+- **三屏定版与心里话精简的 PR 门禁测试（2026-12-30）**：新增 `scripts/test_theme_screens_component.mjs`
+  （44 项，挂 `guardReadOnly`、零网络、本地静态台架：真实 `login.html`/`login.js`、真实 `index.html` `#anniPanel`
+  片段 + `anniversary.js` + `style.css`、空状态源码契约 + 真实 CSS；覆盖 08/13/20 点三时段图、1.5s 天数与
+  0.9s 错峰倒计时滚动、跨时段交叉淡入、reduced-motion 直达终值与三屏定版样式，加入 `ci.yml` Node Regression
+  且不新增夜间 E2E 文件）；`test_note_ceremony_component.mjs` 同步更新为 28 项（去印章/外圈暖光/珍藏 toast，
+  第一收点改光爆采样 + 完整 phase 顺序）；`test_note_ceremony.py` 仍保持 **227 行 / 23 checks**（≤ manifest
+  棘轮，仅更新断言选择器与无 toast 校验）；`test_sakura_colors.mjs` 登录断言改为 3D 童话定版（天空蓝底 +
+  任务板图加载 + 暖白卡片 + 暖色果冻按钮）并把新暖色值登记进 `WARM_HUE_ALLOWLIST`（59 项）。
 - **现状与下一步**：本轮后 12 个夜间文件合计 9,154 行 / 563 checks（较 8d06ff5 的 12,143/657 再减
   2,989 行 / 94 checks）；P2 时长预算按 2026-12-28 六轮实测（较慢值 ×1.15，逐项不超旧基线）为全量 451.7s
   （bloom 169.9s、blindbox 100.6s），较临时 664.1s 与旧 574.8s 基线分别下降 32.0% 与 21.4%；run 52283910114
