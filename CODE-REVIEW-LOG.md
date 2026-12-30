@@ -1743,4 +1743,5 @@
     双账号登录 9.2s + Realtime 往返约 8s 占 73%，且 comments 首登播种语义数据依赖不可并发）。
   · 未验证（硬限制）：①新阈值待下一轮 CI 全量 `e2e-web-full.yml` 实跑验证（慢窗口 52413909064 的超限项
     camera/comments/env 新预算覆盖 13.7 / 21.7 / 4.1，pin 21.8 余量 2.2s）；②步骤级耗时只做了本地实跑，
-    CI 日志逐行时间戳效果待下次夜跑确认；③本分支 PR required CI 结果待推送后记录；合并需业主明确授权。
+    CI 日志逐行时间戳效果待下次夜跑确认；③本分支 PR #261 required CI 全绿（Admin E2E 1m25s / Node
+    Regression 3m20s / Workflow Lint 6s / Analyze 57s / CodeQL 2s，MERGEABLE/CLEAN）；合并需业主明确授权。
