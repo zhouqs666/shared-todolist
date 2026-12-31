@@ -7,7 +7,7 @@
  *
  * 三块动效：
  *   1) 发送（≈1.65s）：蓄力 120 → 胖心蹦出 200 → 弹簧弧线飞行 780 → 撞进顶栏桃心 550
- *      - 按钮挤压 scaleY .82 + 暖光涨起
+ *      - 描边按钮按压 nm-send-press（120ms，translateY 1 + 轻压缩 + 玫粉底）+ 蓄力光/波纹
  *      - 3D 胖心 scale .3→1.12→1，挤压 (1.08,.90)↔(.94,1.08)；云朵 / 小星弹开
  *      - 沿 makeArc（与 heart-flight.js 同款三次贝塞尔）飞行：3 团云朵泡泡 + 小星尾迹（无光点）
  *      - 撞进顶栏桃心：圆润光环 + 小桃心迸出（onArrived 由调用方触发桃心回弹/徽标）
@@ -18,7 +18,7 @@
  *      1460 聚成 3D 胖心（sprite 172px @ 视口中央 / 38% 高度）
  *      1500 果冻心跳两下 1→1.11→1→1.055→1（620ms）+ 圆润波纹环
  *      2170 被光心吸走（430ms，缩成一小捧）
- *      2600 第一收点：原印章位置的光爆 + 波纹环 + 小云朵尾迹（不再有白圈粉心图案）
+ *      2600 第一收点：封缄桃心位置的光爆 + 波纹环 + 小云朵尾迹（锚点实测封缄盒中心，缺失回退视口居中/145）
  *      3020 丝绒舞台层落位（接住暗场）→ 3050 弹窗淡出
  *      3100 光心二段飞行（520ms）：先向左下软弹，再拐进顶栏桃心；3 团云朵 + 小星
  *      3620 撞进顶栏桃心：果冻弹跳 1.0→1.34→0.95→1 + 光环 + 小桃心飘散
@@ -698,10 +698,14 @@ export function runNoteCherish({ root, textEl, heartEl, onModalFade, onArrive, d
   document.body.appendChild(stageLayer);
 
   const textBox = L.box(textEl);
-  // 吸收 / 光爆 / 二段飞行的起点：原阅读态顶部印章中心（390×844 定稿 195,145）。
-  // 印章 DOM 已移除（2026-12-30 定版），这里直接用视口水平居中 + 145px 的固定坐标。
-  const sx = L.w / 2;
-  const sy = 145;
+  const readRoot = textEl.closest('.note-read');
+  const waxEl = readRoot ? readRoot.querySelector('.note-read__wax') : null;
+  const waxBox = waxEl ? L.box(waxEl) : null;
+  // 吸收 / 光爆 / 二段飞行的起点：阅读态玫瑰纸页顶沿的桃心封缄中心。
+  // R2 封窗信纸的封缄随长文自适应上移，优先取实际封缄盒中心；缺失时退回
+  // 视口水平居中 + 145px 兜底（原 390×844 定稿坐标）。
+  const sx = waxBox && waxBox.width ? waxBox.cx : L.w / 2;
+  const sy = waxBox && waxBox.height ? waxBox.cy : 145;
   const hBox = heartEl ? L.box(heartEl) : { cx: 37, cy: 80 };
   const ex = hBox.cx;
   const ey = hBox.cy;
@@ -737,7 +741,7 @@ export function runNoteCherish({ root, textEl, heartEl, onModalFade, onArrive, d
   });
 
   textEl.classList.add('note-read__content--erode');
-  if (textEl.parentElement) textEl.parentElement.classList.add('note-read--ceremony');
+  if (readRoot) readRoot.classList.add('note-read--ceremony');
 
   /* --- 暗场陪衬：两朵云 + 小星（设计稿 390×844 坐标，按视口等比铺开） --- */
   const ambient = [];
@@ -1021,7 +1025,7 @@ export function runNoteCherish({ root, textEl, heartEl, onModalFade, onArrive, d
     cancelAnimationFrame(raf);
     layer.remove();
     textEl.classList.remove('note-read__content--erode');
-    if (textEl.parentElement) textEl.parentElement.classList.remove('note-read--ceremony');
+    if (readRoot) readRoot.classList.remove('note-read--ceremony');
     for (const c of chars) c.style.opacity = '';
   }
 

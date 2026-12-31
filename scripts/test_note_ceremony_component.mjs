@@ -75,15 +75,24 @@ const HARNESS_HTML = `<!doctype html>
     <button class="note-write__send" id="noteSend" type="button" style="position: fixed; left: 240px; top: 720px; width: 110px; height: 44px;"><span class="note-write__send-text">悄悄送达</span></button>
   </div>
   <div class="note-read" id="noteRead">
-    <button class="note-read__close" id="noteReadClose" type="button" aria-label="先不看，收起"></button>
-    <div class="note-read__content" id="noteContent"><span class="note-read__char">心</span><span class="note-read__char">里</span><span class="note-read__char">话</span></div>
-    <p class="note-read__hint" id="noteHint">轻轻阅过，珍藏于心</p>
-    <div class="note-read__action" id="noteAction">
-      <button class="note-read__dismiss" id="noteDismiss" type="button">
-        <svg class="note-read__dismiss-ring" aria-hidden="true"><rect class="note-read__dismiss-ring-rect" x="0" y="0" width="100%" height="100%" rx="22" pathLength="100"/></svg>
-        <span class="note-read__dismiss-text">长按珍藏</span>
-      </button>
-    </div>
+    <div class="note-read__bg" aria-hidden="true"></div>
+    <div class="note-read__veil" aria-hidden="true"></div>
+    <article class="note-read__letter" role="dialog" aria-modal="true" aria-label="收到一条心里话">
+      <div class="note-read__scene"><img src="/keyframe-assets/note-read-cozy-bg.webp" alt="云朵上的爱心信箱" /></div>
+      <div class="note-read__paper">
+        <div class="note-read__wax" id="noteReadWax" aria-hidden="true"></div>
+        <div class="note-read__from" id="noteFrom">ta 悄悄对你说</div>
+        <div class="note-read__rule" aria-hidden="true"></div>
+        <div class="note-read__content" id="noteContent"><span class="note-read__char">心</span><span class="note-read__char">里</span><span class="note-read__char">话</span></div>
+        <p class="note-read__hint" id="noteHint">轻轻阅过，珍藏于心</p>
+        <div class="note-read__action" id="noteAction">
+          <button class="note-read__dismiss" id="noteDismiss" type="button">
+            <svg class="note-read__dismiss-ring" aria-hidden="true"><rect class="note-read__dismiss-ring-rect" x="0" y="0" width="100%" height="100%" rx="27" pathLength="100"/></svg>
+            <span class="note-read__dismiss-text">长按珍藏</span>
+          </button>
+        </div>
+      </div>
+    </article>
   </div>
 </div>
 <div class="topbar__heart" id="anniHeart"></div>
@@ -180,17 +189,24 @@ try {
       'style.css leftover');
     const styleIdx = indexHtml.indexOf('/css/style.css');
     const motionIdx = indexHtml.indexOf('/css/note-motion.css');
-    check('index.html 在 style.css 之后引入 note-motion.css，阅读态新结构齐全且无 #noteEcho',
+    check('index.html 在 style.css 之后引入 note-motion.css，阅读态 R2 新结构齐全、无任何关闭入口且无 #noteEcho',
       styleIdx >= 0 && motionIdx > styleIdx
-      && indexHtml.includes('id="noteReadClose"') && indexHtml.includes('id="noteAction"')
-      && indexHtml.includes('id="noteHint"') && !indexHtml.includes('id="noteEcho"'),
+      && !indexHtml.includes('id="noteReadClose"')
+      && !indexHtml.includes('note-read__close')
+      && indexHtml.includes('id="noteReadWax"')
+      && indexHtml.includes('note-read__letter')
+      && indexHtml.includes('note-read__scene')
+      && indexHtml.includes('id="noteAction"')
+      && indexHtml.includes('id="noteHint"')
+      && indexHtml.includes('rx="27"')
+      && !indexHtml.includes('id="noteEcho"'),
       `styleIdx=${styleIdx} motionIdx=${motionIdx}`);
     check('旧模块 public/js/text-to-heart.js 已删除，messages.js 引用 note-motion.js',
       !existsSync(join(PUBLIC, 'js/text-to-heart.js'))
       && msgSrc.includes("from './note-motion.js'")
       && !msgSrc.includes('text-to-heart'),
       'stale module reference');
-    check('messages.js 保留光珠驱动（chargeFx.update）与逐字点亮、阅读态提示仅精简文案、无印章/外圈暖光/is-charging/珍藏 toast、关闭按钮不消费且长按完成先于释放冻结',
+    check('messages.js 保留光珠驱动（chargeFx.update）与逐字点亮、阅读态无关闭入口（无 readCloseBtn / 仅写入态可 ESC 或点遮罩关闭）、长文自适应 fitReadLetter、无印章/外圈暖光/is-charging/珍藏 toast、长按完成先于释放冻结',
       msgSrc.includes('chargeFx.update(progress)')
       && !msgSrc.includes('is-charging')
       && !msgSrc.includes('actionEl')
@@ -198,24 +214,36 @@ try {
       && !msgSrc.includes('note-read__dismiss-glow')
       && !msgSrc.includes('note-read__dismiss-warmring')
       && !msgSrc.includes('阅后即焚 · 这条心里话化作星光啦')
-      && msgSrc.includes('readCloseBtn.addEventListener')
+      && !msgSrc.includes('readCloseBtn')
+      && !msgSrc.includes('noteReadClose')
+      && msgSrc.includes('writePane && !writePane.hidden')
+      && msgSrc.includes('function fitReadLetter()')
+      && msgSrc.includes('scheduleReadFit()')
       && msgSrc.includes('isPressing = false; // 仪式已接管'),
-      'messages.js charge/close contract');
-    check('定版精简静态守卫：index.html/note-motion.css 去掉白圈粉心与外圈暖光、仅保留紧贴按钮进度环、珍藏起点用原印章中心 (w/2,145)',
+      'messages.js charge/close/fit contract');
+    check('定版精简静态守卫：index.html/note-motion.css 去掉白圈粉心与外圈暖光、无阅读态关闭按钮、仅保留紧贴按钮进度环（rx=27）与 W1/R2 桃心封缄；珍藏起点取封缄桃心中心（closest(.note-read) 挂仪式类）；支持长文分档',
       !indexHtml.includes('note-read__seal')
       && !indexHtml.includes('note-read__dismiss-glow')
       && !indexHtml.includes('note-read__dismiss-warmring')
       && indexHtml.includes('note-read__dismiss-ring')
       && !nmCss.includes('.note-read__seal')
+      && !nmCss.includes('.note-read__close')
       && !nmCss.includes('is-charging')
       && !nmCss.includes('note-read__dismiss-glow')
       && !nmCss.includes('note-read__dismiss-warmring')
       && !nmCss.includes('stage-receive')
       && nmCss.includes('.note-read__dismiss-ring')
-      && nmJs.includes('const sx = L.w / 2')
-      && nmJs.includes('const sy = 145')
+      && nmCss.includes('.note-read__wax')
+      && nmCss.includes('.note-write__wax')
+      && nmCss.includes('.note-read__letter.fit-compact')
+      && nmCss.includes('.note-read__letter.fit-tight')
+      && nmCss.includes('.note-read__content--scroll')
+      && nmJs.includes("querySelector('.note-read__wax')")
+      && nmJs.includes("textEl.closest('.note-read')")
+      && nmJs.includes('const sx = waxBox')
+      && nmJs.includes('const sy = waxBox')
       && !nmJs.includes('stageEl'),
-      'seal/glow removal guard');
+      'seal/glow/wax/fit guard');
     check('note-motion.js 发送帧与珍藏帧均有异常兜底（force 收尾），messages.js 发送/珍藏启动均在 try/catch 内',
       nmJs.includes('发送动效异常，强制收尾') && nmJs.includes('珍藏动效异常，强制收尾')
       && /try \{\s*runNoteCherish\(/.test(msgSrc)
@@ -555,26 +583,32 @@ try {
     const readStyle = await page.evaluate(() => {
       const read = document.getElementById('noteRead');
       const content = document.getElementById('noteContent');
-      const close = document.getElementById('noteReadClose');
       const hint = document.getElementById('noteHint');
-      const cs = getComputedStyle(close);
-      const rect = close.getBoundingClientRect();
+      const wax = document.getElementById('noteReadWax');
+      const ring = document.querySelector('#noteDismiss .note-read__dismiss-ring rect');
+      const cs = getComputedStyle(content);
+      const bgEl = document.querySelector('.note-read__bg');
       return {
-        bg: getComputedStyle(read).backgroundImage,
-        color: getComputedStyle(content).color,
+        bg: bgEl ? getComputedStyle(bgEl).backgroundImage : getComputedStyle(read).backgroundImage,
+        color: cs.color,
+        fontSize: cs.fontSize,
         hint: hint ? hint.textContent : '',
-        closeVisible: !!close && cs.display !== 'none' && cs.visibility !== 'hidden'
-          && cs.opacity !== '0' && rect.width > 0 && rect.height > 0,
+        closeCount: document.querySelectorAll('#noteReadClose, .note-read__close').length,
+        waxExists: !!wax,
+        waxWidth: wax ? Math.round(wax.getBoundingClientRect().width) : 0,
         sealExists: !!document.querySelector('.note-read__seal'),
         actionFx: !!document.querySelector('#noteAction .note-read__dismiss-glow')
           || !!document.querySelector('#noteAction .note-read__dismiss-warmring'),
-        ringExists: !!document.querySelector('#noteDismiss .note-read__dismiss-ring rect'),
+        ringExists: !!ring,
+        ringRx: ring ? ring.getAttribute('rx') : null,
       };
     });
-    check('阅读态定稿样式：背景 note-read-cozy-bg.webp、正文色 rgb(61, 51, 64)、#noteHint 仅「轻轻阅过，珍藏于心」、关闭按钮可见、无印章/外圈暖光、保留进度环',
-      readStyle.bg.includes('note-read-cozy-bg.webp') && readStyle.color === 'rgb(61, 51, 64)'
-      && readStyle.hint === '轻轻阅过，珍藏于心' && readStyle.closeVisible === true
-      && readStyle.sealExists === false && readStyle.actionFx === false && readStyle.ringExists === true,
+    check('阅读态 R2 定稿样式：背景 note-read-cozy-bg.webp 虚化封窗信纸、正文 #4b3040/19px、#noteHint 仅「轻轻阅过，珍藏于心」、无任何关闭入口、无印章/外圈暖光、44px 桃心封缄、保留 rx=27 进度环',
+      readStyle.bg.includes('note-read-cozy-bg.webp') && readStyle.color === 'rgb(75, 48, 64)'
+      && readStyle.fontSize === '19px' && readStyle.hint === '轻轻阅过，珍藏于心'
+      && readStyle.closeCount === 0 && readStyle.waxExists === true && readStyle.waxWidth === 44
+      && readStyle.sealExists === false && readStyle.actionFx === false && readStyle.ringExists === true
+      && readStyle.ringRx === '27',
       JSON.stringify(readStyle));
     const charge = await page.evaluate(() => {
       const fx = window.__nm.createChargeFx({ root: document.body, contentEl: document.getElementById('noteContent') });

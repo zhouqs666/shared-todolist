@@ -1,11 +1,11 @@
 /* ============================================================
-   心里话 · 3D 玩具 / 弹簧果冻动效（2026-12-30 定稿落地）
+   心里话 · 视觉与动效（2026-12-31 W1 / R2 定稿）
    - 只由 index.html 在 style.css 之后引入
-   - 覆盖写入态 / 阅读态 / 长按充能 / 珍藏仪式 / 发送动效
-   - 视觉依据：note-keyframes.html / note-keyframes.css
-     · 阅读态 → note-read-cozy-bg.webp + 奶油玩具（浅底深字）
-     · 发送 / 珍藏 → 3D sprite + 云朵泡泡 + 小星尾迹 + 果冻回弹
-     · 珍藏舞台 → 深莓紫丝绒 --nm-velvet（旧时段氛围与旧星空暗场退役）
+   - 写入态 W1：玫瑰手账信纸 + 纯桃心封缄 + 玫粉描边轻胶囊
+   - 阅读态 R2：云朵信箱封窗 + 叠放玫瑰纸页；无任何关闭入口
+     · 长文自适应：fit-compact / fit-tight / 纸内滚动 + 底部渐隐
+   - 动效层：发送 / 长按充能 / 珍藏四段收点
+     · 3D sprite + 云朵泡泡 + 小星尾迹 + 丝绒 --nm-velvet 舞台
    - 动效节点由 /js/note-motion.js 创建（DOM/CSS，无 canvas）
    ============================================================ */
 
@@ -22,6 +22,14 @@
     linear-gradient(180deg, rgba(20, 8, 24, 0) 58%, rgba(20, 8, 24, 0.32) 100%),
     radial-gradient(78% 62% at 50% 38%, #682c5a 0%, #51244d 46%, #341735 100%);
   --nm-font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+@keyframes nm-wax-beat {
+  0%, 100% { transform: scale(1); }
+  8% { transform: scale(1.1); }
+  20% { transform: scale(1); }
+  28% { transform: scale(1.06); }
+  42% { transform: scale(1); }
 }
 
 /* ============================================================
@@ -42,18 +50,19 @@
   transition: opacity 0.3s var(--ease);
 }
 
-/* ---------- 写入态：信纸 + 玩具质感 ---------- */
+/* ---------- 写入态 W1：玫瑰手账信纸 ---------- */
 .note-write {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
-  padding-top: calc(24px + var(--safe-top));
-  padding-bottom: calc(16px + var(--safe-bottom));
+  overflow: hidden;
+  padding-top: calc(26px + var(--safe-top));
+  padding-bottom: calc(20px + var(--safe-bottom));
   background:
-    radial-gradient(250px 210px at 102% -4%, rgba(255, 200, 150, 0.42), transparent 70%),
-    radial-gradient(260px 220px at -8% 104%, rgba(255, 190, 210, 0.34), transparent 72%),
-    linear-gradient(165deg, #fff8ee 0%, #fffdf9 45%, #ffeedb 100%);
+    radial-gradient(270px 220px at 106% -6%, rgba(255, 190, 212, 0.42), transparent 70%),
+    radial-gradient(260px 230px at -12% 104%, rgba(255, 205, 224, 0.40), transparent 72%),
+    linear-gradient(168deg, #fff7fa 0%, #fffbfd 46%, #ffeff5 100%);
   transform: translateY(100%);
   transition: transform 0.44s var(--ease);
 }
@@ -65,164 +74,161 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 8px 16px 6px;
+  padding: 8px 18px 4px;
 }
 .note-write__close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: 0;
+  border: 1px solid rgba(207, 95, 139, 0.18);
   border-radius: 50%;
   cursor: pointer;
-  opacity: 1;
-  color: #c07d54;
-  background: linear-gradient(180deg, #fffdf8, #fff0df);
-  box-shadow:
-    inset 0 2px 0 #fff,
-    0 3px 0 rgba(214, 164, 104, 0.45),
-    0 6px 10px rgba(140, 100, 60, 0.14);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  color: #a8456c;
+  background: rgba(255, 252, 253, 0.82);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 12px rgba(150, 70, 100, 0.08);
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
-.note-write__close:hover { opacity: 1; background: linear-gradient(180deg, #fffdf8, #fff0df); }
+.note-write__close svg { display: block; width: 17px; height: 17px; }
+.note-write__close:hover { background: rgba(255, 252, 253, 0.96); }
 .note-write__close:active {
-  transform: translateY(2px);
-  box-shadow: inset 0 2px 0 #fff, 0 1px 0 rgba(214, 164, 104, 0.4);
+  transform: scale(0.94);
+  background: #ffe8f1;
+  box-shadow: 0 2px 6px rgba(150, 70, 100, 0.08);
 }
 .note-write__title {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: #a75f3f;
+  font-family: var(--font-cn);
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  color: #8f536b;
 }
 .note-write__body {
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: column;
-  padding: 10px 20px 8px;
+  padding: 16px 20px 0;
 }
 .note-write__paper {
   position: relative;
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(207, 95, 139, 0.15);
   border-radius: 26px;
-  background-color: rgba(255, 253, 246, 0.96);
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 33.6px,
-    rgba(232, 150, 120, 0.16) 33.6px,
-    rgba(232, 150, 120, 0.16) 34.6px
-  );
-  background-position: 0 10px;
+  background: linear-gradient(180deg, #fffdfe 0%, #fff9fb 100%);
   box-shadow:
-    inset 0 2px 0 #fff,
-    inset 0 -6px 12px rgba(204, 150, 95, 0.1),
-    0 8px 0 rgba(220, 172, 114, 0.36),
-    0 16px 24px rgba(140, 100, 60, 0.15);
+    inset 0 1px 0 #fff,
+    0 18px 40px rgba(150, 70, 100, 0.10),
+    0 2px 6px rgba(150, 70, 100, 0.05);
 }
-.note-write__paper::before {
-  content: "";
+/* 纸页顶沿的纯桃心封缄：与阅读态同一个语言，无白圈 */
+.note-write__wax {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  pointer-events: none;
-  background: linear-gradient(90deg,
-    transparent 0%,
-    rgba(255, 170, 150, 0.7) 18%,
-    rgba(255, 130, 140, 0.55) 50%,
-    rgba(255, 170, 150, 0.7) 82%,
-    transparent 100%);
+  left: 50%;
+  top: -15px;
+  width: 30px;
+  height: 30px;
+  margin-left: -15px;
+  filter: drop-shadow(0 3px 6px rgba(226, 105, 145, 0.32));
+  animation: nm-wax-beat 1.8s ease-in-out infinite;
 }
+.note-write__wax svg { display: block; width: 100%; height: 100%; }
 .note-write__textarea {
   flex: 1;
+  min-height: 0;
   width: 100%;
-  padding: 18px 18px;
+  padding: 30px 22px 20px;
   border: 0;
   outline: none;
   resize: none;
   background: transparent;
-  color: #2c3e46;
+  color: #4b3040;
   font-family: var(--font-cn);
-  font-size: 18px;
-  line-height: 34.6px;
+  font-size: 19px;
+  line-height: 36px;
+  letter-spacing: 0.01em;
+  scrollbar-width: none;
 }
+.note-write__textarea::-webkit-scrollbar { display: none; }
 .note-write__textarea::placeholder {
-  color: #d0a184;
-  opacity: 0.85;
-  line-height: 34.6px;
+  color: #95627a;
+  opacity: 1;
+  line-height: 36px;
 }
 .note-write__footer {
   position: relative;
   flex-shrink: 0;
-  padding: 10px 22px 6px;
-  text-align: center;
+  padding: 14px 24px 0;
 }
 .note-write__meta {
-  position: relative;
-  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  margin-bottom: 13px;
 }
 .note-write__hint {
   margin: 0;
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  color: #b97a55;
-  opacity: 0.75;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  line-height: 1.4;
+  letter-spacing: 0.03em;
+  color: #8f5a70;
 }
 .note-write__counter {
-  position: absolute;
-  right: 0;
-  top: 1px;
   font-family: var(--nm-font-ui);
   font-size: 11px;
-  color: #c99a7c;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #8f5f76;
   font-variant-numeric: tabular-nums;
   transition: color 0.2s var(--ease);
 }
-.note-write__counter--warn { color: #ea580c; }
+.note-write__counter--warn { color: #c43e76; }
 .note-write__send {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 14px 46px;
-  border: 0;
+  min-width: 196px;
+  height: 46px;
+  margin: 0 auto;
+  padding: 0 36px;
+  border: 1.2px solid rgba(207, 95, 139, 0.38);
   border-radius: 999px;
   cursor: pointer;
+  color: #a8456c;
   font-family: var(--font-cn);
   font-size: 16.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  color: #fff;
-  background: linear-gradient(180deg, #ff9a7c 0%, #ff6f6f 48%, #f25a6a 100%);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -4px 6px rgba(160, 30, 50, 0.22),
-    0 5px 0 #c94a5e,
-    0 12px 20px rgba(226, 90, 105, 0.34);
-  text-shadow: 0 1px 2px rgba(150, 40, 60, 0.28);
+  letter-spacing: 0.06em;
+  background: rgba(255, 248, 251, 0.72);
+  box-shadow: 0 4px 12px rgba(150, 70, 100, 0.06);
   transition:
-    filter 0.15s var(--ease),
-    transform 0.1s var(--ease),
-    box-shadow 0.15s var(--ease),
+    transform 0.12s ease,
+    background 0.12s ease,
+    box-shadow 0.12s ease,
     opacity 0.3s var(--ease);
 }
-.note-write__send:hover { filter: brightness(1.05); }
-.note-write__send:active { transform: translateY(3px) scale(0.985); }
+.note-write__send:hover { background: rgba(255, 248, 251, 0.92); }
+.note-write__send:active {
+  transform: translateY(1px) scale(0.985);
+  background: #ffe8f1;
+  box-shadow: 0 2px 6px rgba(150, 70, 100, 0.06);
+}
 .note-write__send:disabled { opacity: 0.5; }
-.note-write__send-text { letter-spacing: 3px; margin-right: -3px; }
+.note-write__send svg { display: block; width: 15px; height: 15px; }
+.note-write__send-text { letter-spacing: inherit; }
 /* 降级路径（reduced-motion）：按钮缩成一点淡出（光点从按钮位置飞向桃心） */
 .note-write__send--gone {
   opacity: 0 !important;
@@ -231,191 +237,160 @@
   pointer-events: none;
 }
 
-/* ---------- 阅读态：晨曦云朵 + 心形信箱 · 浅底深字 ---------- */
+/* ---------- 阅读态 R2：云朵信箱封窗 + 叠放玫瑰纸页 ---------- */
 .note-read {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  padding: calc(96px + var(--safe-top)) 26px calc(32px + var(--safe-bottom));
+  justify-content: center;
+  padding: calc(46px + var(--safe-top)) 20px calc(34px + var(--safe-bottom));
   overflow: hidden;
-  text-align: center;
-  background:
-    linear-gradient(180deg, rgba(255, 250, 243, 0.52) 0%, rgba(255, 250, 243, 0) 20%, rgba(255, 244, 236, 0) 62%, rgba(255, 236, 226, 0.42) 100%),
-    url('/keyframe-assets/note-read-cozy-bg.webp') center / cover no-repeat;
+  background: #fff5f9;
   transform: scale(0.96);
   opacity: 0;
   transition: transform 0.35s var(--ease), opacity 0.3s var(--ease);
 }
 .note-modal--show .note-read { transform: scale(1); opacity: 1; }
-.note-read[hidden] { display: none; }
-.note-read__close {
+.note-read[hidden] { display: none !important; }
+.note-read__bg {
   position: absolute;
-  top: calc(18px + var(--safe-top));
-  left: 16px;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: 1.5px solid rgba(255, 255, 255, 0.95);
-  border-radius: 50%;
-  cursor: pointer;
-  color: #b2674a;
-  background: linear-gradient(180deg, rgba(255, 253, 248, 0.97), rgba(255, 241, 227, 0.95));
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  box-shadow:
-    inset 0 2px 0 #fff,
-    0 3px 0 rgba(214, 164, 104, 0.42),
-    0 8px 14px rgba(140, 90, 60, 0.2);
-  opacity: 1;
-  transition: opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+  inset: -30px;
+  background: url('/keyframe-assets/note-read-cozy-bg.webp') center / cover no-repeat;
+  filter: blur(19px) saturate(0.95) brightness(1.05);
+  opacity: 0.88;
+  transform: scale(1.08);
 }
-.note-read__close:hover { opacity: 1; }
-.note-read__close:active {
-  transform: translateY(2px) scale(0.97);
-  box-shadow:
-    inset 0 2px 0 #fff,
-    0 1px 0 rgba(214, 164, 104, 0.4),
-    0 4px 8px rgba(140, 90, 60, 0.16);
+.note-read__veil {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(300px 250px at 50% 0%, rgba(255, 255, 255, 0.5), transparent 72%),
+    linear-gradient(180deg, rgba(255, 247, 250, 0.46) 0%, rgba(255, 246, 250, 0.2) 46%, rgba(255, 235, 244, 0.42) 100%);
 }
-.note-read__from {
-  position: relative;
-  z-index: 2;
-  margin-bottom: 14px;
-  padding: 4px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.86);
-  background: rgba(255, 250, 243, 0.74);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  color: #96606c;
-  font-size: 13px;
-  letter-spacing: 0.04em;
-  text-shadow: none;
-  box-shadow: 0 4px 10px rgba(150, 90, 70, 0.12);
-}
-.note-read__content {
+.note-read__letter {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-width: 332px;
-  padding: 22px 20px;
-  border: 1.5px solid rgba(255, 255, 255, 0.96);
-  border-radius: 26px;
-  background: linear-gradient(180deg, rgba(255, 253, 248, 0.97), rgba(255, 247, 237, 0.95));
-  color: #3d3340;
+  max-width: 350px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 28px;
+  background: linear-gradient(180deg, #fffbfd 0%, #fff3f7 100%);
+  box-shadow:
+    0 26px 54px rgba(84, 28, 54, 0.22),
+    0 4px 14px rgba(84, 28, 54, 0.10);
+  transition: background 0.24s var(--ease), box-shadow 0.24s var(--ease);
+}
+.note-read__scene {
+  position: relative;
+  flex-shrink: 0;
+  height: 214px;
+  overflow: hidden;
+  background: #f1e4ea;
+}
+.note-read__scene img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 74%;
+}
+.note-read__scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 250, 252, 0.06) 0%, rgba(255, 246, 250, 0) 56%, rgba(255, 246, 250, 0.16) 100%);
+}
+.note-read__paper {
+  position: relative;
+  z-index: 2;
+  min-height: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  margin-top: -22px;
+  padding: 38px 24px 24px;
+  border-radius: 26px 26px 28px 28px;
+  background: linear-gradient(180deg, #fffbfd 0%, #fff3f7 100%);
+  box-shadow: 0 -10px 18px rgba(90, 40, 60, 0.07);
+  transition: background 0.24s var(--ease), box-shadow 0.24s var(--ease);
+}
+/* 纸页顶沿 44px 桃心封缄（无白圈） */
+.note-read__wax {
+  position: absolute;
+  left: 50%;
+  top: -23px;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  filter: drop-shadow(0 5px 9px rgba(226, 105, 145, 0.38));
+  animation: nm-wax-beat 1.8s ease-in-out infinite;
+  transition: opacity 0.26s var(--ease);
+}
+.note-read__wax svg { display: block; width: 100%; height: 100%; }
+.note-read__from {
+  flex-shrink: 0;
+  padding-top: 2px;
+  text-align: center;
   font-family: var(--font-cn);
-  font-size: 18.5px;
-  line-height: 1.85;
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: 0.03em;
+  color: #8f536b;
+}
+.note-read__rule {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 12px 6px 0;
+  background: linear-gradient(90deg, transparent, rgba(207, 95, 139, 0.24) 18%, rgba(207, 95, 139, 0.24) 82%, transparent);
+}
+.note-read__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 4px 0;
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 19px;
+  line-height: 1.9;
   letter-spacing: 0.015em;
+  color: #4b3040;
   white-space: pre-wrap;
   word-break: break-word;
-  box-shadow:
-    inset 0 2px 0 #fff,
-    inset 0 -5px 10px rgba(220, 160, 120, 0.12),
-    0 6px 0 rgba(214, 160, 120, 0.34),
-    0 16px 26px rgba(140, 80, 60, 0.2);
+  scrollbar-width: none;
 }
-.note-read__hint {
-  position: relative;
-  z-index: 2;
-  margin: 13px 0 14px;
-  padding: 4px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  background: rgba(255, 250, 243, 0.74);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  color: #8a5f5a;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-shadow: none;
-  box-shadow: 0 3px 8px rgba(150, 90, 70, 0.12);
+.note-read__content::-webkit-scrollbar { display: none; }
+.note-read__content--scroll {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent 100%);
 }
-.note-read__action {
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  isolation: isolate;
-}
-.note-read__action .note-read__dismiss { z-index: 1; }
-.note-read__dismiss {
-  position: relative;
-  padding: 13px 38px;
-  border: 0;
-  border-radius: 18px;
-  cursor: pointer;
-  font-family: var(--font-cn);
-  font-size: 15.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: #fff;
-  background: linear-gradient(180deg, #ff9a7c 0%, #ff6f6f 48%, #f25a6a 100%);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -4px 6px rgba(160, 30, 50, 0.22),
-    0 5px 0 #c94a5e,
-    0 12px 20px rgba(226, 90, 105, 0.34);
-  text-shadow: 0 1px 2px rgba(150, 40, 60, 0.28);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  transition: filter 0.15s var(--ease), transform 0.1s var(--ease);
-}
-.note-read__dismiss:hover { filter: brightness(1.05); }
-.note-read__dismiss:active { transform: scale(0.98); }
-.note-read__dismiss.note-read__dismiss--pressing {
-  transform: translateY(3px) scale(0.96);
-  filter: none;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -2px 4px rgba(160, 30, 50, 0.25),
-    0 2px 0 #c94a5e,
-    0 8px 16px rgba(226, 90, 105, 0.4);
-}
-
-/* ---------- 长按充能：按钮压扁下陷 + 紧贴按钮的进度环走满（无外圈暖光） ---------- */
-/* 进度环：按住时沿按钮外圈填满（rect pathLength=100，dashoffset 由 JS 按进度驱动）。
-   几何约束（2026-10-03 两次实测定型）：
-   ① svg 不写 viewBox —— viewBox 的 1:1 固有比例会把盒撑成正方形、圆心错位；
-   ② 但也不能只靠 inset:-4px + auto 拉伸 —— 无 viewBox 的 svg 是「有默认固有尺寸的
-      替换元素」（300×150），inset 拉不动它，rect 会铺成一条 300px 的顶边横杠。
-      必须显式给 width/height（百分比相对按钮 padding box）。
-   rect 以 100% 铺满、rx=22（=按钮圆角 18 + 4）⇒ 环与按钮轮廓同心环抱。 */
-.note-read__dismiss-ring {
-  position: absolute;
-  left: -4px;
-  top: -4px;
-  width: calc(100% + 8px);
-  height: calc(100% + 8px);
-  overflow: visible;
-  pointer-events: none;
-}
-.note-read__dismiss-ring rect {
-  fill: none;
-  stroke: #ff6f9f;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-  filter: drop-shadow(0 0 5px rgba(255, 110, 155, 0.7));
-  transition: stroke-dashoffset 0.28s ease-out;
-}
-.note-read__dismiss--pressing .note-read__dismiss-ring rect { transition: none; }
+/* 长文自适应（由 messages.js fitReadLetter 分档）：
+   默认 → fit-compact（封窗 150 / 正文 18）→ fit-tight（封窗 112 / 正文 17）→ 纸内滚动 + 底部渐隐 */
+.note-read__letter.fit-compact .note-read__scene { height: 150px; }
+.note-read__letter.fit-compact .note-read__paper { padding: 30px 22px 18px; }
+.note-read__letter.fit-compact .note-read__from { font-size: 14px; }
+.note-read__letter.fit-compact .note-read__rule { margin-top: 10px; }
+.note-read__letter.fit-compact .note-read__content { padding-top: 12px; font-size: 18px; line-height: 1.82; }
+.note-read__letter.fit-compact .note-read__hint { margin-top: 12px; font-size: 12px; }
+.note-read__letter.fit-compact .note-read__action { margin-top: 12px; }
+.note-read__letter.fit-tight .note-read__scene { height: 112px; }
+.note-read__letter.fit-tight .note-read__paper { padding: 25px 20px 15px; }
+.note-read__letter.fit-tight .note-read__from { font-size: 13.5px; }
+.note-read__letter.fit-tight .note-read__content { padding-top: 9px; font-size: 17px; line-height: 1.76; }
+.note-read__letter.fit-tight .note-read__hint { margin-top: 9px; font-size: 11.5px; }
+.note-read__letter.fit-tight .note-read__action { margin-top: 10px; }
 .note-read__char {
   transition: color 0.25s ease-out, text-shadow 0.25s ease-out, opacity 0.16s linear;
 }
 .note-read__char--lit {
-  color: #d2467a;
-  text-shadow: 0 0 8px rgba(255, 140, 180, 0.8), 0 0 16px rgba(244, 114, 160, 0.4);
+  color: #c43e76;
+  text-shadow: 0 0 8px rgba(255, 140, 180, 0.55);
 }
 .note-read__content--erode .note-read__char {
   color: #ffe3ee !important;
@@ -424,27 +399,115 @@
     0 0 24px rgba(244, 114, 160, 0.7),
     0 0 3px rgba(255, 240, 246, 0.95);
 }
+.note-read__hint {
+  flex-shrink: 0;
+  margin: 15px 0 0;
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  color: #8f5a70;
+}
+.note-read__action {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+.note-read__action .note-read__dismiss { z-index: 1; }
+.note-read__dismiss {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 184px;
+  height: 46px;
+  padding: 0 34px;
+  border: 1.2px solid rgba(207, 95, 139, 0.38);
+  border-radius: 999px;
+  cursor: pointer;
+  color: #a8456c;
+  font-family: var(--font-cn);
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  background: rgba(255, 248, 251, 0.72);
+  box-shadow: 0 4px 12px rgba(150, 70, 100, 0.06);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.note-read__dismiss:hover { background: rgba(255, 248, 251, 0.92); }
+.note-read__dismiss.note-read__dismiss--pressing {
+  transform: translateY(1px) scale(0.975);
+  border-color: rgba(207, 95, 139, 0.55);
+  background: #ffe8f1;
+  box-shadow: 0 2px 6px rgba(150, 70, 100, 0.06);
+}
+
+/* ---------- 长按充能：紧贴按钮的进度环（无外圈暖光） ---------- */
+/* 进度环：按住时沿按钮外圈填满（rect pathLength=100，dashoffset 由 JS 按进度驱动）。
+   几何约束（2026-10-03 两次实测定型）：
+   ① svg 不写 viewBox —— viewBox 的 1:1 固有比例会把盒撑成正方形、圆心错位；
+   ② 但也不能只靠 inset:-4px + auto 拉伸 —— 无 viewBox 的 svg 是「有默认固有尺寸的
+      替换元素」（300×150），inset 拉不动它，rect 会铺成一条 300px 的顶边横杠。
+      必须显式给 width/height（百分比相对按钮 padding box）。
+   rect 以 100% 铺满、rx=27（=按钮圆角 23 + 4）⇒ 环与描边胶囊同心环抱。 */
+.note-read__dismiss-ring {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.note-read__dismiss--pressing .note-read__dismiss-ring { opacity: 1; }
+.note-read__dismiss-ring rect {
+  fill: none;
+  stroke: #ff86b0;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 5px rgba(232, 93, 141, 0.55));
+  transition: stroke-dashoffset 0.28s ease-out;
+}
+.note-read__dismiss--pressing .note-read__dismiss-ring rect { transition: none; }
 
 /* ============================================================
    2) 珍藏：深莓紫丝绒舞台 + 帷幕让位
    ============================================================ */
 .note-read--ceremony { pointer-events: none; }
-.note-read--ceremony .note-read__close {
+.note-read--ceremony .note-read__bg,
+.note-read--ceremony .note-read__veil {
   opacity: 0;
-  pointer-events: none;
+  transition: opacity 0.24s var(--ease);
+}
+.note-read--ceremony .note-read__letter {
+  background: transparent;
+  box-shadow: none;
+}
+.note-read--ceremony .note-read__scene,
+.note-read--ceremony .note-read__wax,
+.note-read--ceremony .note-read__from,
+.note-read--ceremony .note-read__rule,
+.note-read--ceremony .note-read__hint,
+.note-read--ceremony .note-read__action {
+  opacity: 0;
   transition: opacity 0.26s var(--ease);
 }
-.note-read--ceremony .note-read__from,
-.note-read--ceremony .note-read__hint,
-.note-read--ceremony .note-read__dismiss {
-  opacity: 0;
-  transition: opacity 0.26s var(--ease);
+.note-read--ceremony .note-read__paper {
+  background: transparent;
+  box-shadow: none;
 }
 .note-read--ceremony .note-read__content {
-  border-color: transparent !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  transition: background 0.24s var(--ease), box-shadow 0.24s var(--ease), border-color 0.24s var(--ease);
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 .note-read::before {
   content: "";
@@ -479,7 +542,7 @@ body.cherish-stage-on .topbar { z-index: 170; }
 }
 
 /* ============================================================
-   3) 发送：按钮蓄力挤压 + 塌缩（按下 → 胖心蹦出）
+   3) 发送：描边按钮蓄力 + 塌缩（按下 → 胖心蹦出）
    ============================================================ */
 .note-write__send.nm-press {
   animation: nm-send-press 0.12s cubic-bezier(0.25, 0.8, 0.4, 1) forwards;
@@ -492,33 +555,27 @@ body.cherish-stage-on .topbar { z-index: 170; }
 @keyframes nm-send-press {
   0% {
     transform: translateY(0) scale(1, 1);
-    box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.45),
-      inset 0 -4px 6px rgba(160, 30, 50, 0.22),
-      0 5px 0 #c94a5e,
-      0 12px 20px rgba(226, 90, 105, 0.34);
+    background: rgba(255, 248, 251, 0.72);
+    box-shadow: 0 4px 12px rgba(150, 70, 100, 0.06);
     filter: brightness(1);
   }
   100% {
-    transform: translateY(5px) scale(1.04, 0.82);
-    box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.5),
-      inset 0 -2px 3px rgba(160, 30, 50, 0.2),
-      0 1px 0 #c94a5e,
-      0 5px 10px rgba(226, 90, 105, 0.32);
-    filter: brightness(1.04);
+    transform: translateY(1px) scale(0.985, 0.94);
+    background: #ffe8f1;
+    box-shadow: 0 2px 6px rgba(150, 70, 100, 0.06);
+    filter: brightness(1);
   }
 }
 @keyframes nm-send-collapse {
   0% {
-    transform: translateY(5px) scale(1.04, 0.82);
+    transform: translateY(1px) scale(0.985, 0.94);
     opacity: 1;
-    filter: brightness(1.04);
+    filter: brightness(1);
   }
   100% {
-    transform: translateY(10px) scale(0.28, 0.28);
+    transform: translateY(4px) scale(0.3, 0.3);
     opacity: 0;
-    filter: brightness(1.04);
+    filter: brightness(1);
   }
 }
 
@@ -645,6 +702,8 @@ body.cherish-stage-on .topbar { z-index: 170; }
    5) 降级（prefers-reduced-motion）
    ============================================================ */
 @media (prefers-reduced-motion: reduce) {
+  .note-write__wax,
+  .note-read__wax { animation: none; }
   .note-read__char--lit,
   .note-read__content--erode .note-read__char { text-shadow: none; }
   .note-read--leaving,

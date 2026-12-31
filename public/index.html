@@ -145,19 +145,34 @@
     </div>
   </div>
 
-  <!-- 心里话：全屏写信场景（阅后即焚） -->
+  <!-- 心里话：全屏写信场景（阅后即焚）
+       W1 玫瑰手账信纸（写入态） + R2 云朵信箱封窗 / 玫瑰纸页（阅读态）
+       阅读态不设任何关闭入口：无 X、无点空白、无文字链；ESC 也不关闭（退出只有「下一条」/长按 600ms「珍藏」） -->
   <div id="noteModal" class="note-modal" hidden>
     <!-- 写入态：全屏写信 -->
     <div id="noteWrite" class="note-write">
       <header class="note-write__header">
         <button id="noteCancel" class="note-write__close" type="button" aria-label="关闭">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
         <span class="note-write__title">写下这句，飞去 ta 心里</span>
       </header>
       <div class="note-write__body">
         <div class="note-write__paper">
-          <textarea id="noteInput" class="note-write__textarea" maxlength="200" placeholder="当面说不出口的话，轻轻留在 ta 的屏幕上…"></textarea>
+          <!-- 纸页顶沿的纯桃心封缄（与阅读态同一语言，无白圈） -->
+          <div class="note-write__wax" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <defs>
+                <linearGradient id="noteWriteWaxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#ffb0ca"/>
+                  <stop offset="100%" stop-color="#e85d8d"/>
+                </linearGradient>
+              </defs>
+              <path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="url(#noteWriteWaxGrad)"/>
+              <path d="M13 11c-1.6 0-3 1.3-3 3" stroke="rgba(255,255,255,.55)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+            </svg>
+          </div>
+          <textarea id="noteInput" class="note-write__textarea" maxlength="200" aria-label="心里话内容" placeholder="当面说不出口的话，轻轻留在 ta 的屏幕上…"></textarea>
         </div>
       </div>
       <footer class="note-write__footer">
@@ -166,30 +181,50 @@
           <span class="note-write__counter" id="noteCounter"><span id="noteCount">0</span>/200</span>
         </div>
         <button id="noteSend" class="note-write__send" type="button">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 21s-7.5-4.7-7.5-10.2C4.5 7.6 7 5.5 9.8 5.5c1.4 0 2.7.7 3.2 1.8.5-1.1 1.8-1.8 3.2-1.8 2.8 0 5.3 2.1 5.3 5.3C21.5 16.3 12 21 12 21z" fill="currentColor"/></svg>
+          <svg viewBox="0 0 32 32" width="15" height="15" aria-hidden="true"><path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="currentColor"/></svg>
           <span class="note-write__send-text">悄悄送达</span>
         </button>
       </footer>
     </div>
     <!-- 阅读态：收到心意 -->
     <div id="noteRead" class="note-read" hidden>
-      <button id="noteReadClose" class="note-read__close" type="button" aria-label="先不看，收起">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-      <div class="note-read__from" id="noteFrom">ta 悄悄对你说</div>
-      <div class="note-read__content" id="noteContent"></div>
-      <p class="note-read__hint" id="noteHint">轻轻阅过，珍藏于心</p>
-      <div class="note-read__action" id="noteAction">
-        <button id="noteDismiss" class="note-read__dismiss" type="button">
-          <!-- 进度环：圆角矩形描边贴合按钮轮廓。
-               刻意不写 viewBox —— viewBox 的 1:1 固有比例会把 svg 盒撑成正方形、
-               圆心掉到按钮下方 40px+（2026-10-03 实测），环变成「斜穿按钮的划痕」 -->
-          <svg class="note-read__dismiss-ring" aria-hidden="true">
-            <rect class="note-read__dismiss-ring-rect" x="0" y="0" width="100%" height="100%" rx="22" pathLength="100"/>
-          </svg>
-          <span class="note-read__dismiss-text">长按珍藏</span>
-        </button>
-      </div>
+      <!-- 背景：云朵信箱原图虚化成柔和玫瑰光斑 + 薄纱，不抢信纸的戏 -->
+      <div class="note-read__bg" aria-hidden="true"></div>
+      <div class="note-read__veil" aria-hidden="true"></div>
+      <article class="note-read__letter" role="dialog" aria-modal="true" aria-label="收到一条心里话">
+        <div class="note-read__scene">
+          <img src="/keyframe-assets/note-read-cozy-bg.webp" alt="云朵上的爱心信箱" />
+        </div>
+        <div class="note-read__paper">
+          <div class="note-read__wax" id="noteReadWax" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <defs>
+                <linearGradient id="noteReadWaxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#ffb0ca"/>
+                  <stop offset="100%" stop-color="#e85d8d"/>
+                </linearGradient>
+              </defs>
+              <path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="url(#noteReadWaxGrad)"/>
+              <path d="M13 11c-1.6 0-3 1.3-3 3" stroke="rgba(255,255,255,.55)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+            </svg>
+          </div>
+          <div class="note-read__from" id="noteFrom">ta 悄悄对你说</div>
+          <div class="note-read__rule" aria-hidden="true"></div>
+          <div class="note-read__content" id="noteContent"></div>
+          <p class="note-read__hint" id="noteHint">轻轻阅过，珍藏于心</p>
+          <div class="note-read__action" id="noteAction">
+            <button id="noteDismiss" class="note-read__dismiss" type="button">
+              <!-- 进度环：圆角矩形描边贴合按钮轮廓（rx = 按钮圆角 23 + 4）。
+                   刻意不写 viewBox —— viewBox 的 1:1 固有比例会把 svg 盒撑成正方形、
+                   圆心掉到按钮下方 40px+（2026-10-03 实测），环变成「斜穿按钮的划痕」 -->
+              <svg class="note-read__dismiss-ring" aria-hidden="true">
+                <rect class="note-read__dismiss-ring-rect" x="0" y="0" width="100%" height="100%" rx="27" pathLength="100"/>
+              </svg>
+              <span class="note-read__dismiss-text">长按珍藏</span>
+            </button>
+          </div>
+        </div>
+      </article>
     </div>
   </div>
 

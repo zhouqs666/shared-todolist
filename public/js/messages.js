@@ -59,7 +59,7 @@ let counterEl = null;     // 字数指示器容器
 let dismissTextEl = null; // "阅/下一条" 文案节点
 let heartEl = null;       // 顶栏桃心（第二收点）
 let hintEl = null;        // 阅读态提示文案
-let readCloseBtn = null;  // 阅读态「先不看，收起」
+let readFitRaf = 0;       // 阅读态自适应排版 rAF 句柄
 
 // 长按充能光珠（已点亮字面冒头的小光珠 / 小星）
 let chargeFx = null;
@@ -160,7 +160,6 @@ export async function initMessages({ currentUser: user, userMap: map }) {
   dismissTextEl = dismissBtn ? dismissBtn.querySelector('.note-read__dismiss-text') : null;
   heartEl = document.getElementById('anniHeart');
   hintEl = document.getElementById('noteHint');
-  readCloseBtn = document.getElementById('noteReadClose');
   chargeFx = createChargeFx({ root: document.body, contentEl });
   if (!bellEl || !modalEl) return;
 
@@ -202,23 +201,24 @@ export async function initMessages({ currentUser: user, userMap: map }) {
   // 写入态按钮
   sendBtn.addEventListener('click', submitNote);
   document.getElementById('noteCancel').addEventListener('click', closeModal);
-  // 阅读态「先不看，收起」：只关闭弹层，不消费留言（铃铛保持亮起）
-  if (readCloseBtn) {
-    readCloseBtn.addEventListener('click', () => {
-      if (!ceremonyRunning) closeModal();
-    });
-  }
   // "阅/下一条"：最后一条长按珍藏，多条时点按翻页（长按手势在下方单独绑定）
   document.getElementById('noteDismiss').addEventListener('click', onDismiss);
 
-  // 点遮罩关闭（仪式进行中禁止：readPane pointer-events:none 时长按抬起的 click 会穿透到遮罩，
-  // 误关弹窗会把第一收点（光爆在弹窗暗场里）吞掉 —— 2026-10-03 实测踩过）
+  // 点遮罩关闭（仅写入态；阅读态无任何关闭入口，仪式进行中同样禁止 —— 2026-10-03 实测：
+  // 长按抬起的 click 穿透到遮罩会把第一收点光爆吞掉；2026-12-31 定稿：阅读页只能
+  // 「下一条」或长按 600ms「珍藏」退出，两者都消费当前留言）
   modalEl.addEventListener('click', (e) => {
-    if (e.target === modalEl && !ceremonyRunning) closeModal();
+    if (e.target === modalEl && writePane && !writePane.hidden && !ceremonyRunning) closeModal();
   });
-  // ESC 关闭（同上，仪式中不响应）
+  // ESC 关闭（仅写入态；阅读态 ESC 不作为退出路径）
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !modalEl.hidden && !ceremonyRunning) closeModal();
+    if (e.key === 'Escape' && !modalEl.hidden && writePane && !writePane.hidden && !ceremonyRunning) {
+      closeModal();
+    }
+  });
+  // 阅读态长文自适应：视口变化（转屏 / 桌面缩放）时重算分档
+  window.addEventListener('resize', () => {
+    if (readPane && !readPane.hidden && modalEl && !modalEl.hidden) fitReadLetter();
   });
 
   // 拉取留言（逐条保留，按时间正序）
@@ -321,8 +321,10 @@ function openWriteMode() {
   // 清理阅读态可能残留的动效态（仪式进行中已被上面拦住）
   if (readPane) {
     readPane.classList.remove('note-read--leaving', 'note-read--ceremony');
+    const letterEl = readPane.querySelector('.note-read__letter');
+    if (letterEl) letterEl.classList.remove('fit-compact', 'fit-tight');
   }
-  if (contentEl) contentEl.classList.remove('note-read__content--erode');
+  if (contentEl) contentEl.classList.remove('note-read__content--erode', 'note-read__content--scroll');
   // 埋点：漏斗第一段「产生了想写的意图」。
   // 口径 = 写作面板真的打开了（不是纪念日面板里那个按钮被点了一下），
   // 每次打开记一条 —— 这一段的绝对值不重要，重要的是它和后两段的比例。
@@ -475,6 +477,41 @@ let ceremonyRunning = false;
 
 // ===== 阅读态（阅后即焚，逐条）=====
 
+/**
+ * 阅读态长文自适应（R2 定稿）：
+ * 默认（封窗 214 / 正文 19px）→ fit-compact（封窗 150 / 18px）→ fit-tight（封窗 112 / 17px）
+ * → 极矮屏/大量空行等仍溢出时，正文纸内滚动 + 底部渐隐（note-read__content--scroll）。
+ * 必须在 modal 已显示（hidden=false）后测量，字体加载完成与 resize 时重算。
+ */
+function fitReadLetter() {
+  if (!readPane || !contentEl || readPane.hidden) return;
+  const letterEl = readPane.querySelector('.note-read__letter');
+  if (!letterEl) return;
+  letterEl.classList.remove('fit-compact', 'fit-tight');
+  contentEl.classList.remove('note-read__content--scroll');
+  void contentEl.offsetHeight;
+  if (contentEl.scrollHeight > contentEl.clientHeight + 1) {
+    letterEl.classList.add('fit-compact');
+    void contentEl.offsetHeight;
+    if (contentEl.scrollHeight > contentEl.clientHeight + 1) {
+      letterEl.classList.add('fit-tight');
+      void contentEl.offsetHeight;
+    }
+  }
+  if (contentEl.scrollHeight > contentEl.clientHeight + 1) {
+    contentEl.classList.add('note-read__content--scroll');
+  }
+}
+function scheduleReadFit() {
+  cancelAnimationFrame(readFitRaf);
+  readFitRaf = requestAnimationFrame(() => {
+    readFitRaf = requestAnimationFrame(() => {
+      readFitRaf = 0;
+      if (readPane && readPane.hidden === false) fitReadLetter();
+    });
+  });
+}
+
 function openReadMode(note) {
   if (!note || ceremonyRunning) return;
   // 同 openWriteMode：取消上一次关闭/发送的收尾，避免刚打开就被隐藏
@@ -483,8 +520,7 @@ function openReadMode(note) {
   clearChargingUi();
   clearPress();
   // 埋点：接收侧「对方真的打开了这条」。每次打开记一条（连读多条就是多条）。
-  // 注意这不是「读完」——中途点遮罩关掉不会焚毁，留言还在；
-  // 焚毁发生在 flipToNext / 长按珍藏里。
+  // 阅读态没有关闭入口，退出只有「下一条」或长按「珍藏」；焚毁发生在 flipToNext / onCherish 里。
   track('note_read');
   readingNote = note;
   pressDismissed = false;
@@ -525,7 +561,17 @@ function openReadMode(note) {
   bindDismissGesture(isLast);
   readPane.hidden = false;
   modalEl.hidden = false;
-  requestAnimationFrame(() => modalEl.classList.add('note-modal--show'));
+  // 长文自适应：显示后先量一次；Web 字体就绪与 --show 落定后再各量一次（避免字宽变化后溢出）
+  fitReadLetter();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      if (readPane && !readPane.hidden && modalEl && !modalEl.hidden) fitReadLetter();
+    });
+  }
+  requestAnimationFrame(() => {
+    modalEl.classList.add('note-modal--show');
+    scheduleReadFit();
+  });
 }
 
 /**
