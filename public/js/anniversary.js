@@ -11,10 +11,12 @@
  * 视觉定版（2026-12-31，概念 A 第二版「手账明信片」定稿，设计真值 .probe/bloom-prototype/concept-a.html）：
  *   - 面板按本地时间展示三张时段图：清晨 05–11 / 中午 11–17 / 晚上 17–05；
  *     打开时直接显示当前时段图，打开期间跨时段用双层 img 交叉淡入切换。
+ *     清晨用干净底图 `/images/anni-morning-clean.webp`（原图心形气球已抠成 sprite 交给动效层轻晃），
  *     中午用干净底图 `/images/anni-noon-clean.webp`（原图 3 只蝴蝶已抠成 sprite 交给动效层原位轻飞）。
- *   - hero 环境动效层（2026-12-31 方案①定版）：`.anni__fx` 三时段叠加层由 `#anniHero.dataset.slot`
- *     驱动（清晨=增强日出柔光 + 9 光尘 / 中午=原图 3 只蝴蝶 sprite 原位轻飞 + 轻扇翅 /
- *     晚上=月晕 + 灯晕 + 星光 + 萤火虫），applyAnniHero 无论直达还是跨时段淡入都同步该 data-slot。
+ *   - hero 环境动效层（2026-12-31 v60 定稿）：`.anni__fx` 三时段叠加层由 `#anniHero.dataset.slot`
+ *     驱动（清晨=日出柔光 + 日核 + 原图心形气球 sprite 轻晃 / 中午=原图 3 只蝴蝶 sprite 原位轻飞 + 轻扇翅 /
+ *     晚上=月晕 + 灯晕 + 7 冷星 + 1 暖星 + 树上真实灯泡微闪 + 4 只柔光斑萤火虫），
+ *     applyAnniHero 无论直达还是跨时段淡入都同步该 data-slot。
  *   - 动效选 A：重开时「在一起 N 天」1.5s 从 0 滚到目标；三行倒计时错峰上浮淡入 +
  *     数字从 0 滚到目标（约 0.9s，tabular-nums）；prefers-reduced-motion 下直达终值。
  *   - 测试环境（html.e2e-stable）默认仍完全静止（Appium / 自动化 E2E 依赖）；打开面板时按
@@ -53,7 +55,7 @@ const SLOT_WATCH_MS = 30000;
 
 /** 纪念日面板三张时段背景图（本地时间：清晨 05–11 / 中午 11–17 / 晚上 17–05） */
 export const ANNI_SLOTS = {
-  morning: { label: '清晨', src: '/images/anni-morning.webp', alt: '清晨 · 小兔一家在晨光山坡看日出' },
+  morning: { label: '清晨', src: '/images/anni-morning-clean.webp', alt: '清晨 · 小兔一家在晨光山坡看日出' },
   noon: { label: '中午', src: '/images/anni-noon-clean.webp', alt: '中午 · 小兔一家在花坡野餐' },
   evening: { label: '晚上', src: '/images/anni-night.webp', alt: '晚上 · 小兔一家在星光下露营' },
 };

@@ -115,22 +115,14 @@
       <div class="anni-panel__hero" id="anniHero" data-slot="noon">
         <img class="anni-panel__hero-img is-active" id="anniHeroImgA" src="/images/anni-noon-clean.webp" alt="" aria-hidden="true" data-slot="noon" />
         <img class="anni-panel__hero-img" id="anniHeroImgB" src="/images/anni-noon-clean.webp" alt="" aria-hidden="true" data-slot="noon" />
-        <!-- 环境动效叠加层（方案①定版）：三时段各一套，随 #anniHero[data-slot] 切换 -->
+        <!-- 环境动效叠加层（v60 定稿）：三时段各一套，随 #anniHero[data-slot] 切换 -->
         <div class="anni__fx" aria-hidden="true">
-          <!-- 清晨：增强版日出柔光（大柔光 + 日核）+ 9 粒光尘 -->
+          <!-- 清晨：日出柔光 + 日核 + 原图心形气球抠图 sprite 轻晃（v60：去 9 粒光尘） -->
           <div class="anni__fx-slot" data-fx-slot="morning">
             <div class="anni__fx-stage">
               <span class="anni__sun-glow"></span>
               <span class="anni__sun-core"></span>
-              <span class="anni__mote" style="--x:10%;--y:42%;--dx:4cqw;--dy:-6cqw;--dur:8.5s;--delay:-1.53s;--s:1.15"></span>
-              <span class="anni__mote" style="--x:17%;--y:26%;--dx:-3cqw;--dy:-5cqw;--dur:9.5s;--delay:-1.71s;--s:0.95"></span>
-              <span class="anni__mote" style="--x:25%;--y:57%;--dx:5cqw;--dy:-7cqw;--dur:10.5s;--delay:-1.89s;--s:1.3"></span>
-              <span class="anni__mote" style="--x:31%;--y:22%;--dx:-4cqw;--dy:-4cqw;--dur:9s;--delay:-1.62s;--s:0.9"></span>
-              <span class="anni__mote" style="--x:38%;--y:38%;--dx:4cqw;--dy:-5cqw;--dur:11s;--delay:-1.98s;--s:1.05"></span>
-              <span class="anni__mote" style="--x:44%;--y:16%;--dx:3cqw;--dy:-4cqw;--dur:12s;--delay:-2.16s;--s:0.85"></span>
-              <span class="anni__mote" style="--x:7%;--y:27%;--dx:3cqw;--dy:-5cqw;--dur:8s;--delay:-1.44s;--s:0.9"></span>
-              <span class="anni__mote" style="--x:29%;--y:48%;--dx:-2cqw;--dy:-6cqw;--dur:10s;--delay:-1.8s;--s:1.2"></span>
-              <span class="anni__mote" style="--x:41%;--y:52%;--dx:3cqw;--dy:-5cqw;--dur:9.2s;--delay:-1.66s;--s:1"></span>
+              <span class="anni__balloon"><img src="/images/anni-balloon.webp" alt="" width="121" height="121" /></span>
             </div>
           </div>
           <!-- 中午：原图三只蝴蝶抠图 sprite 原位轻飞 + 轻扇翅（方案 B；无 CSS 假蝴蝶/花瓣） -->
@@ -141,7 +133,7 @@
               <span class="anni__bfly anni__bfly--left"><span class="anni__bfly-wing"><img src="/images/anni-bfly-left.webp" alt="" width="90" height="86" /></span></span>
             </div>
           </div>
-          <!-- 晚上：星光闪烁 + 爱心灯呼吸 + 萤火虫（沿用） -->
+          <!-- 晚上：月晕 + 爱心灯晕 + 7 冷星 + 1 暖星（W2，天空悬浮光点处）+ 左右树 11 颗真实灯泡微闪 + 4 只柔光斑萤火虫（v60） -->
           <div class="anni__fx-slot" data-fx-slot="evening">
             <div class="anni__fx-stage">
               <span class="anni__moon-glow"></span>
@@ -153,9 +145,19 @@
               <span class="anni__twinkle" style="--x:75.3%;--y:20%;--d:3.3s;--dl:-1.1s"></span>
               <span class="anni__twinkle" style="--x:85.7%;--y:23.8%;--d:2.6s;--dl:-2.4s"></span>
               <span class="anni__twinkle" style="--x:93%;--y:20%;--d:3.5s;--dl:-0.2s"></span>
-              <span class="anni__twinkle anni__twinkle--warm" style="--x:51.8%;--y:37.2%;--d:2.2s;--dl:-1.3s"></span>
               <span class="anni__twinkle anni__twinkle--warm" style="--x:66.8%;--y:36.1%;--d:2.6s;--dl:-0.6s"></span>
-              <span class="anni__twinkle anni__twinkle--warm" style="--x:86.1%;--y:40.7%;--d:2.4s;--dl:-1.9s"></span>
+              <!-- 树上缠绕的灯（底图真实灯泡原位，左树 5 颗 + 右树 6 颗）：弱微闪 -->
+              <span class="anni__bulb" style="--x:48.09%;--y:33.82%;--s:1.02;--d:3.4s;--dl:-0.4s"></span>
+              <span class="anni__bulb" style="--x:47.91%;--y:35.66%;--s:1.06;--d:2.9s;--dl:-1.7s"></span>
+              <span class="anni__bulb" style="--x:49.85%;--y:36.17%;--s:1.1;--d:3.8s;--dl:-2.4s"></span>
+              <span class="anni__bulb" style="--x:52.46%;--y:36.91%;--s:1.12;--d:3.1s;--dl:-0.9s"></span>
+              <span class="anni__bulb" style="--x:57.13%;--y:35.86%;--s:0.95;--d:3.6s;--dl:-2.8s"></span>
+              <span class="anni__bulb" style="--x:79.59%;--y:40.56%;--s:0.82;--d:3.3s;--dl:-1.2s"></span>
+              <span class="anni__bulb" style="--x:82.30%;--y:40.73%;--s:1.08;--d:2.8s;--dl:-0.3s"></span>
+              <span class="anni__bulb" style="--x:85.77%;--y:40.06%;--s:1.1;--d:3.5s;--dl:-1.9s"></span>
+              <span class="anni__bulb" style="--x:88.38%;--y:39.24%;--s:1.08;--d:3.0s;--dl:-2.5s"></span>
+              <span class="anni__bulb" style="--x:89.66%;--y:37.63%;--s:1.05;--d:3.7s;--dl:-1.4s"></span>
+              <span class="anni__bulb" style="--x:90.73%;--y:35.04%;--s:1.0;--d:3.2s;--dl:-0.7s"></span>
               <span class="anni__firefly" style="--x:24%;--y:64%;--dx:5cqw;--dy:-4cqw;--dur:9s;--delay:-2s;--blink:2.6s"><i></i></span>
               <span class="anni__firefly" style="--x:38%;--y:56%;--dx:-4cqw;--dy:-5cqw;--dur:11s;--delay:-6s;--blink:3.1s"><i></i></span>
               <span class="anni__firefly" style="--x:80%;--y:62%;--dx:4cqw;--dy:-4cqw;--dur:10s;--delay:-4s;--blink:2.4s"><i></i></span>

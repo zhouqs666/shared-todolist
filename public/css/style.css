@@ -1862,11 +1862,13 @@ input {
   .anni-panel__item { opacity: 1; transform: none; }
 }
 
-/* ===== 纪念日 hero 环境动效叠加层（方案①定版，2026-12-31）：三时段各一套，随 #anniHero[data-slot] 切换 =====
+/* ===== 纪念日 hero 环境动效叠加层（v60 定稿，2026-12-31）：三时段各一套，随 #anniHero[data-slot] 切换 =====
  * 舞台与封面图同坐标系：封面图 object-fit:cover，卡片 max-width 378 = 238×1280/806 使封面恒按高缩放居中裁切；
  * 舞台用 height:100% + aspect-ratio 1280/806 居中（cqw = 1% 舞台宽），坐标与底图 1280×806 一一对应。
- * 清晨=增强日出柔光（大柔光+日核）+ 9 粒光尘；中午=B 方案原图 3 只蝴蝶抠图 sprite 原位轻飞+轻扇翅；
- * 晚上=月晕+爱心灯呼吸+7 冷星+3 暖星+4 萤火虫（沿用）。只动 transform/opacity（光晕 mix-blend-mode:screen）。 */
+ * 清晨=日出柔光（大柔光+日核）+ 原图心形气球抠图 sprite 轻晃（v60 去 9 粒光尘）；
+ * 中午=B 方案原图 3 只蝴蝶抠图 sprite 原位轻飞+轻扇翅；
+ * 晚上=月晕+爱心灯晕+7 冷星+1 暖星+左右树 11 颗真实灯泡微闪+4 只柔光斑萤火虫（v60）。
+ * 只动 transform/opacity（光晕/灯泡 mix-blend-mode:screen）。 */
 .anni__fx { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .anni__fx-slot { position: absolute; inset: 0; opacity: 0; transition: opacity 0.55s ease; }
 .anni-panel__hero[data-slot="morning"] .anni__fx-slot[data-fx-slot="morning"],
@@ -1882,7 +1884,7 @@ input {
   container-type: inline-size;
 }
 
-/* —— 清晨（增强）：大柔光 + 日核 + 9 粒光尘 —— */
+/* —— 清晨（v60）：大柔光 + 日核 + 原图心形气球 sprite 轻晃（去掉光尘） —— */
 .anni__sun-glow {
   position: absolute;
   left: 21.8%;
@@ -1919,24 +1921,28 @@ input {
   0%, 100% { opacity: 0.65; transform: scale(0.9); }
   50% { opacity: 1; transform: scale(1.15); }
 }
-.anni__mote {
+/* 原图心形气球抠图 sprite（anni-balloon.webp，121×121，底图对应包围盒 347,196–468,317）：
+ * transform-origin 设在气球结底部（66.12% 97.52%，衔接底图保留的细绳顶端），
+ * 绕结轻晃 + 极小提升，幅度克制不脱绳；无光尘。 */
+.anni__balloon {
   position: absolute;
-  left: var(--x);
-  top: var(--y);
-  width: 1.9cqw;
-  height: 1.9cqw;
-  margin: -0.95cqw;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fffef2 0%, rgba(255, 236, 174, 0.95) 55%, rgba(255, 214, 136, 0) 100%);
-  box-shadow: 0 0 2.6cqw 0.9cqw rgba(255, 228, 164, 0.65);
-  opacity: 0;
-  animation: anni-mote-float var(--dur, 9s) ease-in-out var(--delay, 0s) infinite;
+  left: calc(347 / 1280 * 100%);
+  top: calc(196 / 806 * 100%);
+  width: calc(121 / 1280 * 100%);
+  height: calc(121 / 806 * 100%);
+  display: block;
+  transform-origin: 66.12% 97.52%;
+  animation: anni-balloon-bob 5.6s ease-in-out infinite;
 }
-@keyframes anni-mote-float {
-  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(var(--s, 1)); }
-  16% { opacity: 1; }
-  58% { opacity: 0.8; }
-  100% { opacity: 0; transform: translate3d(var(--dx, 4cqw), var(--dy, -6cqw), 0) scale(calc(var(--s, 1) * 0.86)); }
+.anni__balloon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+@keyframes anni-balloon-bob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.4deg); }
+  50% { transform: translate3d(0.35cqw, -0.9cqw, 0) rotate(1.6deg); }
 }
 
 /* —— 中午（方案 B）：原图 3 只蝴蝶抠图 sprite 原位轻飞 + 轻扇翅 ——
@@ -2007,7 +2013,7 @@ input {
   50% { transform: scaleX(0.78) rotate(2deg); }
 }
 
-/* —— 晚上（沿用）：星光 / 爱心灯 / 萤火虫 —— */
+/* —— 晚上（v60）：星光 / 爱心灯 / 树上真实灯泡微闪 / 柔光斑萤火虫 —— */
 .anni__moon-glow {
   position: absolute; left: 22.4%; top: 20.5%;
   width: 22cqw; height: 22cqw; margin: -11cqw 0 0 -11cqw;
@@ -2041,6 +2047,29 @@ input {
   opacity: 0.2;
   animation: anni-twinkle var(--d, 3s) ease-in-out var(--dl, 0s) infinite;
 }
+/* 树上缠绕的灯（v60）：按底图真实灯泡坐标原位叠加小光晕（左树 5 颗 + 右树 6 颗），
+ * screen 混合、各自错相做很轻的 opacity/scale 呼吸 —— 看起来是底图灯泡本身在微微闪。 */
+.anni__bulb {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: calc(4.4cqw * var(--s, 1));
+  height: calc(4.4cqw * var(--s, 1));
+  margin: calc(-2.2cqw * var(--s, 1)) 0 0 calc(-2.2cqw * var(--s, 1));
+  border-radius: 50%;
+  background: radial-gradient(circle,
+    rgba(255, 250, 232, 0.9) 0%,
+    rgba(255, 236, 180, 0.58) 30%,
+    rgba(255, 214, 130, 0.2) 58%,
+    rgba(255, 200, 110, 0) 80%);
+  mix-blend-mode: screen;
+  opacity: 0.2;
+  animation: anni-bulb-twinkle var(--d, 3.2s) ease-in-out var(--dl, 0s) infinite;
+}
+@keyframes anni-bulb-twinkle {
+  0%, 100% { opacity: 0.18; transform: scale(0.9); }
+  50% { opacity: 0.72; transform: scale(1.06); }
+}
 .anni__twinkle--warm {
   background: radial-gradient(circle, #fff7dc 0%, rgba(255, 224, 150, 0.9) 45%, rgba(255, 210, 130, 0) 100%);
   box-shadow: 0 0 2cqw 0.7cqw rgba(255, 214, 140, 0.42);
@@ -2050,12 +2079,11 @@ input {
   50% { opacity: 1; transform: scale(1.35); }
 }
 .anni__firefly { position: absolute; left: var(--x); top: var(--y); width: 0; height: 0; animation: anni-firefly-drift var(--dur, 10s) ease-in-out var(--delay, 0s) infinite; }
+/* 萤火虫柔光斑（v60）：anni-firefly.webp（112×112 柔边 bokeh 光斑，替代原扁平 CSS 圆点 + box-shadow） */
 .anni__firefly i {
-  position: absolute; left: -0.7cqw; top: -0.7cqw;
-  width: 1.4cqw; height: 1.4cqw;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fffbe0 0%, #ffe08a 45%, rgba(255, 205, 100, 0) 100%);
-  box-shadow: 0 0 2.4cqw 0.8cqw rgba(255, 216, 120, 0.5);
+  position: absolute; left: -2.9cqw; top: -2.9cqw;
+  width: 5.8cqw; height: 5.8cqw;
+  background: url('/images/anni-firefly.webp') center / contain no-repeat;
   animation: anni-firefly-blink var(--blink, 2.6s) ease-in-out infinite;
 }
 @keyframes anni-firefly-drift {
@@ -2066,9 +2094,9 @@ input {
   100% { transform: translate3d(0, 0, 0); }
 }
 @keyframes anni-firefly-blink {
-  0%, 100% { opacity: 0.2; transform: scale(0.75); }
-  45% { opacity: 1; transform: scale(1.15); }
-  70% { opacity: 0.55; transform: scale(0.95); }
+  0%, 100% { opacity: 0.16; transform: scale(0.82); }
+  45% { opacity: 0.88; transform: scale(1.06); }
+  70% { opacity: 0.5; transform: scale(0.94); }
 }
 @media (prefers-reduced-motion: reduce) {
   .anni__fx *, .anni__fx *::before, .anni__fx *::after { animation: none !important; }
@@ -2110,8 +2138,8 @@ html.e2e-stable .anni__fx *::after {
   html.e2e-stable .anni-panel--motion .anni__fx .anni__sun-core {
     animation: anni-sun-core-breath 6s ease-in-out -3s infinite !important;
   }
-  html.e2e-stable .anni-panel--motion .anni__fx .anni__mote {
-    animation: anni-mote-float var(--dur, 9s) ease-in-out var(--delay, 0s) infinite !important;
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__balloon {
+    animation: anni-balloon-bob 5.6s ease-in-out infinite !important;
   }
   html.e2e-stable .anni-panel--motion .anni__fx .anni__bfly--top {
     animation: anni-bfly-top-flight 7.5s ease-in-out -1.2s infinite !important;
@@ -2133,6 +2161,9 @@ html.e2e-stable .anni__fx *::after {
   }
   html.e2e-stable .anni-panel--motion .anni__fx .anni__twinkle {
     animation: anni-twinkle var(--d, 3s) ease-in-out var(--dl, 0s) infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__bulb {
+    animation: anni-bulb-twinkle var(--d, 3.2s) ease-in-out var(--dl, 0s) infinite !important;
   }
   html.e2e-stable .anni-panel--motion .anni__fx .anni__firefly {
     animation: anni-firefly-drift var(--dur, 10s) ease-in-out var(--delay, 0s) infinite !important;

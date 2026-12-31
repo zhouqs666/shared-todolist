@@ -260,6 +260,9 @@ node scripts/nightly-stats.mjs --days 14
   `__e2e_fx_off=1` 仍静止、真机测试环境人工验收动效运行且蝴蝶 transform 变化）与测试环境时段切换条
   （`anniversary-test-tools.js` 门禁/无 innerHTML/无静态标记、固定 13:00 四按钮默认真实、切清晨/晚上写
   `anni_test_slot` 并换图、30s 巡检不抢切、关闭重开保持覆盖、点真实清空回中午、生产不挂载且残留覆盖被忽略）；
+  同日 v60 再扩至 **74 项**（sw v60）：清晨去 9 光尘改原图心形气球 sprite 原位（包围盒 347,196–468,317 偏差 <0.6px、绕结 pivot 66.12%/97.52%、`anni-balloon-bob` running）、
+  晚上 7 冷星 + 1 暖星（W2 保留、W1/W3 坐标不在 DOM）+ 11 颗树上真实灯泡原位对齐与 `anni-bulb-twinkle` 微闪（450ms opacity 真变化）+ 4 只柔光斑萤火虫
+  （`anni-firefly.webp` 112×112 无 box-shadow）、13 组 keyframes/白名单与 `sw v60` 预缓存（清晨干净底图 + 气球 + 萤火虫，旧 `anni-morning.webp` 不预缓存）；
   加入 `ci.yml` Node Regression 且不新增夜间 E2E 文件）；
   `test_note_ceremony_component.mjs` 同步更新为 28 项（去印章/外圈暖光/珍藏 toast，
   第一收点改光爆采样 + 完整 phase 顺序）；`test_note_ceremony.py` 仍保持 **227 行 / 23 checks**（≤ manifest
