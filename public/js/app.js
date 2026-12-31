@@ -74,7 +74,7 @@ import { initBloom, bloomOnTodoCreated, bloomOnTodoCompleted } from './bloom.js'
 // 通过 handlers 注入 attachImageToTodo / removeImageFromTodo，避免与 db/state 形成紧耦合
 import { openImageLightbox } from './lightbox.js';
 // 纪念日模块（在一起天数 + 倒计时面板）已拆出到 ./anniversary.js（技术清单第8条）
-import { renderAnniversary, toggleAnniversaryPanel } from './anniversary.js';
+import { renderAnniversary, toggleAnniversaryPanel, closeAnniversaryPanel } from './anniversary.js';
 // 待办操作菜单 + 退出确认 action sheet 已拆出到 ./action-sheet.js（技术清单第8条）
 // 业务回调（onEdit/onComments/onAddImage/onDelete/onConfirm/onLongPress）通过参数注入
 import {
@@ -753,13 +753,23 @@ function bindEvents() {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleAnniversaryPanel(); }
     });
   }
-  // 点击面板空白处收起
+  // 点击遮罩空白 / 关闭按钮收起（定版：scrim + 右上角圆形 ✕）
   const anniPanel = document.getElementById('anniPanel');
   if (anniPanel) {
     anniPanel.addEventListener('click', (e) => {
-      if (e.target === anniPanel) toggleAnniversaryPanel();
+      const t = /** @type {HTMLElement} */ (e.target);
+      if (t === anniPanel || t.id === 'anniScrim') closeAnniversaryPanel();
     });
   }
+  const anniClose = document.getElementById('anniClose');
+  if (anniClose) {
+    anniClose.addEventListener('click', () => closeAnniversaryPanel());
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const panel = document.getElementById('anniPanel');
+    if (panel && !panel.hidden) closeAnniversaryPanel();
+  });
 
   // FAB 浮动按钮：点开展开式添加面板
   // ⚠️ 必须用箭头函数包一层：直接传 openAddPanel 会把 click 事件对象当成 source 传进去
@@ -1926,57 +1936,39 @@ function render() {
     renderedIds.clear();
     const li = document.createElement('li');
     li.className = 'todo-list__empty';
-    // 品牌渐变大爱心（与顶栏桃心同款渐变，跨设备一致）
-    const heart = document.createElement('div');
-    heart.className = 'todo-list__empty-heart';
-    heart.innerHTML =
-      '<svg viewBox="0 0 24 24" width="52" height="52" aria-hidden="true">' +
-      '<defs><linearGradient id="emptyHeartGrad" x1="0%" y1="0%" x2="100%" y2="100%">' +
-      '<stop offset="0%" stop-color="#f3b9cd"/><stop offset="100%" stop-color="#e884a8"/>' +
-      '</linearGradient></defs>' +
-      '<path d="M12 21s-7.5-4.7-7.5-10.2C4.5 7.6 7 5.5 9.8 5.5c1.4 0 2.7.7 3.2 1.8.5-1.1 1.8-1.8 3.2-1.8 2.8 0 5.3 2.1 5.3 5.3C21.5 16.3 12 21 12 21z" fill="url(#emptyHeartGrad)"/></svg>';
-    // v2.7.53 A8：overline 小标签（11px 字间距 0.24em，全大写）+ 主标题含 <em> 强调
-    const overline = document.createElement('div');
+    // 定版（2026-12-30，设计真值 style-lab）：空篮子插画 + overline/标题/副文案 + 单 CTA「＋ 加一条」
+    const art = document.createElement('img');
+    art.className = 'todo-list__empty-art';
+    art.src = '/images/empty-illus.webp';
+    art.alt = '';
+    art.setAttribute('aria-hidden', 'true');
+    art.draggable = false;
+    const overline = document.createElement('p');
     overline.className = 'todo-list__empty-overline';
-    overline.textContent = 'EMPTY · TODAY';
-    const text = document.createElement('div');
+    overline.textContent = '清单空空的';
+    const text = document.createElement('p');
     text.className = 'todo-list__empty-text';
-    text.innerHTML = '这里<em>空空的</em>，像在等你';
-    const sub = document.createElement('div');
+    text.textContent = '今天想和 ta 一起做点什么？';
+    const sub = document.createElement('p');
     sub.className = 'todo-list__empty-sub';
-    sub.textContent = '写下第一条，和 ta 一起开始';
-    li.appendChild(heart);
-    li.appendChild(overline);
-    li.appendChild(text);
-    li.appendChild(sub);
-
-    // v2.7.53 A7：CTA 双按钮容器（写第一条 + 查看图鉴）
-    const cta = document.createElement('div');
+    sub.textContent = '哪怕是「买一盒牛奶」这样的小事';
+    const cta = document.createElement('button');
+    cta.type = 'button';
     cta.className = 'todo-list__empty-cta';
-    const ctaPrimary = document.createElement('button');
-    ctaPrimary.type = 'button';
-    ctaPrimary.className = 'btn btn--primary';
-    ctaPrimary.textContent = '写第一条';
-    ctaPrimary.addEventListener('click', () => {
+    cta.textContent = '＋ 加一条';
+    cta.addEventListener('click', () => {
       // 打开输入面板。
       // 2026-09-17 修：原实现是 `document.getElementById('addBtn').click()` —— 那是
       // **添加面板内部**的提交按钮，而空状态下面板是关着的、输入框是空的，
       // addTodo() 首行 `if (!text) return` 必然直接返回 = 点了没反应。
       // 更糟的是 closeAddPanel() 不清输入框：若框里残留上次没提交的草稿，
       // 这个"没反应"的按钮会静默把那条草稿提交成一条新待办。
-      // （备用选择器 `.add-fab` 全仓不存在，佐证这里本来就写错了目标。）
       openAddPanel('empty_state');
     });
-    const ctaGhost = document.createElement('button');
-    ctaGhost.type = 'button';
-    ctaGhost.className = 'btn btn--ghost';
-    ctaGhost.textContent = '看看图鉴';
-    ctaGhost.addEventListener('click', () => {
-      const stickerBtn = document.querySelector('.sticker-entry') || document.querySelector('[data-action="open-stickers"]');
-      if (stickerBtn) stickerBtn.click();
-    });
-    cta.appendChild(ctaPrimary);
-    cta.appendChild(ctaGhost);
+    li.appendChild(art);
+    li.appendChild(overline);
+    li.appendChild(text);
+    li.appendChild(sub);
     li.appendChild(cta);
 
     todoListEl.appendChild(li);

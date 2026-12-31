@@ -1,0 +1,729 @@
+/* ============================================================
+   心里话 · 视觉与动效（2026-12-31 W1 / R2 定稿）
+   - 只由 index.html 在 style.css 之后引入
+   - 写入态 W1：玫瑰手账信纸 + 纯桃心封缄 + 玫粉描边轻胶囊
+   - 阅读态 R2：云朵信箱封窗 + 叠放玫瑰纸页；无任何关闭入口
+     · 长文自适应：fit-compact / fit-tight / 纸内滚动 + 底部渐隐
+   - 动效层：发送 / 长按充能 / 珍藏四段收点
+     · 3D sprite + 云朵泡泡 + 小星尾迹 + 丝绒 --nm-velvet 舞台
+   - 动效节点由 /js/note-motion.js 创建（DOM/CSS，无 canvas）
+   ============================================================ */
+
+:root {
+  /* 珍藏丝绒舞台（与 note-keyframes.css 的 --kf-velvet 同一配方，跨弹窗不闪白） */
+  --nm-velvet:
+    radial-gradient(2px 2px at 22% 18%, rgba(255, 235, 225, 0.65), transparent),
+    radial-gradient(1.8px 1.8px at 76% 12%, rgba(255, 225, 205, 0.55), transparent),
+    radial-gradient(1.6px 1.6px at 86% 36%, rgba(255, 235, 225, 0.45), transparent),
+    radial-gradient(1.6px 1.6px at 12% 44%, rgba(255, 225, 215, 0.46), transparent),
+    radial-gradient(1.6px 1.6px at 34% 70%, rgba(255, 225, 215, 0.34), transparent),
+    radial-gradient(1.6px 1.6px at 68% 80%, rgba(255, 225, 205, 0.3), transparent),
+    radial-gradient(54% 34% at 50% 40%, rgba(255, 176, 206, 0.32) 0%, rgba(255, 150, 190, 0.12) 46%, transparent 74%),
+    linear-gradient(180deg, rgba(20, 8, 24, 0) 58%, rgba(20, 8, 24, 0.32) 100%),
+    radial-gradient(78% 62% at 50% 38%, #682c5a 0%, #51244d 46%, #341735 100%);
+  --nm-font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+@keyframes nm-wax-beat {
+  0%, 100% { transform: scale(1); }
+  8% { transform: scale(1.1); }
+  20% { transform: scale(1); }
+  28% { transform: scale(1.06); }
+  42% { transform: scale(1); }
+}
+
+/* ============================================================
+   1) 弹层基础
+   ============================================================ */
+.note-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.3s var(--ease), visibility 0s 0.3s;
+}
+.note-modal[hidden] { display: none; }
+.note-modal--show {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.3s var(--ease);
+}
+
+/* ---------- 写入态 W1：玫瑰手账信纸 ---------- */
+.note-write {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: calc(26px + var(--safe-top));
+  padding-bottom: calc(20px + var(--safe-bottom));
+  background:
+    radial-gradient(270px 220px at 106% -6%, rgba(255, 190, 212, 0.42), transparent 70%),
+    radial-gradient(260px 230px at -12% 104%, rgba(255, 205, 224, 0.40), transparent 72%),
+    linear-gradient(168deg, #fff7fa 0%, #fffbfd 46%, #ffeff5 100%);
+  transform: translateY(100%);
+  transition: transform 0.44s var(--ease);
+}
+.note-modal--show .note-write { transform: translateY(0); }
+/* 关键：hidden 必须能覆盖 display:flex，否则写信页永远可见（露页 bug 根因） */
+.note-write[hidden] { display: none !important; }
+.note-write__header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 8px 18px 4px;
+}
+.note-write__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(207, 95, 139, 0.18);
+  border-radius: 50%;
+  cursor: pointer;
+  color: #a8456c;
+  background: rgba(255, 252, 253, 0.82);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 12px rgba(150, 70, 100, 0.08);
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.note-write__close svg { display: block; width: 17px; height: 17px; }
+.note-write__close:hover { background: rgba(255, 252, 253, 0.96); }
+.note-write__close:active {
+  transform: scale(0.94);
+  background: #ffe8f1;
+  box-shadow: 0 2px 6px rgba(150, 70, 100, 0.08);
+}
+.note-write__title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-family: var(--font-cn);
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  color: #8f536b;
+}
+.note-write__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 16px 20px 0;
+}
+.note-write__paper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(207, 95, 139, 0.15);
+  border-radius: 26px;
+  background: linear-gradient(180deg, #fffdfe 0%, #fff9fb 100%);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 18px 40px rgba(150, 70, 100, 0.10),
+    0 2px 6px rgba(150, 70, 100, 0.05);
+}
+/* 纸页顶沿的纯桃心封缄：与阅读态同一个语言，无白圈 */
+.note-write__wax {
+  position: absolute;
+  left: 50%;
+  top: -15px;
+  width: 30px;
+  height: 30px;
+  margin-left: -15px;
+  filter: drop-shadow(0 3px 6px rgba(226, 105, 145, 0.32));
+  animation: nm-wax-beat 1.8s ease-in-out infinite;
+}
+.note-write__wax svg { display: block; width: 100%; height: 100%; }
+.note-write__textarea {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 30px 22px 20px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: #4b3040;
+  font-family: var(--font-cn);
+  font-size: 19px;
+  line-height: 36px;
+  letter-spacing: 0.01em;
+  scrollbar-width: none;
+}
+.note-write__textarea::-webkit-scrollbar { display: none; }
+.note-write__textarea::placeholder {
+  color: #95627a;
+  opacity: 1;
+  line-height: 36px;
+}
+.note-write__footer {
+  position: relative;
+  flex-shrink: 0;
+  padding: 14px 24px 0;
+}
+.note-write__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  margin-bottom: 13px;
+}
+.note-write__hint {
+  margin: 0;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  line-height: 1.4;
+  letter-spacing: 0.03em;
+  color: #8f5a70;
+}
+.note-write__counter {
+  font-family: var(--nm-font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #8f5f76;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.2s var(--ease);
+}
+.note-write__counter--warn { color: #c43e76; }
+.note-write__send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 196px;
+  height: 46px;
+  margin: 0 auto;
+  padding: 0 36px;
+  border: 1.2px solid rgba(207, 95, 139, 0.38);
+  border-radius: 999px;
+  cursor: pointer;
+  color: #a8456c;
+  font-family: var(--font-cn);
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  background: rgba(255, 248, 251, 0.72);
+  box-shadow: 0 4px 12px rgba(150, 70, 100, 0.06);
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease,
+    box-shadow 0.12s ease,
+    opacity 0.3s var(--ease);
+}
+.note-write__send:hover { background: rgba(255, 248, 251, 0.92); }
+.note-write__send:active {
+  transform: translateY(1px) scale(0.985);
+  background: #ffe8f1;
+  box-shadow: 0 2px 6px rgba(150, 70, 100, 0.06);
+}
+.note-write__send:disabled { opacity: 0.5; }
+.note-write__send svg { display: block; width: 15px; height: 15px; }
+.note-write__send-text { letter-spacing: inherit; }
+/* 降级路径（reduced-motion）：按钮缩成一点淡出（光点从按钮位置飞向桃心） */
+.note-write__send--gone {
+  opacity: 0 !important;
+  transform: scale(0.3) !important;
+  transition: opacity 0.3s var(--ease), transform 0.3s var(--ease) !important;
+  pointer-events: none;
+}
+
+/* ---------- 阅读态 R2：云朵信箱封窗 + 叠放玫瑰纸页 ---------- */
+.note-read {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(46px + var(--safe-top)) 20px calc(34px + var(--safe-bottom));
+  overflow: hidden;
+  background: #fff5f9;
+  transform: scale(0.96);
+  opacity: 0;
+  transition: transform 0.35s var(--ease), opacity 0.3s var(--ease);
+}
+.note-modal--show .note-read { transform: scale(1); opacity: 1; }
+.note-read[hidden] { display: none !important; }
+.note-read__bg {
+  position: absolute;
+  inset: -30px;
+  background: url('/keyframe-assets/note-read-cozy-bg.webp') center / cover no-repeat;
+  filter: blur(19px) saturate(0.95) brightness(1.05);
+  opacity: 0.88;
+  transform: scale(1.08);
+}
+.note-read__veil {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(300px 250px at 50% 0%, rgba(255, 255, 255, 0.5), transparent 72%),
+    linear-gradient(180deg, rgba(255, 247, 250, 0.46) 0%, rgba(255, 246, 250, 0.2) 46%, rgba(255, 235, 244, 0.42) 100%);
+}
+.note-read__letter {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 350px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 28px;
+  background: linear-gradient(180deg, #fffbfd 0%, #fff3f7 100%);
+  box-shadow:
+    0 26px 54px rgba(84, 28, 54, 0.22),
+    0 4px 14px rgba(84, 28, 54, 0.10);
+  transition: background 0.24s var(--ease), box-shadow 0.24s var(--ease);
+}
+.note-read__scene {
+  position: relative;
+  flex-shrink: 0;
+  height: 214px;
+  overflow: hidden;
+  background: #f1e4ea;
+}
+.note-read__scene img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 74%;
+}
+.note-read__scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 250, 252, 0.06) 0%, rgba(255, 246, 250, 0) 56%, rgba(255, 246, 250, 0.16) 100%);
+}
+.note-read__paper {
+  position: relative;
+  z-index: 2;
+  min-height: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  margin-top: -22px;
+  padding: 38px 24px 24px;
+  border-radius: 26px 26px 28px 28px;
+  background: linear-gradient(180deg, #fffbfd 0%, #fff3f7 100%);
+  box-shadow: 0 -10px 18px rgba(90, 40, 60, 0.07);
+  transition: background 0.24s var(--ease), box-shadow 0.24s var(--ease);
+}
+/* 纸页顶沿 44px 桃心封缄（无白圈） */
+.note-read__wax {
+  position: absolute;
+  left: 50%;
+  top: -23px;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  filter: drop-shadow(0 5px 9px rgba(226, 105, 145, 0.38));
+  animation: nm-wax-beat 1.8s ease-in-out infinite;
+  transition: opacity 0.26s var(--ease);
+}
+.note-read__wax svg { display: block; width: 100%; height: 100%; }
+.note-read__from {
+  flex-shrink: 0;
+  padding-top: 2px;
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: 0.03em;
+  color: #8f536b;
+}
+.note-read__rule {
+  flex-shrink: 0;
+  height: 1px;
+  margin: 12px 6px 0;
+  background: linear-gradient(90deg, transparent, rgba(207, 95, 139, 0.24) 18%, rgba(207, 95, 139, 0.24) 82%, transparent);
+}
+.note-read__content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 4px 0;
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 19px;
+  line-height: 1.9;
+  letter-spacing: 0.015em;
+  color: #4b3040;
+  white-space: pre-wrap;
+  word-break: break-word;
+  scrollbar-width: none;
+}
+.note-read__content::-webkit-scrollbar { display: none; }
+.note-read__content--scroll {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent 100%);
+}
+/* 长文自适应（由 messages.js fitReadLetter 分档）：
+   默认 → fit-compact（封窗 150 / 正文 18）→ fit-tight（封窗 112 / 正文 17）→ 纸内滚动 + 底部渐隐 */
+.note-read__letter.fit-compact .note-read__scene { height: 150px; }
+.note-read__letter.fit-compact .note-read__paper { padding: 30px 22px 18px; }
+.note-read__letter.fit-compact .note-read__from { font-size: 14px; }
+.note-read__letter.fit-compact .note-read__rule { margin-top: 10px; }
+.note-read__letter.fit-compact .note-read__content { padding-top: 12px; font-size: 18px; line-height: 1.82; }
+.note-read__letter.fit-compact .note-read__hint { margin-top: 12px; font-size: 12px; }
+.note-read__letter.fit-compact .note-read__action { margin-top: 12px; }
+.note-read__letter.fit-tight .note-read__scene { height: 112px; }
+.note-read__letter.fit-tight .note-read__paper { padding: 25px 20px 15px; }
+.note-read__letter.fit-tight .note-read__from { font-size: 13.5px; }
+.note-read__letter.fit-tight .note-read__content { padding-top: 9px; font-size: 17px; line-height: 1.76; }
+.note-read__letter.fit-tight .note-read__hint { margin-top: 9px; font-size: 11.5px; }
+.note-read__letter.fit-tight .note-read__action { margin-top: 10px; }
+.note-read__char {
+  transition: color 0.25s ease-out, text-shadow 0.25s ease-out, opacity 0.16s linear;
+}
+.note-read__char--lit {
+  color: #c43e76;
+  text-shadow: 0 0 8px rgba(255, 140, 180, 0.55);
+}
+.note-read__content--erode .note-read__char {
+  color: #ffe3ee !important;
+  text-shadow:
+    0 0 10px rgba(255, 150, 195, 0.95),
+    0 0 24px rgba(244, 114, 160, 0.7),
+    0 0 3px rgba(255, 240, 246, 0.95);
+}
+.note-read__hint {
+  flex-shrink: 0;
+  margin: 15px 0 0;
+  text-align: center;
+  font-family: var(--font-cn);
+  font-size: 12.5px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  color: #8f5a70;
+}
+.note-read__action {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+.note-read__action .note-read__dismiss { z-index: 1; }
+.note-read__dismiss {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 184px;
+  height: 46px;
+  padding: 0 34px;
+  border: 1.2px solid rgba(207, 95, 139, 0.38);
+  border-radius: 999px;
+  cursor: pointer;
+  color: #a8456c;
+  font-family: var(--font-cn);
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  background: rgba(255, 248, 251, 0.72);
+  box-shadow: 0 4px 12px rgba(150, 70, 100, 0.06);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.note-read__dismiss:hover { background: rgba(255, 248, 251, 0.92); }
+.note-read__dismiss.note-read__dismiss--pressing {
+  transform: translateY(1px) scale(0.975);
+  border-color: rgba(207, 95, 139, 0.55);
+  background: #ffe8f1;
+  box-shadow: 0 2px 6px rgba(150, 70, 100, 0.06);
+}
+
+/* ---------- 长按充能：紧贴按钮的进度环（无外圈暖光） ---------- */
+/* 进度环：按住时沿按钮外圈填满（rect pathLength=100，dashoffset 由 JS 按进度驱动）。
+   几何约束（2026-10-03 两次实测定型）：
+   ① svg 不写 viewBox —— viewBox 的 1:1 固有比例会把盒撑成正方形、圆心错位；
+   ② 但也不能只靠 inset:-4px + auto 拉伸 —— 无 viewBox 的 svg 是「有默认固有尺寸的
+      替换元素」（300×150），inset 拉不动它，rect 会铺成一条 300px 的顶边横杠。
+      必须显式给 width/height（百分比相对按钮 padding box）。
+   rect 以 100% 铺满、rx=27（=按钮圆角 23 + 4）⇒ 环与描边胶囊同心环抱。 */
+.note-read__dismiss-ring {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.note-read__dismiss--pressing .note-read__dismiss-ring { opacity: 1; }
+.note-read__dismiss-ring rect {
+  fill: none;
+  stroke: #ff86b0;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 5px rgba(232, 93, 141, 0.55));
+  transition: stroke-dashoffset 0.28s ease-out;
+}
+.note-read__dismiss--pressing .note-read__dismiss-ring rect { transition: none; }
+
+/* ============================================================
+   2) 珍藏：深莓紫丝绒舞台 + 帷幕让位
+   ============================================================ */
+.note-read--ceremony { pointer-events: none; }
+.note-read--ceremony .note-read__bg,
+.note-read--ceremony .note-read__veil {
+  opacity: 0;
+  transition: opacity 0.24s var(--ease);
+}
+.note-read--ceremony .note-read__letter {
+  background: transparent;
+  box-shadow: none;
+}
+.note-read--ceremony .note-read__scene,
+.note-read--ceremony .note-read__wax,
+.note-read--ceremony .note-read__from,
+.note-read--ceremony .note-read__rule,
+.note-read--ceremony .note-read__hint,
+.note-read--ceremony .note-read__action {
+  opacity: 0;
+  transition: opacity 0.26s var(--ease);
+}
+.note-read--ceremony .note-read__paper {
+  background: transparent;
+  box-shadow: none;
+}
+.note-read--ceremony .note-read__content {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.note-read::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s var(--ease);
+  background: var(--nm-velvet);
+}
+.note-read--ceremony::before { opacity: 1; }
+/* 仪式舞台层：暗场跨弹窗延续（z 在弹窗 160 之下、应用页之上；顶栏由
+   body.cherish-stage-on 提到它之上，否则第二收点会被舞台遮住）。 */
+.cherish-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.26s var(--ease);
+  background: var(--nm-velvet);
+}
+body.cherish-stage-on .topbar { z-index: 170; }
+
+/* ---------- 退场（发送 / 翻页） ---------- */
+.note-read--leaving,
+.note-write--leaving {
+  opacity: 0 !important;
+  transform: scale(0.975) !important;
+  transition: opacity 0.5s var(--ease), transform 0.5s var(--ease) !important;
+}
+
+/* ============================================================
+   3) 发送：描边按钮蓄力 + 塌缩（按下 → 胖心蹦出）
+   ============================================================ */
+.note-write__send.nm-press {
+  animation: nm-send-press 0.12s cubic-bezier(0.25, 0.8, 0.4, 1) forwards;
+  pointer-events: none;
+}
+.note-write__send.nm-press:disabled { opacity: 1; }
+.note-write__send.nm-press.nm-gone {
+  animation: nm-send-collapse 0.2s cubic-bezier(0.55, 0, 0.8, 0.4) forwards;
+}
+@keyframes nm-send-press {
+  0% {
+    transform: translateY(0) scale(1, 1);
+    background: rgba(255, 248, 251, 0.72);
+    box-shadow: 0 4px 12px rgba(150, 70, 100, 0.06);
+    filter: brightness(1);
+  }
+  100% {
+    transform: translateY(1px) scale(0.985, 0.94);
+    background: #ffe8f1;
+    box-shadow: 0 2px 6px rgba(150, 70, 100, 0.06);
+    filter: brightness(1);
+  }
+}
+@keyframes nm-send-collapse {
+  0% {
+    transform: translateY(1px) scale(0.985, 0.94);
+    opacity: 1;
+    filter: brightness(1);
+  }
+  100% {
+    transform: translateY(4px) scale(0.3, 0.3);
+    opacity: 0;
+    filter: brightness(1);
+  }
+}
+
+/* ============================================================
+   4) 动效层 & 特效件（DOM/CSS 珠、sprite、圆环、光晕）
+   ============================================================ */
+.nm-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  overflow: hidden;
+  pointer-events: none;
+}
+.nm-layer * { pointer-events: none; }
+
+.nm-glow {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(var(--s, 1));
+  background: radial-gradient(ellipse at center,
+    var(--g1, rgba(255, 172, 172, 0.62)) 0%,
+    var(--g2, rgba(255, 150, 170, 0.24)) 44%,
+    rgba(255, 150, 170, 0) 72%);
+  will-change: transform, opacity;
+}
+.nm-ring {
+  position: absolute;
+  border-radius: 50%;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%) scale(var(--s, 1));
+  will-change: transform, opacity;
+}
+.nm-ring--warm { border: 3px solid rgba(255, 196, 150, 0.82); box-shadow: 0 0 18px rgba(255, 170, 130, 0.55), inset 0 0 12px rgba(255, 190, 150, 0.3); }
+.nm-ring--warm-soft { border: 2.5px solid rgba(255, 214, 170, 0.52); box-shadow: 0 0 12px rgba(255, 180, 140, 0.35); }
+.nm-ring--pink { border: 3px solid rgba(255, 150, 186, 0.8); box-shadow: 0 0 20px rgba(255, 130, 175, 0.55), inset 0 0 16px rgba(255, 130, 175, 0.22); }
+.nm-ring--pink-soft { border: 2px solid rgba(255, 176, 204, 0.44); box-shadow: 0 0 14px rgba(255, 140, 180, 0.3); }
+.nm-ring--pink-faint { border: 2px solid rgba(255, 190, 212, 0.26); }
+.nm-ring--cream { border: 3px solid rgba(255, 244, 232, 0.85); box-shadow: 0 0 16px rgba(255, 230, 210, 0.55), inset 0 0 10px rgba(255, 230, 210, 0.35); }
+
+.nm-sprite {
+  position: absolute;
+  display: block;
+  max-width: none;
+  transform: translate(-50%, -50%) rotate(var(--rot, 0deg)) scale(var(--sx, 1), var(--sy, 1));
+  will-change: transform, opacity;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+.nm-sprite--heart { filter: drop-shadow(0 12px 16px rgba(110, 20, 40, 0.34)) drop-shadow(0 0 20px rgba(255, 150, 180, 0.52)); }
+.nm-sprite--heart-soft { filter: drop-shadow(0 6px 9px rgba(110, 20, 40, 0.28)) drop-shadow(0 0 12px rgba(255, 150, 180, 0.5)); }
+.nm-sprite--cloud { filter: drop-shadow(0 10px 12px rgba(90, 50, 50, 0.22)); }
+.nm-sprite--star { filter: drop-shadow(0 6px 8px rgba(90, 50, 10, 0.28)) drop-shadow(0 0 10px rgba(255, 205, 110, 0.55)); }
+
+.nm-bead {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(var(--s, 1));
+  background: radial-gradient(circle at 32% 28%, #fff 0%, #ffe6ef 20%, #ff9cbd 56%, #e85b86 100%);
+  box-shadow: 0 0 10px rgba(255, 150, 190, 0.75), inset -2px -3px 5px rgba(160, 40, 80, 0.35);
+  will-change: transform, opacity;
+}
+.nm-bead--gold {
+  background: radial-gradient(circle at 32% 28%, #fff 0%, #fff3d0 20%, #ffd374 60%, #ee9f3a 100%);
+  box-shadow: 0 0 10px rgba(255, 200, 110, 0.7), inset -2px -3px 5px rgba(150, 90, 20, 0.3);
+}
+.nm-bead--cream {
+  background: radial-gradient(circle at 32% 28%, #fff 0%, #fffaf2 35%, #ffe2c8 75%, #e9b58c 100%);
+  box-shadow: 0 0 8px rgba(255, 220, 200, 0.65), inset -2px -3px 4px rgba(160, 110, 70, 0.22);
+}
+.nm-spark {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(var(--s, 1));
+  background: radial-gradient(circle, #fff 0 22%, #fff0c8 44%, rgba(255, 220, 170, 0) 74%);
+  clip-path: polygon(50% 0, 59% 41%, 100% 50%, 59% 59%, 50% 100%, 41% 59%, 0 50%, 41% 41%);
+  filter: drop-shadow(0 0 6px rgba(255, 225, 180, 0.9));
+  will-change: transform, opacity;
+}
+.nm-streak {
+  position: absolute;
+  width: 2.6px;
+  border-radius: 999px;
+  transform-origin: center;
+  background: linear-gradient(180deg, rgba(255, 206, 224, 0), rgba(255, 214, 230, 0.82));
+  filter: drop-shadow(0 0 4px rgba(255, 160, 195, 0.6));
+  animation: nm-streak-rise 0.44s var(--ease) forwards;
+}
+@keyframes nm-streak-rise {
+  0% { opacity: 0; transform: translate(-50%, -50%) translateY(6px) rotate(var(--rot, 0deg)) scaleY(0.4); }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(-50%, -50%) translateY(-36px) rotate(var(--rot, 0deg)) scaleY(1.05); }
+}
+/* 充能时从已点亮字面冒头的小珠 / 小星（一次性上浮） */
+.nm-rise {
+  animation: nm-rise 0.56s cubic-bezier(0.22, 0.9, 0.3, 1) forwards;
+}
+@keyframes nm-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0, 4px) rotate(var(--rot, 0deg)) scale(0.3, 0.3);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * 0.25), -7px) rotate(var(--rot, 0deg)) scale(1.06, 1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 0px), -34px) rotate(var(--rot, 0deg)) scale(0.45, 0.45);
+  }
+}
+.nm-arc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.nm-arc__soft { fill: none; stroke: rgba(255, 170, 150, 0.2); stroke-width: 12; stroke-linecap: round; }
+.nm-arc__dash { fill: none; stroke: rgba(255, 166, 150, 0.85); stroke-width: 3.4; stroke-linecap: round; stroke-dasharray: 0.1 11; filter: drop-shadow(0 0 5px rgba(255, 140, 160, 0.75)); }
+.nm-arc--seed .nm-arc__soft { stroke: rgba(255, 170, 190, 0.18); }
+.nm-arc--seed .nm-arc__dash { stroke: rgba(255, 176, 176, 0.82); stroke-width: 3.2; stroke-dasharray: 0.1 10; }
+
+/* ============================================================
+   5) 降级（prefers-reduced-motion）
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .note-write__wax,
+  .note-read__wax { animation: none; }
+  .note-read__char--lit,
+  .note-read__content--erode .note-read__char { text-shadow: none; }
+  .note-read--leaving,
+  .note-write--leaving { transform: none !important; }
+  .note-read::before { transition: none; }
+}
+
+/* ============================================================
+   6) 测试环境（html.e2e-stable）例外
+   style.css 的 `html.e2e-stable * { transition-duration: 1ms !important }`
+   配合默认 transition-property: all，会把每帧由 JS 更新 left/top/opacity/--sx 的
+   动效节点冻结在首帧（与花房 .bloom-stage 同因，3.10.8 真机反馈）。动效层与充能环
+   都不靠 CSS transition 演动作，这里把过渡整个关掉（只影响测试环境；生产无 e2e-stable）。
+   ============================================================ */
+html.e2e-stable .nm-layer,
+html.e2e-stable .nm-layer *,
+html.e2e-stable .nm-layer *::before,
+html.e2e-stable .nm-layer *::after,
+html.e2e-stable .note-read__dismiss-ring rect {
+  transition-property: none !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}

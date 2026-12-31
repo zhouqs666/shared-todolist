@@ -78,6 +78,7 @@ const appSrc = read('js/app.js');
 const bloomSrc = read('js/bloom.js');
 const dbSrc = read('js/db.js');
 const toolsSrc = read('js/bloom-test-tools.js');
+const anniToolsSrc = read('js/anniversary-test-tools.js');
 
 const lit = (src, name) => {
   const m = src.match(new RegExp(`const ${name} = '([^']*)';`));
@@ -99,6 +100,18 @@ check('supabase.js：渠道门禁标记齐全（BUILD_ENV / IS_TEST_CHANNEL / re
   resolveEnvBody.replace(/\s+/g, ' ').slice(0, 160));
 check('env-switch.js：导出 isTestChannel()（渠道身份，仅用于区分测试专用工具）',
   envSrc.includes('IS_TEST_CHANNEL') && /export function isTestChannel\(\)/.test(envSrc));
+check('env-switch.js：applyStabilityMode 同步写 <html data-app-env=test|prod>（与 e2e-stable 同源，供纯 DOM 模块识别环境）',
+  /function applyStabilityMode\(\) \{[\s\S]*?dataset\.appEnv = test \? 'test' : 'prod';[\s\S]*?\n\}/.test(envSrc)
+  && envSrc.includes('document.documentElement.classList.toggle(STABLE_CLASS, test)'));
+check('anniversary-test-tools.js：纪念日时段切换器仅测试环境 data-app-env=test 启用（生产不建 DOM/不读写 localStorage）+ 标记块保留 + 无 innerHTML',
+  anniToolsSrc.includes("document.documentElement.dataset.appEnv === 'test'")
+  && anniToolsSrc.includes("export const TEST_SLOT_STORAGE_KEY = 'anni_test_slot'")
+  && anniToolsSrc.includes('[测试环境专用·纪念日时段切换]')
+  && anniToolsSrc.includes("if (!isAnniversaryTestEnv()) return '';")
+  && anniToolsSrc.includes('if (!isAnniversaryTestEnv()) return;')
+  && anniToolsSrc.includes("if (!isAnniversaryTestEnv() || !heroEl || typeof onSelect !== 'function') return null;")
+  && anniToolsSrc.includes('document.createElement')
+  && !/innerHTML/.test(anniToolsSrc));
 check('app.js：所有渠道包都向账号菜单注入 onSwitchEnv: requestEnvSwitch（生产包也有「切换环境」）',
   appSrc.includes("import { requestEnvSwitch, applyEnvBadges } from './env-switch.js';")
   && appSrc.includes('onSwitchEnv: requestEnvSwitch,')
@@ -292,6 +305,7 @@ async function probePage(page) {
       envGet: env.getEnv(),
       badgeHidden: badgeEl ? badgeEl.hidden : null,
       stableClass: document.documentElement.classList.contains('e2e-stable'),
+      appEnvAttr: document.documentElement.dataset.appEnv || null,
       stageOpened: !!document.querySelector('.bloom-stage'),
       hasTestReset: !!resetEl,
       testResetVisible: !!resetEl && resetEl.hidden === false,
@@ -334,8 +348,8 @@ async function probePage(page) {
     r.isTestChannel === false && r.currentEnv === 'prod' && r.envGet === 'prod'
     && r.envIsTest === false && r.envIsTestChannel === false && r.storedMarker === null,
     JSON.stringify(r));
-  check('生产渠道默认：无测试角标 / 无 html.e2e-stable',
-    r.badgeHidden === true && r.stableClass === false, JSON.stringify({ badgeHidden: r.badgeHidden, stableClass: r.stableClass }));
+  check('生产渠道默认：无测试角标 / 无 html.e2e-stable / data-app-env=prod',
+    r.badgeHidden === true && r.stableClass === false && r.appEnvAttr === 'prod', JSON.stringify({ badgeHidden: r.badgeHidden, stableClass: r.stableClass, appEnvAttr: r.appEnvAttr }));
   check('生产渠道默认：花房不渲染「测试重置」按钮（DOM 中不存在 data-role=testReset）',
     r.stageOpened === true && r.hasTestReset === false);
   check('生产渠道默认：db.bloomTestReset() 在发请求前被拒绝且不出网',
@@ -371,8 +385,8 @@ async function probePage(page) {
     r.storedMarker === 'test' && r.currentEnv === 'test' && r.envGet === 'test'
     && r.envIsTest === true && r.envIsTestChannel === false && r.isTestChannel === false,
     JSON.stringify(r));
-  check('生产渠道切测试环境：测试角标显示 / html.e2e-stable 按当前环境生效',
-    r.badgeHidden === false && r.stableClass === true, JSON.stringify({ badgeHidden: r.badgeHidden, stableClass: r.stableClass }));
+  check('生产渠道切测试环境：测试角标显示 / html.e2e-stable 与 data-app-env=test 按当前环境生效',
+    r.badgeHidden === false && r.stableClass === true && r.appEnvAttr === 'test', JSON.stringify({ badgeHidden: r.badgeHidden, stableClass: r.stableClass, appEnvAttr: r.appEnvAttr }));
   check('生产渠道切测试环境：账号菜单仍有「切换环境」入口',
     r.hasSwitchEnv === true && r.menuLabels.includes('切换环境'), JSON.stringify(r.menuLabels));
   check('生产渠道切测试环境：花房仍不渲染「测试重置」按钮（DOM 中不存在 data-role=testReset）',
@@ -397,9 +411,9 @@ async function probePage(page) {
   await page.goto(`${origin}/__prod_clean.html`, { waitUntil: 'domcontentloaded' });
   const r = await probePage(page);
 
-  check('测试渠道：主默认=测试库 → IS_TEST_CHANNEL=true / CURRENT_ENV=test / 挂 e2e-stable 且角标显示',
+  check('测试渠道：主默认=测试库 → IS_TEST_CHANNEL=true / CURRENT_ENV=test / 挂 e2e-stable 与 data-app-env=test 且角标显示',
     r.isTestChannel === true && r.currentEnv === 'test' && r.envIsTest === true
-    && r.envIsTestChannel === true && r.stableClass === true && r.badgeHidden === false, JSON.stringify(r));
+    && r.envIsTestChannel === true && r.stableClass === true && r.appEnvAttr === 'test' && r.badgeHidden === false, JSON.stringify(r));
   check('测试渠道：花房保留「测试重置」按钮且可见（真实测试能力不回归）',
     r.stageOpened === true && r.hasTestReset === true && r.testResetVisible === true, JSON.stringify(r));
   check('测试渠道：花房挂载「场景测试」按钮与默认收起的面板，并读取 bloom_test_scene 覆盖（spring/day）',
