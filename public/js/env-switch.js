@@ -65,7 +65,11 @@ function envLabel(env) {
 const STABLE_CLASS = 'e2e-stable';
 
 function applyStabilityMode() {
-  document.documentElement.classList.toggle(STABLE_CLASS, isTestEnv());
+  const test = isTestEnv();
+  document.documentElement.classList.toggle(STABLE_CLASS, test);
+  // 供不依赖 supabase 的纯 DOM 模块识别当前环境（如纪念日测试环境时段切换器）：
+  // 与测试环境角标 / e2e-stable 同源（CURRENT_ENV），生产环境恒为 'prod'
+  document.documentElement.dataset.appEnv = test ? 'test' : 'prod';
 }
 
 // 模块加载即生效——不能等 applyEnvBadges()。

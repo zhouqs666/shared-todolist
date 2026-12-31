@@ -3,7 +3,7 @@
  *
  * 从 app.js 拆出（技术清单第8条：app.js 过长）。本模块自洽：
  *   - 仅依赖 DOM 元素（#anniDays / #anniPanel / #anniPanelDays / #anniHeroImgA/B 等）
- *   - 无 db / state / supabase 依赖
+ *   - 无 db / state / supabase 依赖（仅 theme.js 特效开关、anniversary-test-tools.js 测试环境切换器）
  *   - 对外暴露：renderAnniversary（顶栏天数滚动）、toggleAnniversaryPanel / openAnniversaryPanel /
  *     closeAnniversaryPanel（面板开关），以及 slotByHour / ANNI_SLOTS / syncAnniversarySlot
  *     （时段判定、三张时段图、跨时段同步，供测试）
@@ -17,10 +17,23 @@
  *     晚上=月晕 + 灯晕 + 星光 + 萤火虫），applyAnniHero 无论直达还是跨时段淡入都同步该 data-slot。
  *   - 动效选 A：重开时「在一起 N 天」1.5s 从 0 滚到目标；三行倒计时错峰上浮淡入 +
  *     数字从 0 滚到目标（约 0.9s，tabular-nums）；prefers-reduced-motion 下直达终值。
+ *   - 测试环境（html.e2e-stable）默认仍完全静止（Appium / 自动化 E2E 依赖）；打开面板时按
+ *     isFxEnabled() && !prefers-reduced-motion 挂 `.anni-panel--motion`（自动化 E2E 注入
+ *     `__e2e_fx_off=1` ⇒ 不挂），CSS 白名单据此在测试环境人工验收时恢复面板与三时段动效。
+ *     测试环境另有 `anniversary-test-tools.js` 时段切换条（真实/清晨/中午/晚上），生产不挂载。
  *
  * 已知未解决问题（原拆分注释保留）：
  *   - 日期硬编码（相识/结婚/生日），换用户失效（技术清单第11条）
  */
+
+import { isFxEnabled } from './theme.js';
+import {
+  readTestSlotOverride,
+  writeTestSlotOverride,
+  clearTestSlotOverride,
+  mountAnniversarySlotSwitch,
+  setAnniversarySlotSwitchActive,
+} from './anniversary-test-tools.js';
 
 // 重要日期（硬编码，固定不变）
 // 注意：BIRTHDAY_*.month 的语义沿用 app.js 原值（原注释自相矛盾「月从0开始,4=5月…不,人类月份」，
@@ -58,6 +71,16 @@ export function slotByHour(hour) {
 
 function prefersReducedMotion() {
   return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+/**
+ * 动效是否允许（与花房 motionAllowed 同模式）：特效开关开 + 非 reduced-motion。
+ * 自动化 E2E 统一注入 `__e2e_fx_off=1` ⇒ 不挂 `.anni-panel--motion`，测试环境仍静止；
+ * 真机测试环境人工验收（无该 key）挂类后由 CSS 白名单恢复 `.anni__fx` 等动画。
+ */
+function syncAnniMotionClass(panel) {
+  if (!panel) return;
+  panel.classList.toggle('anni-panel--motion', isFxEnabled() && !prefersReducedMotion());
 }
 
 /** 计算在一起的天数（时区安全，正计时） */
@@ -178,7 +201,17 @@ let heroSlot = null;
 let slotWatchTimer = null;
 
 function currentSlot() {
-  return slotByHour(new Date().getHours());
+  // 测试环境可手动覆盖时段（真机验收三张图）；生产环境 readTestSlotOverride 恒返回空串
+  return readTestSlotOverride() || slotByHour(new Date().getHours());
+}
+
+/** 测试环境切换条选择：auto 清空覆盖回真实时段；其余写入覆盖并立即换图（0.55s 交叉淡入） */
+function handleTestSlotSelect(value) {
+  if (value === 'auto') clearTestSlotOverride();
+  else writeTestSlotOverride(value);
+  const slot = value === 'auto' ? slotByHour(new Date().getHours()) : value;
+  if (slot !== heroSlot) applyAnniHero(slot);
+  setAnniversarySlotSwitchActive(value);
 }
 
 function applyAnniHero(slot, instant = false) {
@@ -261,6 +294,10 @@ export function openAnniversaryPanel() {
   // 先填充数据 + 当前时段图（在显示前，避免用户看到空数据/错时段闪烁）
   fillAnniversaryPanel();
   applyAnniHero(currentSlot(), true);
+  syncAnniMotionClass(panel);
+  // 仅测试环境：hero 挂时段切换条（真实/清晨/中午/晚上）；生产环境此调用为空操作
+  mountAnniversarySlotSwitch(document.getElementById('anniHero'), handleTestSlotSelect);
+  setAnniversarySlotSwitchActive(readTestSlotOverride() || 'auto');
   panel.hidden = false;
   requestAnimationFrame(() => {
     panel.classList.add('anni-panel--show');

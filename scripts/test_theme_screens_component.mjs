@@ -67,6 +67,8 @@ const MIME = {
 const indexHtml = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
 const appJs = readFileSync(join(PUBLIC, 'js/app.js'), 'utf8');
 const anniJs = readFileSync(join(PUBLIC, 'js/anniversary.js'), 'utf8');
+const anniToolsJs = readFileSync(join(PUBLIC, 'js/anniversary-test-tools.js'), 'utf8');
+const envSwitchJs = readFileSync(join(PUBLIC, 'js/env-switch.js'), 'utf8');
 const swJs = readFileSync(join(PUBLIC, 'sw.js'), 'utf8');
 const styleCss = readFileSync(join(PUBLIC, 'css/style.css'), 'utf8');
 
@@ -341,6 +343,25 @@ try {
       && !anniJs.includes('/images/anni-noon.webp')
       && /SLOT_WATCH_MS\s*=\s*30000/.test(anniJs)
       && /DAYS_ROLL_MS\s*=\s*1500/.test(anniJs) && /COUNT_ROLL_MS\s*=\s*900/.test(anniJs));
+    check('测试环境动效例外与时段切换器接线：env-switch 写 data-app-env / anniversary 按 isFxEnabled 挂 .anni-panel--motion / 切换器仅 data-app-env=test 启用且无 innerHTML',
+      envSwitchJs.includes('document.documentElement.classList.toggle(STABLE_CLASS, test)')
+      && envSwitchJs.includes("document.documentElement.dataset.appEnv = test ? 'test' : 'prod';")
+      && anniJs.includes("import { isFxEnabled } from './theme.js';")
+      && anniJs.includes("from './anniversary-test-tools.js'")
+      && anniJs.includes("panel.classList.toggle('anni-panel--motion', isFxEnabled() && !prefersReducedMotion())")
+      && anniJs.includes('readTestSlotOverride() || slotByHour(new Date().getHours())')
+      && anniJs.includes('mountAnniversarySlotSwitch(document.getElementById(\'anniHero\'), handleTestSlotSelect)')
+      && anniToolsJs.includes("document.documentElement.dataset.appEnv === 'test'")
+      && anniToolsJs.includes("export const TEST_SLOT_STORAGE_KEY = 'anni_test_slot'")
+      && ['真实', '清晨', '中午', '晚上'].every((l) => anniToolsJs.includes(`label: '${l}'`))
+      && anniToolsJs.includes('document.createElement')
+      && !/innerHTML/.test(anniToolsJs)
+      && !/anni-test-switch/.test(anniMarkup),
+      JSON.stringify({
+        env: envSwitchJs.includes('dataset.appEnv = test'),
+        motion: /syncAnniMotionClass[\s\S]{0,120}anni-panel--motion/.test(anniJs),
+        gate: anniToolsJs.includes("dataset.appEnv === 'test'"),
+      }));
 
     // ===== ②-a hero 环境动效层（方案①定版）：HTML 结构 / CSS 规则与关键帧 / JS data-slot 同步 =====
     const fxStart = anniMarkup.indexOf('<div class="anni__fx"');
@@ -435,6 +456,42 @@ try {
       && fxCssChecks.stageRule && fxCssChecks.stageWidthGone && fxCssChecks.conceptA.length === 0
       && fxCssChecks.reduced && fxCssChecks.stable,
       JSON.stringify(fxCssChecks));
+
+    const whitelistAnimations = [
+      ['anni__sun-glow', 'anni-sun-breath 6s ease-in-out -3s infinite'],
+      ['anni__sun-core', 'anni-sun-core-breath 6s ease-in-out -3s infinite'],
+      ['anni__mote', 'anni-mote-float var(--dur, 9s) ease-in-out var(--delay, 0s) infinite'],
+      ['anni__bfly--top', 'anni-bfly-top-flight 7.5s ease-in-out -1.2s infinite'],
+      ['anni__bfly--right', 'anni-bfly-right-flight 9s ease-in-out -2.5s infinite'],
+      ['anni__bfly--left', 'anni-bfly-left-flight 8.2s ease-in-out -3.6s infinite'],
+      ['anni__bfly-wing', 'anni-bfly-flap var(--flap, 0.42s) ease-in-out var(--flap-delay, 0s) infinite'],
+      ['anni__moon-glow', 'anni-moon-breath 6.5s ease-in-out infinite'],
+      ['anni__lantern-glow', 'anni-lantern-breath 3.8s ease-in-out infinite'],
+      ['anni__twinkle', 'anni-twinkle var(--d, 3s) ease-in-out var(--dl, 0s) infinite'],
+      ['anni__firefly', 'anni-firefly-drift var(--dur, 10s) ease-in-out var(--delay, 0s) infinite'],
+      ['anni__firefly i', 'anni-firefly-blink var(--blink, 2.6s) ease-in-out infinite'],
+    ];
+    const missingMotionWhitelist = whitelistAnimations.filter(([sel, anim]) =>
+      !styleCss.includes(`html.e2e-stable .anni-panel--motion .anni__fx .${sel}`)
+      || !styleCss.includes(`animation: ${anim} !important;`));
+    const motionCssOk = styleCss.includes('@media (prefers-reduced-motion: no-preference) {')
+      && styleCss.includes('html.e2e-stable .anni-panel--motion .anni-panel__card')
+      && styleCss.includes('anniPopIn 0.42s cubic-bezier(0.2, 1.5, 0.35, 1) both !important;')
+      && styleCss.includes('html.e2e-stable .anni-panel--motion .anni-panel__seal')
+      && styleCss.includes('anni-seal-beat 1.8s ease-in-out infinite !important;')
+      && styleCss.includes('html.e2e-stable .anni-panel--motion .anni-panel__item')
+      && styleCss.includes('anniItemIn 0.44s cubic-bezier(0.2, 1.2, 0.35, 1) both !important;')
+      && styleCss.includes('html.e2e-stable .anni-panel--motion .anni-panel__item:nth-child(1) { animation-delay: 120ms !important; }')
+      && styleCss.includes('html.e2e-stable .anni-panel--motion .anni-panel__item:nth-child(2) { animation-delay: 210ms !important; }')
+      && styleCss.includes('html.e2e-stable .anni-panel--motion .anni-panel__item:nth-child(3) { animation-delay: 300ms !important; }')
+      && styleCss.includes('html.e2e-stable .anni-panel--motion .anni-panel__hero-img,')
+      && styleCss.includes('html.e2e-stable .anni-panel--motion .anni__fx-slot')
+      && styleCss.includes('transition: opacity 0.55s ease !important;');
+    const switchCssOk = ['/* 测试环境专用：时段切换条', '.anni-test-switch {', 'left: 12px;', 'top: 12px;', 'z-index: 7;',
+      '.anni-test-switch__btn {', '.anni-test-switch__btn.is-active {', 'background: #cf5f8b;'].every((s) => styleCss.includes(s));
+    check('CSS 补测试环境人工验收动效白名单（no-preference 下恢复卡片/封缄/三行/0.55s 换图过渡 + 12 组 FX）与测试环境切换条样式（hero 左上 z7）',
+      missingMotionWhitelist.length === 0 && motionCssOk && switchCssOk,
+      JSON.stringify({ missingMotionWhitelist, motionCssOk, switchCssOk }));
 
     const heroSyncAt = anniJs.indexOf("getElementById('anniHero')");
     const heroSlotAssignAt = heroSyncAt >= 0 ? anniJs.indexOf('dataset.slot = slot', heroSyncAt) : -1;
@@ -922,16 +979,18 @@ try {
         nums: [...document.querySelectorAll('.anni-panel__count-num')].map((n) => n.textContent),
         cardAnim: getComputedStyle(card).animationName,
         sealAnim: getComputedStyle(seal).animationName,
+        motionClass: document.getElementById('anniPanel').classList.contains('anni-panel--motion'),
         itemAnims: items.map((el) => getComputedStyle(el).animationName),
         itemOpacities: items.map((el) => getComputedStyle(el).opacity),
         itemTransforms: items.map((el) => getComputedStyle(el).transform),
         fxAnims: [...document.querySelectorAll('.anni__fx, .anni__fx *')].map((el) => getComputedStyle(el).animationName),
       };
     });
-    check('reduced-motion：打开即直达天数/倒计时终值（无滚动），卡片/封缄/三行无动画且完全可见',
+    check('reduced-motion：打开即直达天数/倒计时终值（无滚动），卡片/封缄/三行无动画且完全可见（不挂 .anni-panel--motion）',
       rm.days === String(rm.expected.days)
       && JSON.stringify(rm.nums) === JSON.stringify(rm.expected.counts.map(String))
       && rm.cardAnim === 'none' && rm.sealAnim === 'none' && rm.itemAnims.every((a) => a === 'none')
+      && rm.motionClass === false
       && rm.itemOpacities.every((o) => o === '1')
       && rm.itemTransforms.every((t) => t === 'none'),
       JSON.stringify(rm));
@@ -941,25 +1000,224 @@ try {
     await context.close();
   }
 
-  /* ───────────── ②-e 测试环境 html.e2e-stable：FX 完全静止 ───────────── */
+  /* ───────────── ②-e 测试环境自动化降级（e2e-stable + __e2e_fx_off=1）：FX 完全静止 ───────────── */
   {
     const { context, page } = await openAnniHarness({ fixedTime: new Date(2026, 5, 15, 20, 0, 0) });
     const stable = await page.evaluate(() => {
+      localStorage.setItem('__e2e_fx_off', '1');
       document.documentElement.classList.add('e2e-stable');
+      document.documentElement.dataset.appEnv = 'test';
       window.__anni.openAnniversaryPanel();
+      const panel = document.getElementById('anniPanel');
       const slotEls = [...document.querySelectorAll('.anni__fx-slot')];
       return {
         heroSlot: document.getElementById('anniHero')?.dataset.slot,
+        motionClass: panel.classList.contains('anni-panel--motion'),
+        switchCount: document.querySelectorAll('.anni-test-switch').length,
         fxAnims: [...document.querySelectorAll('.anni__fx, .anni__fx *')].map((el) => getComputedStyle(el).animationName),
         slotTransition: getComputedStyle(slotEls[0]).transitionDuration,
         eveningOpacity: getComputedStyle(slotEls.find((el) => el.dataset.fxSlot === 'evening')).opacity,
       };
     });
-    check('e2e-stable 测试环境：环境动效层 animation none / transition 0s（无循环动画，slot 立即显示）',
-      stable.heroSlot === 'evening' && stable.fxAnims.length > 20
+    check('e2e-stable + __e2e_fx_off=1（自动化 E2E 降级）：不挂 .anni-panel--motion，环境动效层 animation none / transition 0s（无循环动画，slot 立即显示；测试环境仍挂时段切换条）',
+      stable.heroSlot === 'evening' && stable.motionClass === false && stable.switchCount === 1
+      && stable.fxAnims.length > 20
       && stable.fxAnims.every((a) => a === 'none')
       && /^0s/.test(stable.slotTransition) && stable.eveningOpacity === '1',
-      JSON.stringify({ heroSlot: stable.heroSlot, n: stable.fxAnims.length, nonNone: [...new Set(stable.fxAnims.filter((a) => a !== 'none'))], slotTransition: stable.slotTransition, eveningOpacity: stable.eveningOpacity }));
+      JSON.stringify({ heroSlot: stable.heroSlot, motionClass: stable.motionClass, switchCount: stable.switchCount, n: stable.fxAnims.length, nonNone: [...new Set(stable.fxAnims.filter((a) => a !== 'none'))], slotTransition: stable.slotTransition, eveningOpacity: stable.eveningOpacity }));
+    await context.close();
+  }
+
+  /* ───────────── ②-f 测试环境人工验收（e2e-stable + 无 __e2e_fx_off）：动效白名单恢复 ───────────── */
+  {
+    const { context, page } = await openAnniHarness({ fixedTime: new Date(2026, 5, 15, 13, 0, 0) });
+    const manual = await page.evaluate(() => {
+      document.documentElement.classList.add('e2e-stable');
+      document.documentElement.dataset.appEnv = 'test';
+      window.__anni.openAnniversaryPanel();
+      const panel = document.getElementById('anniPanel');
+      const card = document.querySelector('.anni-panel__card');
+      const seal = document.querySelector('.anni-panel__seal');
+      const items = [...document.querySelectorAll('.anni-panel__item')];
+      const top = document.querySelector('.anni__bfly--top');
+      const wing = document.querySelector('.anni__bfly-wing');
+      const fxEls = [...document.querySelectorAll('.anni__fx, .anni__fx *')];
+      const animatedNames = [...new Set(fxEls.map((el) => getComputedStyle(el).animationName).filter((n) => n !== 'none'))];
+      return {
+        motionClass: panel.classList.contains('anni-panel--motion'),
+        heroSlot: document.getElementById('anniHero')?.dataset.slot,
+        cardAnim: getComputedStyle(card).animationName,
+        cardDur: getComputedStyle(card).animationDuration,
+        sealAnim: getComputedStyle(seal).animationName,
+        sealIter: getComputedStyle(seal).animationIterationCount,
+        itemAnims: items.map((el) => ({
+          name: getComputedStyle(el).animationName,
+          delay: getComputedStyle(el).animationDelay,
+          dur: getComputedStyle(el).animationDuration,
+        })),
+        fxNames: animatedNames,
+        topAnim: getComputedStyle(top).animationName,
+        topDur: getComputedStyle(top).animationDuration,
+        topIter: getComputedStyle(top).animationIterationCount,
+        topPlay: top.getAnimations().map((a) => a.playState),
+        wingAnim: getComputedStyle(wing).animationName,
+        wingIter: getComputedStyle(wing).animationIterationCount,
+        wingPlay: wing.getAnimations().map((a) => a.playState),
+        slotTransition: getComputedStyle(document.querySelector('.anni__fx-slot')).transitionDuration,
+        imgTransition: getComputedStyle(document.querySelector('.anni-panel__hero-img')).transitionDuration,
+        topTransform: getComputedStyle(top).transform,
+        wingTransform: getComputedStyle(wing).transform,
+      };
+    });
+    await page.waitForTimeout(500);
+    const later = await page.evaluate(() => ({
+      topTransform: getComputedStyle(document.querySelector('.anni__bfly--top')).transform,
+      wingTransform: getComputedStyle(document.querySelector('.anni__bfly-wing')).transform,
+    }));
+    const wantFxNames = ['anni-sun-breath', 'anni-sun-core-breath', 'anni-mote-float',
+      'anni-bfly-top-flight', 'anni-bfly-right-flight', 'anni-bfly-left-flight', 'anni-bfly-flap',
+      'anni-moon-breath', 'anni-lantern-breath', 'anni-twinkle', 'anni-firefly-drift', 'anni-firefly-blink'];
+    const missingFx = wantFxNames.filter((n) => !manual.fxNames.includes(n));
+    check('测试环境人工验收（e2e-stable + 非 reduced + 无 __e2e_fx_off）：挂 .anni-panel--motion，卡片/封缄/三行与 12 组 FX 动画恢复（无限循环、running）且换图过渡 0.55s',
+      manual.motionClass === true && manual.heroSlot === 'noon'
+      && manual.cardAnim === 'anniPopIn' && Math.abs(parseFloat(manual.cardDur) - 0.42) < 0.02
+      && manual.sealAnim === 'anni-seal-beat' && manual.sealIter === 'infinite'
+      && manual.itemAnims.length === 3 && manual.itemAnims.every((it) => it.name === 'anniItemIn' && Math.abs(parseFloat(it.dur) - 0.44) < 0.02)
+      && Math.abs(parseFloat(manual.itemAnims[0].delay) - 0.12) < 0.02
+      && Math.abs(parseFloat(manual.itemAnims[1].delay) - 0.21) < 0.02
+      && Math.abs(parseFloat(manual.itemAnims[2].delay) - 0.3) < 0.02
+      && missingFx.length === 0
+      && manual.topAnim === 'anni-bfly-top-flight' && Math.abs(parseFloat(manual.topDur) - 7.5) < 0.05 && manual.topIter === 'infinite'
+      && manual.topPlay.includes('running')
+      && manual.wingAnim === 'anni-bfly-flap' && manual.wingIter === 'infinite' && manual.wingPlay.includes('running')
+      && /^0\.55s/.test(manual.slotTransition) && /^0\.55s/.test(manual.imgTransition),
+      JSON.stringify({ motionClass: manual.motionClass, cardAnim: manual.cardAnim, sealAnim: manual.sealAnim, itemAnims: manual.itemAnims, missingFx, topAnim: manual.topAnim, topDur: manual.topDur, topPlay: manual.topPlay, wingAnim: manual.wingAnim, wingPlay: manual.wingPlay, slotTransition: manual.slotTransition, imgTransition: manual.imgTransition }));
+    check('测试环境人工验收：中午蝴蝶外层轻飞 + 内层扇翅 transform 真实随时间变化（不是仅挂动画名）',
+      manual.topTransform !== later.topTransform && manual.wingTransform !== later.wingTransform,
+      JSON.stringify({ topBefore: manual.topTransform, topAfter: later.topTransform, wingBefore: manual.wingTransform, wingAfter: later.wingTransform }));
+    await context.close();
+  }
+
+  /* ───────────── ②-g 测试环境时段切换器：真实 + 三张图切换 + 覆盖持久化 + 30s 巡检不抢切 ───────────── */
+  {
+    const { context, page } = await openAnniHarness({ fixedTime: new Date(2026, 5, 15, 13, 0, 0) });
+    const readState = () => page.evaluate(() => {
+      const active = document.querySelector('.anni-panel__hero-img.is-active');
+      const btns = [...document.querySelectorAll('.anni-test-switch__btn')];
+      return {
+        heroSlot: document.getElementById('anniHero')?.dataset.slot,
+        activeSlot: active?.dataset.slot,
+        activeSrc: active?.getAttribute('src'),
+        activeAlt: active?.getAttribute('alt'),
+        labels: btns.map((b) => b.textContent),
+        pressed: btns.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.testSlot),
+        stored: localStorage.getItem('anni_test_slot'),
+        fxOpacity: Object.fromEntries([...document.querySelectorAll('.anni__fx-slot')].map((el) => [el.dataset.fxSlot, getComputedStyle(el).opacity])),
+      };
+    });
+    await page.evaluate(() => {
+      localStorage.setItem('__e2e_fx_off', '1');
+      document.documentElement.classList.add('e2e-stable');
+      document.documentElement.dataset.appEnv = 'test';
+      window.__anni.openAnniversaryPanel();
+    });
+    await page.waitForFunction(() => {
+      const a = document.querySelector('.anni-panel__hero-img.is-active');
+      return a && a.complete && a.naturalWidth > 0;
+    }, null, { timeout: 3000 });
+    const initial = await readState();
+    check('测试环境切换器：仅 data-app-env=test 时挂载（真实/清晨/中午/晚上 4 项，默认选中「真实」并显示当前 13 点中午图）',
+      JSON.stringify(initial.labels) === JSON.stringify(['真实', '清晨', '中午', '晚上'])
+      && JSON.stringify(initial.pressed) === JSON.stringify(['auto'])
+      && initial.heroSlot === 'noon' && initial.activeSlot === 'noon'
+      && initial.activeSrc === '/images/anni-noon-clean.webp' && initial.stored === null,
+      JSON.stringify(initial));
+    await page.click('.anni-test-switch__btn[data-test-slot="morning"]');
+    await page.waitForFunction(() => {
+      const a = document.querySelector('.anni-panel__hero-img.is-active');
+      const m = [...document.querySelectorAll('.anni__fx-slot')].find((el) => el.dataset.fxSlot === 'morning');
+      return document.getElementById('anniHero')?.dataset.slot === 'morning'
+        && a?.dataset.slot === 'morning' && a?.getAttribute('src') === '/images/anni-morning.webp'
+        && a.complete && a.naturalWidth > 0 && m && getComputedStyle(m).opacity === '1';
+    }, null, { timeout: 4000 });
+    const morning = await readState();
+    check('测试环境切换器：点「清晨」→ 立即切到清晨图（anni-morning.webp）+ FX 层切 morning + 覆盖写入 anni_test_slot + 选中态更新',
+      morning.heroSlot === 'morning' && morning.activeSlot === 'morning'
+      && morning.activeSrc === '/images/anni-morning.webp' && morning.activeAlt === '清晨 · 小兔一家在晨光山坡看日出'
+      && JSON.stringify(morning.pressed) === JSON.stringify(['morning']) && morning.stored === 'morning'
+      && morning.fxOpacity.morning === '1' && morning.fxOpacity.noon === '0' && morning.fxOpacity.evening === '0',
+      JSON.stringify(morning));
+    const afterSync = await (async () => {
+      await page.evaluate(() => window.__anni.syncAnniversarySlot());
+      return readState();
+    })();
+    check('测试环境切换器：覆盖存在时 30s 巡检同步不抢切（13 点真实时段为中午，面板仍保持清晨覆盖）',
+      afterSync.heroSlot === 'morning' && afterSync.activeSlot === 'morning'
+      && afterSync.activeSrc === '/images/anni-morning.webp' && afterSync.stored === 'morning',
+      JSON.stringify({ heroSlot: afterSync.heroSlot, activeSrc: afterSync.activeSrc, stored: afterSync.stored }));
+    await page.click('.anni-test-switch__btn[data-test-slot="evening"]');
+    await page.waitForFunction(() => {
+      const a = document.querySelector('.anni-panel__hero-img.is-active');
+      const e = [...document.querySelectorAll('.anni__fx-slot')].find((el) => el.dataset.fxSlot === 'evening');
+      return document.getElementById('anniHero')?.dataset.slot === 'evening'
+        && a?.dataset.slot === 'evening' && a?.getAttribute('src') === '/images/anni-night.webp'
+        && a.complete && a.naturalWidth > 0 && e && getComputedStyle(e).opacity === '1';
+    }, null, { timeout: 4000 });
+    const evening = await readState();
+    check('测试环境切换器：点「晚上」→ 切到晚上图（anni-night.webp）+ FX 层切 evening + 覆盖更新为 evening',
+      evening.heroSlot === 'evening' && evening.activeSrc === '/images/anni-night.webp'
+      && evening.activeAlt === '晚上 · 小兔一家在星光下露营'
+      && JSON.stringify(evening.pressed) === JSON.stringify(['evening']) && evening.stored === 'evening'
+      && evening.fxOpacity.evening === '1',
+      JSON.stringify(evening));
+    await page.evaluate(() => { window.__anni.closeAnniversaryPanel(); window.__anni.openAnniversaryPanel(); });
+    await page.waitForFunction(() => {
+      const a = document.querySelector('.anni-panel__hero-img.is-active');
+      return a && a.dataset.slot === 'evening' && a.complete && a.naturalWidth > 0;
+    }, null, { timeout: 3000 });
+    const reopened = await readState();
+    check('测试环境切换器：关闭重开面板覆盖仍生效（保持晚上图与 evening 选中态）',
+      reopened.heroSlot === 'evening' && reopened.activeSrc === '/images/anni-night.webp'
+      && JSON.stringify(reopened.pressed) === JSON.stringify(['evening']) && reopened.stored === 'evening',
+      JSON.stringify(reopened));
+    await page.click('.anni-test-switch__btn[data-test-slot="auto"]');
+    await page.waitForFunction(() => {
+      const a = document.querySelector('.anni-panel__hero-img.is-active');
+      const n = [...document.querySelectorAll('.anni__fx-slot')].find((el) => el.dataset.fxSlot === 'noon');
+      return document.getElementById('anniHero')?.dataset.slot === 'noon'
+        && a?.dataset.slot === 'noon' && a?.getAttribute('src') === '/images/anni-noon-clean.webp'
+        && a.complete && a.naturalWidth > 0 && n && getComputedStyle(n).opacity === '1';
+    }, null, { timeout: 4000 });
+    const auto = await readState();
+    check('测试环境切换器：点「真实」→ 清空覆盖与 localStorage，按当前 13 点真实时段回到中午图 + 选中态回到「真实」',
+      auto.heroSlot === 'noon' && auto.activeSlot === 'noon'
+      && auto.activeSrc === '/images/anni-noon-clean.webp'
+      && JSON.stringify(auto.pressed) === JSON.stringify(['auto']) && auto.stored === null
+      && auto.fxOpacity.noon === '1',
+      JSON.stringify(auto));
+    await context.close();
+  }
+
+  /* ───────────── ②-h 生产环境：无切换条、忽略残留覆盖 ───────────── */
+  {
+    const { context, page } = await openAnniHarness({ fixedTime: new Date(2026, 5, 15, 13, 0, 0) });
+    const prod = await page.evaluate(() => {
+      localStorage.setItem('anni_test_slot', 'evening');
+      document.documentElement.dataset.appEnv = 'prod';
+      window.__anni.openAnniversaryPanel();
+      const active = document.querySelector('.anni-panel__hero-img.is-active');
+      return {
+        switchCount: document.querySelectorAll('.anni-test-switch').length,
+        heroSlot: document.getElementById('anniHero')?.dataset.slot,
+        activeSlot: active?.dataset.slot,
+        activeSrc: active?.getAttribute('src'),
+        stored: localStorage.getItem('anni_test_slot'),
+      };
+    });
+    check('生产环境（data-app-env=prod）：不渲染时段切换条、忽略残留 anni_test_slot 覆盖，按真实本地时间 13 点显示中午图',
+      prod.switchCount === 0 && prod.heroSlot === 'noon' && prod.activeSlot === 'noon'
+      && prod.activeSrc === '/images/anni-noon-clean.webp',
+      JSON.stringify(prod));
     await context.close();
   }
 
@@ -1070,17 +1328,18 @@ try {
     check('public/images 定版素材已落盘且非空（含中午干净底图 anni-noon-clean + 3 只蝴蝶 sprite；原 anni-noon.webp 保留为设计母本）',
       missing.length === 0, `缺失：${missing.join('、')}`);
     const pre = [
-      '/js/anniversary.js', '/images/login-bg-taskboard.webp', '/images/empty-illus.webp',
+      '/js/anniversary.js', '/js/anniversary-test-tools.js',
+      '/images/login-bg-taskboard.webp', '/images/empty-illus.webp',
       '/images/anni-morning.webp', '/images/anni-noon-clean.webp',
       '/images/anni-bfly-top.webp', '/images/anni-bfly-right.webp', '/images/anni-bfly-left.webp',
       '/images/anni-night.webp',
     ];
     const preMissing = pre.filter((u) => !swJs.includes(`'${u}'`));
     const preRetired = ["'/images/anni-noon.webp'"].filter((u) => swJs.includes(u));
-    check('sw.js PRECACHE_URLS 已登记 anniversary.js / 三时段图（中午为干净底图）与 3 只蝴蝶 sprite，旧 anni-noon.webp 不再预缓存',
+    check('sw.js PRECACHE_URLS 已登记 anniversary.js / 测试环境切换器模块 / 三时段图（中午为干净底图）与 3 只蝴蝶 sprite，旧 anni-noon.webp 不再预缓存',
       preMissing.length === 0 && preRetired.length === 0,
       `缺失：${preMissing.join('、')} 残留：${preRetired.join('、')}`);
-    check('sw.js VERSION 已升到 v58（样式/脚本/新素材均在预缓存）', /const VERSION = 'v58';/.test(swJs));
+    check('sw.js VERSION 已升到 v59（样式/脚本/新模块/新素材均在预缓存）', /const VERSION = 'v59';/.test(swJs));
   }
 
   const cleanErrors = pageErrors.filter((e) => !/favicon/i.test(e));

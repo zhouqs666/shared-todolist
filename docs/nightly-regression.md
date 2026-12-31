@@ -254,7 +254,13 @@ node scripts/nightly-stats.mjs --days 14
   环境动效层三时段结构/关键帧/reduced-motion 与 e2e-stable 静止/`#anniHero[data-slot]` 同步断言；同日扩至
   **59 项**覆盖概念 A 第二版「手账明信片」结构/真实 CSS/三时段运行时样式、清晨增强（大柔光 + 日核 + 9 光尘）、
   中午方案 B（干净底图 + 3 只原图蝴蝶 sprite 原位 `getBoundingClientRect` 偏差 <0.6px + 轻扇翅，无旧假蝴蝶/花瓣）、
-  晚上沿用、旧 6 组 keyframes 退场、`sw v58` 与 9 项资产预缓存；加入 `ci.yml` Node Regression 且不新增夜间 E2E 文件）；
+  晚上沿用、旧 6 组 keyframes 退场、`sw v58` 与 9 项资产预缓存；同日再扩至 **70 项**（sw v59）：测试环境动效例外
+  （`env-switch.js` 写 `data-app-env` → `anniversary.js` 按 `isFxEnabled() && !prefers-reduced-motion()` 挂
+  `.anni-panel--motion` → `style.css` 12 组白名单恢复面板入场/封缄/三行/0.55s 过渡与三时段 FX；自动化
+  `__e2e_fx_off=1` 仍静止、真机测试环境人工验收动效运行且蝴蝶 transform 变化）与测试环境时段切换条
+  （`anniversary-test-tools.js` 门禁/无 innerHTML/无静态标记、固定 13:00 四按钮默认真实、切清晨/晚上写
+  `anni_test_slot` 并换图、30s 巡检不抢切、关闭重开保持覆盖、点真实清空回中午、生产不挂载且残留覆盖被忽略）；
+  加入 `ci.yml` Node Regression 且不新增夜间 E2E 文件）；
   `test_note_ceremony_component.mjs` 同步更新为 28 项（去印章/外圈暖光/珍藏 toast，
   第一收点改光爆采样 + 完整 phase 顺序）；`test_note_ceremony.py` 仍保持 **227 行 / 23 checks**（≤ manifest
   棘轮，仅更新断言选择器与无 toast 校验）；`test_sakura_colors.mjs` 登录断言改为 3D 童话定版（天空蓝底 +
