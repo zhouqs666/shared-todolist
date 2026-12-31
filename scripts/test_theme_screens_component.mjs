@@ -10,11 +10,13 @@
  *      - 定版 computed style：天空蓝底、暖白毛玻璃卡片、暖奶油输入框、3D 果冻主按钮
  *      - 真实登录逻辑：空提交提示「请输入用户名和密码」，输入时清空错误
  *   ② 纪念日面板（真实 public/index.html 的 #anniPanel 片段 + style.css + 真实 anniversary.js）：
- *      - 结构：scrim / ✕ 关闭 / hero 双层 img / 三个倒计时 id / 写入口
- *      - hero 环境动效层（方案 A 定版）：.anni__fx 三时段叠加层（清晨日出柔光+6 光尘 / 中午 3 蝴蝶+2 花瓣 /
- *        晚上月晕+灯晕+7 冷星+3 暖星+4 萤火虫）、13 组 keyframes、z1/pointer-events none/cqw 舞台、
+ *      - 结构：概念 A 第二版「手账明信片」定稿（12-31）—— scrim / 封面双层 img / ✕ / 玫瑰纸页 /
+ *        无白圈纯桃心封缄 / 在一起天数 / 点状引导线三行倒计时 / 描边轻胶囊写入口
+ *      - hero 环境动效层（方案①定版）：.anni__fx 三时段叠加层（清晨增强大柔光+日核+9 光尘 /
+ *        中午 3 只原图蝴蝶抠图 sprite 原位轻飞+轻扇翅（无 CSS 假蝴蝶/花瓣）/
+ *        晚上月晕+灯晕+7 冷星+3 暖星+4 萤火虫）、12 组 keyframes、z1/pointer-events none/cqw 舞台、
  *        reduced-motion 与 html.e2e-stable 下全部静止、#anniHero[data-slot] 驱动生效 FX slot
- *      - slotByHour 边界（05–11 清晨 / 11–17 中午 / 17–05 晚上）与 ANNI_SLOTS 三张图映射
+ *      - slotByHour 边界（05–11 清晨 / 11–17 中午 / 17–05 晚上）与 ANNI_SLOTS 三张图映射（中午为干净底图）
  *      - 固定本地时间 08 / 13 / 20 打开：立即显示对应时段图（active src / alt / data-slot）、
  *        面板显示、天数/三行倒计时从 0 开始滚动并在 1.5s/0.9s 后到达目标、三行错峰入场
  *      - 跨时段：定版「按时间换图」在时段变化时双层 img 交叉淡入切到新图，hero data-slot 与 FX 同步切换
@@ -23,7 +25,7 @@
  *   ③ 空状态（app.js 源码 + style.css 真实 CSS）：
  *      - 空篮子插画 / 文案 / 单 CTA「＋ 加一条」→ openAddPanel('empty_state')，无旧心 SVG/双按钮
  *      - 定版 computed style：插画 196、multiply + 径向遮罩、overline 暖棕、果冻 CTA
- *   ④ 资源与缓存：5 张新图落盘、sw.js 预缓存登记
+ *   ④ 资源与缓存：定版素材落盘（含中午干净底图 + 3 只蝴蝶 sprite）、sw.js 预缓存登记
  *
  * 用法：node scripts/test_theme_screens_component.mjs
  */
@@ -301,28 +303,49 @@ try {
   }
 
   /* ───────────── ② 纪念日面板：结构与时段逻辑 ───────────── */
-  console.log('=== ② 纪念日面板：定版结构 / 三时段图 / 选 A 动效 ===');
+  console.log('=== ② 纪念日面板：概念 A 第二版手账明信片 / 三时段图 / 选 A 动效 ===');
   {
-    check('index.html #anniPanel 定版结构齐全（scrim / ✕ / hero 双层 img / 天数 / 三行倒计时 / 写入口）',
+    check('index.html #anniPanel 概念 A 第二版结构齐全（scrim / 封面双层 img / ✕ / 纸页 / 封缄 / 天数 / 三行倒计时 / 写入口）',
       ['id="anniScrim"', 'id="anniClose"', 'id="anniHero"', 'id="anniHeroImgA"', 'id="anniHeroImgB"',
         'id="anniPanelDays"', 'id="anniPanelWedding"', 'id="anniPanelBirthday1"', 'id="anniPanelBirthday2"',
         'id="writeNoteBtn"'].every((s) => anniMarkup.includes(s))
       && /aria-label="纪念日"/.test(anniMarkup) && / aria-modal="true"/.test(anniMarkup),
       `anniMarkup ${anniMarkup.length} chars`);
-    check('index.html 纪念日面板已移除旧结构（无粉心/渐变 id/分隔线/旧主区）',
-      !/anni-panel__heart|anniHeartGrad|anni-panel__divider|anni-panel__main/.test(anniMarkup));
+    const panelOrder = {
+      heroAt: anniMarkup.indexOf('id="anniHero"'),
+      closeAt: anniMarkup.indexOf('id="anniClose"'),
+      paperAt: anniMarkup.indexOf('class="anni-panel__paper"'),
+      sealAt: anniMarkup.indexOf('class="anni-panel__seal"'),
+      sealGradAt: anniMarkup.indexOf('id="anniSealGrad"'),
+      daysAt: anniMarkup.indexOf('id="anniPanelDays"'),
+      listAt: anniMarkup.indexOf('class="anni-panel__list"'),
+      writeAt: anniMarkup.indexOf('id="writeNoteBtn"'),
+    };
+    check('index.html 纪念日面板为新版层级（封面含 ✕ → 玫瑰纸页含封缄/天数/倒计时/写入口；封缄=无白圈玫瑰桃心，三行点状引导线，写入口=铅笔 SVG 轻胶囊）',
+      panelOrder.heroAt >= 0 && panelOrder.closeAt > panelOrder.heroAt && panelOrder.paperAt > panelOrder.closeAt
+      && panelOrder.sealAt > panelOrder.paperAt && panelOrder.sealGradAt > panelOrder.sealAt
+      && panelOrder.daysAt > panelOrder.sealAt && panelOrder.listAt > panelOrder.daysAt
+      && panelOrder.writeAt > panelOrder.listAt
+      && anniMarkup.includes('stop-color="#ffb0ca"') && anniMarkup.includes('stop-color="#e85d8d"')
+      && (anniMarkup.match(/class="anni-panel__leader"/g) || []).length === 3
+      && (anniMarkup.match(/class="anni-panel__label"/g) || []).length === 3
+      && /class="anni-panel__writenote"[\s\S]*?<svg[\s\S]*?留一句心里话/.test(anniMarkup),
+      JSON.stringify(panelOrder));
+    check('index.html 纪念日面板已移除旧结构（无旧粉心/渐变 id/旧主区/旧 hero-text/emoji 图标）',
+      !/anni-panel__heart|anniHeartGrad|anni-panel__main|anni-panel__hero-text|anni-panel__ico/.test(anniMarkup));
     check('app.js 纪念日关闭接线齐全（scrim / ✕ / ESC → closeAnniversaryPanel）',
       appJs.includes("closeAnniversaryPanel") && appJs.includes("'anniScrim'")
       && appJs.includes("'anniClose'") && appJs.includes("e.key !== 'Escape'"));
-    check('anniversary.js 保留三时段图与 30s 跨时段巡检 / 1.5s + 0.9s 动效节奏常量',
-      ['/images/anni-morning.webp', '/images/anni-noon.webp', '/images/anni-night.webp'].every((s) => anniJs.includes(s))
+    check('anniversary.js 三时段图映射（中午为干净底图 anni-noon-clean.webp）与 30s 跨时段巡检 / 1.5s + 0.9s 动效节奏常量',
+      ['/images/anni-morning.webp', '/images/anni-noon-clean.webp', '/images/anni-night.webp'].every((s) => anniJs.includes(s))
+      && !anniJs.includes('/images/anni-noon.webp')
       && /SLOT_WATCH_MS\s*=\s*30000/.test(anniJs)
       && /DAYS_ROLL_MS\s*=\s*1500/.test(anniJs) && /COUNT_ROLL_MS\s*=\s*900/.test(anniJs));
 
-    // ===== ②-a hero 环境动效层（方案 A 定版）：HTML 结构 / CSS 规则与关键帧 / JS data-slot 同步 =====
+    // ===== ②-a hero 环境动效层（方案①定版）：HTML 结构 / CSS 规则与关键帧 / JS data-slot 同步 =====
     const fxStart = anniMarkup.indexOf('<div class="anni__fx"');
-    const heroTextStart = anniMarkup.indexOf('<div class="anni-panel__hero-text"');
-    const fxMarkup = fxStart >= 0 && heroTextStart > fxStart ? anniMarkup.slice(fxStart, heroTextStart) : '';
+    const fxEnd = anniMarkup.indexOf('<button id="anniClose"', fxStart);
+    const fxMarkup = fxStart >= 0 && fxEnd > fxStart ? anniMarkup.slice(fxStart, fxEnd) : '';
     const fxCount = (re) => (fxMarkup.match(re) || []).length;
     const fxHtml = {
       heroInitialSlot: /id="anniHero"[^>]*data-slot="noon"/.test(anniMarkup),
@@ -334,14 +357,12 @@ try {
       },
       stage: fxCount(/class="anni__fx-stage"/g),
       sun: fxCount(/class="anni__sun-glow"/g),
+      sunCore: fxCount(/class="anni__sun-core"/g),
       mote: fxCount(/class="anni__mote"/g),
-      bfly: fxCount(/class="anni__bfly anni__bfly--[abc]"/g),
-      bflyFly: fxCount(/class="anni__bfly-fly"/g),
-      bflyWings: fxCount(/class="anni__bfly-wings"/g),
-      wingL: fxCount(/class="anni__wing anni__wing--l"/g),
-      wingR: fxCount(/class="anni__wing anni__wing--r"/g),
-      bflyBody: fxCount(/class="anni__bfly-body"/g),
-      petal: fxCount(/class="anni__petal"/g),
+      bfly: fxCount(/class="anni__bfly anni__bfly--(?:top|right|left)"/g),
+      bflyWing: fxCount(/class="anni__bfly-wing"/g),
+      bflyImg: fxCount(/class="anni__bfly-wing"><img src="\/images\/anni-bfly-(?:top|right|left)\.webp"/g),
+      oldFake: fxCount(/anni__wing|anni__bfly-fly|anni__bfly-body|anni__petal/g),
       moon: fxCount(/class="anni__moon-glow"/g),
       lantern: fxCount(/class="anni__lantern-glow"/g),
       twinkle: fxCount(/class="anni__twinkle"/g),
@@ -350,27 +371,31 @@ try {
       fireflyInner: fxCount(/<i><\/i><\/span>/g),
       debugControls: /slot-row|data-anni-slot|persp-btn|data-motion/.test(fxMarkup),
     };
-    check('index.html #anniHero 含 .anni__fx 环境动效层（位于 hero-text 之前、aria-hidden，无原型调试控件，hero 初始 data-slot="noon"）',
-      fxStart >= 0 && heroTextStart > fxStart && fxHtml.fxDiv === 1 && fxHtml.heroInitialSlot
+    check('index.html #anniHero 含 .anni__fx 环境动效层（位于 ✕ 之前、aria-hidden，无原型调试控件，hero 初始 data-slot="noon"）',
+      fxStart >= 0 && fxEnd > fxStart && fxHtml.fxDiv === 1 && fxHtml.heroInitialSlot
       && fxHtml.slots.morning === 1 && fxHtml.slots.noon === 1 && fxHtml.slots.evening === 1
       && fxHtml.stage === 3 && !fxHtml.debugControls,
       JSON.stringify(fxHtml));
-    check('index.html 环境动效元素齐全（清晨 sun-glow+6 mote / 中午 3 bfly 全套+2 petal / 晚上 moon+lantern+10 twinkle(3 暖)+4 firefly）',
-      fxHtml.sun === 1 && fxHtml.mote === 6
-      && fxHtml.bfly === 3 && fxHtml.bflyFly === 3 && fxHtml.bflyWings === 3
-      && fxHtml.wingL === 3 && fxHtml.wingR === 3 && fxHtml.bflyBody === 3 && fxHtml.petal === 2
+    check('index.html 环境动效元素齐全（清晨 sun-glow+sun-core+9 mote / 中午 3 只原图蝴蝶 sprite（无 CSS 假蝴蝶/花瓣）/ 晚上 moon+lantern+10 twinkle(3 暖)+4 firefly）',
+      fxHtml.sun === 1 && fxHtml.sunCore === 1 && fxHtml.mote === 9
+      && fxHtml.bfly === 3 && fxHtml.bflyWing === 3 && fxHtml.bflyImg === 3 && fxHtml.oldFake === 0
       && fxHtml.moon === 1 && fxHtml.lantern === 1
       && fxHtml.twinkle === 7 && fxHtml.twinkleWarm === 3
       && fxHtml.firefly === 4 && fxHtml.fireflyInner === 4,
       JSON.stringify(fxHtml));
 
     const fxKeyframes = [
-      'anni-sun-breath', 'anni-mote-float', 'anni-wing-l', 'anni-wing-r',
-      'anni-bfly-fly-a', 'anni-bfly-fly-b', 'anni-bfly-fly-c', 'anni-petal-fall',
+      'anni-sun-breath', 'anni-sun-core-breath', 'anni-mote-float',
+      'anni-bfly-top-flight', 'anni-bfly-right-flight', 'anni-bfly-left-flight', 'anni-bfly-flap',
       'anni-moon-breath', 'anni-lantern-breath', 'anni-twinkle', 'anni-firefly-drift', 'anni-firefly-blink',
+    ];
+    const fxRetiredKeyframes = [
+      'anni-wing-l', 'anni-wing-r', 'anni-bfly-fly-a', 'anni-bfly-fly-b', 'anni-bfly-fly-c', 'anni-petal-fall',
     ];
     const fxCssChecks = {
       missingKeyframes: fxKeyframes.filter((k) => !new RegExp(`@keyframes\\s+${k}\\b`).test(styleCss)),
+      retiredKeyframes: fxRetiredKeyframes.filter((k) => new RegExp(`@keyframes\\s+${k}\\b`).test(styleCss)),
+      retiredSelectors: (styleCss.match(/\.anni__petal|\.anni__bfly-fly|\.anni__wing\b|\.anni__bfly-body|\.anni-panel__hero-text|\.anni-panel__ico\b|\.anni-panel__hero::after/g) || []),
       selectors: [
         '.anni__fx { position: absolute; inset: 0; z-index: 1; pointer-events: none; }',
         '.anni__fx-slot { position: absolute; inset: 0; opacity: 0; transition: opacity 0.55s ease; }',
@@ -381,11 +406,33 @@ try {
         'container-type: inline-size',
         'mix-blend-mode: screen',
       ].filter((s) => !styleCss.includes(s)),
+      stageRule: /\.anni__fx-stage \{[^}]*height: 100%;[^}]*aspect-ratio: 1280 \/ 806;[^}]*container-type: inline-size;/.test(styleCss),
+      stageWidthGone: !/\.anni__fx-stage \{[^}]*width: 100%;/.test(styleCss),
+      conceptA: [
+        'max-width: 378px;',
+        'border-radius: 28px;',
+        'height: 238px;',
+        'margin-top: -22px;',
+        'border-radius: 26px 26px 0 0;',
+        'font-size: 58px;',
+        'width: 46px;',
+        'margin-left: -23px;',
+        'rgba(207, 95, 139, 0.38)',
+        'background-size: 7px 2px;',
+        'width: 68cqw;',
+        'width: 22cqw;',
+        'width: 1.9cqw;',
+        'calc(715 / 1280 * 100%)',
+        'calc(927 / 1280 * 100%)',
+        'calc(141 / 1280 * 100%)',
+      ].filter((s) => !styleCss.includes(s)),
       reduced: /@media \(prefers-reduced-motion: reduce\) \{\s*\.anni__fx \*, \.anni__fx \*::before, \.anni__fx \*::after \{ animation: none !important; \}/.test(styleCss),
       stable: /html\.e2e-stable \.anni__fx,\s*html\.e2e-stable \.anni__fx \*,\s*html\.e2e-stable \.anni__fx \*::before,\s*html\.e2e-stable \.anni__fx \*::after \{\s*animation: none !important;\s*transition: none !important;\s*\}/.test(styleCss),
     };
-    check('产品 CSS 含环境动效层规则（z1/pointer-events none/0.55s 槽过渡/三时段 data-slot 选择器/1280:806 cqw 舞台/screen 光晕/13 组 keyframes/reduced-motion 与 e2e-stable 静止）',
-      fxCssChecks.missingKeyframes.length === 0 && fxCssChecks.selectors.length === 0
+    check('产品 CSS 含概念 A 第二版样式（378 卡片/28 圆角/238 封面/-22 纸页/58 天数/46 封缄/描边胶囊）与环境动效层规则（z1/0.55s/三时段 data-slot/height:100% 同坐标系 cqw 舞台/screen 光晕/12 组 keyframes，旧假蝴蝶与花瓣 6 组 keyframes/选择器已清零，reduced-motion 与 e2e-stable 静止）',
+      fxCssChecks.missingKeyframes.length === 0 && fxCssChecks.retiredKeyframes.length === 0
+      && fxCssChecks.retiredSelectors.length === 0 && fxCssChecks.selectors.length === 0
+      && fxCssChecks.stageRule && fxCssChecks.stageWidthGone && fxCssChecks.conceptA.length === 0
       && fxCssChecks.reduced && fxCssChecks.stable,
       JSON.stringify(fxCssChecks));
 
@@ -413,7 +460,7 @@ try {
     const slots = await page.evaluate(() => window.__anni.ANNI_SLOTS);
     check('ANNI_SLOTS 三张时段图映射正确（清晨/中午/晚上 → 对应 webp 与 alt）',
       slots.morning && slots.morning.label === '清晨' && slots.morning.src === '/images/anni-morning.webp'
-      && slots.noon && slots.noon.label === '中午' && slots.noon.src === '/images/anni-noon.webp'
+      && slots.noon && slots.noon.label === '中午' && slots.noon.src === '/images/anni-noon-clean.webp'
       && slots.evening && slots.evening.label === '晚上' && slots.evening.src === '/images/anni-night.webp'
       && [slots.morning.alt, slots.noon.alt, slots.evening.alt].every((a) => typeof a === 'string' && a.length > 4),
       JSON.stringify(slots));
@@ -423,7 +470,7 @@ try {
   /* ───────────── ②-b 三个本地时间打开：图 / 数字滚动 / 错峰入场 ───────────── */
   const slotCases = [
     { hour: 8, slot: 'morning', src: '/images/anni-morning.webp', alt: '清晨 · 小兔一家在晨光山坡看日出' },
-    { hour: 13, slot: 'noon', src: '/images/anni-noon.webp', alt: '中午 · 小兔一家在花坡野餐' },
+    { hour: 13, slot: 'noon', src: '/images/anni-noon-clean.webp', alt: '中午 · 小兔一家在花坡野餐' },
     { hour: 20, slot: 'evening', src: '/images/anni-night.webp', alt: '晚上 · 小兔一家在星光下露营' },
   ];
   let hour8Page = null;
@@ -487,33 +534,86 @@ try {
       const close = document.querySelector('.anni-panel__close');
       const active = document.querySelector('.anni-panel__hero-img.is-active');
       const other = document.querySelector('.anni-panel__hero-img:not(.is-active)');
+      const paper = document.querySelector('.anni-panel__paper');
+      const seal = document.querySelector('.anni-panel__seal');
+      const daysStrong = document.querySelector('.anni-panel__days strong');
+      const label = document.querySelector('.anni-panel__label');
+      const leader = document.querySelector('.anni-panel__leader');
+      const count = document.querySelector('.anni-panel__count');
+      const item = document.querySelector('.anni-panel__item');
       const write = document.getElementById('writeNoteBtn');
       const csClose = getComputedStyle(close);
+      const csCard = getComputedStyle(card);
+      const csHero = getComputedStyle(hero);
+      const csPaper = getComputedStyle(paper);
+      const csSeal = getComputedStyle(seal);
+      const csStrong = getComputedStyle(daysStrong);
+      const csLabel = getComputedStyle(label);
+      const csLeader = getComputedStyle(leader);
+      const csCount = getComputedStyle(count);
+      const csItem = getComputedStyle(item);
+      const csWrite = getComputedStyle(write);
       return {
         show: panel.classList.contains('anni-panel--show'),
-        cardRadius: getComputedStyle(card).borderRadius,
-        cardMaxWidth: getComputedStyle(card).maxWidth,
-        heroHeight: getComputedStyle(hero).height,
+        cardRadius: csCard.borderRadius,
+        cardMaxWidth: csCard.maxWidth,
+        cardBg: csCard.backgroundImage,
+        cardShadow: csCard.boxShadow,
+        heroHeight: csHero.height,
         scrimBg: getComputedStyle(scrim).backgroundColor,
         scrimBackdrop: getComputedStyle(scrim).backdropFilter || '',
         closeSize: `${parseFloat(csClose.width)}x${parseFloat(csClose.height)}`,
+        closeColor: csClose.color,
         activeOpacity: getComputedStyle(active).opacity,
         otherOpacity: getComputedStyle(other).opacity,
+        paperMarginTop: csPaper.marginTop,
+        paperRadius: csPaper.borderRadius,
+        paperZ: csPaper.zIndex,
+        sealSize: `${parseFloat(csSeal.width)}x${parseFloat(csSeal.height)}`,
+        sealAnim: csSeal.animationName,
+        daysSize: csStrong.fontSize,
+        daysColor: csStrong.color,
+        daysWeight: csStrong.fontWeight,
+        labelFont: csLabel.fontFamily,
+        labelColor: csLabel.color,
+        leaderBg: csLeader.backgroundImage,
+        leaderBgSize: csLeader.backgroundSize,
+        countColor: csCount.color,
+        countSize: csCount.fontSize,
+        countWeight: csCount.fontWeight,
+        itemBorderColor: csItem.borderBottomColor,
         writeText: write.textContent.trim(),
-        writeBg: getComputedStyle(write).backgroundImage,
-        writeRadius: getComputedStyle(write).borderRadius,
-        writeShadow: getComputedStyle(write).boxShadow,
+        writeBg: csWrite.backgroundColor,
+        writeBorder: csWrite.borderColor,
+        writeColor: csWrite.color,
+        writeRadius: csWrite.borderRadius,
+        writeShadow: csWrite.boxShadow,
+        writeHasSvg: !!write.querySelector('svg'),
       };
     });
-    check(`本地时间 ${hour} 点：定版样式（卡片 radius30/暖白、hero 164、scrim 遮罩、圆形 ✕、果冻写入口、激活图 opacity 1）`,
-      showAndLayout.show && showAndLayout.cardRadius === '30px' && showAndLayout.cardMaxWidth === '420px'
-      && showAndLayout.heroHeight === '164px'
+    check(`本地时间 ${hour} 点：概念 A 第二版定版样式（卡片 28 圆角/378 宽/玫瑰纸色 + 238 封面 + -22 纸页/26 圆角 + 46 封缄心跳 + 58 天数/文楷标签/点状引导线 + 描边轻胶囊写入口 + 圆形 ✕ + 激活图 opacity 1）`,
+      showAndLayout.show && showAndLayout.cardRadius === '28px' && showAndLayout.cardMaxWidth === '378px'
+      && /255,\s*251,\s*253/.test(showAndLayout.cardBg) && /255,\s*243,\s*247/.test(showAndLayout.cardBg)
+      && /44,\s*26,\s*38/.test(showAndLayout.cardShadow)
+      && showAndLayout.heroHeight === '238px'
       && /26,\s*46,\s*58/.test(showAndLayout.scrimBg) && /blur\(3px\)/.test(showAndLayout.scrimBackdrop)
-      && showAndLayout.closeSize === '32x32'
+      && showAndLayout.closeSize === '32x32' && /162,\s*74,\s*107/.test(showAndLayout.closeColor)
       && showAndLayout.activeOpacity === '1' && showAndLayout.otherOpacity === '0'
+      && showAndLayout.paperMarginTop === '-22px' && showAndLayout.paperRadius === '26px 26px 0px 0px'
+      && showAndLayout.sealSize === '46x46' && showAndLayout.sealAnim === 'anni-seal-beat'
+      && showAndLayout.daysSize === '58px' && /207,\s*95,\s*139/.test(showAndLayout.daysColor)
+      && showAndLayout.daysWeight === '800'
+      && /LXGW WenKai/.test(showAndLayout.labelFont) && /143,\s*83,\s*107/.test(showAndLayout.labelColor)
+      && /radial-gradient/.test(showAndLayout.leaderBg) && showAndLayout.leaderBgSize === '7px 2px'
+      && /200,\s*90,\s*131/.test(showAndLayout.countColor) && showAndLayout.countSize === '14.5px'
+      && showAndLayout.countWeight === '700'
+      && /207,\s*95,\s*139/.test(showAndLayout.itemBorderColor)
       && showAndLayout.writeText === '留一句心里话'
-      && /255,\s*154,\s*124/.test(showAndLayout.writeBg)
-      && showAndLayout.writeRadius === '999px' && /201,\s*74,\s*94/.test(showAndLayout.writeShadow),
+      && /255,\s*248,\s*251/.test(showAndLayout.writeBg)
+      && /207,\s*95,\s*139/.test(showAndLayout.writeBorder)
+      && /168,\s*69,\s*108/.test(showAndLayout.writeColor)
+      && showAndLayout.writeRadius === '999px' && showAndLayout.writeShadow === 'none'
+      && showAndLayout.writeHasSvg,
       JSON.stringify(showAndLayout));
 
     await page.waitForFunction((s) => {
@@ -541,24 +641,34 @@ try {
       const fxStyle = await page.evaluate(() => {
         const q = (s) => document.querySelector(s);
         const cs = (s) => getComputedStyle(q(s));
+        const stage = q('.anni__fx-stage');
+        const hero = q('.anni-panel__hero');
+        const sr = stage.getBoundingClientRect();
+        const hr = hero.getBoundingClientRect();
         return {
           fxPos: cs('.anni__fx').position, fxZ: cs('.anni__fx').zIndex, fxPe: cs('.anni__fx').pointerEvents,
           slotTransition: cs('.anni__fx-slot').transitionDuration,
           stageAspect: cs('.anni__fx-stage').aspectRatio, stageContainer: cs('.anni__fx-stage').containerType,
+          stageRect: { w: +sr.width.toFixed(2), h: +sr.height.toFixed(2) },
+          heroRect: { w: +hr.width.toFixed(2), h: +hr.height.toFixed(2) },
+          stageMatchesHero: Math.abs(sr.height - hr.height) < 0.6 && Math.abs(sr.width - sr.height * 1280 / 806) < 1.0
+            && Math.abs((sr.left + sr.width / 2) - (hr.left + hr.width / 2)) < 0.6,
           blends: {
             sun: cs('.anni__sun-glow').mixBlendMode,
+            sunCore: cs('.anni__sun-core').mixBlendMode,
             moon: cs('.anni__moon-glow').mixBlendMode,
             lantern: cs('.anni__lantern-glow').mixBlendMode,
           },
+          sunGlowBg: cs('.anni__sun-glow').backgroundImage,
+          moteSizePx: parseFloat(cs('.anni__mote').width),
           anims: {
             sun: cs('.anni__sun-glow').animationName,
+            sunCore: cs('.anni__sun-core').animationName,
             mote: cs('.anni__mote').animationName,
-            bflyA: cs('.anni__bfly--a .anni__bfly-fly').animationName,
-            bflyB: cs('.anni__bfly--b .anni__bfly-fly').animationName,
-            bflyC: cs('.anni__bfly--c .anni__bfly-fly').animationName,
-            wingL: cs('.anni__wing--l').animationName,
-            wingR: cs('.anni__wing--r').animationName,
-            petal: cs('.anni__petal').animationName,
+            bflyTop: cs('.anni__bfly--top').animationName,
+            bflyRight: cs('.anni__bfly--right').animationName,
+            bflyLeft: cs('.anni__bfly--left').animationName,
+            bflyFlap: cs('.anni__bfly-wing').animationName,
             moon: cs('.anni__moon-glow').animationName,
             lantern: cs('.anni__lantern-glow').animationName,
             twinkle: cs('.anni__twinkle').animationName,
@@ -568,19 +678,83 @@ try {
         };
       });
       const wantAnims = {
-        sun: 'anni-sun-breath', mote: 'anni-mote-float',
-        bflyA: 'anni-bfly-fly-a', bflyB: 'anni-bfly-fly-b', bflyC: 'anni-bfly-fly-c',
-        wingL: 'anni-wing-l', wingR: 'anni-wing-r', petal: 'anni-petal-fall',
+        sun: 'anni-sun-breath', sunCore: 'anni-sun-core-breath', mote: 'anni-mote-float',
+        bflyTop: 'anni-bfly-top-flight', bflyRight: 'anni-bfly-right-flight', bflyLeft: 'anni-bfly-left-flight',
+        bflyFlap: 'anni-bfly-flap',
         moon: 'anni-moon-breath', lantern: 'anni-lantern-breath', twinkle: 'anni-twinkle',
         firefly: 'anni-firefly-drift', fireflyBlink: 'anni-firefly-blink',
       };
-      check('环境动效层真实 CSS：absolute z1/pointer-events none/0.55s 过渡/1280:806 cqw 舞台/光晕 screen/13 组动画生效',
+      check('环境动效层真实 CSS：absolute z1/pointer-events none/0.55s 过渡/1280:806 cqw 舞台与封面同高同中线/清晨增强（68cqw 大柔光+日核+1.9cqw 光尘，screen）/12 组动画生效',
         fxStyle.fxPos === 'absolute' && fxStyle.fxZ === '1' && fxStyle.fxPe === 'none'
         && /0\.55s/.test(fxStyle.slotTransition)
         && /1280\s*\/\s*806/.test(fxStyle.stageAspect) && fxStyle.stageContainer === 'inline-size'
-        && fxStyle.blends.sun === 'screen' && fxStyle.blends.moon === 'screen' && fxStyle.blends.lantern === 'screen'
+        && fxStyle.stageMatchesHero
+        && fxStyle.blends.sun === 'screen' && fxStyle.blends.sunCore === 'screen'
+        && fxStyle.blends.moon === 'screen' && fxStyle.blends.lantern === 'screen'
+        && /255,\s*247,\s*214/.test(fxStyle.sunGlowBg)
+        && fxStyle.moteSizePx > 6.8 && fxStyle.moteSizePx < 7.6
         && Object.entries(wantAnims).every(([k, v]) => fxStyle.anims[k] === v),
         JSON.stringify(fxStyle));
+    }
+
+    if (hour === 13) {
+      await page.waitForFunction(() => [...document.querySelectorAll('.anni__bfly img')]
+        .every((im) => im.complete && im.naturalWidth > 0), null, { timeout: 3000 });
+      const noonB = await page.evaluate(() => {
+        const want = {
+          top: { l: 715, t: 50, w: 122, h: 112 },
+          right: { l: 927, t: 154, w: 87, h: 67 },
+          left: { l: 141, t: 231, w: 90, h: 86 },
+        };
+        const stage = document.querySelector('.anni__fx-stage');
+        const card = document.querySelector('.anni-panel__card');
+        const prevCardAnim = card.style.animation;
+        card.style.animation = 'none'; // 展开动画（scale）未结束时先冻结卡片，量未缩放的舞台尺寸
+        const sr = stage.getBoundingClientRect();
+        const imgs = [...document.querySelectorAll('.anni__bfly img')];
+        const boxes = {};
+        for (const key of Object.keys(want)) {
+          const el = document.querySelector(`.anni__bfly--${key}`);
+          const wing = el.querySelector('.anni__bfly-wing');
+          const prevOuter = el.style.animation;
+          const prevWing = wing.style.animation;
+          el.style.animation = 'none';
+          wing.style.animation = 'none';
+          const r = el.getBoundingClientRect();
+          el.style.animation = prevOuter;
+          wing.style.animation = prevWing;
+          const w = want[key];
+          boxes[key] = {
+            dl: +(r.left - sr.left - w.l / 1280 * sr.width).toFixed(2),
+            dt: +(r.top - sr.top - w.t / 806 * sr.height).toFixed(2),
+            dw: +(r.width - w.w / 1280 * sr.width).toFixed(2),
+            dh: +(r.height - w.h / 806 * sr.height).toFixed(2),
+          };
+        }
+        card.style.animation = prevCardAnim;
+        return {
+          stageW: +sr.width.toFixed(2), stageH: +sr.height.toFixed(2),
+          sprites: imgs.map((im) => ({
+            src: im.getAttribute('src'), alt: im.getAttribute('alt'),
+            nw: im.naturalWidth, nh: im.naturalHeight,
+          })),
+          boxes,
+          oldFakeCount: document.querySelectorAll('.anni__petal, .anni__wing, .anni__bfly-fly, .anni__bfly-body').length,
+        };
+      });
+      const spriteOk = [
+        ['/images/anni-bfly-top.webp', 122, 112],
+        ['/images/anni-bfly-right.webp', 87, 67],
+        ['/images/anni-bfly-left.webp', 90, 86],
+      ].every(([wantSrc, nw, nh], i) => noonB.sprites[i]
+        && noonB.sprites[i].src === wantSrc && noonB.sprites[i].alt === ''
+        && noonB.sprites[i].nw === nw && noonB.sprites[i].nh === nh);
+      const boxesOk = Object.values(noonB.boxes).every((b) =>
+        Math.abs(b.dl) < 0.6 && Math.abs(b.dt) < 0.6 && Math.abs(b.dw) < 0.6 && Math.abs(b.dh) < 0.6);
+      check('中午方案 B：3 只原图蝴蝶 sprite 加载完整（webp 122×112 / 87×67 / 90×86、alt 空）且按原图包围盒原位对齐舞台（偏差 < 0.6px），无旧 CSS 假蝴蝶/花瓣节点',
+        spriteOk && boxesOk && noonB.sprites.length === 3 && noonB.oldFakeCount === 0
+        && Math.abs(noonB.stageH - 238) < 0.6,
+        JSON.stringify(noonB));
     }
 
     const expected = await page.evaluate(expectedNumbersInPage);
@@ -628,7 +802,7 @@ try {
     await page.waitForFunction(() => {
       const actives = [...document.querySelectorAll('.anni-panel__hero-img.is-active')];
       return actives.length === 1 && actives[0].dataset.slot === 'noon'
-        && actives[0].getAttribute('src') === '/images/anni-noon.webp'
+        && actives[0].getAttribute('src') === '/images/anni-noon-clean.webp'
         && actives[0].complete && actives[0].naturalWidth > 0;
     }, null, { timeout: 4000 });
     const noon = await page.evaluate(() => {
@@ -740,22 +914,24 @@ try {
         counts: [next(5, 27), next(4, 19), next(4, 11)],
       };
       const card = document.querySelector('.anni-panel__card');
+      const seal = document.querySelector('.anni-panel__seal');
       const items = [...document.querySelectorAll('.anni-panel__item')];
       return {
         expected,
         days: document.getElementById('anniPanelDays').textContent,
         nums: [...document.querySelectorAll('.anni-panel__count-num')].map((n) => n.textContent),
         cardAnim: getComputedStyle(card).animationName,
+        sealAnim: getComputedStyle(seal).animationName,
         itemAnims: items.map((el) => getComputedStyle(el).animationName),
         itemOpacities: items.map((el) => getComputedStyle(el).opacity),
         itemTransforms: items.map((el) => getComputedStyle(el).transform),
         fxAnims: [...document.querySelectorAll('.anni__fx, .anni__fx *')].map((el) => getComputedStyle(el).animationName),
       };
     });
-    check('reduced-motion：打开即直达天数/倒计时终值（无滚动），卡片与三行无入场动画且完全可见',
+    check('reduced-motion：打开即直达天数/倒计时终值（无滚动），卡片/封缄/三行无动画且完全可见',
       rm.days === String(rm.expected.days)
       && JSON.stringify(rm.nums) === JSON.stringify(rm.expected.counts.map(String))
-      && rm.cardAnim === 'none' && rm.itemAnims.every((a) => a === 'none')
+      && rm.cardAnim === 'none' && rm.sealAnim === 'none' && rm.itemAnims.every((a) => a === 'none')
       && rm.itemOpacities.every((o) => o === '1')
       && rm.itemTransforms.every((t) => t === 'none'),
       JSON.stringify(rm));
@@ -882,19 +1058,29 @@ try {
   /* ───────────── ④ 静态资源与 SW 预缓存 ───────────── */
   console.log('=== ④ 新素材落盘与 sw.js 预缓存 ===');
   {
-    const assets = ['anni-morning.webp', 'anni-noon.webp', 'anni-night.webp', 'empty-illus.webp', 'login-bg-taskboard.webp'];
+    const assets = [
+      'anni-morning.webp', 'anni-noon.webp', 'anni-noon-clean.webp',
+      'anni-bfly-top.webp', 'anni-bfly-right.webp', 'anni-bfly-left.webp',
+      'anni-night.webp', 'empty-illus.webp', 'login-bg-taskboard.webp',
+    ];
     const missing = assets.filter((name) => {
       const f = join(PUBLIC, 'images', name);
       return !existsSync(f) || statSync(f).size === 0;
     });
-    check('public/images 5 张定版素材已落盘且非空', missing.length === 0, `缺失：${missing.join('、')}`);
+    check('public/images 定版素材已落盘且非空（含中午干净底图 anni-noon-clean + 3 只蝴蝶 sprite；原 anni-noon.webp 保留为设计母本）',
+      missing.length === 0, `缺失：${missing.join('、')}`);
     const pre = [
       '/js/anniversary.js', '/images/login-bg-taskboard.webp', '/images/empty-illus.webp',
-      '/images/anni-morning.webp', '/images/anni-noon.webp', '/images/anni-night.webp',
+      '/images/anni-morning.webp', '/images/anni-noon-clean.webp',
+      '/images/anni-bfly-top.webp', '/images/anni-bfly-right.webp', '/images/anni-bfly-left.webp',
+      '/images/anni-night.webp',
     ];
     const preMissing = pre.filter((u) => !swJs.includes(`'${u}'`));
-    check('sw.js PRECACHE_URLS 已登记 anniversary.js 与 5 张新图', preMissing.length === 0,
-      `缺失：${preMissing.join('、')}`);
+    const preRetired = ["'/images/anni-noon.webp'"].filter((u) => swJs.includes(u));
+    check('sw.js PRECACHE_URLS 已登记 anniversary.js / 三时段图（中午为干净底图）与 3 只蝴蝶 sprite，旧 anni-noon.webp 不再预缓存',
+      preMissing.length === 0 && preRetired.length === 0,
+      `缺失：${preMissing.join('、')} 残留：${preRetired.join('、')}`);
+    check('sw.js VERSION 已升到 v58（样式/脚本/新素材均在预缓存）', /const VERSION = 'v58';/.test(swJs));
   }
 
   const cleanErrors = pageErrors.filter((e) => !/favicon/i.test(e));

@@ -107,64 +107,41 @@
   <!-- 顶部加载进度条 -->
   <div id="loadingBar" class="loading-bar" aria-hidden="true"></div>
 
-  <!-- 纪念日详情面板（点击顶栏桃心展开；3D 童话定版：时段背景图 + 三行倒计时） -->
+  <!-- 纪念日详情面板（点击顶栏桃心展开；概念 A 第二版「手账明信片」定稿 2026-12-31：封面时段图 + 玫瑰纸页 + 三行倒计时） -->
   <div id="anniPanel" class="anni-panel" hidden>
     <button id="anniScrim" class="anni-panel__scrim" type="button" aria-label="关闭纪念日面板"></button>
     <div class="anni-panel__card" role="dialog" aria-modal="true" aria-label="纪念日">
-      <button id="anniClose" class="anni-panel__close" type="button" aria-label="关闭">✕</button>
-      <!-- 时段背景图：双层叠放交叉淡入（清晨 05–11 / 中午 11–17 / 晚上 17–05） -->
+      <!-- 封面：时段背景图（双层叠放交叉淡入 清晨 05–11 / 中午 11–17 / 晚上 17–05）+ 环境动效层 + 关闭 -->
       <div class="anni-panel__hero" id="anniHero" data-slot="noon">
-        <img class="anni-panel__hero-img is-active" id="anniHeroImgA" src="/images/anni-noon.webp" alt="" aria-hidden="true" data-slot="noon" />
-        <img class="anni-panel__hero-img" id="anniHeroImgB" src="/images/anni-noon.webp" alt="" aria-hidden="true" data-slot="noon" />
-        <!-- 环境动效叠加层（方案 A 定版）：三时段各一套，随 #anniHero[data-slot] 切换 -->
+        <img class="anni-panel__hero-img is-active" id="anniHeroImgA" src="/images/anni-noon-clean.webp" alt="" aria-hidden="true" data-slot="noon" />
+        <img class="anni-panel__hero-img" id="anniHeroImgB" src="/images/anni-noon-clean.webp" alt="" aria-hidden="true" data-slot="noon" />
+        <!-- 环境动效叠加层（方案①定版）：三时段各一套，随 #anniHero[data-slot] 切换 -->
         <div class="anni__fx" aria-hidden="true">
-          <!-- 清晨：日出柔光呼吸 + 空气光尘 -->
+          <!-- 清晨：增强版日出柔光（大柔光 + 日核）+ 9 粒光尘 -->
           <div class="anni__fx-slot" data-fx-slot="morning">
             <div class="anni__fx-stage">
               <span class="anni__sun-glow"></span>
-              <span class="anni__mote" style="--x:12%;--y:46%;--dx:4cqw;--dy:-6cqw;--dur:9s;--delay:-2s"></span>
-              <span class="anni__mote" style="--x:21%;--y:34%;--dx:-3cqw;--dy:-5cqw;--dur:11s;--delay:-5s;--s:0.8"></span>
-              <span class="anni__mote" style="--x:28%;--y:56%;--dx:5cqw;--dy:-7cqw;--dur:12s;--delay:-7s;--s:1.1"></span>
-              <span class="anni__mote" style="--x:33%;--y:24%;--dx:-4cqw;--dy:-4cqw;--dur:10s;--delay:-1.5s;--s:0.75"></span>
-              <span class="anni__mote" style="--x:47%;--y:17%;--dx:4cqw;--dy:-4cqw;--dur:13s;--delay:-9s;--s:0.9"></span>
-              <span class="anni__mote" style="--x:8%;--y:28%;--dx:3cqw;--dy:-5cqw;--dur:8.5s;--delay:-4s;--s:0.7"></span>
+              <span class="anni__sun-core"></span>
+              <span class="anni__mote" style="--x:10%;--y:42%;--dx:4cqw;--dy:-6cqw;--dur:8.5s;--delay:-1.53s;--s:1.15"></span>
+              <span class="anni__mote" style="--x:17%;--y:26%;--dx:-3cqw;--dy:-5cqw;--dur:9.5s;--delay:-1.71s;--s:0.95"></span>
+              <span class="anni__mote" style="--x:25%;--y:57%;--dx:5cqw;--dy:-7cqw;--dur:10.5s;--delay:-1.89s;--s:1.3"></span>
+              <span class="anni__mote" style="--x:31%;--y:22%;--dx:-4cqw;--dy:-4cqw;--dur:9s;--delay:-1.62s;--s:0.9"></span>
+              <span class="anni__mote" style="--x:38%;--y:38%;--dx:4cqw;--dy:-5cqw;--dur:11s;--delay:-1.98s;--s:1.05"></span>
+              <span class="anni__mote" style="--x:44%;--y:16%;--dx:3cqw;--dy:-4cqw;--dur:12s;--delay:-2.16s;--s:0.85"></span>
+              <span class="anni__mote" style="--x:7%;--y:27%;--dx:3cqw;--dy:-5cqw;--dur:8s;--delay:-1.44s;--s:0.9"></span>
+              <span class="anni__mote" style="--x:29%;--y:48%;--dx:-2cqw;--dy:-6cqw;--dur:10s;--delay:-1.8s;--s:1.2"></span>
+              <span class="anni__mote" style="--x:41%;--y:52%;--dx:3cqw;--dy:-5cqw;--dur:9.2s;--delay:-1.66s;--s:1"></span>
             </div>
           </div>
-          <!-- 中午：三只小蝴蝶绕花飞 + 飘花瓣 -->
+          <!-- 中午：原图三只蝴蝶抠图 sprite 原位轻飞 + 轻扇翅（方案 B；无 CSS 假蝴蝶/花瓣） -->
           <div class="anni__fx-slot" data-fx-slot="noon">
             <div class="anni__fx-stage">
-              <div class="anni__bfly anni__bfly--a" style="--x:23%;--y:22%">
-                <div class="anni__bfly-fly">
-                  <div class="anni__bfly-wings">
-                    <i class="anni__wing anni__wing--l"></i>
-                    <i class="anni__wing anni__wing--r"></i>
-                    <i class="anni__bfly-body"></i>
-                  </div>
-                </div>
-              </div>
-              <div class="anni__bfly anni__bfly--b" style="--x:70%;--y:24%">
-                <div class="anni__bfly-fly">
-                  <div class="anni__bfly-wings">
-                    <i class="anni__wing anni__wing--l"></i>
-                    <i class="anni__wing anni__wing--r"></i>
-                    <i class="anni__bfly-body"></i>
-                  </div>
-                </div>
-              </div>
-              <div class="anni__bfly anni__bfly--c" style="--x:11%;--y:44%">
-                <div class="anni__bfly-fly">
-                  <div class="anni__bfly-wings">
-                    <i class="anni__wing anni__wing--l"></i>
-                    <i class="anni__wing anni__wing--r"></i>
-                    <i class="anni__bfly-body"></i>
-                  </div>
-                </div>
-              </div>
-              <span class="anni__petal" style="--x:48%;--y:18%;--dx:5cqw;--dur:10s;--delay:-3s"></span>
-              <span class="anni__petal" style="--x:68%;--y:26%;--dx:-3cqw;--dur:12s;--delay:-8s"></span>
+              <span class="anni__bfly anni__bfly--top"><span class="anni__bfly-wing"><img src="/images/anni-bfly-top.webp" alt="" width="122" height="112" /></span></span>
+              <span class="anni__bfly anni__bfly--right"><span class="anni__bfly-wing"><img src="/images/anni-bfly-right.webp" alt="" width="87" height="67" /></span></span>
+              <span class="anni__bfly anni__bfly--left"><span class="anni__bfly-wing"><img src="/images/anni-bfly-left.webp" alt="" width="90" height="86" /></span></span>
             </div>
           </div>
-          <!-- 晚上：星光闪烁 + 爱心灯呼吸 + 萤火虫 -->
+          <!-- 晚上：星光闪烁 + 爱心灯呼吸 + 萤火虫（沿用） -->
           <div class="anni__fx-slot" data-fx-slot="evening">
             <div class="anni__fx-stage">
               <span class="anni__moon-glow"></span>
@@ -186,32 +163,50 @@
             </div>
           </div>
         </div>
-        <div class="anni-panel__hero-text">
-          <span>在一起</span><strong id="anniPanelDays">0</strong><span>天</span>
-        </div>
+        <button id="anniClose" class="anni-panel__close" type="button" aria-label="关闭">✕</button>
       </div>
-      <!-- 倒计时列表：三行错峰入场 + 数字从 0 滚动到目标 -->
-      <ul class="anni-panel__list">
-        <li class="anni-panel__item">
-          <span class="anni-panel__ico" aria-hidden="true">💍</span>
-          <span class="anni-panel__label">结婚纪念日</span>
-          <span class="anni-panel__count" id="anniPanelWedding">—</span>
-        </li>
-        <li class="anni-panel__item">
-          <span class="anni-panel__ico" aria-hidden="true">🎂</span>
-          <span class="anni-panel__label">小宝宝的生日</span>
-          <span class="anni-panel__count" id="anniPanelBirthday1">—</span>
-        </li>
-        <li class="anni-panel__item">
-          <span class="anni-panel__ico" aria-hidden="true">🎂</span>
-          <span class="anni-panel__label">大宝贝的生日</span>
-          <span class="anni-panel__count" id="anniPanelBirthday2">—</span>
-        </li>
-      </ul>
-      <!-- 写留言入口：留在纪念日面板里的心里话入口 -->
-      <button id="writeNoteBtn" class="anni-panel__writenote" type="button" aria-label="给 ta 留一句说不出口的话">
-        <span>留一句心里话</span>
-      </button>
+      <!-- 玫瑰纸页：纯桃心封缄 + 在一起天数 + 手账目录倒计时 + 描边轻胶囊写入口 -->
+      <div class="anni-panel__paper">
+        <div class="anni-panel__seal" aria-hidden="true">
+          <svg viewBox="0 0 32 32">
+            <defs>
+              <linearGradient id="anniSealGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#ffb0ca"/>
+                <stop offset="100%" stop-color="#e85d8d"/>
+              </linearGradient>
+            </defs>
+            <path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="url(#anniSealGrad)"/>
+            <path d="M13 11c-1.6 0-3 1.3-3 3" stroke="rgba(255,255,255,.55)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+          </svg>
+        </div>
+        <div class="anni-panel__days">
+          <span class="anni-panel__days-pre">在一起</span><strong id="anniPanelDays">0</strong><span class="anni-panel__days-suf">天</span>
+        </div>
+        <div class="anni-panel__divider" aria-hidden="true"></div>
+        <!-- 倒计时列表：三行错峰入场 + 数字从 0 滚动到目标 -->
+        <ul class="anni-panel__list">
+          <li class="anni-panel__item">
+            <span class="anni-panel__label">结婚纪念日</span>
+            <span class="anni-panel__leader" aria-hidden="true"></span>
+            <span class="anni-panel__count" id="anniPanelWedding">—</span>
+          </li>
+          <li class="anni-panel__item">
+            <span class="anni-panel__label">小宝宝的生日</span>
+            <span class="anni-panel__leader" aria-hidden="true"></span>
+            <span class="anni-panel__count" id="anniPanelBirthday1">—</span>
+          </li>
+          <li class="anni-panel__item">
+            <span class="anni-panel__label">大宝贝的生日</span>
+            <span class="anni-panel__leader" aria-hidden="true"></span>
+            <span class="anni-panel__count" id="anniPanelBirthday2">—</span>
+          </li>
+        </ul>
+        <!-- 写留言入口：留在纪念日面板里的心里话入口 -->
+        <button id="writeNoteBtn" class="anni-panel__writenote" type="button" aria-label="给 ta 留一句说不出口的话">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>留一句心里话</span>
+        </button>
+      </div>
     </div>
   </div>
 

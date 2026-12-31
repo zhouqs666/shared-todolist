@@ -8,12 +8,13 @@
  *     closeAnniversaryPanel（面板开关），以及 slotByHour / ANNI_SLOTS / syncAnniversarySlot
  *     （时段判定、三张时段图、跨时段同步，供测试）
  *
- * 视觉定版（2026-12-30，设计真值 .probe/bloom-prototype/style-lab）：
+ * 视觉定版（2026-12-31，概念 A 第二版「手账明信片」定稿，设计真值 .probe/bloom-prototype/concept-a.html）：
  *   - 面板按本地时间展示三张时段图：清晨 05–11 / 中午 11–17 / 晚上 17–05；
  *     打开时直接显示当前时段图，打开期间跨时段用双层 img 交叉淡入切换。
- *   - hero 环境动效层（方案 A 定版）：`.anni__fx` 三时段叠加层由 `#anniHero.dataset.slot`
- *     驱动（清晨=日出柔光+光尘 / 中午=蝴蝶+花瓣 / 晚上=星光+灯晕+萤火虫），
- *     applyAnniHero 无论直达还是跨时段淡入都同步该 data-slot。
+ *     中午用干净底图 `/images/anni-noon-clean.webp`（原图 3 只蝴蝶已抠成 sprite 交给动效层原位轻飞）。
+ *   - hero 环境动效层（2026-12-31 方案①定版）：`.anni__fx` 三时段叠加层由 `#anniHero.dataset.slot`
+ *     驱动（清晨=增强日出柔光 + 9 光尘 / 中午=原图 3 只蝴蝶 sprite 原位轻飞 + 轻扇翅 /
+ *     晚上=月晕 + 灯晕 + 星光 + 萤火虫），applyAnniHero 无论直达还是跨时段淡入都同步该 data-slot。
  *   - 动效选 A：重开时「在一起 N 天」1.5s 从 0 滚到目标；三行倒计时错峰上浮淡入 +
  *     数字从 0 滚到目标（约 0.9s，tabular-nums）；prefers-reduced-motion 下直达终值。
  *
@@ -40,7 +41,7 @@ const SLOT_WATCH_MS = 30000;
 /** 纪念日面板三张时段背景图（本地时间：清晨 05–11 / 中午 11–17 / 晚上 17–05） */
 export const ANNI_SLOTS = {
   morning: { label: '清晨', src: '/images/anni-morning.webp', alt: '清晨 · 小兔一家在晨光山坡看日出' },
-  noon: { label: '中午', src: '/images/anni-noon.webp', alt: '中午 · 小兔一家在花坡野餐' },
+  noon: { label: '中午', src: '/images/anni-noon-clean.webp', alt: '中午 · 小兔一家在花坡野餐' },
   evening: { label: '晚上', src: '/images/anni-night.webp', alt: '晚上 · 小兔一家在星光下露营' },
 };
 
@@ -186,7 +187,7 @@ function applyAnniHero(slot, instant = false) {
   if (!a || !b) return;
   const info = ANNI_SLOTS[slot];
   if (!info) return;
-  // 同步 hero 的 data-slot：驱动 .anni__fx 环境动效层按时段切换（直达与跨时段淡入都保持同步）
+  // 同步 hero 的 data-slot：驱动 .anni__fx 环境动效层（方案①三时段）切换（直达与跨时段淡入都保持同步）
   const heroEl = document.getElementById('anniHero');
   if (heroEl) heroEl.dataset.slot = slot;
   const active = a.classList.contains('is-active') ? a : b;

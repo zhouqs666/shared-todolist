@@ -116,17 +116,18 @@ const WARM_HUE_ALLOWLIST = [
   // 2026-12-27 坠落物可见性打磨：寒雀放走羽毛浮粒暖棕投影（与余温羽毛同源，刻意保留）
   { value: 'rgba(90, 70, 50, 0.28)', reason: '寒雀放走羽毛浮粒暖棕投影（.bloom-float--feather box-shadow，2026-12-27 可见性打磨）' },
   // 2026-12-30 3D 童话定版（设计真值 style-lab）：登录页 / 纪念日面板 / 空状态
-  { value: '#ff9a7c', reason: '3D 果冻主按钮渐变起点（登录按钮 .login__submit / 空状态 CTA / 纪念日写入口，2026-12-30 style-lab 定版）' },
+  { value: '#ff9a7c', reason: '3D 果冻主按钮渐变起点（登录按钮 .login__submit / 空状态 CTA，2026-12-30 style-lab 定版）' },
   { value: '#ffb19a', reason: '登录输入框聚焦描边暖珊瑚色（.login .field__input:focus，2026-12-30 style-lab 定版）' },
   { value: '#ffe3cf', reason: '登录输入框暖奶油描边（.login .field__input，2026-12-30 style-lab 定版）' },
   { value: '#c3b4a2', reason: '登录输入框 placeholder 暖灰（.login .field__input::placeholder，2026-12-30 style-lab 定版）' },
   { value: '#d18a5a', reason: '空状态 overline 小标签暖棕橙（.todo-list__empty-overline，2026-12-30 style-lab 定版）' },
   { value: 'rgba(255, 165, 140, 0.22)', reason: '登录输入框聚焦暖色光晕（.login .field__input:focus box-shadow，2026-12-30 style-lab 定版）' },
   { value: 'rgba(60, 50, 30, 0.22)', reason: '登录卡片暖棕大投影（.login__card box-shadow，2026-12-30 style-lab 定版）' },
-  { value: 'rgba(120, 70, 50, 0.18)', reason: '纪念日时段图暖棕投影（.anni-panel__hero box-shadow，2026-12-30 style-lab 定版）' },
   // 2026-12-31 纪念日 hero 环境动效层（方案 A 定版，设计真值 style-lab）：晚上爱心灯暖橙光晕
   { value: 'rgba(255, 150, 90, 0.22)', reason: '纪念日 hero 晚上时段爱心灯暖橙光晕中段（.anni__lantern-glow 径向渐变 38%，2026-12-31 方案 A 定版移植）' },
   { value: 'rgba(255, 140, 80, 0)', reason: '纪念日 hero 晚上时段爱心灯暖橙光晕透明端（.anni__lantern-glow 径向渐变 70%，2026-12-31 方案 A 定版移植）' },
+  // 2026-12-31 纪念日概念 A 第二版（手账明信片，方案 ①）：清晨增强光尘亮芯（暖白高亮，刻意保留）
+  { value: '#fffef2', reason: '纪念日 hero 清晨增强光尘亮芯（.anni__mote 径向渐变 0%，2026-12-31 概念 A 第二版方案 ① 定稿）' },
 ];
 
 /**
