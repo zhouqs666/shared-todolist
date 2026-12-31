@@ -562,21 +562,25 @@ check('Canvas 动效运行时静态守卫（bloom-canvas-fx.js）：导出 creat
   `missing=${JSON.stringify(canvasFxMissing)} found=${JSON.stringify(canvasFxFound)}`);
 
 const msgRequired = [
-  "from './heart-flight.js'", 'export function setGiftBell',
+  "from './heart-flight.js'", "from './note-motion.js'",
+  'runNoteSend', 'runNoteCherish', 'createChargeFx',
+  'pulseHeart(heartEl, \'flat\')', "onArrived: () => pulseHeart(heartEl, 'motion')",
+  'export function setGiftBell',
   "giftBell && typeof giftBell.onOpen === 'function'",
   "bellEl.dataset.kind = hasGift ? 'flower' : 'note'",
   '`收到${fromName}送的一朵${spName}`',
   '`ta 给你留了 ${incoming.length} 条话`',
-  "flyToHeartShared(fromEl, { kind: 'note', done })",
 ];
+const msgAbsent = ['textToHeart', 'flyToHeartShared', 'moodForNote', 'noteEcho', 'cherishMood', 'note-read--dawn'];
 const msgMissing = msgRequired.filter((t) => !msgSrc.includes(t));
+const msgFound = msgAbsent.filter((t) => msgSrc.includes(t));
 const htmlOk = hasAll(htmlSrc, ['note-bell__heart-shape', 'note-bell__flower-shape', 'id="noteBell"']);
 const dbRequired = ['bloomSendGift', 'bloomAcceptGift', 'bloom_send_gift', 'bloom_accept_gift',
   'p_species', 'p_recipient_id', 'p_gift_id'];
 const dbMissing = dbRequired.filter((t) => !dbSrc.includes(t));
-check('心意双形态与共享飞心静态守卫：messages.js 复用 heart-flight.js 且花礼优先（giftBell.onOpen）、data-kind=flower/note、aria 文案含花名/条数；index.html 双 shape；db.js 新增 bloomSendGift/bloomAcceptGift RPC 封装',
-  msgMissing.length === 0 && htmlOk && dbMissing.length === 0,
-  `msgMissing=${JSON.stringify(msgMissing)} htmlOk=${htmlOk} dbMissing=${JSON.stringify(dbMissing)}`);
+check('心意双形态与 3D 动效静态守卫：messages.js 接入 note-motion.js（runNoteSend/runNoteCherish/createChargeFx）并保留 heart-flight.js 的 pulseHeart 降级（flat/motion）、花礼优先（giftBell.onOpen）、data-kind=flower/note、aria 文案含花名/条数；无旧 textToHeart/echo/时段 mood 残留；index.html 双 shape；db.js 新增 bloomSendGift/bloomAcceptGift RPC 封装',
+  msgMissing.length === 0 && msgFound.length === 0 && htmlOk && dbMissing.length === 0,
+  `msgMissing=${JSON.stringify(msgMissing)} msgFound=${JSON.stringify(msgFound)} htmlOk=${htmlOk} dbMissing=${JSON.stringify(dbMissing)}`);
 
 /* ───────────── ③ style.css 花房改版守卫 ───────────── */
 const rmNewA = cssSrc.indexOf('@media (prefers-reduced-motion: reduce) {\n  .bloom-sheet,');

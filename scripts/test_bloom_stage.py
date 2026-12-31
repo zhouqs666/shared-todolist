@@ -5516,20 +5516,20 @@ with sync_playwright() as p:
       return !!m && !m.hidden && m.classList.contains('note-modal--show')
         && !!c && (c.textContent || '').includes('E2E-测试-花礼优先');
     }""", timeout_ms=4000, desc="无花礼后点铃铛打开心里话弹窗")
-    page_b.keyboard.press("Escape")
-    note_closed_ok = wait_js(page_b, "() => { const m = document.getElementById('noteModal'); return !!m && m.hidden; }", timeout_ms=3000, desc="Escape 关闭心里话弹窗")
+    box = page_b.locator("#noteDismiss").bounding_box()  # 阅读态无关闭入口：长按 600ms「珍藏」焚毁退出
+    page_b.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2); page_b.mouse.down()
+    page_b.wait_for_timeout(700); page_b.mouse.up()
+    note_closed_ok = wait_js(page_b, "() => { const m = document.getElementById('noteModal'); const r = document.getElementById('noteRead'); return !!m && m.hidden && !!r && r.hidden; }", timeout_ms=10000, desc="长按珍藏焚毁后关闭心里话弹窗")
+    burn_ok = wait_until(page_b, lambda: not note_id or bool((rest("GET", f"daily_notes?id=eq.{note_id}&select=deleted_at") or [{}])[0].get("deleted_at")), timeout_ms=6000, desc="长按珍藏后产品阅后即焚软删已落库")
     note_del = rest("DELETE", f"daily_notes?id=eq.{note_id}", prefer="return=representation") if note_id else None
-    page_b.evaluate("""async () => {
-      const m = await import('/js/messages.js');
-      await m.refreshNotes();
-    }""")
-    bell_end_ok = wait_js(page_b, "() => { const b = document.getElementById('noteBell'); return !!b && b.hidden; }", timeout_ms=4000, desc="删除留言补拉后铃铛隐藏")
+    page_b.evaluate("async () => { const m = await import('/js/messages.js'); await m.refreshNotes(); }")
+    bell_end_ok = wait_js(page_b, "() => { const b = document.getElementById('noteBell'); return !!b && b.hidden; }", timeout_ms=4000, desc="焚毁后补拉铃铛隐藏")
     check(
-        "花礼拆完自动回到心里话：收下后铃铛仍显示且切回桃心信封（aria=ta 给你留了 1 条话）；点铃铛打开心里话弹窗并显示内容；Escape 关闭；删除留言并补拉后铃铛隐藏、不弹 toast",
-        back_note_ok and note_modal_ok and note_closed_ok and bell_end_ok
+        "花礼拆完自动回到心里话：收下后铃铛仍显示且切回桃心信封（aria=ta 给你留了 1 条话）；点铃铛打开心里话弹窗并显示内容；长按 600ms「珍藏」焚毁关闭；删除留言并补拉后铃铛隐藏、不弹 toast",
+        back_note_ok and note_modal_ok and note_closed_ok and burn_ok and bell_end_ok
         and note_del is not None and len(note_del) == 1
         and toast_showing(page_b) is False,
-        lambda: f"back={back_note_ok} modal={note_modal_ok} closed={note_closed_ok} del={note_del} end={bell_end_ok}",
+        lambda: f"back={back_note_ok} modal={note_modal_ok} closed={note_closed_ok} burn={burn_ok} del={note_del} end={bell_end_ok}",
     )
 
     # ---------- 15.6 测试渠道专用：花房「场景测试」面板（真实渠道 RPC 抽样；面板/chips/四时映射/余温已下沉组件测试） ----------

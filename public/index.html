@@ -31,6 +31,7 @@
   <link rel="preconnect" href="https://zyceucmmtstszdnugimn.supabase.co" crossorigin />
   <link rel="dns-prefetch" href="https://zyceucmmtstszdnugimn.supabase.co" />
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/note-motion.css" />
   <!-- 预加载正文主字体（霞鹜文楷 1.6MB woff2，本地资源）：让 font-display:swap 的切换尽早发生，
        避免「系统字体上屏 → 文楷整体跳变」在慢速首屏上被用户察觉 -->
   <link rel="preload" href="/fonts/lxgw-wenkai-regular.woff2" as="font" type="font/woff2" crossorigin />
@@ -106,71 +107,139 @@
   <!-- 顶部加载进度条 -->
   <div id="loadingBar" class="loading-bar" aria-hidden="true"></div>
 
-  <!-- 纪念日详情面板（点击顶栏桃心展开） -->
+  <!-- 纪念日详情面板（点击顶栏桃心展开；概念 A 第二版「手账明信片」定稿 2026-12-31：封面时段图 + 玫瑰纸页 + 三行倒计时） -->
   <div id="anniPanel" class="anni-panel" hidden>
-    <div class="anni-panel__card">
-      <!-- 跳动爱心：渐变填充，与顶栏爱心配色统一 -->
-      <div class="anni-panel__heart" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="48" height="48">
-          <defs>
-            <linearGradient id="anniHeartGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#f3b9cd"/>
-              <stop offset="100%" stop-color="#e884a8"/>
-            </linearGradient>
-          </defs>
-          <path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="url(#anniHeartGrad)"/>
-        </svg>
+    <button id="anniScrim" class="anni-panel__scrim" type="button" aria-label="关闭纪念日面板"></button>
+    <div class="anni-panel__card" role="dialog" aria-modal="true" aria-label="纪念日">
+      <!-- 封面：时段背景图（双层叠放交叉淡入 清晨 05–11 / 中午 11–17 / 晚上 17–05）+ 环境动效层 + 关闭 -->
+      <div class="anni-panel__hero" id="anniHero" data-slot="noon">
+        <img class="anni-panel__hero-img is-active" id="anniHeroImgA" src="/images/anni-noon-clean.webp" alt="" aria-hidden="true" data-slot="noon" />
+        <img class="anni-panel__hero-img" id="anniHeroImgB" src="/images/anni-noon-clean.webp" alt="" aria-hidden="true" data-slot="noon" />
+        <!-- 环境动效叠加层（v60 定稿）：三时段各一套，随 #anniHero[data-slot] 切换 -->
+        <div class="anni__fx" aria-hidden="true">
+          <!-- 清晨：日出柔光 + 日核 + 原图心形气球抠图 sprite 轻晃（v60：去 9 粒光尘） -->
+          <div class="anni__fx-slot" data-fx-slot="morning">
+            <div class="anni__fx-stage">
+              <span class="anni__sun-glow"></span>
+              <span class="anni__sun-core"></span>
+              <span class="anni__balloon"><img src="/images/anni-balloon.webp" alt="" width="121" height="121" /></span>
+            </div>
+          </div>
+          <!-- 中午：原图三只蝴蝶抠图 sprite 原位轻飞 + 轻扇翅（方案 B；无 CSS 假蝴蝶/花瓣） -->
+          <div class="anni__fx-slot" data-fx-slot="noon">
+            <div class="anni__fx-stage">
+              <span class="anni__bfly anni__bfly--top"><span class="anni__bfly-wing"><img src="/images/anni-bfly-top.webp" alt="" width="122" height="112" /></span></span>
+              <span class="anni__bfly anni__bfly--right"><span class="anni__bfly-wing"><img src="/images/anni-bfly-right.webp" alt="" width="87" height="67" /></span></span>
+              <span class="anni__bfly anni__bfly--left"><span class="anni__bfly-wing"><img src="/images/anni-bfly-left.webp" alt="" width="90" height="86" /></span></span>
+            </div>
+          </div>
+          <!-- 晚上：月晕 + 爱心灯晕 + 7 冷星 + 1 暖星（W2，天空悬浮光点处）+ 左右树 11 颗真实灯泡微闪 + 4 只柔光斑萤火虫（v60） -->
+          <div class="anni__fx-slot" data-fx-slot="evening">
+            <div class="anni__fx-stage">
+              <span class="anni__moon-glow"></span>
+              <span class="anni__lantern-glow"></span>
+              <span class="anni__twinkle" style="--x:7.7%;--y:24.4%;--d:3.1s;--dl:-0.4s"></span>
+              <span class="anni__twinkle" style="--x:2.8%;--y:27.6%;--d:2.7s;--dl:-1.6s"></span>
+              <span class="anni__twinkle" style="--x:30.9%;--y:15.5%;--d:3.6s;--dl:-2.2s"></span>
+              <span class="anni__twinkle" style="--x:46.7%;--y:14.6%;--d:2.9s;--dl:-0.9s"></span>
+              <span class="anni__twinkle" style="--x:75.3%;--y:20%;--d:3.3s;--dl:-1.1s"></span>
+              <span class="anni__twinkle" style="--x:85.7%;--y:23.8%;--d:2.6s;--dl:-2.4s"></span>
+              <span class="anni__twinkle" style="--x:93%;--y:20%;--d:3.5s;--dl:-0.2s"></span>
+              <span class="anni__twinkle anni__twinkle--warm" style="--x:66.8%;--y:36.1%;--d:2.6s;--dl:-0.6s"></span>
+              <!-- 树上缠绕的灯（底图真实灯泡原位，左树 5 颗 + 右树 6 颗）：弱微闪 -->
+              <span class="anni__bulb" style="--x:48.09%;--y:33.82%;--s:1.02;--d:3.4s;--dl:-0.4s"></span>
+              <span class="anni__bulb" style="--x:47.91%;--y:35.66%;--s:1.06;--d:2.9s;--dl:-1.7s"></span>
+              <span class="anni__bulb" style="--x:49.85%;--y:36.17%;--s:1.1;--d:3.8s;--dl:-2.4s"></span>
+              <span class="anni__bulb" style="--x:52.46%;--y:36.91%;--s:1.12;--d:3.1s;--dl:-0.9s"></span>
+              <span class="anni__bulb" style="--x:57.13%;--y:35.86%;--s:0.95;--d:3.6s;--dl:-2.8s"></span>
+              <span class="anni__bulb" style="--x:79.59%;--y:40.56%;--s:0.82;--d:3.3s;--dl:-1.2s"></span>
+              <span class="anni__bulb" style="--x:82.30%;--y:40.73%;--s:1.08;--d:2.8s;--dl:-0.3s"></span>
+              <span class="anni__bulb" style="--x:85.77%;--y:40.06%;--s:1.1;--d:3.5s;--dl:-1.9s"></span>
+              <span class="anni__bulb" style="--x:88.38%;--y:39.24%;--s:1.08;--d:3.0s;--dl:-2.5s"></span>
+              <span class="anni__bulb" style="--x:89.66%;--y:37.63%;--s:1.05;--d:3.7s;--dl:-1.4s"></span>
+              <span class="anni__bulb" style="--x:90.73%;--y:35.04%;--s:1.0;--d:3.2s;--dl:-0.7s"></span>
+              <span class="anni__firefly" style="--x:24%;--y:64%;--dx:5cqw;--dy:-4cqw;--dur:9s;--delay:-2s;--blink:2.6s"><i></i></span>
+              <span class="anni__firefly" style="--x:38%;--y:56%;--dx:-4cqw;--dy:-5cqw;--dur:11s;--delay:-6s;--blink:3.1s"><i></i></span>
+              <span class="anni__firefly" style="--x:80%;--y:62%;--dx:4cqw;--dy:-4cqw;--dur:10s;--delay:-4s;--blink:2.4s"><i></i></span>
+              <span class="anni__firefly" style="--x:90%;--y:70%;--dx:-3cqw;--dy:-5cqw;--dur:12s;--delay:-8s;--blink:2.9s"><i></i></span>
+            </div>
+          </div>
+        </div>
+        <button id="anniClose" class="anni-panel__close" type="button" aria-label="关闭">✕</button>
       </div>
-      <!-- 主区：相识天数（正计时） -->
-      <div class="anni-panel__main">
-        <span class="anni-panel__pre">在一起</span>
-        <span id="anniPanelDays" class="anni-panel__days">0</span>
-        <span class="anni-panel__suf">天</span>
+      <!-- 玫瑰纸页：纯桃心封缄 + 在一起天数 + 手账目录倒计时 + 描边轻胶囊写入口 -->
+      <div class="anni-panel__paper">
+        <div class="anni-panel__seal" aria-hidden="true">
+          <svg viewBox="0 0 32 32">
+            <defs>
+              <linearGradient id="anniSealGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#ffb0ca"/>
+                <stop offset="100%" stop-color="#e85d8d"/>
+              </linearGradient>
+            </defs>
+            <path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="url(#anniSealGrad)"/>
+            <path d="M13 11c-1.6 0-3 1.3-3 3" stroke="rgba(255,255,255,.55)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+          </svg>
+        </div>
+        <div class="anni-panel__days">
+          <span class="anni-panel__days-pre">在一起</span><strong id="anniPanelDays">0</strong><span class="anni-panel__days-suf">天</span>
+        </div>
+        <div class="anni-panel__divider" aria-hidden="true"></div>
+        <!-- 倒计时列表：三行错峰入场 + 数字从 0 滚动到目标 -->
+        <ul class="anni-panel__list">
+          <li class="anni-panel__item">
+            <span class="anni-panel__label">结婚纪念日</span>
+            <span class="anni-panel__leader" aria-hidden="true"></span>
+            <span class="anni-panel__count" id="anniPanelWedding">—</span>
+          </li>
+          <li class="anni-panel__item">
+            <span class="anni-panel__label">小宝宝的生日</span>
+            <span class="anni-panel__leader" aria-hidden="true"></span>
+            <span class="anni-panel__count" id="anniPanelBirthday1">—</span>
+          </li>
+          <li class="anni-panel__item">
+            <span class="anni-panel__label">大宝贝的生日</span>
+            <span class="anni-panel__leader" aria-hidden="true"></span>
+            <span class="anni-panel__count" id="anniPanelBirthday2">—</span>
+          </li>
+        </ul>
+        <!-- 写留言入口：留在纪念日面板里的心里话入口 -->
+        <button id="writeNoteBtn" class="anni-panel__writenote" type="button" aria-label="给 ta 留一句说不出口的话">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>留一句心里话</span>
+        </button>
       </div>
-      <!-- 分隔线 -->
-      <div class="anni-panel__divider"></div>
-      <!-- 倒计时列表 -->
-      <ul class="anni-panel__list">
-        <li class="anni-panel__item">
-          <span class="anni-panel__icon anni-panel__icon--wedding">💍</span>
-          <span class="anni-panel__label">结婚纪念日</span>
-          <span class="anni-panel__count" id="anniPanelWedding">—</span>
-        </li>
-        <li class="anni-panel__item">
-          <span class="anni-panel__icon anni-panel__icon--cake">🎂</span>
-          <span class="anni-panel__label">小宝宝的生日</span>
-          <span class="anni-panel__count" id="anniPanelBirthday1">—</span>
-        </li>
-        <li class="anni-panel__item">
-          <span class="anni-panel__icon anni-panel__icon--cake">🎂</span>
-          <span class="anni-panel__label">大宝贝的生日</span>
-          <span class="anni-panel__count" id="anniPanelBirthday2">—</span>
-        </li>
-      </ul>
-      <!-- 写留言入口：藏在纪念日面板里，不违和的小图标 -->
-      <button id="writeNoteBtn" class="anni-panel__writenote" type="button" aria-label="给 ta 留一句说不出口的话">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 20h9"/>
-          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>
-        </svg>
-        <span>留一句心里话</span>
-      </button>
     </div>
   </div>
 
-  <!-- 心里话：全屏写信场景（阅后即焚） -->
+  <!-- 心里话：全屏写信场景（阅后即焚）
+       W1 玫瑰手账信纸（写入态） + R2 云朵信箱封窗 / 玫瑰纸页（阅读态）
+       阅读态不设任何关闭入口：无 X、无点空白、无文字链；ESC 也不关闭（退出只有「下一条」/长按 600ms「珍藏」） -->
   <div id="noteModal" class="note-modal" hidden>
     <!-- 写入态：全屏写信 -->
     <div id="noteWrite" class="note-write">
       <header class="note-write__header">
         <button id="noteCancel" class="note-write__close" type="button" aria-label="关闭">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
         <span class="note-write__title">写下这句，飞去 ta 心里</span>
       </header>
       <div class="note-write__body">
         <div class="note-write__paper">
-          <textarea id="noteInput" class="note-write__textarea" maxlength="200" placeholder="当面说不出口的话，轻轻留在 ta 的屏幕上…"></textarea>
+          <!-- 纸页顶沿的纯桃心封缄（与阅读态同一语言，无白圈） -->
+          <div class="note-write__wax" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <defs>
+                <linearGradient id="noteWriteWaxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#ffb0ca"/>
+                  <stop offset="100%" stop-color="#e85d8d"/>
+                </linearGradient>
+              </defs>
+              <path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="url(#noteWriteWaxGrad)"/>
+              <path d="M13 11c-1.6 0-3 1.3-3 3" stroke="rgba(255,255,255,.55)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+            </svg>
+          </div>
+          <textarea id="noteInput" class="note-write__textarea" maxlength="200" aria-label="心里话内容" placeholder="当面说不出口的话，轻轻留在 ta 的屏幕上…"></textarea>
         </div>
       </div>
       <footer class="note-write__footer">
@@ -178,30 +247,51 @@
           <p class="note-write__hint">落笔成光，飞入心间</p>
           <span class="note-write__counter" id="noteCounter"><span id="noteCount">0</span>/200</span>
         </div>
-        <p class="note-write__echo" id="noteEcho" hidden></p>
         <button id="noteSend" class="note-write__send" type="button">
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 21s-7.5-4.7-7.5-10.2C4.5 7.6 7 5.5 9.8 5.5c1.4 0 2.7.7 3.2 1.8.5-1.1 1.8-1.8 3.2-1.8 2.8 0 5.3 2.1 5.3 5.3C21.5 16.3 12 21 12 21z" fill="currentColor"/></svg>
+          <svg viewBox="0 0 32 32" width="15" height="15" aria-hidden="true"><path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="currentColor"/></svg>
           <span class="note-write__send-text">悄悄送达</span>
         </button>
       </footer>
     </div>
     <!-- 阅读态：收到心意 -->
     <div id="noteRead" class="note-read" hidden>
-      <div class="note-read__seal" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="40" height="40"><path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="currentColor"/></svg>
-      </div>
-      <div class="note-read__from" id="noteFrom">ta 悄悄对你说</div>
-      <div class="note-read__content" id="noteContent"></div>
-      <p class="note-read__hint">轻轻阅过，珍藏于心</p>
-      <button id="noteDismiss" class="note-read__dismiss" type="button">
-        <!-- 进度环：圆角矩形描边贴合按钮轮廓。
-             刻意不写 viewBox —— viewBox 的 1:1 固有比例会把 svg 盒撑成正方形、
-             圆心掉到按钮下方 40px+（2026-10-03 实测），环变成「斜穿按钮的划痕」 -->
-        <svg class="note-read__dismiss-ring" aria-hidden="true">
-          <rect class="note-read__dismiss-ring-rect" x="0" y="0" width="100%" height="100%" rx="18" pathLength="100"/>
-        </svg>
-        <span class="note-read__dismiss-text">阅</span>
-      </button>
+      <!-- 背景：云朵信箱原图虚化成柔和玫瑰光斑 + 薄纱，不抢信纸的戏 -->
+      <div class="note-read__bg" aria-hidden="true"></div>
+      <div class="note-read__veil" aria-hidden="true"></div>
+      <article class="note-read__letter" role="dialog" aria-modal="true" aria-label="收到一条心里话">
+        <div class="note-read__scene">
+          <img src="/keyframe-assets/note-read-cozy-bg.webp" alt="云朵上的爱心信箱" />
+        </div>
+        <div class="note-read__paper">
+          <div class="note-read__wax" id="noteReadWax" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <defs>
+                <linearGradient id="noteReadWaxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#ffb0ca"/>
+                  <stop offset="100%" stop-color="#e85d8d"/>
+                </linearGradient>
+              </defs>
+              <path d="M16 28s-11-6.6-11-14.2C5 9.2 7.9 6.5 11.3 6.5c2 0 3.8 1 4.7 2.6.9-1.6 2.7-2.6 4.7-2.6C24.1 6.5 27 9.2 27 13.8 27 21.4 16 28 16 28z" fill="url(#noteReadWaxGrad)"/>
+              <path d="M13 11c-1.6 0-3 1.3-3 3" stroke="rgba(255,255,255,.55)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+            </svg>
+          </div>
+          <div class="note-read__from" id="noteFrom">ta 悄悄对你说</div>
+          <div class="note-read__rule" aria-hidden="true"></div>
+          <div class="note-read__content" id="noteContent"></div>
+          <p class="note-read__hint" id="noteHint">轻轻阅过，珍藏于心</p>
+          <div class="note-read__action" id="noteAction">
+            <button id="noteDismiss" class="note-read__dismiss" type="button">
+              <!-- 进度环：圆角矩形描边贴合按钮轮廓（rx = 按钮圆角 23 + 4）。
+                   刻意不写 viewBox —— viewBox 的 1:1 固有比例会把 svg 盒撑成正方形、
+                   圆心掉到按钮下方 40px+（2026-10-03 实测），环变成「斜穿按钮的划痕」 -->
+              <svg class="note-read__dismiss-ring" aria-hidden="true">
+                <rect class="note-read__dismiss-ring-rect" x="0" y="0" width="100%" height="100%" rx="27" pathLength="100"/>
+              </svg>
+              <span class="note-read__dismiss-text">长按珍藏</span>
+            </button>
+          </div>
+        </div>
+      </article>
     </div>
   </div>
 

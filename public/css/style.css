@@ -802,91 +802,84 @@ input {
   to { opacity: 1; transform: none; }
 }
 
+/* ===== 空状态（3D 童话定版 2026-12-30，设计真值 style-lab） =====
+   空篮子插画（multiply 融底 + 径向遮罩）+ overline/标题/副文案 + 单 CTA「＋ 加一条」 */
 .todo-list__empty {
-  text-align: center;
-  color: var(--color-text-muted);
-  padding: 76px 16px;
-  position: relative;
-}
-
-/* v2.7.53 A8 空状态 overline + em 强调（设计 prototype-07 期望） */
-.todo-list__empty-overline {
-  font-family: var(--font-en);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--color-text-subtle);
-  margin-bottom: 12px;
-}
-.todo-list__empty em {
-  font-style: normal;
-  color: var(--color-text-rose, var(--rose-500));
-}
-
-/* 空状态：品牌渐变大爱心 + 柔光晕呼吸（像在安静地等待）。
-   爱心后面垫一圈极淡的玫瑰光斑，让"等待"有温度。
-   v2.7.53 A9 浮动 animation：4.8s 慢速 translateY(-8px) 漂浮（设计 prototype-07 期望），更'克制' */
-.todo-list__empty-heart {
-  position: relative;
-  width: 72px;
-  height: 72px;
-  margin: 0 auto 20px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  animation: empty-heart-float 4.8s ease-in-out infinite;
+  padding: 14px 20px 12px;
+  text-align: center;
+  color: #2c3e46;
+  animation: emptyCardPop 0.5s cubic-bezier(0.2, 1.35, 0.35, 1) both;
 }
-.todo-list__empty-heart::before {
-  content: "";
-  position: absolute;
-  inset: -26px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(243, 185, 205, 0.22) 0%, rgba(255, 228, 230, 0.12) 45%, transparent 70%);
-  animation: empty-glow-breath 4.8s ease-in-out infinite;
-}
-.todo-list__empty-heart svg {
-  position: relative;
-  filter: drop-shadow(0 6px 16px rgba(232, 132, 168, 0.22));
-}
-/* v2.7.53 A9 改用设计原型期望的 float（translateY(-8px)）替代原 scale breath */
-@keyframes empty-heart-float {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-8px); }
-}
-@keyframes empty-glow-breath {
-  0%, 100% { opacity: 0.65; transform: scale(0.96); }
-  50%      { opacity: 1; transform: scale(1.04); }
+@keyframes emptyCardPop {
+  from { opacity: 0; transform: translateY(18px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .todo-list__empty-heart,
-  .todo-list__empty-heart::before { animation: none; }
+  .todo-list__empty { animation: none; }
 }
-
+.todo-list__empty-art {
+  width: 196px;
+  height: 196px;
+  margin-bottom: -6px;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 52%, transparent 74%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 52%, transparent 74%);
+}
+.todo-list__empty-overline {
+  margin: 2px 0 4px;
+  font-family: var(--font-en);
+  font-size: 11.5px;
+  letter-spacing: 0.18em;
+  color: #d18a5a;
+}
 .todo-list__empty-text {
+  margin: 0 0 6px;
   font-family: var(--font-cn);
-  font-size: 22px;
-  font-weight: 600;
-  color: var(--color-text);
-  line-height: 1.4;
-  margin-bottom: 14px;
+  font-size: 19px;
+  font-weight: 400;
+  color: #2c3e46;
 }
-
-/* 副文案：轻轻的一句引导，比主文案更小更淡 */
 .todo-list__empty-sub {
+  margin: 0 0 18px;
   font-family: var(--font-cn);
-  font-size: 14px;
-  line-height: 1.7;
-  color: var(--color-text-muted);
-  margin-bottom: 28px;
+  font-size: 13px;
+  color: #60737c;
 }
-
-/* v2.7.53 A7 空状态 CTA 双按钮容器（设计 prototype-07 empty-cta） */
 .todo-list__empty-cta {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  gap: 12px;
-  margin-top: 4px;
+  gap: 8px;
+  padding: 12px 24px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: var(--font-cn);
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: #fff;
+  background: linear-gradient(180deg, #ff9a7c 0%, #ff6f6f 48%, #f25a6a 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -4px 6px rgba(160, 30, 50, 0.22),
+    0 5px 0 #c94a5e,
+    0 12px 20px rgba(226, 90, 105, 0.34);
+  text-shadow: 0 1px 2px rgba(150, 40, 60, 0.28);
+  transition: transform 0.16s cubic-bezier(0.2, 1.5, 0.4, 1), box-shadow 0.16s, filter 0.16s;
+}
+.todo-list__empty-cta:active {
+  transform: translateY(3px) scale(0.985);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    0 2px 0 #c94a5e,
+    0 6px 12px rgba(226, 90, 105, 0.3);
+}
+@media (hover: hover) {
+  .todo-list__empty-cta:hover { filter: brightness(1.03); }
 }
 
 /* ===== 单条待办 ===== */
@@ -1599,211 +1592,585 @@ input {
 }
 .action-sheet__close:hover { background: var(--color-bg); color: var(--color-text); }
 
-/* ===== 纪念日详情面板（点击顶栏桃心展开） ===== */
+/* ===== 纪念日详情面板（点击顶栏桃心展开；概念 A 第二版「手账明信片」定稿 2026-12-31） =====
+ * 视觉真值 .probe/bloom-prototype/concept-a.html（12-31 07:13 第二版，07:18 定稿）：
+ * 封面 238px 时段图向下过渡到玫瑰纸页（-22px 叠压 + 圆角 26px），纯桃心封缄无白圈，
+ * 文楷「在一起」+ 58px Inter 天数，手账目录点状引导线三行倒计时，玫粉描边轻胶囊写入口。
+ * 卡片 max-width 378px = 238 × 1280/806：保证任何屏宽下封面图都按高缩放（object-fit:cover），
+ * 与 .anni__fx-stage（height:100% + aspect-ratio 1280/806）严格同坐标系（原位动效不偏）。 */
 .anni-panel {
   position: fixed;
   inset: 0;
   z-index: 150;
-  background: rgba(17, 24, 39, 0);
   display: flex;
   flex-direction: column;
   align-items: center;
-  transition: background 0.25s var(--ease);
-  /* 点空白关闭 */
-  cursor: pointer;
 }
-
 /* 关键：hidden 属性必须真正隐藏，避免透明遮罩拦截顶栏点击 */
 .anni-panel[hidden] {
   display: none !important;
 }
-
-.anni-panel--show {
-  background: rgba(17, 24, 39, 0.45);
+.anni-panel__scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  background: rgba(26, 46, 58, 0.42);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
 }
-
-/* 卡片：从顶部下拉 */
 .anni-panel__card {
   position: relative;
-  margin: calc(72px + var(--safe-top)) 20px 0;
-  padding: 28px 24px;
-  border-radius: 24px;
-  background: linear-gradient(160deg, var(--rose-50) 0%, var(--rose-100) 55%, var(--rose-200) 100%);
-  border: 1px solid rgba(232, 132, 168, 0.15);
-  box-shadow: 0 12px 40px rgba(232, 132, 168, 0.18);
-  text-align: center;
-  width: calc(100% - 40px);
-  max-width: 360px;
-  cursor: default;
-  transform: translateY(-30px) scale(0.96);
-  opacity: 0;
-  transition: transform 0.35s var(--ease), opacity 0.25s var(--ease);
+  width: calc(100% - 24px);
+  max-width: 378px;
+  margin-top: calc(64px + var(--safe-top));
+  border-radius: 28px;
   overflow: hidden;
+  background: linear-gradient(180deg, #fffbfd 0%, #fff3f7 100%);
+  box-shadow:
+    0 26px 54px rgba(44, 26, 38, 0.34),
+    0 4px 14px rgba(44, 26, 38, 0.14);
+  animation: anniPopIn 0.42s cubic-bezier(0.2, 1.5, 0.35, 1) both;
 }
-/* 顶部柔光：一抹来自"上方"的光落在卡片上，立体感 */
-.anni-panel__card::before {
-  content: "";
+@keyframes anniPopIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+/* 封面：时段背景图（双层交叉淡入）+ 环境动效层 + 右上角关闭 */
+.anni-panel__hero {
+  position: relative;
+  height: 238px;
+  overflow: hidden;
+  background: #efe4e9;
+}
+.anni-panel__hero-img {
   position: absolute;
-  top: -40%;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.55s ease;
+}
+.anni-panel__hero-img.is-active { opacity: 1; }
+.anni-panel__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  color: #a24a6b;
+  background: rgba(255, 250, 250, 0.82);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgba(80, 40, 60, 0.18);
+}
+/* 玫瑰纸页：向上叠压封面 22px，与封面同纸色渐变 */
+.anni-panel__paper {
+  position: relative;
+  z-index: 4;
+  margin-top: -22px;
+  padding: 40px 22px 20px;
+  border-radius: 26px 26px 0 0;
+  background: linear-gradient(180deg, #fffbfd 0%, #fff3f7 100%);
+  box-shadow: 0 -10px 18px rgba(90, 40, 60, 0.07);
+}
+/* 纯桃心封缄：无白圈，玫瑰渐变桃心直接压在图片与纸页接缝上 */
+.anni-panel__seal {
+  position: absolute;
   left: 50%;
-  transform: translateX(-50%);
-  width: 120%;
-  height: 70%;
-  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.5) 0%, transparent 65%);
-  pointer-events: none;
+  top: -25px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-left: -23px;
+  filter: drop-shadow(0 5px 10px rgba(226, 105, 145, 0.4));
+  animation: anni-seal-beat 1.8s ease-in-out infinite;
 }
-.anni-panel__card > * { position: relative; }
-
-.anni-panel--show .anni-panel__card {
-  transform: translateY(0) scale(1);
-  opacity: 1;
+.anni-panel__seal svg {
+  display: block;
+  width: 46px;
+  height: 46px;
 }
-
-/* 顶部爱心：无圆框，爱心直接浮于卡片上，外发光（drop-shadow）跟随
-   爱心形状自然散开，呼吸时如"生命力外溢"。 */
-.anni-panel__heart {
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* v2.7.54 B18 心跳节律升级：glow 1.8s → 2.4s（与心跳解耦，呼吸更'心动'） */
-  animation: anni-panel-heart-beat 1.8s ease-in-out infinite,
-             anni-panel-heart-glow 2.4s ease-in-out infinite;
-}
-
-/* 首次打开弹窗时的飘落入场：爱心从上方落下、轻轻弹一下，再开始心跳。
-   --intro 由 JS 在每次冷启动后首次打开时添加，播放完即移除（不再飘）。 */
-.anni-panel__heart--intro {
-  animation: anni-panel-heart-drop 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) forwards,
-             anni-panel-heart-beat 1.8s ease-in-out 0.9s infinite,
-             anni-panel-heart-glow 2.4s ease-in-out 0.9s infinite;
-}
-
-/* 真心脏节律「扑-通……」：两跳紧凑（强→弱），后接较长舒张期 */
-@keyframes anni-panel-heart-beat {
+@keyframes anni-seal-beat {
   0%, 100% { transform: scale(1); }
-  8%  { transform: scale(1.13); }   /* 扑（强） */
+  8% { transform: scale(1.1); }
   20% { transform: scale(1); }
-  28% { transform: scale(1.07); }   /* 通（弱） */
+  28% { transform: scale(1.06); }
   42% { transform: scale(1); }
-  /* 42%→100%：舒张休息期，约占 58% */
 }
-
-/* 光晕呼吸：用 drop-shadow 让光晕贴合爱心轮廓（而非圆形 box-shadow），
-   透明度随心跳起伏，峰值略迟于心跳避免机械同步。
-   （animation 已在上文 .anni-panel__heart / .anni-panel__heart--intro 中定义） */
-
-@keyframes anni-panel-heart-glow {
-  0%, 100% { filter: drop-shadow(0 0 6px rgba(232, 132, 168, 0.18)); }
-  10% { filter: drop-shadow(0 0 14px rgba(232, 132, 168, 0.38)); }  /* 第一跳扩散 */
-  22% { filter: drop-shadow(0 0 10px rgba(232, 132, 168, 0.26)); }
-  30% { filter: drop-shadow(0 0 13px rgba(232, 132, 168, 0.32)); }  /* 第二跳 */
-  44% { filter: drop-shadow(0 0 7px rgba(232, 132, 168, 0.20)); }
-}
-
-/* 飘落入场：从上方坠落 → 回弹 → 落定，带弹性曲线 */
-@keyframes anni-panel-heart-drop {
-  0%   { transform: translateY(-60px) scale(0.5); opacity: 0; }
-  60%  { transform: translateY(6px) scale(1.1); opacity: 1; }
-  80%  { transform: translateY(-3px) scale(0.97); }
-  100% { transform: translateY(0) scale(1); opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .anni-panel__heart,
-  .anni-panel__heart--intro { animation: none; }
-}
-
-/* 主区：相识天数（视觉焦点，最大字号） */
-.anni-panel__main {
+.anni-panel__days {
   display: flex;
   align-items: baseline;
   justify-content: center;
-  gap: 6px;
-  margin-bottom: 0;
+  gap: 7px;
+  padding-top: 2px;
 }
-
-.anni-panel__pre,
-.anni-panel__suf {
-  font-size: 15px;
-  color: var(--rose-700);
-  opacity: 0.75;
+.anni-panel__days-pre,
+.anni-panel__days-suf {
+  font-family: var(--font-cn);
+  font-size: 16.5px;
+  color: #a05b76;
+  letter-spacing: 0.06em;
 }
-
-.anni-panel__days {
-  font-size: 52px;
+.anni-panel__days strong {
+  font-family: var(--font-en);
+  font-size: 58px;
   font-weight: 800;
-  color: var(--rose-600);
-  line-height: 1;
-  letter-spacing: -1px;
+  line-height: 0.96;
+  letter-spacing: -1.5px;
+  color: #cf5f8b;
   font-variant-numeric: tabular-nums;
-  /* v2.7.49 字体三轨：纪念日主数字用 mono，自带"刻度感" */
-  font-family: var(--font-mono);
 }
-
-/* 分隔线（主区与倒计时之间） */
 .anni-panel__divider {
   height: 1px;
-  background: rgba(232, 132, 168, 0.15);
-  margin: 22px 0 8px;
+  margin: 15px 2px 4px;
+  background: linear-gradient(90deg, transparent, rgba(207, 95, 139, 0.22) 18%, rgba(207, 95, 139, 0.22) 82%, transparent);
 }
-
-/* 倒计时列表 */
 .anni-panel__list {
-  list-style: none;
+  display: flex;
+  flex-direction: column;
   margin: 0;
   padding: 0;
-  text-align: left;
+  list-style: none;
 }
-
 .anni-panel__item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 10px;
-  border-bottom: 1px solid rgba(232, 132, 168, 0.08);
-  border-radius: 10px;
-  transition: background 0.15s var(--ease);
+  gap: 8px;
+  padding: 12px 4px;
+  border-bottom: 1px solid rgba(207, 95, 139, 0.1);
+  animation: anniItemIn 0.44s cubic-bezier(0.2, 1.2, 0.35, 1) both;
 }
-@media (hover: hover) {
-  .anni-panel__item:hover {
-    background: rgba(255, 255, 255, 0.35);
-  }
+.anni-panel__item:last-child { border-bottom: none; }
+.anni-panel__item:nth-child(1) { animation-delay: 120ms; }
+.anni-panel__item:nth-child(2) { animation-delay: 210ms; }
+.anni-panel__item:nth-child(3) { animation-delay: 300ms; }
+@keyframes anniItemIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-
-.anni-panel__item:last-child {
-  border-bottom: none;
-}
-
-.anni-panel__icon {
-  font-size: 18px;
-  flex-shrink: 0;
-  width: 24px;
-  text-align: center;
-}
-
 .anni-panel__label {
-  flex: 1;
-  font-size: 14px;
-  color: var(--rose-700);
-  opacity: 0.9;
-}
-
-.anni-panel__count {
+  flex: 0 0 auto;
+  font-family: var(--font-cn);
   font-size: 15px;
-  font-weight: 600;
-  color: var(--rose-600);
-  font-variant-numeric: tabular-nums;
+  color: #8f536b;
+  letter-spacing: 0.02em;
+}
+/* 手账目录式点状引导线：连接标签与倒计时 */
+.anni-panel__leader {
+  flex: 1;
+  height: 2px;
+  align-self: center;
+  margin: 0 2px;
+  background-image: radial-gradient(circle, rgba(207, 95, 139, 0.34) 1px, transparent 1.2px);
+  background-size: 7px 2px;
+  background-repeat: repeat-x;
+  background-position: 0 50%;
+}
+.anni-panel__count {
+  flex: 0 0 auto;
+  font-family: var(--font-en);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #c85a83;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* 写入口：玫粉描边轻胶囊（无厚底边大投影） */
+.anni-panel__writenote {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 42px;
+  margin-top: 14px;
+  padding: 0 20px;
+  border: 1.2px solid rgba(207, 95, 139, 0.38);
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: var(--font-en);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #a8456c;
+  background: rgba(255, 248, 251, 0.72);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.anni-panel__writenote:active {
+  background: #ffe8f1;
+  transform: scale(0.985);
+}
+.anni-panel__writenote svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+}
+/* 测试环境专用：时段切换条（仅 anniversary-test-tools.js 在 <html data-app-env="test"> 时挂载；
+ * 生产环境无此 DOM。位于封面左上角，避开右上角 ✕，不改变卡片高度） */
+.anni-test-switch {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 250, 250, 0.82);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgba(80, 40, 60, 0.18);
+}
+.anni-test-switch__btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  font-family: var(--font-cn);
+  font-size: 11.5px;
+  line-height: 1;
+  color: #a24a6b;
+}
+.anni-test-switch__btn.is-active {
+  background: #cf5f8b;
+  color: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .anni-panel__card,
+  .anni-panel__seal,
+  .anni-panel__item { animation: none; }
+  .anni-panel__item { opacity: 1; transform: none; }
 }
 
-/* 窄屏适配 */
-@media (max-width: 400px) {
-  .anni-panel__days { font-size: 44px; }
-  .anni-panel__label { font-size: 13px; }
-  .anni-panel__count { font-size: 14px; }
+/* ===== 纪念日 hero 环境动效叠加层（v60 定稿，2026-12-31）：三时段各一套，随 #anniHero[data-slot] 切换 =====
+ * 舞台与封面图同坐标系：封面图 object-fit:cover，卡片 max-width 378 = 238×1280/806 使封面恒按高缩放居中裁切；
+ * 舞台用 height:100% + aspect-ratio 1280/806 居中（cqw = 1% 舞台宽），坐标与底图 1280×806 一一对应。
+ * 清晨=日出柔光（大柔光+日核）+ 原图心形气球抠图 sprite 轻晃（v60 去 9 粒光尘）；
+ * 中午=B 方案原图 3 只蝴蝶抠图 sprite 原位轻飞+轻扇翅；
+ * 晚上=月晕+爱心灯晕+7 冷星+1 暖星+左右树 11 颗真实灯泡微闪+4 只柔光斑萤火虫（v60）。
+ * 只动 transform/opacity（光晕/灯泡 mix-blend-mode:screen）。 */
+.anni__fx { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.anni__fx-slot { position: absolute; inset: 0; opacity: 0; transition: opacity 0.55s ease; }
+.anni-panel__hero[data-slot="morning"] .anni__fx-slot[data-fx-slot="morning"],
+.anni-panel__hero[data-slot="noon"] .anni__fx-slot[data-fx-slot="noon"],
+.anni-panel__hero[data-slot="evening"] .anni__fx-slot[data-fx-slot="evening"] { opacity: 1; }
+.anni__fx-stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 100%;
+  aspect-ratio: 1280 / 806;
+  transform: translate(-50%, -50%);
+  container-type: inline-size;
+}
+
+/* —— 清晨（v60）：大柔光 + 日核 + 原图心形气球 sprite 轻晃（去掉光尘） —— */
+.anni__sun-glow {
+  position: absolute;
+  left: 21.8%;
+  top: 49.2%;
+  width: 68cqw;
+  height: 68cqw;
+  margin: -34cqw 0 0 -34cqw;
+  border-radius: 50%;
+  background: radial-gradient(circle,
+    rgba(255, 247, 214, 0.95) 0%,
+    rgba(255, 224, 156, 0.68) 30%,
+    rgba(255, 200, 126, 0.3) 52%,
+    rgba(255, 184, 102, 0) 74%);
+  mix-blend-mode: screen;
+  animation: anni-sun-breath 6s ease-in-out -3s infinite;
+}
+@keyframes anni-sun-breath {
+  0%, 100% { opacity: 0.72; transform: scale(0.95); }
+  50% { opacity: 1; transform: scale(1.09); }
+}
+.anni__sun-core {
+  position: absolute;
+  left: 21.8%;
+  top: 48.6%;
+  width: 22cqw;
+  height: 22cqw;
+  margin: -11cqw 0 0 -11cqw;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 252, 232, 0.95) 0%, rgba(255, 232, 170, 0.72) 42%, rgba(255, 214, 140, 0) 72%);
+  mix-blend-mode: screen;
+  animation: anni-sun-core-breath 6s ease-in-out -3s infinite;
+}
+@keyframes anni-sun-core-breath {
+  0%, 100% { opacity: 0.65; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+/* 原图心形气球抠图 sprite（anni-balloon.webp，121×121，底图对应包围盒 347,196–468,317）：
+ * transform-origin 设在气球结底部（66.12% 97.52%，衔接底图保留的细绳顶端），
+ * 绕结轻晃 + 极小提升，幅度克制不脱绳；无光尘。 */
+.anni__balloon {
+  position: absolute;
+  left: calc(347 / 1280 * 100%);
+  top: calc(196 / 806 * 100%);
+  width: calc(121 / 1280 * 100%);
+  height: calc(121 / 806 * 100%);
+  display: block;
+  transform-origin: 66.12% 97.52%;
+  animation: anni-balloon-bob 5.6s ease-in-out infinite;
+}
+.anni__balloon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+@keyframes anni-balloon-bob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.4deg); }
+  50% { transform: translate3d(0.35cqw, -0.9cqw, 0) rotate(1.6deg); }
+}
+
+/* —— 中午（方案 B）：原图 3 只蝴蝶抠图 sprite 原位轻飞 + 轻扇翅 ——
+ * sprite 按原图 1280×806 对应包围盒左上角/宽高定位（与干净中午底图同坐标系，原位对齐）；
+ * 外层 .anni__bfly--* 走轻飞轨迹，内层 .anni__bfly-wing 做 scaleX 轻扇翅；无 CSS 假蝴蝶/飘花瓣。 */
+.anni__bfly {
+  position: absolute;
+  display: block;
+}
+.anni__bfly-wing {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 56%;
+  animation: anni-bfly-flap var(--flap, 0.42s) ease-in-out var(--flap-delay, 0s) infinite;
+}
+.anni__bfly img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.anni__bfly--top {
+  left: calc(715 / 1280 * 100%);
+  top: calc(50 / 806 * 100%);
+  width: calc(122 / 1280 * 100%);
+  height: calc(112 / 806 * 100%);
+  animation: anni-bfly-top-flight 7.5s ease-in-out -1.2s infinite;
+}
+.anni__bfly--right {
+  left: calc(927 / 1280 * 100%);
+  top: calc(154 / 806 * 100%);
+  width: calc(87 / 1280 * 100%);
+  height: calc(67 / 806 * 100%);
+  --flap: 0.46s;
+  --flap-delay: -0.22s;
+  animation: anni-bfly-right-flight 9s ease-in-out -2.5s infinite;
+}
+.anni__bfly--left {
+  left: calc(141 / 1280 * 100%);
+  top: calc(231 / 806 * 100%);
+  width: calc(90 / 1280 * 100%);
+  height: calc(86 / 806 * 100%);
+  --flap: 0.44s;
+  --flap-delay: -0.11s;
+  animation: anni-bfly-left-flight 8.2s ease-in-out -3.6s infinite;
+}
+@keyframes anni-bfly-top-flight {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25% { transform: translate3d(2.8cqw, -2.2cqw, 0) rotate(-5deg); }
+  50% { transform: translate3d(4.6cqw, 0.6cqw, 0) rotate(4deg); }
+  75% { transform: translate3d(1.4cqw, 2.8cqw, 0) rotate(-4deg); }
+}
+@keyframes anni-bfly-right-flight {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25% { transform: translate3d(-2.4cqw, 1.8cqw, 0) rotate(4deg); }
+  50% { transform: translate3d(-4.2cqw, 2.6cqw, 0) rotate(-3deg); }
+  75% { transform: translate3d(-1.2cqw, -1cqw, 0) rotate(3deg); }
+}
+@keyframes anni-bfly-left-flight {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  25% { transform: translate3d(2.2cqw, -1.8cqw, 0) rotate(4deg); }
+  50% { transform: translate3d(3.4cqw, 1.2cqw, 0) rotate(-3deg); }
+  75% { transform: translate3d(-1.4cqw, 1.6cqw, 0) rotate(3deg); }
+}
+@keyframes anni-bfly-flap {
+  0%, 100% { transform: scaleX(1) rotate(0deg); }
+  50% { transform: scaleX(0.78) rotate(2deg); }
+}
+
+/* —— 晚上（v60）：星光 / 爱心灯 / 树上真实灯泡微闪 / 柔光斑萤火虫 —— */
+.anni__moon-glow {
+  position: absolute; left: 22.4%; top: 20.5%;
+  width: 22cqw; height: 22cqw; margin: -11cqw 0 0 -11cqw;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 246, 225, 0.34) 0%, rgba(230, 220, 255, 0.16) 40%, rgba(220, 210, 255, 0) 70%);
+  mix-blend-mode: screen;
+  animation: anni-moon-breath 6.5s ease-in-out infinite;
+}
+@keyframes anni-moon-breath {
+  0%, 100% { opacity: 0.4; transform: scale(0.96); }
+  50% { opacity: 0.75; transform: scale(1.05); }
+}
+.anni__lantern-glow {
+  position: absolute; left: 65.7%; top: 54.8%;
+  width: 34cqw; height: 34cqw; margin: -17cqw 0 0 -17cqw;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 196, 120, 0.42) 0%, rgba(255, 150, 90, 0.22) 38%, rgba(255, 140, 80, 0) 70%);
+  mix-blend-mode: screen;
+  animation: anni-lantern-breath 3.8s ease-in-out infinite;
+}
+@keyframes anni-lantern-breath {
+  0%, 100% { opacity: 0.35; transform: scale(0.93); }
+  50% { opacity: 0.8; transform: scale(1.08); }
+}
+.anni__twinkle {
+  position: absolute; left: var(--x); top: var(--y);
+  width: 1.1cqw; height: 1.1cqw; margin: -0.55cqw;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffdf4 0%, rgba(255, 250, 230, 0.85) 45%, rgba(255, 248, 220, 0) 100%);
+  box-shadow: 0 0 1.6cqw 0.5cqw rgba(255, 248, 220, 0.35);
+  opacity: 0.2;
+  animation: anni-twinkle var(--d, 3s) ease-in-out var(--dl, 0s) infinite;
+}
+/* 树上缠绕的灯（v60）：按底图真实灯泡坐标原位叠加小光晕（左树 5 颗 + 右树 6 颗），
+ * screen 混合、各自错相做很轻的 opacity/scale 呼吸 —— 看起来是底图灯泡本身在微微闪。 */
+.anni__bulb {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: calc(4.4cqw * var(--s, 1));
+  height: calc(4.4cqw * var(--s, 1));
+  margin: calc(-2.2cqw * var(--s, 1)) 0 0 calc(-2.2cqw * var(--s, 1));
+  border-radius: 50%;
+  background: radial-gradient(circle,
+    rgba(255, 250, 232, 0.9) 0%,
+    rgba(255, 236, 180, 0.58) 30%,
+    rgba(255, 214, 130, 0.2) 58%,
+    rgba(255, 200, 110, 0) 80%);
+  mix-blend-mode: screen;
+  opacity: 0.2;
+  animation: anni-bulb-twinkle var(--d, 3.2s) ease-in-out var(--dl, 0s) infinite;
+}
+@keyframes anni-bulb-twinkle {
+  0%, 100% { opacity: 0.18; transform: scale(0.9); }
+  50% { opacity: 0.72; transform: scale(1.06); }
+}
+.anni__twinkle--warm {
+  background: radial-gradient(circle, #fff7dc 0%, rgba(255, 224, 150, 0.9) 45%, rgba(255, 210, 130, 0) 100%);
+  box-shadow: 0 0 2cqw 0.7cqw rgba(255, 214, 140, 0.42);
+}
+@keyframes anni-twinkle {
+  0%, 100% { opacity: 0.15; transform: scale(0.65); }
+  50% { opacity: 1; transform: scale(1.35); }
+}
+.anni__firefly { position: absolute; left: var(--x); top: var(--y); width: 0; height: 0; animation: anni-firefly-drift var(--dur, 10s) ease-in-out var(--delay, 0s) infinite; }
+/* 萤火虫柔光斑（v60）：anni-firefly.webp（112×112 柔边 bokeh 光斑，替代原扁平 CSS 圆点 + box-shadow） */
+.anni__firefly i {
+  position: absolute; left: -2.9cqw; top: -2.9cqw;
+  width: 5.8cqw; height: 5.8cqw;
+  background: url('/images/anni-firefly.webp') center / contain no-repeat;
+  animation: anni-firefly-blink var(--blink, 2.6s) ease-in-out infinite;
+}
+@keyframes anni-firefly-drift {
+  0% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(calc(var(--dx, 4cqw) * 0.6), calc(var(--dy, -3cqw) * 0.6), 0); }
+  50% { transform: translate3d(calc(var(--dx, 4cqw) * -0.5), var(--dy, -3cqw), 0); }
+  75% { transform: translate3d(calc(var(--dx, 4cqw) * 0.4), calc(var(--dy, -3cqw) * 0.3), 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+@keyframes anni-firefly-blink {
+  0%, 100% { opacity: 0.16; transform: scale(0.82); }
+  45% { opacity: 0.88; transform: scale(1.06); }
+  70% { opacity: 0.5; transform: scale(0.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .anni__fx *, .anni__fx *::before, .anni__fx *::after { animation: none !important; }
+}
+/* 测试环境（html.e2e-stable）：hero 环境动效层默认完全静止 —— 不跑循环动画，slot 切换不做淡入 */
+html.e2e-stable .anni__fx,
+html.e2e-stable .anni__fx *,
+html.e2e-stable .anni__fx *::before,
+html.e2e-stable .anni__fx *::after {
+  animation: none !important;
+  transition: none !important;
+}
+/* 测试环境人工实机验收动效例外（与花房 .bloom-stage--motion 同模式，2026-12-31）：
+ * 自动化 E2E 在 e2e_common.py 统一注入 __e2e_fx_off=1 ⇒ anniversary.js 不挂 .anni-panel--motion，
+ * 上方「完全静止」规则保持生效（Appium 可进入 idle）。
+ * 真机测试环境人工验收（无 __e2e_fx_off 且非 reduced-motion）会挂 .anni-panel--motion，
+ * 这里按白名单恢复面板入场 / 封缄心跳 / 换图过渡 / 三时段 12 组环境动效（与基础规则逐项一致，
+ * 仅在 prefers-reduced-motion: no-preference 下生效）。 */
+@media (prefers-reduced-motion: no-preference) {
+  html.e2e-stable .anni-panel--motion .anni-panel__card {
+    animation: anniPopIn 0.42s cubic-bezier(0.2, 1.5, 0.35, 1) both !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni-panel__seal {
+    animation: anni-seal-beat 1.8s ease-in-out infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni-panel__item {
+    animation: anniItemIn 0.44s cubic-bezier(0.2, 1.2, 0.35, 1) both !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni-panel__item:nth-child(1) { animation-delay: 120ms !important; }
+  html.e2e-stable .anni-panel--motion .anni-panel__item:nth-child(2) { animation-delay: 210ms !important; }
+  html.e2e-stable .anni-panel--motion .anni-panel__item:nth-child(3) { animation-delay: 300ms !important; }
+  html.e2e-stable .anni-panel--motion .anni-panel__hero-img,
+  html.e2e-stable .anni-panel--motion .anni__fx-slot {
+    transition: opacity 0.55s ease !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__sun-glow {
+    animation: anni-sun-breath 6s ease-in-out -3s infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__sun-core {
+    animation: anni-sun-core-breath 6s ease-in-out -3s infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__balloon {
+    animation: anni-balloon-bob 5.6s ease-in-out infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__bfly--top {
+    animation: anni-bfly-top-flight 7.5s ease-in-out -1.2s infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__bfly--right {
+    animation: anni-bfly-right-flight 9s ease-in-out -2.5s infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__bfly--left {
+    animation: anni-bfly-left-flight 8.2s ease-in-out -3.6s infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__bfly-wing {
+    animation: anni-bfly-flap var(--flap, 0.42s) ease-in-out var(--flap-delay, 0s) infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__moon-glow {
+    animation: anni-moon-breath 6.5s ease-in-out infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__lantern-glow {
+    animation: anni-lantern-breath 3.8s ease-in-out infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__twinkle {
+    animation: anni-twinkle var(--d, 3s) ease-in-out var(--dl, 0s) infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__bulb {
+    animation: anni-bulb-twinkle var(--d, 3.2s) ease-in-out var(--dl, 0s) infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__firefly {
+    animation: anni-firefly-drift var(--dur, 10s) ease-in-out var(--delay, 0s) infinite !important;
+  }
+  html.e2e-stable .anni-panel--motion .anni__fx .anni__firefly i {
+    animation: anni-firefly-blink var(--blink, 2.6s) ease-in-out infinite !important;
+  }
 }
 
 /* 顶栏桃心可点击状态（轻提示） */
@@ -1887,531 +2254,7 @@ input {
 }
 
 
-/* ===== 心里话：全屏写信场景（仪式感） ===== */
-.note-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 160;
-  visibility: hidden;
-  opacity: 0;
-  transition: opacity 0.3s var(--ease), visibility 0s 0.3s;
-}
-.note-modal[hidden] { display: none; }
-.note-modal--show {
-  visibility: visible;
-  opacity: 1;
-  transition: opacity 0.3s var(--ease);
-}
-
-/* 写入态：温暖纸质质感背景，像展开一张信纸 */
-.note-write {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(165deg, var(--rose-50) 0%, #ffffff 40%, var(--rose-50) 100%);
-  display: flex;
-  flex-direction: column;
-  padding-top: var(--safe-top);
-  padding-bottom: var(--safe-bottom);
-  transform: translateY(100%);
-  transition: transform 0.4s var(--ease);
-}
-.note-modal--show .note-write {
-  transform: translateY(0);
-}
-/* 关键：hidden 必须能覆盖 display:flex，否则写信页永远可见（露页 bug 根因） */
-.note-write[hidden] { display: none !important; }
-.note-write__header {
-  position: relative; /* 标题绝对居中的定位上下文 */
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px 8px;
-  flex-shrink: 0;
-}
-.note-write__close {
-  width: 36px;
-  height: 36px;
-  border: none;
-  background: transparent;
-  color: var(--rose-700);
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  opacity: 0.7;
-  transition: background 0.15s var(--ease), opacity 0.15s;
-}
-.note-write__close:hover { background: rgba(var(--color-primary-rgb), 0.1); opacity: 1; }
-.note-write__title {
-  position: absolute;   /* 居中仪式感：标题不受左侧关闭按钮宽度影响，绝对居中 */
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--rose-700);
-}
-.note-write__body {
-  flex: 1;
-  padding: 12px 24px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-/* 信纸容器：横线纸纹理（行距 = textarea line-height 30.6px，横线对齐文字基线）。
-   实底白纸 + 两级玫瑰柔影 + 极淡描边：一张有分量的纸浮在信笺氛围上，
-   任何背景区域边界都清晰可辨。 */
-.note-write__paper {
-  flex: 1;
-  position: relative;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  background-color: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(243, 185, 205, 0.28);
-  box-shadow: 0 2px 8px rgba(184, 90, 124, 0.05), 0 12px 32px rgba(184, 90, 124, 0.12);
-  /* 横线间距 30.6px（严丝合缝 textarea line-height），每条线 1px */
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 29.6px,
-    rgba(232, 132, 168, 0.15) 29.6px,
-    rgba(232, 132, 168, 0.15) 30.6px
-  );
-  /* 让横线落在文字基线下沿（字"坐"在横线上，像作业本）：
-     textarea 有 padding-top 14px，基线下沿 = 14 + 25 ≈ 39px，
-     横线在周期内 29.6px 处，故整图下移 39 - 29.6 ≈ 9.4px */
-  background-position: 0 9.4px;
-}
-/* 信笺抬头线：纸顶一道两端渐隐的玫瑰细线，空纸也不空 */
-.note-write__paper::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg,
-    transparent 0%,
-    rgba(243, 185, 205, 0.65) 18%,
-    rgba(232, 132, 168, 0.5) 50%,
-    rgba(243, 185, 205, 0.65) 82%,
-    transparent 100%);
-  pointer-events: none;
-}
-.note-write__textarea {
-  flex: 1;
-  width: 100%;
-  border: none;
-  background: transparent;
-  resize: none;
-  outline: none;
-  color: var(--color-text);
-  font-size: 17px;
-  line-height: 30.6px; /* 与横线间距严丝合缝，文字坐在横线上 */
-  padding: 14px 18px; /* 纸内边距：文字不骑圆角，四周有呼吸 */
-  /* v2.7.49 字体三轨：写信 textarea 用中文衬线栈，强化"手写信"气质 */
-  font-family: var(--font-cn);
-}
-.note-write__textarea::placeholder {
-  color: var(--rose-600);
-  opacity: 0.62;
-  line-height: 30.6px;
-}
-.note-write__footer {
-  flex-shrink: 0;
-  padding: 16px 24px calc(20px + var(--safe-bottom));
-  text-align: center;
-  position: relative;
-}
-/* 提示语 + 字数同一行：提示居中、计数右侧同基线，按钮下方区域完全留空 */
-.note-write__meta {
-  position: relative;
-  margin-bottom: 14px;
-}
-.note-write__hint {
-  font-size: 12px;
-  color: var(--rose-700);
-  opacity: 0.5;
-  margin: 0;
-  transition: opacity 0.3s var(--ease);
-}
-.note-write__counter {
-  position: absolute;
-  right: 0;
-  top: 1px;
-  font-size: 11px;
-  color: var(--rose-400);
-  opacity: 0.75;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-  transition: color 0.2s var(--ease), opacity 0.2s var(--ease);
-}
-.note-write__counter--warn {
-  color: #ea580c; /* 暖橙提示，接近上限 */
-  opacity: 1;
-}
-/* 送达回响：按钮化作光点后，原位淡入一句温柔的话 */
-.note-write__echo {
-  font-size: 14px;
-  color: var(--rose-600);
-  opacity: 0;
-  margin: 0 0 12px;
-  min-height: 0;
-  transition: opacity 0.4s var(--ease);
-  pointer-events: none;
-}
-.note-write__echo:not([hidden]) {
-  min-height: 20px;
-}
-.note-write__echo--show {
-  opacity: 0.9;
-}
-/* 送达按钮：居中胶囊 + 小爱心 + 字距，像一枚封蜡/邮戳（仪式感核心） */
-.note-write__send {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 14px 52px;
-  border: none;
-  border-radius: 999px;
-  background: linear-gradient(160deg, var(--rose-400), var(--rose-600));
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
-  box-shadow: 0 6px 20px rgba(232, 132, 168, 0.35);
-  transition: filter 0.15s var(--ease), transform 0.1s var(--ease), box-shadow 0.15s var(--ease);
-}
-.note-write__send:hover {
-  filter: brightness(1.06);
-  box-shadow: 0 8px 26px rgba(232, 132, 168, 0.42);
-}
-/* 字距 + 尾距补偿：letter-spacing 会在末字后多出 3px，往回收正视觉中心 */
-.note-write__send-text { letter-spacing: 3px; margin-right: -3px; }
-.note-write__send:active { transform: scale(0.98); }
-.note-write__send:disabled { opacity: 0.5; }
-/* 按钮化作光点飞出：点下瞬间按钮缩成一点淡出（光点从按钮位置飞向桃心） */
-.note-write__send--gone {
-  opacity: 0;
-  transform: scale(0.3);
-  transition: opacity 0.3s var(--ease), transform 0.3s var(--ease);
-  pointer-events: none;
-}
-
-/* 阅读态：收到心意的展示 */
-.note-read {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(165deg, var(--rose-50) 0%, #ffffff 50%, var(--rose-100) 100%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 32px calc(40px + var(--safe-bottom));
-  text-align: center;
-  transform: scale(0.96);
-  opacity: 0;
-  transition: transform 0.35s var(--ease), opacity 0.3s var(--ease);
-}
-.note-modal--show .note-read {
-  transform: scale(1);
-  opacity: 1;
-}
-.note-read[hidden] { display: none; }
-.note-read__seal {
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  background: rgba(255,255,255,0.6);
-  box-shadow: 0 0 0 6px rgba(var(--color-primary-rgb), 0.08);
-  color: var(--rose-500);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 20px;
-  /* 脉动只播 3 次（P1-11：静置阅读时不再永动喧宾夺主），之后靠常驻微光陪伴 */
-  animation: note-seal-pulse 2s ease-in-out 3;
-}
-@keyframes note-seal-pulse {
-  0%,100% { transform: scale(1); }
-  50% { transform: scale(1.05); }
-}
-.note-read__from {
-  font-size: 14px;
-  color: var(--rose-700);
-  opacity: 0.7;
-  margin-bottom: 16px;
-}
-.note-read__content {
-  font-size: 18px;
-  line-height: 1.8;
-  color: var(--color-text);
-  background: rgba(255,255,255,0.7);
-  border-radius: var(--radius-lg);
-  padding: 24px 20px;
-  width: 100%;
-  max-width: 340px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  box-shadow: 0 4px 20px rgba(184, 90, 124, 0.08);
-}
-.note-read__hint {
-  font-size: 12px;
-  color: var(--rose-700);
-  opacity: 0.5;
-  margin: 20px 0 24px;
-}
-.note-read__dismiss {
-  position: relative; /* 进度环的定位上下文 */
-  padding: 12px 36px;
-  border: none;
-  border-radius: 14px;
-  background: linear-gradient(160deg, var(--rose-400), var(--rose-600));
-  color: #fff;
-  font-size: 15px;
-  font-weight: 500;
-  box-shadow: 0 4px 16px rgba(184, 90, 124, 0.32);
-  transition: filter 0.15s var(--ease), transform 0.1s var(--ease);
-}
-.note-read__dismiss:hover { filter: brightness(1.06); }
-.note-read__dismiss:active { transform: scale(0.98); }
-
-/* ===== 长按珍藏：充能感（逐字点亮 + 按钮进度环），满阈值进入仪式 ===== */
-.note-read__dismiss--pressing {
-  background: var(--rose-600);
-}
-/* 进度环：按住时沿按钮外圈填满（rect pathLength=100，dashoffset 由 JS 按进度驱动）。
-   几何约束（2026-10-03 两次实测定型）：
-   ① svg 不写 viewBox —— viewBox 的 1:1 固有比例会把盒撑成正方形、圆心错位；
-   ② 但也不能只靠 inset:-4px + auto 拉伸 —— 无 viewBox 的 svg 是「有默认固有尺寸的
-      替换元素」（300×150），inset 拉不动它，rect 会铺成一条 300px 的顶边横杠。
-      必须显式给 width/height（百分比相对按钮 padding box）。
-   rect 以 100% 铺满、rx=18（=按钮圆角 14 + 4）⇒ 环与按钮轮廓同心环抱。
-   描边用玫粉而非白：环在按钮外侧，白描边在浅色卡面上不可见。 */
-.note-read__dismiss-ring {
-  position: absolute;
-  left: -4px;
-  top: -4px;
-  width: calc(100% + 8px);
-  height: calc(100% + 8px);
-  overflow: visible;
-  pointer-events: none;
-}
-.note-read__dismiss-ring rect {
-  fill: none;
-  stroke: rgba(232, 132, 168, 0.95);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-  filter: drop-shadow(0 0 4px rgba(244, 114, 160, 0.45));
-  /* 松手回退要看得见：环归零与文字暗回同节奏；按住时逐帧驱动，压掉过渡防拖影 */
-  transition: stroke-dashoffset 0.28s ease-out;
-}
-.note-read__dismiss--pressing .note-read__dismiss-ring rect {
-  transition: none;
-}
-/* 逐字点亮：长按进度由 JS 给前缀字符加 lit（墨色→玫瑰发光，像被逐字珍视）。
-   浅底上的「发光」= 深玫色字 + 多层玫粉晕（白底靠晕的粉晕出光感，单层白晕看不见） */
-.note-read__char {
-  transition: color 0.25s ease-out, text-shadow 0.25s ease-out, opacity 0.16s linear;
-}
-.note-read__char--lit {
-  color: var(--rose-700);
-  text-shadow: 0 0 8px rgba(244, 114, 160, 0.85), 0 0 20px rgba(244, 114, 160, 0.5),
-    0 0 2px rgba(255, 235, 245, 0.95);
-}
-.note-read--night .note-read__char--lit {
-  color: #ffe3ee;
-  text-shadow: 0 0 10px rgba(255, 190, 216, 0.8), 0 0 22px rgba(244, 114, 160, 0.55);
-}
-/* 仪式透亮：溶解前整块文字先转玫瑰亮（两段式：先亮后散，消除「融化成黏块」） */
-.note-read__content--erode .note-read__char {
-  color: var(--rose-600) !important;
-  text-shadow: 0 0 10px rgba(244, 114, 160, 0.9), 0 0 26px rgba(244, 114, 160, 0.55),
-    0 0 2px rgba(255, 235, 245, 0.9);
-}
-.note-read--night .note-read__content--erode .note-read__char {
-  color: #ffd7e6 !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  .note-read__char--lit,
-  .note-read__content--erode .note-read__char { text-shadow: none; }
-}
-
-/* ===== 珍藏仪式中：暗场渐入 + 元素让位，整卡成为文字化心的舞台 ===== */
-.note-read--ceremony { pointer-events: none; }
-/* 内容层必须压在暗场(::before z:1)之上 —— 静态内容默认画在定位伪元素之下，
-   印章「咚-咚」与文字透亮会被暗场压掉 94% 亮度（2026-10-03 实测：收点后印章位仅 50/255） */
-.note-read__seal,
-.note-read__from,
-.note-read__content,
-.note-read__hint {
-  position: relative;
-  z-index: 2;
-}
-.note-read__dismiss {
-  z-index: 2;
-}
-.note-read--ceremony .note-read__from,
-.note-read--ceremony .note-read__hint,
-.note-read--ceremony .note-read__dismiss {
-  opacity: 0;
-  transition: opacity 0.5s var(--ease);
-}
-/* 内容盒退场（只留被点亮的字，舞台归粒子）。
-   !important 不是偷懒：时段氛围（.note-read--night 等）在文件里更靠后、同等特异性，
-   会把这里盖回半透明底 —— 夜间仪式中段实测留了一块不参与动效的浅色卡（2026-10-03） */
-.note-read--ceremony .note-read__content {
-  background: transparent !important;
-  box-shadow: none !important;
-  transition: background 0.55s var(--ease), box-shadow 0.55s var(--ease);
-}
-/* 印章桃心：仪式中先淡出让位；被心吸收时重新现身「咚-咚」接收（第一收点，弹窗内可见） */
-.note-read--ceremony .note-read__seal {
-  opacity: 0;
-  transition: opacity 0.5s var(--ease);
-}
-.note-read--ceremony .note-read__seal--receive {
-  opacity: 1;
-  transition: opacity 0.3s var(--ease);
-  animation: stage-receive 0.85s var(--ease);
-}
-@keyframes stage-receive {
-  0% { transform: scale(1); box-shadow: 0 0 0 6px rgba(236, 95, 146, 0.1); }
-  25% { transform: scale(1.32); box-shadow: 0 0 52px 20px rgba(244, 114, 160, 0.75), 0 0 0 10px rgba(236, 95, 146, 0.28); }
-  45% { transform: scale(1.05); }
-  62% { transform: scale(1.2); box-shadow: 0 0 40px 14px rgba(244, 114, 160, 0.6), 0 0 0 8px rgba(236, 95, 146, 0.22); }
-  100% { transform: scale(1); }
-}
-/* 灯光渐暗（渐入，不再一帧闪黑）：卡片沉入暮色，让化心的光成为唯一主角。
-   深梅紫高透明度（2026-10-03 修复）：旧配方 rgba(30,27,75,.5) 半透明压在奶白/奶油底上
-   = 灰紫泥（实测饱和度仅 8.6%），粒子在灰底上更显脏；高透明梅紫压任何时段底都落到
-   同一档「深梅」（实测 RGB≈(83,43,76)，饱和度 >50%），边缘留一点时段底色出口 */
-.note-read::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: radial-gradient(ellipse at 50% 42%, rgba(72, 16, 56, 0.94) 0%, rgba(44, 12, 44, 0.92) 55%, rgba(32, 10, 36, 0.9) 100%);
-  opacity: 0;
-  transition: opacity 0.45s var(--ease);
-  pointer-events: none;
-}
-.note-read--ceremony::before {
-  opacity: 1;
-}
-/* 夜间氛围的暗场用同族靛蓝（舞台层夜间变体也是靛蓝）——
-   否则弹窗暗场是梅紫、舞台是深蓝，交接处色相硬切 283°→242°（2026-10-03 实测） */
-.note-read--night.note-read--ceremony::before {
-  background: radial-gradient(ellipse at 50% 42%, rgba(40, 36, 118, 0.93) 0%, rgba(30, 28, 92, 0.91) 55%, rgba(22, 20, 70, 0.89) 100%);
-}
-/* ===== 仪式舞台层：暗场跨弹窗延续（第二收点飞行不能掉回亮白主界面） =====
-   弹窗淡出时它同步淡入（0.45s 交叉），光种在深梅紫里飞向顶栏；到达后 0.6s 淡出。
-   z 在弹窗(160)之下、应用页之上；顶栏由 body.cherish-stage-on 提到它之上，
-   否则第二收点（顶栏桃心）会被舞台层遮住。canvas(z300) 恒在最上。 */
-.cherish-stage {
-  position: fixed;
-  inset: 0;
-  z-index: 150;
-  pointer-events: none;
-  opacity: 0;
-  /* 淡入要快（0.25s）：舞台必须先于弹窗淡出落位，否则亮白主界面透出来「闪白」
-     （2026-10-03 实测：弹窗 0.3s 淡出比舞台 0.5s 淡入快，中段全屏亮度抬 55%） */
-  transition: opacity 0.25s var(--ease);
-  background: radial-gradient(ellipse at 50% 42%, #531e43 0%, #3d1f3c 55%, #362239 100%);
-}
-/* 夜间氛围的仪式舞台保留星空身份（否则高潮段夜/日两套底合流成同一块梅紫） */
-body[data-cherish-mood="night"] .cherish-stage {
-  background:
-    radial-gradient(2px 2px at 20% 28%, rgba(255, 255, 255, 0.55), transparent),
-    radial-gradient(1.5px 1.5px at 68% 18%, rgba(255, 255, 255, 0.45), transparent),
-    radial-gradient(2px 2px at 42% 72%, rgba(255, 255, 255, 0.4), transparent),
-    radial-gradient(1.5px 1.5px at 84% 60%, rgba(255, 255, 255, 0.5), transparent),
-    radial-gradient(1px 1px at 33% 47%, rgba(255, 255, 255, 0.4), transparent),
-    radial-gradient(1.5px 1.5px at 12% 62%, rgba(255, 255, 255, 0.42), transparent),
-    radial-gradient(ellipse at 50% 42%, #2c2a6e 0%, #211f56 55%, #191745 100%);
-}
-body.cherish-stage-on .topbar {
-  z-index: 170;
-}
-
-/* ===== 阅读态时段氛围（按留言写下时的时段切换）===== */
-/* 晨光（5-10点）：金粉暖色调 */
-.note-read--dawn {
-  background: linear-gradient(165deg, #fff7ed 0%, #fef2f2 50%, #fffbeb 100%);
-}
-.note-read--dawn .note-read__seal {
-  box-shadow: 0 0 0 6px rgba(251, 191, 36, 0.12);
-}
-/* 午间（10-14点）：v2.7.51 P3.3 阳光奶油调，更明亮 */
-.note-read--noon {
-  background: linear-gradient(165deg, #fef9f0 0%, #fffaf3 50%, #fef6e8 100%);
-}
-.note-read--noon .note-read__seal {
-  box-shadow: 0 0 0 6px rgba(217, 119, 6, 0.08);
-}
-/* 午后（14-18点）：暖杏奶调 —— 补上四档之外的空窗（此前 14-18 落默认浅底，
-   是五档里最寡淡的一段，2026-10-03 审查发现）。色相取晨昏同族 25-55° 暖奶油系 */
-.note-read--afternoon {
-  background: linear-gradient(165deg, #fff3e2 0%, #ffeed6 50%, #ffe9c9 100%);
-}
-.note-read--afternoon .note-read__seal {
-  box-shadow: 0 0 0 6px rgba(217, 119, 6, 0.1);
-}
-/* 黄昏（18-22点）：v2.7.51 P3.3 暮色蜜桃调（v2.7.59 提亮一档）
-   v2.7.53 A7 CTA → v2.7.55 调整 → v2.7.59 提亮去黄 */
-.note-read--dusk {
-  background: linear-gradient(165deg, #fff9f2 0%, #fef0e0 50%, #fce8d2 100%);
-}
-.note-read--dusk .note-read__seal {
-  box-shadow: 0 0 0 6px rgba(184, 90, 124, 0.10);
-}
-/* 星空（22-5点）：深蓝夜幕 + 微光粒子，文字转浅 */
-.note-read--night {
-  background: linear-gradient(165deg, #1e1b4b 0%, #312e81 50%, #3730a3 100%);
-  /* 微光粒子：用 radial-gradient 多点散布 */
-  background-image:
-    radial-gradient(2px 2px at 20% 30%, rgba(255,255,255,0.6), transparent),
-    radial-gradient(1px 1px at 70% 20%, rgba(255,255,255,0.5), transparent),
-    radial-gradient(1.5px 1.5px at 40% 75%, rgba(255,255,255,0.4), transparent),
-    radial-gradient(1px 1px at 85% 65%, rgba(255,255,255,0.5), transparent),
-    linear-gradient(165deg, #1e1b4b 0%, #312e81 50%, #3730a3 100%);
-}
-.note-read--night .note-read__from,
-.note-read--night .note-read__hint {
-  color: rgba(255,255,255,0.7);
-}
-.note-read--night .note-read__content {
-  color: #f8fafc;
-  background: rgba(255,255,255,0.1);
-  box-shadow: 0 4px 24px rgba(0,0,0,0.3);
-}
-.note-read--night .note-read__seal {
-  background: rgba(255, 255, 255, 0.08);
-  color: #f3b9cd;
-  box-shadow: 0 0 0 6px rgba(243, 185, 205, 0.1);
-}
-
-/* ===== 留言飞向桃心：爱意送达/珍藏的视觉隐喻 ===== */
-
-/* 阅读卡片 / 写信卡片 收缩淡出（光点飞离的同时）
-   P1-12：去 blur（毛玻璃是旧过渡语言），收拢幅度减半与新入场（scale 0.96→1）呼应 */
-.note-read--leaving,
-.note-write--leaving {
-  opacity: 0 !important;
-  transform: scale(0.975) !important;
-  transition: opacity 0.5s var(--ease), transform 0.5s var(--ease) !important;
-}
-
-/* 归心弧线改为 Canvas 共享覆盖层（public/js/heart-flight.js，.bloom-heart-canvas）；
- * 旧 DOM 飞行元素（.fly-dot / .bloom-flyer / 尾迹 / 散瓣）与 CSS fly-to-heart 已移除。 */
-
-/* 桃心接收跳动（爱意送达/珍藏，轻跳一下即停，区别于持续心跳） */
+/* ===== 桃心接收跳动（爱意送达/珍藏，轻跳一下即停，区别于持续心跳） ===== */
 .topbar__heart--receive {
   animation: heart-receive 0.6s var(--ease) !important;
 }
@@ -2421,51 +2264,9 @@ body.cherish-stage-on .topbar {
   60%  { transform: scale(0.95); filter: drop-shadow(0 0 4px rgba(244, 114, 160, 0.4)); }
   100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(244, 114, 160, 0)); }
 }
-
-/* 迷你心飘散（珍藏仪式结尾收束，挂 body 不随弹窗消失） */
-.mini-heart {
-  position: fixed;
-  z-index: 310;
-  pointer-events: none;
-  animation: mini-heart-float 1s ease-out forwards;
-}
-@keyframes mini-heart-float {
-  0%   { transform: translate(0, 0) scale(0.5); opacity: 0; }
-  16%  { opacity: 1; }
-  100% { transform: translate(var(--mx, 0px), -92px) scale(1.1); opacity: 0; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .note-read--leaving, .note-write--leaving { transform: none !important; }
   .topbar__heart--receive { animation: none; }
-  .note-bell--arrive, .mini-heart, .note-read--ceremony .note-read__seal--receive { animation: none; }
-  .note-read::before { transition: none; }
 }
-
-/* ===== 纪念日面板里的写入口（不违和的小图标） ===== */
-.anni-panel__writenote {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  margin-top: 18px;
-  padding: 10px;
-  border: none;
-  background: transparent;
-  color: var(--rose-700);
-  opacity: 0.55;
-  font-size: 13px;
-  border-top: 1px solid rgba(232, 132, 168, 0.12);
-  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-  transition: color 0.15s var(--ease), background 0.15s var(--ease), opacity 0.15s;
-  cursor: pointer;
-}
-.anni-panel__writenote:hover {
-  opacity: 0.85;
-  background: rgba(232, 132, 168, 0.05);
-}
-
 /* ===== 待办「有图」徽标（小相纸图标，紧跟主文案后边）=====
    图片不默认展开（太占屏），仅以小图标提示「这条有图」。
    徽标挂在 headline 行内（主文案右侧），不单独占行、不撑高卡片。
