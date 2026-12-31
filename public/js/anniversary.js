@@ -11,6 +11,9 @@
  * 视觉定版（2026-12-30，设计真值 .probe/bloom-prototype/style-lab）：
  *   - 面板按本地时间展示三张时段图：清晨 05–11 / 中午 11–17 / 晚上 17–05；
  *     打开时直接显示当前时段图，打开期间跨时段用双层 img 交叉淡入切换。
+ *   - hero 环境动效层（方案 A 定版）：`.anni__fx` 三时段叠加层由 `#anniHero.dataset.slot`
+ *     驱动（清晨=日出柔光+光尘 / 中午=蝴蝶+花瓣 / 晚上=星光+灯晕+萤火虫），
+ *     applyAnniHero 无论直达还是跨时段淡入都同步该 data-slot。
  *   - 动效选 A：重开时「在一起 N 天」1.5s 从 0 滚到目标；三行倒计时错峰上浮淡入 +
  *     数字从 0 滚到目标（约 0.9s，tabular-nums）；prefers-reduced-motion 下直达终值。
  *
@@ -183,6 +186,9 @@ function applyAnniHero(slot, instant = false) {
   if (!a || !b) return;
   const info = ANNI_SLOTS[slot];
   if (!info) return;
+  // 同步 hero 的 data-slot：驱动 .anni__fx 环境动效层按时段切换（直达与跨时段淡入都保持同步）
+  const heroEl = document.getElementById('anniHero');
+  if (heroEl) heroEl.dataset.slot = slot;
   const active = a.classList.contains('is-active') ? a : b;
   const next = active === a ? b : a;
   const token = ++heroToken;

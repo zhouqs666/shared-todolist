@@ -489,6 +489,7 @@
 |----|------|
 | 顶栏常驻 | 「在一起 N 天」，数字 1.5 秒滚动动画 |
 | 面板内容 | 时段背景图（按本地时间：清晨 05–11 `anni-morning.webp` / 中午 11–17 `anni-noon.webp` / 晚上 17–05 `anni-night.webp`，打开即显示当前时段图，打开期间每 30s 巡检跨时段用双层 img 0.55s 交叉淡入）+ 「在一起 N 天」（1.5s 从 0 滚到目标）+ 结婚纪念日倒计时 + 两人生日倒计时（3D 童话定版暖白卡片 + scrim + 右上角圆形 ✕ + 果冻写入口「留一句心里话」） |
+| 环境动效层 | hero 内 `.anni__fx` 三层时段叠加层（方案 A 定版，随 `#anniHero[data-slot]` 0.55s 切换，z1 在渐层之上、文字 z2 之下、`pointer-events:none`，1280×806 cqw 舞台）：清晨=日出柔光呼吸 + 6 粒空气光尘；中午=3 只蝴蝶绕花飞（扑翼 + 三套飞行轨迹）+ 2 片飘花瓣；晚上=月晕呼吸 + 爱心灯暖橙呼吸 + 7 冷星 + 3 暖星闪烁 + 4 只萤火虫漂移闪烁；只动 transform/opacity（光晕 mix-blend-mode:screen），`prefers-reduced-motion` 下全部动画停止，测试环境 `html.e2e-stable` 下完全静止 |
 | 倒计时逻辑 | 年度循环计算；当天显示「🎉 就是今天」，否则「还有 N 天」（选 A：三行倒计时错峰上浮淡入 120/210/300ms + 数字 0.9s 从 0 滚到目标；`prefers-reduced-motion` 数字直达终值、无入场动画） |
 | 关闭 | 点右上角 ✕ / 点遮罩 scrim / ESC 关闭（`closeAnniversaryPanel`，也用于点「留一句心里话」前收起面板） |
 | 配色 | 顶栏桃心按时段变色——清晨柔樱粉（6–9 点）、白天品牌樱粉、深夜深梅紫（22 点–次日 6 点），在 `<head>` 内联脚本中预上色避免跳变；面板本身统一 3D 童话暖白卡片（设计真值 style-lab） |
@@ -1224,7 +1225,7 @@ npm run bundle:supabase
 | `scripts/test_offline.py` | 离线添加待办 → 待同步 → 联网补发 E2E（含"补发只有一条"与"删除后不会自己冒回列表"两条回归断言） |
 | `scripts/test_compress.mjs` | 图片压缩策略验证（短边 1280 阈值） |
 | `scripts/test_pinch.mjs` | lightbox 双指缩放（mock Supabase，零生产写入） |
-| `scripts/test_theme_screens_component.mjs` | 三屏视觉定版组件测试（2026-12-30，进 CI Node Regression，零网络/不连库）：登录页真实 HTML/CSS/login.js（任务板背景、品牌区、真实表单 id 与空提交校验、定版 computed style、无样板文案）、纪念日面板真实 `#anniPanel` 片段 + `anniversary.js`（slotByHour 边界、08/13/20 点三时段图、1.5s 天数与 0.9s 错峰倒计时滚动、三行入场延迟、跨时段交叉淡入、关闭/切换 API、reduced-motion 直达终值）、空状态源码契约 + 真实 CSS（插画 196 multiply/径向遮罩、裸 CTA 果冻样式）、5 张素材与 sw 预缓存 |
+| `scripts/test_theme_screens_component.mjs` | 三屏视觉定版组件测试（2026-12-30，进 CI Node Regression，零网络/不连库）：登录页真实 HTML/CSS/login.js（任务板背景、品牌区、真实表单 id 与空提交校验、定版 computed style、无样板文案）、纪念日面板真实 `#anniPanel` 片段 + `anniversary.js`（slotByHour 边界、08/13/20 点三时段图、1.5s 天数与 0.9s 错峰倒计时滚动、三行入场延迟、跨时段交叉淡入、关闭/切换 API、reduced-motion 直达终值；2026-12-31 补 hero 环境动效层三时段结构/13 组关键帧/reduced-motion 与 e2e-stable 静止/`#anniHero[data-slot]` 同步）、空状态源码契约 + 真实 CSS（插画 196 multiply/径向遮罩、裸 CTA 果冻样式）、5 张素材与 sw 预缓存 |
 | `scripts/test_rls_migration.mjs` | RLS 加固迁移（`supabase/migration-rls-hardening.sql`）：与仓库 SQL 逐字一致 + 在 PGlite（真 Postgres/WASM）里复现洞 → 修复 → 幂等；**不需要凭据** |
 | `app-e2e/scripts/check-rls.mjs` | 真实测试库的**安全自检**：表 RLS + RPC 执行权限 + PostgREST 暴露面白名单（anon 探针，不写数据）；由 `admin/scripts/init-test-env.mjs` 第 ④ 步调用 ⇒ CI required job 里拦住 |
 | `scripts/test_rpc_migration.mjs` | 函数权限加固迁移（`supabase/migration-rpc-execute-hardening.sql`）：PGlite 真 Postgres 里断言 anon 收干净 / authenticated 仍可用 / 注册触发器链路完好 / 幂等；**不需要凭据** |

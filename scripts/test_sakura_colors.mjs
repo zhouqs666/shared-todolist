@@ -124,6 +124,9 @@ const WARM_HUE_ALLOWLIST = [
   { value: 'rgba(255, 165, 140, 0.22)', reason: '登录输入框聚焦暖色光晕（.login .field__input:focus box-shadow，2026-12-30 style-lab 定版）' },
   { value: 'rgba(60, 50, 30, 0.22)', reason: '登录卡片暖棕大投影（.login__card box-shadow，2026-12-30 style-lab 定版）' },
   { value: 'rgba(120, 70, 50, 0.18)', reason: '纪念日时段图暖棕投影（.anni-panel__hero box-shadow，2026-12-30 style-lab 定版）' },
+  // 2026-12-31 纪念日 hero 环境动效层（方案 A 定版，设计真值 style-lab）：晚上爱心灯暖橙光晕
+  { value: 'rgba(255, 150, 90, 0.22)', reason: '纪念日 hero 晚上时段爱心灯暖橙光晕中段（.anni__lantern-glow 径向渐变 38%，2026-12-31 方案 A 定版移植）' },
+  { value: 'rgba(255, 140, 80, 0)', reason: '纪念日 hero 晚上时段爱心灯暖橙光晕透明端（.anni__lantern-glow 径向渐变 70%，2026-12-31 方案 A 定版移植）' },
 ];
 
 /**

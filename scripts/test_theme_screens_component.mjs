@@ -11,11 +11,14 @@
  *      - 真实登录逻辑：空提交提示「请输入用户名和密码」，输入时清空错误
  *   ② 纪念日面板（真实 public/index.html 的 #anniPanel 片段 + style.css + 真实 anniversary.js）：
  *      - 结构：scrim / ✕ 关闭 / hero 双层 img / 三个倒计时 id / 写入口
+ *      - hero 环境动效层（方案 A 定版）：.anni__fx 三时段叠加层（清晨日出柔光+6 光尘 / 中午 3 蝴蝶+2 花瓣 /
+ *        晚上月晕+灯晕+7 冷星+3 暖星+4 萤火虫）、13 组 keyframes、z1/pointer-events none/cqw 舞台、
+ *        reduced-motion 与 html.e2e-stable 下全部静止、#anniHero[data-slot] 驱动生效 FX slot
  *      - slotByHour 边界（05–11 清晨 / 11–17 中午 / 17–05 晚上）与 ANNI_SLOTS 三张图映射
  *      - 固定本地时间 08 / 13 / 20 打开：立即显示对应时段图（active src / alt / data-slot）、
  *        面板显示、天数/三行倒计时从 0 开始滚动并在 1.5s/0.9s 后到达目标、三行错峰入场
- *      - 跨时段：定版「按时间换图」在时段变化时双层 img 交叉淡入切到新图
- *      - 关闭/切换 API、reduced-motion 下数字直达终值且无入场动画
+ *      - 跨时段：定版「按时间换图」在时段变化时双层 img 交叉淡入切到新图，hero data-slot 与 FX 同步切换
+ *      - 关闭/切换 API、reduced-motion 下数字直达终值且无入场动画、e2e-stable 下 FX 静止
  *      - app.js 接线（scrim / ✕ / ESC → closeAnniversaryPanel）
  *   ③ 空状态（app.js 源码 + style.css 真实 CSS）：
  *      - 空篮子插画 / 文案 / 单 CTA「＋ 加一条」→ openAddPanel('empty_state')，无旧心 SVG/双按钮
@@ -63,6 +66,7 @@ const indexHtml = readFileSync(join(PUBLIC, 'index.html'), 'utf8');
 const appJs = readFileSync(join(PUBLIC, 'js/app.js'), 'utf8');
 const anniJs = readFileSync(join(PUBLIC, 'js/anniversary.js'), 'utf8');
 const swJs = readFileSync(join(PUBLIC, 'sw.js'), 'utf8');
+const styleCss = readFileSync(join(PUBLIC, 'css/style.css'), 'utf8');
 
 /** 按 id 从真实 index.html 抽取一个元素（按同名标签嵌套计数找到闭合），保证台架 DOM 与线上一致 */
 function extractById(html, id) {
@@ -315,6 +319,84 @@ try {
       && /SLOT_WATCH_MS\s*=\s*30000/.test(anniJs)
       && /DAYS_ROLL_MS\s*=\s*1500/.test(anniJs) && /COUNT_ROLL_MS\s*=\s*900/.test(anniJs));
 
+    // ===== ②-a hero 环境动效层（方案 A 定版）：HTML 结构 / CSS 规则与关键帧 / JS data-slot 同步 =====
+    const fxStart = anniMarkup.indexOf('<div class="anni__fx"');
+    const heroTextStart = anniMarkup.indexOf('<div class="anni-panel__hero-text"');
+    const fxMarkup = fxStart >= 0 && heroTextStart > fxStart ? anniMarkup.slice(fxStart, heroTextStart) : '';
+    const fxCount = (re) => (fxMarkup.match(re) || []).length;
+    const fxHtml = {
+      heroInitialSlot: /id="anniHero"[^>]*data-slot="noon"/.test(anniMarkup),
+      fxDiv: fxCount(/<div class="anni__fx" aria-hidden="true">/g),
+      slots: {
+        morning: fxCount(/class="anni__fx-slot" data-fx-slot="morning"/g),
+        noon: fxCount(/class="anni__fx-slot" data-fx-slot="noon"/g),
+        evening: fxCount(/class="anni__fx-slot" data-fx-slot="evening"/g),
+      },
+      stage: fxCount(/class="anni__fx-stage"/g),
+      sun: fxCount(/class="anni__sun-glow"/g),
+      mote: fxCount(/class="anni__mote"/g),
+      bfly: fxCount(/class="anni__bfly anni__bfly--[abc]"/g),
+      bflyFly: fxCount(/class="anni__bfly-fly"/g),
+      bflyWings: fxCount(/class="anni__bfly-wings"/g),
+      wingL: fxCount(/class="anni__wing anni__wing--l"/g),
+      wingR: fxCount(/class="anni__wing anni__wing--r"/g),
+      bflyBody: fxCount(/class="anni__bfly-body"/g),
+      petal: fxCount(/class="anni__petal"/g),
+      moon: fxCount(/class="anni__moon-glow"/g),
+      lantern: fxCount(/class="anni__lantern-glow"/g),
+      twinkle: fxCount(/class="anni__twinkle"/g),
+      twinkleWarm: fxCount(/class="anni__twinkle anni__twinkle--warm"/g),
+      firefly: fxCount(/class="anni__firefly"/g),
+      fireflyInner: fxCount(/<i><\/i><\/span>/g),
+      debugControls: /slot-row|data-anni-slot|persp-btn|data-motion/.test(fxMarkup),
+    };
+    check('index.html #anniHero 含 .anni__fx 环境动效层（位于 hero-text 之前、aria-hidden，无原型调试控件，hero 初始 data-slot="noon"）',
+      fxStart >= 0 && heroTextStart > fxStart && fxHtml.fxDiv === 1 && fxHtml.heroInitialSlot
+      && fxHtml.slots.morning === 1 && fxHtml.slots.noon === 1 && fxHtml.slots.evening === 1
+      && fxHtml.stage === 3 && !fxHtml.debugControls,
+      JSON.stringify(fxHtml));
+    check('index.html 环境动效元素齐全（清晨 sun-glow+6 mote / 中午 3 bfly 全套+2 petal / 晚上 moon+lantern+10 twinkle(3 暖)+4 firefly）',
+      fxHtml.sun === 1 && fxHtml.mote === 6
+      && fxHtml.bfly === 3 && fxHtml.bflyFly === 3 && fxHtml.bflyWings === 3
+      && fxHtml.wingL === 3 && fxHtml.wingR === 3 && fxHtml.bflyBody === 3 && fxHtml.petal === 2
+      && fxHtml.moon === 1 && fxHtml.lantern === 1
+      && fxHtml.twinkle === 7 && fxHtml.twinkleWarm === 3
+      && fxHtml.firefly === 4 && fxHtml.fireflyInner === 4,
+      JSON.stringify(fxHtml));
+
+    const fxKeyframes = [
+      'anni-sun-breath', 'anni-mote-float', 'anni-wing-l', 'anni-wing-r',
+      'anni-bfly-fly-a', 'anni-bfly-fly-b', 'anni-bfly-fly-c', 'anni-petal-fall',
+      'anni-moon-breath', 'anni-lantern-breath', 'anni-twinkle', 'anni-firefly-drift', 'anni-firefly-blink',
+    ];
+    const fxCssChecks = {
+      missingKeyframes: fxKeyframes.filter((k) => !new RegExp(`@keyframes\\s+${k}\\b`).test(styleCss)),
+      selectors: [
+        '.anni__fx { position: absolute; inset: 0; z-index: 1; pointer-events: none; }',
+        '.anni__fx-slot { position: absolute; inset: 0; opacity: 0; transition: opacity 0.55s ease; }',
+        '.anni-panel__hero[data-slot="morning"] .anni__fx-slot[data-fx-slot="morning"]',
+        '.anni-panel__hero[data-slot="noon"] .anni__fx-slot[data-fx-slot="noon"]',
+        '.anni-panel__hero[data-slot="evening"] .anni__fx-slot[data-fx-slot="evening"]',
+        'aspect-ratio: 1280 / 806',
+        'container-type: inline-size',
+        'mix-blend-mode: screen',
+      ].filter((s) => !styleCss.includes(s)),
+      reduced: /@media \(prefers-reduced-motion: reduce\) \{\s*\.anni__fx \*, \.anni__fx \*::before, \.anni__fx \*::after \{ animation: none !important; \}/.test(styleCss),
+      stable: /html\.e2e-stable \.anni__fx,\s*html\.e2e-stable \.anni__fx \*,\s*html\.e2e-stable \.anni__fx \*::before,\s*html\.e2e-stable \.anni__fx \*::after \{\s*animation: none !important;\s*transition: none !important;\s*\}/.test(styleCss),
+    };
+    check('产品 CSS 含环境动效层规则（z1/pointer-events none/0.55s 槽过渡/三时段 data-slot 选择器/1280:806 cqw 舞台/screen 光晕/13 组 keyframes/reduced-motion 与 e2e-stable 静止）',
+      fxCssChecks.missingKeyframes.length === 0 && fxCssChecks.selectors.length === 0
+      && fxCssChecks.reduced && fxCssChecks.stable,
+      JSON.stringify(fxCssChecks));
+
+    const heroSyncAt = anniJs.indexOf("getElementById('anniHero')");
+    const heroSlotAssignAt = heroSyncAt >= 0 ? anniJs.indexOf('dataset.slot = slot', heroSyncAt) : -1;
+    check('anniversary.js applyAnniHero 校验时段后同步 #anniHero.dataset.slot（驱动 FX 层切换）',
+      heroSyncAt > anniJs.indexOf('function applyAnniHero')
+      && heroSlotAssignAt > heroSyncAt
+      && heroSlotAssignAt - heroSyncAt < 200,
+      JSON.stringify({ heroSyncAt, heroSlotAssignAt }));
+
     const { context, page } = await openAnniHarness();
     const initialHidden = await page.evaluate(() => document.getElementById('anniPanel').hidden);
     check('纪念日面板初始 hidden（不拦截页面）', initialHidden === true);
@@ -361,6 +443,7 @@ try {
         daysText: document.getElementById('anniPanelDays').textContent,
         numsText: nums.map((n) => n.textContent),
         numsCount: nums.length,
+        heroSlot: document.getElementById('anniHero')?.dataset.slot,
         activeSlot: active?.dataset.slot,
         activeSrc: active?.getAttribute('src'),
         activeAlt: active?.getAttribute('alt'),
@@ -433,6 +516,73 @@ try {
       && showAndLayout.writeRadius === '999px' && /201,\s*74,\s*94/.test(showAndLayout.writeShadow),
       JSON.stringify(showAndLayout));
 
+    await page.waitForFunction((s) => {
+      const hero = document.getElementById('anniHero');
+      const slotEls = [...document.querySelectorAll('.anni__fx-slot')];
+      return hero?.dataset.slot === s && slotEls.length === 3 && slotEls.every((el) => {
+        const o = getComputedStyle(el).opacity;
+        return el.dataset.fxSlot === s ? o === '1' : o === '0';
+      });
+    }, slot, { timeout: 3000 });
+    const fxRuntime = await page.evaluate(() => {
+      const slotEls = [...document.querySelectorAll('.anni__fx-slot')];
+      return {
+        heroSlot: document.getElementById('anniHero')?.dataset.slot,
+        opacityBySlot: Object.fromEntries(slotEls.map((el) => [el.dataset.fxSlot, getComputedStyle(el).opacity])),
+      };
+    });
+    check(`本地时间 ${hour} 点：#anniHero[data-slot="${slot}"] 与生效 FX slot 对应（该时段 opacity 1，其余两套 0）`,
+      openInfo.heroSlot === slot && fxRuntime.heroSlot === slot
+      && fxRuntime.opacityBySlot[slot] === '1'
+      && ['morning', 'noon', 'evening'].filter((s) => s !== slot).every((s) => fxRuntime.opacityBySlot[s] === '0'),
+      JSON.stringify({ openHeroSlot: openInfo.heroSlot, ...fxRuntime }));
+
+    if (hour === 8) {
+      const fxStyle = await page.evaluate(() => {
+        const q = (s) => document.querySelector(s);
+        const cs = (s) => getComputedStyle(q(s));
+        return {
+          fxPos: cs('.anni__fx').position, fxZ: cs('.anni__fx').zIndex, fxPe: cs('.anni__fx').pointerEvents,
+          slotTransition: cs('.anni__fx-slot').transitionDuration,
+          stageAspect: cs('.anni__fx-stage').aspectRatio, stageContainer: cs('.anni__fx-stage').containerType,
+          blends: {
+            sun: cs('.anni__sun-glow').mixBlendMode,
+            moon: cs('.anni__moon-glow').mixBlendMode,
+            lantern: cs('.anni__lantern-glow').mixBlendMode,
+          },
+          anims: {
+            sun: cs('.anni__sun-glow').animationName,
+            mote: cs('.anni__mote').animationName,
+            bflyA: cs('.anni__bfly--a .anni__bfly-fly').animationName,
+            bflyB: cs('.anni__bfly--b .anni__bfly-fly').animationName,
+            bflyC: cs('.anni__bfly--c .anni__bfly-fly').animationName,
+            wingL: cs('.anni__wing--l').animationName,
+            wingR: cs('.anni__wing--r').animationName,
+            petal: cs('.anni__petal').animationName,
+            moon: cs('.anni__moon-glow').animationName,
+            lantern: cs('.anni__lantern-glow').animationName,
+            twinkle: cs('.anni__twinkle').animationName,
+            firefly: cs('.anni__firefly').animationName,
+            fireflyBlink: cs('.anni__firefly i').animationName,
+          },
+        };
+      });
+      const wantAnims = {
+        sun: 'anni-sun-breath', mote: 'anni-mote-float',
+        bflyA: 'anni-bfly-fly-a', bflyB: 'anni-bfly-fly-b', bflyC: 'anni-bfly-fly-c',
+        wingL: 'anni-wing-l', wingR: 'anni-wing-r', petal: 'anni-petal-fall',
+        moon: 'anni-moon-breath', lantern: 'anni-lantern-breath', twinkle: 'anni-twinkle',
+        firefly: 'anni-firefly-drift', fireflyBlink: 'anni-firefly-blink',
+      };
+      check('环境动效层真实 CSS：absolute z1/pointer-events none/0.55s 过渡/1280:806 cqw 舞台/光晕 screen/13 组动画生效',
+        fxStyle.fxPos === 'absolute' && fxStyle.fxZ === '1' && fxStyle.fxPe === 'none'
+        && /0\.55s/.test(fxStyle.slotTransition)
+        && /1280\s*\/\s*806/.test(fxStyle.stageAspect) && fxStyle.stageContainer === 'inline-size'
+        && fxStyle.blends.sun === 'screen' && fxStyle.blends.moon === 'screen' && fxStyle.blends.lantern === 'screen'
+        && Object.entries(wantAnims).every(([k, v]) => fxStyle.anims[k] === v),
+        JSON.stringify(fxStyle));
+    }
+
     const expected = await page.evaluate(expectedNumbersInPage);
     if (hour === 8) {
       // 选 A：1.5s 天数滚动（中段采样验证不是瞬间直达）
@@ -501,6 +651,22 @@ try {
       && /0\.55s/.test(noon.transition),
       JSON.stringify(noon));
 
+    await page.waitForFunction(() => {
+      const hero = document.getElementById('anniHero');
+      const slotEls = [...document.querySelectorAll('.anni__fx-slot')];
+      const target = slotEls.find((el) => el.dataset.fxSlot === 'noon');
+      return hero?.dataset.slot === 'noon' && target && getComputedStyle(target).opacity === '1'
+        && slotEls.filter((el) => el !== target).every((el) => getComputedStyle(el).opacity === '0');
+    }, null, { timeout: 3000 });
+    const noonFx = await page.evaluate(() => ({
+      heroSlot: document.getElementById('anniHero')?.dataset.slot,
+      op: Object.fromEntries([...document.querySelectorAll('.anni__fx-slot')].map((el) => [el.dataset.fxSlot, getComputedStyle(el).opacity])),
+    }));
+    check('跨时段同步：08→13 点 #anniHero[data-slot] 切到 noon，FX 仅 noon 层显示（0.55s 过渡完成）',
+      noonFx.heroSlot === 'noon' && noonFx.op.noon === '1'
+      && noonFx.op.morning === '0' && noonFx.op.evening === '0',
+      JSON.stringify(noonFx));
+
     await page.clock.setFixedTime(new Date(2026, 5, 15, 20, 5, 0));
     await page.evaluate(() => window.__anni.syncAnniversarySlot());
     await page.waitForFunction(() => {
@@ -516,6 +682,22 @@ try {
     check('跨时段同步：13→20 点切到晚上图 anni-night.webp（回到第一层 active）',
       evening.id === 'anniHeroImgA' && evening.slot === 'evening'
       && evening.alt === '晚上 · 小兔一家在星光下露营', JSON.stringify(evening));
+
+    await page.waitForFunction(() => {
+      const hero = document.getElementById('anniHero');
+      const slotEls = [...document.querySelectorAll('.anni__fx-slot')];
+      const target = slotEls.find((el) => el.dataset.fxSlot === 'evening');
+      return hero?.dataset.slot === 'evening' && target && getComputedStyle(target).opacity === '1'
+        && slotEls.filter((el) => el !== target).every((el) => getComputedStyle(el).opacity === '0');
+    }, null, { timeout: 3000 });
+    const eveningFx = await page.evaluate(() => ({
+      heroSlot: document.getElementById('anniHero')?.dataset.slot,
+      op: Object.fromEntries([...document.querySelectorAll('.anni__fx-slot')].map((el) => [el.dataset.fxSlot, getComputedStyle(el).opacity])),
+    }));
+    check('跨时段同步：13→20 点 #anniHero[data-slot] 切到 evening，FX 仅 evening 层显示（0.55s 过渡完成）',
+      eveningFx.heroSlot === 'evening' && eveningFx.op.evening === '1'
+      && eveningFx.op.morning === '0' && eveningFx.op.noon === '0',
+      JSON.stringify(eveningFx));
 
     const lifecycle = await page.evaluate(() => {
       const panel = document.getElementById('anniPanel');
@@ -567,6 +749,7 @@ try {
         itemAnims: items.map((el) => getComputedStyle(el).animationName),
         itemOpacities: items.map((el) => getComputedStyle(el).opacity),
         itemTransforms: items.map((el) => getComputedStyle(el).transform),
+        fxAnims: [...document.querySelectorAll('.anni__fx, .anni__fx *')].map((el) => getComputedStyle(el).animationName),
       };
     });
     check('reduced-motion：打开即直达天数/倒计时终值（无滚动），卡片与三行无入场动画且完全可见',
@@ -576,6 +759,31 @@ try {
       && rm.itemOpacities.every((o) => o === '1')
       && rm.itemTransforms.every((t) => t === 'none'),
       JSON.stringify(rm));
+    check('reduced-motion：环境动效层全部动画停止（.anni__fx 及全部后代 animationName none，无循环动效）',
+      rm.fxAnims.length > 20 && rm.fxAnims.every((a) => a === 'none'),
+      JSON.stringify({ n: rm.fxAnims.length, nonNone: [...new Set(rm.fxAnims.filter((a) => a !== 'none'))] }));
+    await context.close();
+  }
+
+  /* ───────────── ②-e 测试环境 html.e2e-stable：FX 完全静止 ───────────── */
+  {
+    const { context, page } = await openAnniHarness({ fixedTime: new Date(2026, 5, 15, 20, 0, 0) });
+    const stable = await page.evaluate(() => {
+      document.documentElement.classList.add('e2e-stable');
+      window.__anni.openAnniversaryPanel();
+      const slotEls = [...document.querySelectorAll('.anni__fx-slot')];
+      return {
+        heroSlot: document.getElementById('anniHero')?.dataset.slot,
+        fxAnims: [...document.querySelectorAll('.anni__fx, .anni__fx *')].map((el) => getComputedStyle(el).animationName),
+        slotTransition: getComputedStyle(slotEls[0]).transitionDuration,
+        eveningOpacity: getComputedStyle(slotEls.find((el) => el.dataset.fxSlot === 'evening')).opacity,
+      };
+    });
+    check('e2e-stable 测试环境：环境动效层 animation none / transition 0s（无循环动画，slot 立即显示）',
+      stable.heroSlot === 'evening' && stable.fxAnims.length > 20
+      && stable.fxAnims.every((a) => a === 'none')
+      && /^0s/.test(stable.slotTransition) && stable.eveningOpacity === '1',
+      JSON.stringify({ heroSlot: stable.heroSlot, n: stable.fxAnims.length, nonNone: [...new Set(stable.fxAnims.filter((a) => a !== 'none'))], slotTransition: stable.slotTransition, eveningOpacity: stable.eveningOpacity }));
     await context.close();
   }
 
