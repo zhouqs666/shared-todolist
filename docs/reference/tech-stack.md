@@ -169,7 +169,17 @@
   （合计 7.5>4.0）；camera 11.1>10.3 为慢环境窗口 → 已为 env_switch 接入同一 response 实锤精确抵扣
   （行数 178/checks 15 不变、本机单跑 15/0），camera 不抬预算（旧基线封顶 10.3）；`run 52408379056`（6664e75）
   12/12 直接通过、0 flaky、总 295.4s，camera 登录回退等首屏基线后 9.6s≤10.3s（wait_list=False 时实测
-  10.3–11.5s：启动基线可能在首条待办建好后整份替换列表），`--enforce-budget` 通过 → 最终提交重跑确认）；上层归属：纯逻辑/数值/时序/
+  10.3–11.5s：启动基线可能在首条待办建好后整份替换列表），`--enforce-budget` 通过 → 最终提交重跑确认）；2026-12-30 P3 预算重校：旧「逐项不超旧基线」零余量封顶
+  （camera 10.3、env 4.0）使慢窗口 run 52413909064（279af51，12/12 直接通过、0 flaky、总 379.0s）三项超预算
+  判红（camera 13.7>10.3、comments 21.7>16.1、env 4.1>4.0；pin 21.8≤22.2、其余 8 文件在预算内；另
+  run 52397920134 为 8d06ff5 代码极端慢窗口 886.6s 且 bloom 470.6s 失败，不纳入同代码锚）；按同代码
+  4 轮不同窗口实测包络上界 ×1.1 向上取整到 0.1s 重校为 pin 24.0 / camera 15.1 / comments 23.9 / env 4.6，
+  其余 8 文件现值已 ≥ 包络×1.1 维持，`totalMaxDurationSec = 466.7`（判定口径不变：单轮超限即红、
+  `--enforce-budget` 不放松）；同期 `run-web-e2e.mjs` 由 `spawnSync` 改 `spawn` 流式逐行转发并注入
+  `PYTHONUNBUFFERED=1`、`e2e_common.make_checker` 与 `test_blindbox.py`/`test_env_switch.py` 每个 check
+  行尾输出「⏱ +本步 / 累计」步骤耗时（行数/check 数不变），本轮据此判定不改 camera/comments 测试代码
+  （本地步骤数据：camera 登录 5.0s + 4 次上传 11.5s 占 89%、comments 双账号登录 9.2s + Realtime 往返约 8s
+  占 73%，均为真实链路必需成本）；上层归属：纯逻辑/数值/时序/
   布局细断言进 PR Node/组件测试（`test_toast_component.mjs` 用 `page.clock`、`test_bloom_logic.mjs` 用
   静态页 import）；分层规则与数据隔离见
   [docs/nightly-regression.md §6](../nightly-regression.md#6-测试分层与数据隔离p1-52026-12-17)

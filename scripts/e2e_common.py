@@ -125,17 +125,48 @@ def load_test_creds():
     return user, pwd
 
 
+class StepClock:
+    """步骤计时器（2026-12-30 P3）：相邻 check 之间的耗时与自创建起的累计耗时。
+
+    为什么要在断言行上打耗时：CI 里拿不到「哪个步骤吃了时间」——运行器此前用 spawnSync
+    捕获子进程 stdout、文件结束才一次性打印（同一文件所有行时间戳相同），流式转发后
+    行级耗时仍需可读数据做预算归因；本地跑没有 Actions 时间戳，也靠它。
+    """
+
+    def __init__(self):
+        self._t0 = time.monotonic()
+        self._prev = self._t0
+
+    def mark(self):
+        now = time.monotonic()
+        dt = now - self._prev
+        self._prev = now
+        return dt, now - self._t0
+
+
+def format_timing(dt, total):
+    """断言行尾的耗时后缀：距上一次 check 的增量 / 距 make_checker 创建的累计。"""
+    return f"  ⏱ +{dt:.1f}s / 累计 {total:.1f}s"
+
+
 def make_checker():
-    """返回 (check, results)，与原各测试脚本的 check 签名保持一致。"""
+    """返回 (check, results)，与原各测试脚本的 check 签名保持一致。
+
+    P3（2026-12-30）：每条断言行尾附「⏱ 距上次 / 累计」耗时，供时长预算做步骤级归因；
+    判定与计数口径不变（仍只数 pass/fail）。
+    """
     results = {"pass": 0, "fail": 0}
+    clock = StepClock()
 
     def check(name, cond, detail=""):
+        dt, total = clock.mark()
+        tail = format_timing(dt, total)
         if cond:
             results["pass"] += 1
-            print(f"  OK {name}", flush=True)
+            print(f"  OK {name}{tail}", flush=True)
         else:
             results["fail"] += 1
-            print(f"  FAIL {name} {detail}", flush=True)
+            print(f"  FAIL {name} {detail}{tail}", flush=True)
 
     return check, results
 

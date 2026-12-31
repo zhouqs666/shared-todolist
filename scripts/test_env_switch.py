@@ -15,7 +15,7 @@ from e2e_common import (
     load_test_creds,
     cleanup_test_data,
     login,
-    wait_until, strip_events_409_noise,
+    wait_until, strip_events_409_noise, StepClock, format_timing,
 )
 
 BASE = resolve_base()
@@ -33,16 +33,16 @@ def _record_console(msg):
     if any(noise in text for noise in ABORT_NOISE):
         return
     errors.append(f"[{msg.type}] {text}")
-test_results = {"pass": 0, "fail": 0, "checks": []}
+test_results = {"pass": 0, "fail": 0, "checks": []}; _step_clock = StepClock()
 
 PROD_HOST = "zyceucmmtstszdnugimn"  # 生产库 host 片段（隔离拦截判据）
 
 
 def check(name, condition, detail=""):
-    status = "PASS" if condition else "FAIL"
+    status = "PASS" if condition else "FAIL"; tail = format_timing(*_step_clock.mark())
     test_results["pass" if condition else "fail"] += 1
     test_results["checks"].append(f"[{status}] {name}" + (f" — {detail}" if detail else ""))
-    print(f"  {'✓' if condition else '✗'} {name}" + (f"  {detail}" if detail and not condition else ""))
+    print(f"  {'✓' if condition else '✗'} {name}{tail}" + (f"  {detail}" if detail and not condition else ""))
 
 
 with sync_playwright() as p:

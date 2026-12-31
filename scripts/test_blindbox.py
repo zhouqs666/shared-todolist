@@ -39,23 +39,23 @@ from e2e_common import (
     wait_reveal_card,
     close_reveal_card,
     dismiss_reveal_card,
-    reveal_card_snapshot,
+    reveal_card_snapshot, StepClock, format_timing,
 )
 
 BASE = resolve_base()
 TEST_USER, TEST_PASSWORD = load_test_creds()
 errors = []
-test_results = {"pass": 0, "fail": 0, "checks": []}
+test_results = {"pass": 0, "fail": 0, "checks": []}; _step_clock = StepClock()
 
 
 def check(name, condition, detail=""):
-    status = "PASS" if condition else "FAIL"
+    status = "PASS" if condition else "FAIL"; tail = format_timing(*_step_clock.mark())
     test_results["pass" if condition else "fail"] += 1
     test_results["checks"].append(f"[{status}] {name}" + (f" — {detail}" if detail else ""))
     if not condition:
-        print(f"  ✗ {name} {detail}")
+        print(f"  ✗ {name} {detail}{tail}")
     else:
-        print(f"  ✓ {name}")
+        print(f"  ✓ {name}{tail}")
 
 
 with sync_playwright() as p:
