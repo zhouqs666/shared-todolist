@@ -418,6 +418,9 @@ function drawSparrowParts(ctx, pose) {
 const SPARROW_IDLE_ROT_KEYS = [[0, 0], [0.28, -1], [0.56, 0.7], [0.78, -0.5], [1, 0]];
 const SPARROW_IDLE_TAIL_KEYS = [[0, 0], [0.58, 0], [0.66, 9], [0.72, -2], [0.78, 6], [0.86, 0], [1, 0]];
 const SPARROW_BLINK_KEYS = [[0, 1], [0.90, 1], [0.93, 0.12], [0.96, 1], [1, 1]];
+// 入场一拍：从上方落 8px 落枝轻回弹 + 轻扇一下翅（约 600ms），之后回到现有待机；降级静态不播
+const SPARROW_LAND_MS = 600;
+const SPARROW_LAND_DY_KEYS = [[0, -8], [0.42, 0.7], [0.64, -1.6], [0.82, 0.5], [1, 0]];
 function sparrowKeyAt(keys, u) {
   const x = ((u % 1) + 1) % 1;
   for (let i = 0; i < keys.length - 1; i++) {
@@ -1871,13 +1874,30 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     if (!motion) sparrowDrawStaticNow();
   }
   function sparrowIdlePose(now, staticMode) {
-    if (staticMode) return { idleRot: 0, tailAngle: 0, blink: 1, snowAlpha: 1 };
-    const sec = Math.max(0, now - sparrowRt.idleStart) / 1000;
+    if (staticMode) {
+      return {
+        idleRot: 0, tailAngle: 0, blink: 1, snowAlpha: 1,
+        dy: 0, wingAlpha: 0, foldAlpha: 1, nearWing: null, farWing: null,
+      };
+    }
+    const elapsed = Math.max(0, now - sparrowRt.idleStart);
+    const sec = elapsed / 1000;
+    const landT = clamp01(elapsed / SPARROW_LAND_MS);
+    const landing = landT < 1;
+    const flapU = seg01(landT, 0.05, 0.72);
+    const flapEnv = landing ? Math.sin(Math.PI * flapU) : 0;
+    const nearWing = flapEnv > 0.001 ? sparrowWingPose(flapU) : null;
+    const farWing = flapEnv > 0.001 ? sparrowWingPose((flapU + 0.94) % 1) : null;
     return {
       idleRot: sparrowKeyAt(SPARROW_IDLE_ROT_KEYS, sec / 4.4),
       tailAngle: sparrowKeyAt(SPARROW_IDLE_TAIL_KEYS, sec / 3.4),
       blink: sparrowKeyAt(SPARROW_BLINK_KEYS, sec / 5.2),
       snowAlpha: 1,
+      dy: landing ? sparrowSampleKeys(SPARROW_LAND_DY_KEYS, landT) : 0,
+      wingAlpha: flapEnv,
+      foldAlpha: 1 - flapEnv,
+      nearWing,
+      farWing,
     };
   }
   function drawSparrowFrame(pose) {
@@ -1906,13 +1926,15 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     if (!fitSparrowCanvas()) return;
     if (sparrowRt.mode !== 'idle' || !sparrowRt.btn) { sparrowClearFrame(); return; }
     const p = sparrowIdlePose(now, staticMode);
+    const zeroWing = { angle: 0, span: 0, chord: 0, down: 0 };
     drawSparrowFrame({
-      dx: 0, dy: 0, pitch: 0, sx: 1, sy: 1, opacity: 1,
+      dx: 0, dy: p.dy || 0, pitch: 0, sx: 1, sy: 1, opacity: 1,
       idleRot: p.idleRot, tailAngle: p.tailAngle, glideMix: 0,
-      wingAlpha: 0, foldAlpha: 1, tuck: 0, snowPuff: 0, snowAlpha: p.snowAlpha,
+      wingAlpha: p.wingAlpha || 0, foldAlpha: p.foldAlpha == null ? 1 : p.foldAlpha,
+      tuck: 0, snowPuff: 0, snowAlpha: p.snowAlpha,
       blink: p.blink,
-      nearWing: { angle: 0, span: 0, chord: 0, down: 0 },
-      farWing: { angle: 0, span: 0, chord: 0, down: 0 },
+      nearWing: p.nearWing || zeroWing,
+      farWing: p.farWing || zeroWing,
     });
   }
   function sparrowDrawStaticNow() {
@@ -2083,13 +2105,51 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
 
   /* ---------- 萤火虫（DOM + CSS 原版光点）：共享时钟连续正弦漂移 ---------- */
   const fireflies = [];
+  /** 真访客萤火虫入场几何：以花头中心为圆心，从花另一侧（关于花心对称点）绕半圈到花头附近落点 */
+  function fireflyOrbitOf(btn) {
+    if (!stageEl || !btn) return null;
+    const sr = stageEl.getBoundingClientRect();
+    const er = btn.getBoundingClientRect();
+    if (sr.width < 2 || sr.height < 2 || er.width < 2 || er.height < 2) return null;
+    const flower = stageEl.querySelector('#bl-flower');
+    const fr = flower ? flower.getBoundingClientRect() : null;
+    let cx = sr.width * 0.5;
+    let cy = sr.height * 0.42;
+    if (fr && fr.width > 2 && fr.height > 2) {
+      cx = fr.left + fr.width / 2 - sr.left;
+      cy = fr.top + fr.height / 2 - sr.top;
+    }
+    const ax = er.left - sr.left + er.width / 2;
+    const ay = er.top - sr.top + er.height / 2;
+    let vx = ax - cx;
+    let vy = ay - cy;
+    if (Math.hypot(vx, vy) < 14) { vx = 16; vy = -11; }
+    return { vx, vy };
+  }
   function fireflyApplyDrift(f, now) {
     if (!f || !f.btn || !f.btn.isConnected) return;
     if (f.burst || f.btn.classList.contains('is-burst') || f.btn.classList.contains('is-gone')) return;
+    const elapsed = Math.max(0, now - (f.startAt || 0)) / 1000;
+    if (f.entryDur > 0 && elapsed < f.entryDur) {
+      // 访客入场一拍：从花旁飘出 → 绕花半圈（1.2–1.6s）→ 停在花头附近
+      const u = clamp01(elapsed / f.entryDur);
+      const phi = Math.PI * (1 - sparrowSmooth(u));
+      const vx = f.entry ? f.entry.vx : 0;
+      const vy = f.entry ? f.entry.vy : 0;
+      const rx = vx * Math.cos(phi) - vy * Math.sin(phi);
+      const ry = vx * Math.sin(phi) + vy * Math.cos(phi);
+      const ex = rx - vx;
+      const ey = ry - vy;
+      f.dx = ex;
+      f.dy = ey;
+      f.btn.style.transform = `translate3d(${ex.toFixed(2)}px,${ey.toFixed(2)}px,0)`;
+      return;
+    }
+    const driftEnv = f.entryDur > 0 ? sparrowSmooth(clamp01((elapsed - f.entryDur) / 0.6)) : 1;
     const sec = now / 1000;
     const t = sec * f.speed + f.phase;
-    const dx = Math.sin(t * 0.62) * f.ax + Math.sin(t * 1.13 + 1.7) * f.ax * 0.26;
-    const dy = Math.cos(t * 0.51) * f.ay + Math.sin(t * 0.93 + 0.9) * f.ay * 0.30;
+    const dx = (Math.sin(t * 0.62) * f.ax + Math.sin(t * 1.13 + 1.7) * f.ax * 0.26) * driftEnv;
+    const dy = (Math.cos(t * 0.51) * f.ay + Math.sin(t * 0.93 + 0.9) * f.ay * 0.30) * driftEnv;
     f.dx = dx;
     f.dy = dy;
     f.btn.style.transform = `translate3d(${dx.toFixed(2)}px,${dy.toFixed(2)}px,0)`;
@@ -2100,7 +2160,7 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
   }
   /**
    * 注册一只萤火虫光点（氛围或真访客）。
-   * spot = { wx, wy, dur, delay }；idx 为落点池序号（相位错开）。
+   * spot = { wx, wy, dur, delay }；idx 为落点池序号（相位错开）；真访客另带 entryDur（绕花半圈入场）。
    */
   function fireflyAdd(btn, spot, idx, role = 'visitor') {
     if (!btn || !spot) return null;
@@ -2114,7 +2174,18 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       dx: 0,
       dy: 0,
       burst: false,
+      startAt: performance.now(),
+      entryDur: 0,
+      entry: null,
     };
+    if (role === 'visitor' && motion) {
+      const orbit = fireflyOrbitOf(btn);
+      const dur = Number(spot.entryDur);
+      if (orbit) {
+        f.entry = orbit;
+        f.entryDur = Number.isFinite(dur) ? clamp(dur, 1.2, 1.6) : 1.4;
+      }
+    }
     fireflies.push(f);
     if (motion) fireflyApplyDrift(f, performance.now());
     return f;
@@ -2455,6 +2526,8 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     }
     const fxActive = {};
     for (const it of fxItems) fxActive[it.kind] = (fxActive[it.kind] || 0) + 1;
+    const sparrowNow = performance.now();
+    const sparrowLanding = motion && sparrowRt.mode === 'idle' && sparrowNow - sparrowRt.idleStart < SPARROW_LAND_MS;
     return {
       motion,
       env: {
@@ -2496,13 +2569,22 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
         mode: sparrowRt.mode,
         fx: !!sparrowFx,
         paused: !!(sparrowFx && sparrowFx.paused),
+        landing: sparrowLanding,
+        landDy: sparrowLanding
+          ? +sparrowSampleKeys(SPARROW_LAND_DY_KEYS, clamp01((sparrowNow - sparrowRt.idleStart) / SPARROW_LAND_MS)).toFixed(2)
+          : 0,
       } : null,
-      fireflies: fireflies.map((f) => ({
-        role: f.role,
-        dx: +f.dx.toFixed(2),
-        dy: +f.dy.toFixed(2),
-        burst: !!f.burst,
-      })),
+      fireflies: fireflies.map((f) => {
+        const nowMs = performance.now();
+        const entering = !!(f.entryDur > 0 && (nowMs - (f.startAt || 0)) / 1000 < f.entryDur);
+        return {
+          role: f.role,
+          dx: +f.dx.toFixed(2),
+          dy: +f.dy.toFixed(2),
+          burst: !!f.burst,
+          entering,
+        };
+      }),
       fx: {
         active: fxItems.length,
         activeKinds: fxActive,

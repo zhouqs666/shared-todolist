@@ -1621,7 +1621,7 @@ SCENE_JS = r"""() => {
         rect: (() => { const r = bfly.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })(),
       } : null,
       sparrow: eggs.filter((e) => e.classList.contains('bloom-egg--sparrow')).length,
-      branch: qa('.bloom-egg-prop--branch').length,
+      branch: qa('.bloom-egg-prop--branch').length, branchBare: !!branch && branch.classList.contains('is-bare'), branchSnowOpacity: branchSnow ? cs(branchSnow).opacity : '',
       sparrowCanvas: qa('.bloom-sparrow-canvas').length,
       sparrowFxActive: !!window.__bloomSparrowFx,
       sparrowAnim: sparrow ? {
@@ -1991,7 +1991,7 @@ def set_scene_time(page, y, m, d, h):
     n = rpc_count(page, "bloom_get_state")
     page.evaluate(
         """({ y, m, d, h }) => {
-          window.__setFixedNow(new Date(y, m - 1, d, h, 0, 0).getTime());
+          try { localStorage.setItem('bloom_test_day', new Date((window.__bloomRealDate ? window.__bloomRealDate.now() : Date.now()) + 8 * 3600 * 1000).toISOString().slice(0, 10)); } catch (_e) {} window.__setFixedNow(new Date(y, m - 1, d, h, 0, 0).getTime());
           document.dispatchEvent(new Event('visibilitychange'));
         }""",
         {"y": y, "m": m, "d": d, "h": h},
@@ -2002,7 +2002,7 @@ def set_scene_time(page, y, m, d, h):
 def clear_scene_time(page):
     n = rpc_count(page, "bloom_get_state")
     page.evaluate("""() => {
-      if (window.__clearFixedNow) window.__clearFixedNow();
+      if (window.__clearFixedNow) window.__clearFixedNow(); try { localStorage.removeItem('bloom_test_day'); } catch (_e) {}
       document.dispatchEvent(new Event('visibilitychange'));
     }""")
     return wait_rpc(page, "bloom_get_state", n, timeout_ms=8000)
@@ -4491,7 +4491,7 @@ with sync_playwright() as p:
                 f"gone={bfly_gone} sc={sc_bfly_after and {k: sc_bfly_after[k] for k in ('eggs', 'ambient', 'warmth')}} sig={bfly_cv_end}",
     )
     close_stage(page_m)
-    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); }")
+    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); try { localStorage.removeItem('bloom_test_day'); } catch (_e) {} }")
 
     # ---------- 15.3 M 动效通道：真实库喂水 + 署名浮条 + 双端 Realtime（轮播/重进/清空细节已下沉组件测试） ----------
     now_ms = int(time.time() * 1000)
@@ -4594,14 +4594,14 @@ with sync_playwright() as p:
     # 等快照刷新落地：patch_state(care_events=[]) 触发的 Realtime 回声/刷新可能排在 open 之后，
     # 否则会读到上一段 cross-feed 的旧轮播文案（时序敏感，非产品缺陷）。
     care_clear_ok = wait_js(page_b, """() => {
-      const c = document.querySelector('[data-role="care"]');
-      return !!c && c.children.length === 0;
-    }""", timeout_ms=5000, desc="B 降级花房照料事件清空到位")
+      const c = document.querySelector('[data-role="care"]'); const x = c ? c.querySelector('.bloom-care__text') : null;
+      return !!x && ['花瓣上好像还留着一点风','叶尖好像还轻轻晃着','花蕊上好像还留着一点甜'].includes(x.textContent);
+    }""", timeout_ms=5000, desc="B 降级花房访客痕迹静态首条到位")
     sc_b0 = page_b.evaluate(SCENE_JS)
     check(
-        "照料轮播空态（B 降级）：0 条真实事件时留空占位（高度 16px、无 ticker、无署名浮条、无圆点，浮条内边距 7px 12px），不伪造历史",
+        "照料轮播空态（B 降级）：0 条真实照料事件 + B 端持有蝴蝶余温时静态展示访客痕迹文案（3 句之一，余温优先且不伪造照料历史；高度 16px、无署名浮条、无圆点，浮条内边距 7px 12px）",
         care_clear_ok and sc_b0 and sc_b0["motion"] is False
-        and sc_b0["care"]["text"] == "" and sc_b0["care"]["height"] == "16px"
+        and sc_b0["care"]["text"] in ("花瓣上好像还留着一点风", "叶尖好像还轻轻晃着", "花蕊上好像还留着一点甜") and sc_b0["care"]["height"] == "16px"
         and sc_b0["sig"]["show"] is False and sc_b0["sig"]["text"] == ""
         and sc_b0["care"]["dots"] == 0 and sc_b0["sig"]["dots"] == 0 and sc_b0["colorDots"] == 0
         and sc_b0["sig"]["padding"] == "7px 12px",
@@ -4634,7 +4634,7 @@ with sync_playwright() as p:
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       return document.querySelectorAll('.bloom-egg--sparrow').length === 0
-        && document.querySelectorAll('.bloom-egg-prop--branch').length === 0
+        && document.querySelectorAll('.bloom-egg-prop--branch.is-bare').length === 1
         && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
         && !window.__bloomSparrowFx
         && !!(d && d.sparrow === null);
@@ -4644,7 +4644,7 @@ with sync_playwright() as p:
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       return {
         eggs: document.querySelectorAll('.bloom-egg').length,
-        branch: document.querySelectorAll('.bloom-egg-prop--branch').length,
+        branch: document.querySelectorAll('.bloom-egg-prop--branch.is-bare').length,
         floats: document.querySelectorAll('.bloom-float').length,
         canvas: document.querySelectorAll('.bloom-sparrow-canvas').length,
         fx: !!window.__bloomSparrowFx,
@@ -4663,7 +4663,7 @@ with sync_playwright() as p:
     ) if b_sp_wait else False
     b_sp_after_wait = page_b.evaluate(SCENE_JS)
     check(
-        "降级通道·冬白天寒雀与放走（真实库 + 无动画）：舞台无 bloom-stage--motion、Canvas 风场 5 雪（DOM 无粒子、画布 display none、特效画布 display none、fx.motion=false）；寒雀 1 只 + 带雪枯枝 1 根 + 常驻 .bloom-sparrow-canvas 静态待机帧有像素（调试 mode=idle/fx=false）、无余温；点击即时移除寒雀/枯枝（无浮粒/无持久态/常驻画布保留且清帧 a=0、无 __bloomSparrowFx、调试 sparrow=null）、轻提示「寒雀抖了抖翅膀，飞走了。」、不弹全局 toast；服务端 present=false/kind=sparrow/releasedBy=E2E-Beta/warmth=null；不重生、放走者本人无余温",
+        "降级通道·冬白天寒雀与放走（真实库 + 无动画）：舞台无 bloom-stage--motion、Canvas 风场 5 雪（DOM 无粒子、画布 display none、特效画布 display none、fx.motion=false）；寒雀 1 只 + 带雪枯枝 1 根（非 is-bare）+ 常驻 .bloom-sparrow-canvas 静态待机帧有像素（调试 mode=idle/fx=false）、无余温；点击即时移除寒雀、留 1 根今日 is-bare 空枝（雪隐藏；无浮粒/无持久态/常驻画布保留且清帧 a=0、无 __bloomSparrowFx、调试 sparrow=null）、轻提示「寒雀抖了抖翅膀，飞走了。」、不弹全局 toast；服务端 present=false/kind=sparrow/releasedBy=E2E-Beta/warmth=null；不重生寒雀、空枝仍在、放走者本人无余温",
         t_ok and bwd_ok and v_b_sp and v_b_sp.get("ok") is True and b_sp_wait and sc_bw is not None
         and sc_bw["time"] == "day" and sc_bw["season"] == "winter"
         and sc_bw["motion"] is False
@@ -4672,7 +4672,7 @@ with sync_playwright() as p:
         and sc_bw["canvasLayers"]["particles"]["display"] == "none"
         and sc_bw["canvasLayers"]["fx"]["display"] == "none"
         and sc_bw["fx"]["motion"] is False
-        and bse is not None and bse["sparrow"] == 1 and bse["branch"] == 1
+        and bse is not None and bse["sparrow"] == 1 and bse["branch"] == 1 and bse["branchBare"] is False
         and bse["sparrowCanvas"] == 1 and bse["sparrowFxActive"] is False
         and sc_bw["fx"]["sparrow"] is not None
         and sc_bw["fx"]["sparrow"]["mode"] == "idle"
@@ -4680,7 +4680,7 @@ with sync_playwright() as p:
         and b_sp_sig is not None and b_sp_sig["a"] > 30
         and sc_bw["warmth"]["count"] == 0
         and b_sp_gone and b_sp_hint and b_sp_after is not None
-        and b_sp_after["eggs"] == 0 and b_sp_after["branch"] == 0
+        and b_sp_after["eggs"] == 0 and b_sp_after["branch"] == 1
         and b_sp_after["floats"] == 0 and b_sp_after["canvas"] == 1 and b_sp_after["fx"] is False
         and b_sp_after["warmth"] == 0
         and b_sp_after["fxSparrow"] is None and b_sp_after["fxMotion"] is False
@@ -4690,7 +4690,7 @@ with sync_playwright() as p:
         and isinstance(b_sp_rel, dict)
         and b_sp_after_wait is not None
         and b_sp_after_wait["eggs"]["total"] == 0 and b_sp_after_wait["eggs"]["sparrow"] == 0
-        and b_sp_after_wait["eggs"]["branch"] == 0
+        and b_sp_after_wait["eggs"]["branch"] == 1 and b_sp_after_wait["eggs"]["branchBare"] is True and b_sp_after_wait["eggs"]["branchSnowOpacity"] == "0"
         and b_sp_after_wait["eggs"]["sparrowCanvas"] == 1
         and b_sp_after_wait["fx"]["sparrow"] is None
         and b_sp_after_wait["eggs"]["sparrowFxActive"] is False
@@ -4728,13 +4728,13 @@ with sync_playwright() as p:
     sc_w = page_m.evaluate(SCENE_JS)
     w_rect = sc_w["warmth"]["rect"] if sc_w else None
     check(
-        "来访者·余温（A 视角，B 先放走寒雀）：A 花房出现 .bloom-warmth--sparrow（aria=寒雀留下的羽毛、40×40 命中区 + 20px 图标 + 进场 bloom-warmth-halo、pointer-events auto）且每次进房轻提示一次「E2E-Beta 放走了寒雀」；A 端 0 彩蛋/0 枯枝/0 氛围光点，4 张常驻画布保留（粒子画布可见、无 DOM 粒子；彩蛋/寒雀/特效画布在但无飞行或特效，调试 sparrow/bfly=null）；不弹全局 toast",
+        "来访者·余温（A 视角，B 先放走寒雀）：A 花房出现 .bloom-warmth--sparrow（aria=寒雀留下的羽毛、40×40 命中区 + 20px 图标 + 进场 bloom-warmth-halo、pointer-events auto）且每次进房轻提示一次「E2E-Beta 放走了寒雀」；A 端 0 彩蛋/1 根今日 is-bare 空枝（积雪隐藏）/0 氛围光点，4 张常驻画布保留（粒子画布可见、无 DOM 粒子；彩蛋/寒雀/特效画布在但无飞行或特效，调试 sparrow/bfly=null）；不弹全局 toast",
         t_am and w_alpha and w_hint and sc_w is not None
         and sc_w["warmth"]["count"] == 1 and sc_w["warmth"]["kind"] == "sparrow"
         and sc_w["warmth"]["aria"] == "寒雀留下的羽毛" and sc_w["warmth"]["pe"] == "auto"
         and sc_w["warmth"]["svgAnim"] == "bloom-warmth-sway"
         and w_rect is not None and w_rect["w"] >= 40 and w_rect["h"] >= 40
-        and sc_w["eggs"]["total"] == 0 and sc_w["eggs"]["branch"] == 0
+        and sc_w["eggs"]["total"] == 0 and sc_w["eggs"]["branch"] == 1 and sc_w["eggs"]["branchBare"] is True and sc_w["eggs"]["branchSnowOpacity"] == "0"
         and sc_w["eggs"]["sparrowCanvas"] == 1
         and sc_w["fx"]["sparrow"] is None and sc_w["fx"]["bfly"] is None
         and sc_w["fx"]["motion"] is True and sc_w["fx"]["active"] == 0
@@ -4777,14 +4777,14 @@ with sync_playwright() as p:
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       return document.querySelectorAll('.bloom-egg--sparrow').length === 1
-        && document.querySelectorAll('.bloom-warmth').length === 0
+        && document.querySelectorAll('.bloom-warmth').length === 0 && document.querySelectorAll('.bloom-egg-prop--branch:not(.is-bare)').length === 1
         && !!(d && d.sparrow && d.sparrow.mode === 'idle');
     }""", timeout_ms=4000, desc="A 端重新置位寒雀：寒雀出现、余温清空、Canvas 待机就绪")
     b_ready = wait_js(page_b, """() => {
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       return document.querySelectorAll('.bloom-egg--sparrow').length === 1
-        && document.querySelectorAll('.bloom-warmth').length === 0
+        && document.querySelectorAll('.bloom-warmth').length === 0 && document.querySelectorAll('.bloom-egg-prop--branch:not(.is-bare)').length === 1
         && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
         && !!(d && d.sparrow && d.sparrow.mode === 'idle');
     }""", timeout_ms=4000, desc="B 端同步重新置位寒雀：寒雀出现、余温清空、Canvas 静态帧就绪")
@@ -4814,35 +4814,35 @@ with sync_playwright() as p:
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       return document.querySelectorAll('.bloom-egg').length === 0
-        && document.querySelectorAll('.bloom-egg-prop--branch').length === 0
+        && document.querySelectorAll('.bloom-egg-prop--branch.is-bare').length === 1
         && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
         && !window.__bloomSparrowFx
         && !!(d && d.sparrow === null);
-    }""", timeout_ms=4000, desc="A 端寒雀飞走后移除寒雀/枯枝、清空飞行钩子（常驻画布保留、调试 sparrow=null）")
+    }""", timeout_ms=4000, desc="A 端寒雀飞走后移除寒雀、留 1 根 is-bare 空枝、清空飞行钩子（常驻画布保留、调试 sparrow=null）")
     b_remote = wait_js(page_b, """(name) => {
       const w = document.querySelector('.bloom-warmth');
       const fx = window.__bloomCanvasFx;
       const d = fx && typeof fx.debug === 'function' ? fx.debug() : null;
       return document.querySelectorAll('.bloom-egg').length === 0
-        && document.querySelectorAll('.bloom-egg-prop--branch').length === 0
+        && document.querySelectorAll('.bloom-egg-prop--branch.is-bare').length === 1
         && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
         && !window.__bloomSparrowFx
         && !!(d && d.sparrow === null)
         && !!w && w.dataset.warmth === 'sparrow'
         && w.getAttribute('aria-label') === '寒雀留下的羽毛'
         && (window.__bloomHints || []).indexOf(name + ' 放走了寒雀') >= 0;
-    }""", arg=ALPHA_NAME, timeout_ms=12000, desc="A 放走寒雀后 B 经 Realtime 移除寒雀/枯枝、清空飞行钩子（常驻画布保留）、出现余温并轻提示")
+    }""", arg=ALPHA_NAME, timeout_ms=12000, desc="A 放走寒雀后 B 经 Realtime 移除寒雀、留 1 根 is-bare 空枝、清空飞行钩子（常驻画布保留）、出现余温并轻提示")
     sc_a_same = page_m.evaluate(SCENE_JS)
     sc_b_remote = page_b.evaluate(SCENE_JS)
     check(
-        "来访者·同框远端放走（先点先得）：A 点击寒雀进入 is-canvas-fly + 常驻 Canvas + __bloomSparrowFx（调试 mode=fly），服务端 releasedBy=E2E-Alpha；B 经 Realtime 收到 present=false 且带 releasedBy → 同框移除寒雀/枯枝、清空飞行钩子并清帧（常驻 .bloom-sparrow-canvas 保留、调试 sparrow=null）、出现 .bloom-warmth--sparrow（aria=寒雀留下的羽毛）并轻提示「E2E-Alpha 放走了寒雀」；A 端（放走者）无余温且飞走后 0 彩蛋/0 枯枝（常驻画布保留、调试 sparrow=null）；无全局 toast",
+        "来访者·同框远端放走（先点先得）：A 点击寒雀进入 is-canvas-fly + 常驻 Canvas + __bloomSparrowFx（调试 mode=fly），服务端 releasedBy=E2E-Alpha；B 经 Realtime 收到 present=false 且带 releasedBy → 同框移除寒雀、留 1 根今日 is-bare 空枝（雪隐藏）、清空飞行钩子并清帧（常驻 .bloom-sparrow-canvas 保留、调试 sparrow=null）、出现 .bloom-warmth--sparrow（aria=寒雀留下的羽毛）并轻提示「E2E-Alpha 放走了寒雀」；A 端（放走者）无余温且飞走后 0 彩蛋/1 根 is-bare 空枝（常驻画布保留、调试 sparrow=null）；无全局 toast",
         a_same_seen and a_same_rel is not None and a_same_gone and b_remote
         and sc_a_same is not None and sc_b_remote is not None
-        and sc_a_same["eggs"]["total"] == 0 and sc_a_same["eggs"]["branch"] == 0
+        and sc_a_same["eggs"]["total"] == 0 and sc_a_same["eggs"]["branch"] == 1 and sc_a_same["eggs"]["branchBare"] is True and sc_a_same["eggs"]["branchSnowOpacity"] == "0"
         and sc_a_same["eggs"]["sparrowCanvas"] == 1
         and sc_a_same["fx"]["sparrow"] is None
         and sc_a_same["warmth"]["count"] == 0
-        and sc_b_remote["eggs"]["total"] == 0 and sc_b_remote["eggs"]["branch"] == 0
+        and sc_b_remote["eggs"]["total"] == 0 and sc_b_remote["eggs"]["branch"] == 1 and sc_b_remote["eggs"]["branchBare"] is True and sc_b_remote["eggs"]["branchSnowOpacity"] == "0"
         and sc_b_remote["eggs"]["sparrowCanvas"] == 1
         and sc_b_remote["fx"]["sparrow"] is None
         and sc_b_remote["warmth"]["count"] == 1 and sc_b_remote["warmth"]["kind"] == "sparrow"
@@ -4863,7 +4863,7 @@ with sync_playwright() as p:
         lambda: f"line={b_w_line} hints={hints(page_b)}",
     )
     close_stage(page_m)
-    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); }")
+    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); try { localStorage.removeItem('bloom_test_day'); } catch (_e) {} }")
     close_stage(page_b)
     clear_ok = clear_scene_time(page_b)
     check(
@@ -4882,14 +4882,14 @@ with sync_playwright() as p:
     wait_stage_js(page_b, "(s) => s.motion === false", desc="15.4c B 降级花房打开")
     b_entry_text = wait_js(page_b, """(t) => {
       const x = document.querySelector('.bloom-care .bloom-care__text');
-      return !!x && x.textContent === t;
-    }""", arg=f"{ALPHA_NAME} · 刚刚浇了水", timeout_ms=5000, desc="降级照料静态首条到位")
+      return !!x && t.includes(x.textContent);
+    }""", arg=["枝头的雪好像被谁踩过", "枝桠好像还轻轻弹着", "枝上好像还留着一点暖"], timeout_ms=5000, desc="降级访客痕迹静态首条到位")
     sc_b_entry = page_b.evaluate(SCENE_JS)
     check(
-        "降级通道照料静态首条（B 降级，真实库）：进入花房有 2 条事件只静态展示最新一条「E2E-Alpha · 刚刚浇了水」——ticker 无过渡（0s）、行高 16px、不显示署名、无圆点、浮条内边距 7px 12px（轮播节奏/重进清空/时间桶文案已下沉组件测试）",
+        "降级通道照料静态首条（B 降级，真实库）：进入花房有 2 条照料事件 + B 端持有寒雀余温时静态展示访客痕迹文案（3 句之一，余温固定第一）——ticker 无过渡（0s）、行高 16px、不显示署名、无圆点、浮条内边距 7px 12px（轮播节奏/重进清空/时间桶文案已下沉组件测试）",
         b_entry_text and sc_b_entry is not None
         and sc_b_entry["motion"] is False
-        and sc_b_entry["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了水"
+        and sc_b_entry["care"]["text"] in ("枝头的雪好像被谁踩过", "枝桠好像还轻轻弹着", "枝上好像还留着一点暖")
         and sc_b_entry["care"]["height"] == "16px"
         and not sc_b_entry["care"]["switching"]
         and all(x.strip() == "0s" for x in sc_b_entry["care"]["transDur"].split(","))
@@ -4907,10 +4907,10 @@ with sync_playwright() as p:
       const x = document.querySelector('.bloom-care .bloom-care__text');
       return !!s && s.classList.contains('is-show')
         && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
-        && !!x && x.textContent === a.care
+        && !!x && a.cares.includes(x.textContent)
         && s.querySelectorAll('.bloom-sig__dot').length === 0
         && document.querySelectorAll('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length === 0;
-    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水", "care": f"{ALPHA_NAME} · 刚刚浇了水"}, timeout_ms=6000, desc="B 降级喂水只出署名、照料行保持进入快照")
+    }""", arg={"sig": f"{BETA_NAME} 给花喂了 1 滴水", "cares": ["枝头的雪好像被谁踩过", "枝桠好像还轻轻弹着", "枝上好像还留着一点暖"]}, timeout_ms=6000, desc="B 降级喂水只出署名、照料行保持访客痕迹首条")
     sc_b_water = page_b.evaluate(SCENE_JS)
     rpc_before = rpc_count(page_b, "bloom_feed")
     page_b.locator('.bloom-stage__resbtn[data-res="fertilizer"]').click()
@@ -4920,25 +4920,25 @@ with sync_playwright() as p:
       const x = document.querySelector('.bloom-care .bloom-care__text');
       return !!s && s.classList.contains('is-show')
         && (document.querySelector('[data-role="sigText"]') || {}).textContent === a.sig
-        && !!x && x.textContent === a.care
+        && !!x && a.cares.includes(x.textContent)
         && s.querySelectorAll('.bloom-sig__dot').length === 0
         && document.querySelectorAll('.bloom-care__dot, .bloom-sig__dot, [data-role="sigDot"]').length === 0;
-    }""", arg={"sig": f"{BETA_NAME} 给花施了 1 份花肥", "care": f"{ALPHA_NAME} · 刚刚浇了水"}, timeout_ms=6000, desc="B 降级施肥只出署名、照料行保持进入快照")
+    }""", arg={"sig": f"{BETA_NAME} 给花施了 1 份花肥", "cares": ["枝头的雪好像被谁踩过", "枝桠好像还轻轻弹着", "枝上好像还留着一点暖"]}, timeout_ms=6000, desc="B 降级施肥只出署名、照料行保持访客痕迹首条")
     sc_b_fert = page_b.evaluate(SCENE_JS)
     snap_b_after = bloom_snapshot(page_b)
     check(
-        "降级通道真实喂水/施肥（B）：RPC 成功、快照 careEvents 追加本人两条（water + fertilizer）；不触发/不更新照料行（仍静态停在进入快照「E2E-Alpha · 刚刚浇了水」），只依次显示署名浮条「E2E-Beta 给花喂了 1 滴水」「E2E-Beta 给花施了 1 份花肥」（无圆点、内边距 7px 12px）；署名静态 opacity 1、animation none；ticker 无过渡（0s）",
+        "降级通道真实喂水/施肥（B）：RPC 成功、快照 careEvents 追加本人两条（water + fertilizer）；不触发/不更新照料行（仍静态停在进入快照的寒雀访客痕迹文案，3 句之一），只依次显示署名浮条「E2E-Beta 给花喂了 1 滴水」「E2E-Beta 给花施了 1 份花肥」（无圆点、内边距 7px 12px）；署名静态 opacity 1、animation none；ticker 无过渡（0s）",
         bw_ok and bf_ok and bw_sig_ok and bf_sig_ok
         and sc_b_water["sig"]["show"] is True and sc_b_water["sig"]["text"] == f"{BETA_NAME} 给花喂了 1 滴水"
         and sc_b_water["sig"]["opacity"] == "1" and sc_b_water["sig"]["anim"] == "none"
         and sc_b_water["sig"]["padding"] == "7px 12px"
         and sc_b_water["sig"]["dots"] == 0 and sc_b_water["colorDots"] == 0
-        and sc_b_water["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了水"
+        and sc_b_water["care"]["text"] in ("枝头的雪好像被谁踩过", "枝桠好像还轻轻弹着", "枝上好像还留着一点暖")
         and sc_b_fert["sig"]["show"] is True and sc_b_fert["sig"]["text"] == f"{BETA_NAME} 给花施了 1 份花肥"
         and sc_b_fert["sig"]["opacity"] == "1" and sc_b_fert["sig"]["anim"] == "none"
         and sc_b_fert["sig"]["padding"] == "7px 12px"
         and sc_b_fert["sig"]["dots"] == 0 and sc_b_fert["colorDots"] == 0
-        and sc_b_fert["care"]["text"] == f"{ALPHA_NAME} · 刚刚浇了水"
+        and sc_b_fert["care"]["text"] in ("枝头的雪好像被谁踩过", "枝桠好像还轻轻弹着", "枝上好像还留着一点暖")
         and all(x.strip() == "0s" for x in sc_b_water["care"]["transDur"].split(","))
         and all(x.strip() == "0s" for x in sc_b_fert["care"]["transDur"].split(","))
         and len(snap_b_after["state"]["careEvents"]) == 4
@@ -5584,7 +5584,7 @@ with sync_playwright() as p:
                     'eggs': sc_real['eggs']['total'], 'warmth': sc_real['warmth']['count']}
                    if sc_real else None)
     check(
-        "测试工具·场景面板基线（测试渠道 + 测试环境）：顶栏出现「场景测试」按钮（aria-label=测试工具：切换季节、时段与访客，aria-expanded=false，不与关闭/测试重置重叠）；面板默认 hidden；四行 chips 顺序/文案/默认按下正确（季节 真实/春/夏/秋/冬，时段 真实/清晨/白天/黄昏/夜晚，访客 无/蝴蝶/萤火虫/寒雀，余温 蝴蝶/萤火虫/寒雀 模拟另一伴放走）；提示含访客体感条件与余温说明；测试重置按钮仍可见；固定 2026-12-26 14:00 基线为 冬·白天（Canvas 5 雪/4 远 1 近、无访客/无余温）",
+        "测试工具·场景面板基线（测试渠道 + 测试环境）：顶栏出现「场景测试」按钮（aria-label=测试工具：切换季节、时段与访客，aria-expanded=false，不与关闭/测试重置重叠）；面板默认 hidden；四行 [data-test-kind] chips 顺序/文案/默认按下正确（季节 真实/春/夏/秋/冬，时段 真实/清晨/白天/黄昏/夜晚，访客 无/蝴蝶/萤火虫/寒雀，余温 蝴蝶/萤火虫/寒雀 模拟另一伴放走；跨日/轮播新行不进入该契约）；提示含访客体感条件与余温说明；测试重置按钮仍可见；固定 2026-12-26 14:00 基线为 冬·白天（Canvas 5 雪/4 远 1 近、无访客/无余温）",
         base_scene_ok and sc_real is not None and panel0 is not None
         and sc_real["season"] == "winter" and sc_real["time"] == "day"
         and sc_real["particles"]["total"] == 5 and sc_real["particles"]["snow"] == 5
@@ -5718,7 +5718,7 @@ with sync_playwright() as p:
         lambda: f"collapsed={panel_collapsed} hints={hints_end} toast={toast_end}",
     )
     close_stage(page_m)
-    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); }")
+    page_m.evaluate("() => { if (window.__clearFixedNow) window.__clearFixedNow(); try { localStorage.removeItem('bloom_test_day'); } catch (_e) {} }")
 
     ctx_m.close()
     ctx_b.close()

@@ -133,6 +133,14 @@ check('bloom-test-tools.js：场景测试面板双重门禁（isTestChannel() &&
   && toolsSrc.includes('releasedAt: new Date().toISOString()')
   && toolsSrc.includes('模拟另一伴放走失败，请重试')
   && toolsSrc.includes("next[kind] = val === 'auto' ? '' : val;"));
+check('bloom-test-tools.js：跨日覆盖与重播轮播仅测试渠道 + 测试环境（readTestDayOverride 门禁 / bloom_test_day / data-test-day / replayCare 不占 data-test-kind 契约）',
+  toolsSrc.includes("export const TEST_DAY_STORAGE_KEY = 'bloom_test_day'")
+  && toolsSrc.includes('export function readTestDayOverride')
+  && /export function readTestDayOverride\(\) \{\s*if \(!testToolsActive\(\)\) return null;/.test(toolsSrc)
+  && toolsSrc.includes('chip.dataset.testDay = item.id;')
+  && toolsSrc.includes("replayChip.dataset.testAct = 'replayCare';")
+  && toolsSrc.includes("actChip.dataset.testAct === 'replayCare'")
+  && toolsSrc.includes("dataset.testKind = kind;"));
 check('bloom.js：场景覆盖与面板挂载以 typeof 兜底（注释 import 即停用）+ 测试渠道专用标记块保留',
   bloomSrc.includes("typeof readTestSceneOverride === 'function'")
   && bloomSrc.includes("typeof mountBloomTestTools === 'function'")
@@ -277,6 +285,7 @@ async function probePage(page) {
   return page.evaluate(async () => {
     // 预置测试场景覆盖：只有测试渠道 + 测试环境才应读到；生产渠道必须忽略
     try { localStorage.setItem('bloom_test_scene', '{"season":"spring","time":"day"}'); } catch (_e) { /* ignore */ }
+    try { localStorage.setItem('bloom_test_day', '2026-12-27'); } catch (_e) { /* ignore */ }
     const sb = await import('/js/supabase.js');
     const env = await import('/js/env-switch.js');
     env.applyEnvBadges();
@@ -289,6 +298,7 @@ async function probePage(page) {
     }
     const tools = await import('/js/bloom-test-tools.js');
     const overrideRead = tools.readTestSceneOverride();
+    const dayOverrideRead = tools.readTestDayOverride();
     const bloom = await import('/js/bloom.js');
     bloom.openBloomStage('rose');
     await new Promise((res) => setTimeout(res, 80));
@@ -314,6 +324,7 @@ async function probePage(page) {
       hasTestScenePanel: !!panelEl,
       testScenePanelHidden: panelEl ? panelEl.hidden : null,
       overrideRead,
+      dayOverrideRead,
       visitorErr,
     };
     if (bloom.isBloomStageOpen()) bloom.closeBloomStage();
@@ -355,11 +366,11 @@ async function probePage(page) {
   check('生产渠道默认：db.bloomTestReset() 在发请求前被拒绝且不出网',
     typeof r.resetErr === 'string' && r.resetErr.includes('测试重置仅在测试通道可用') && resetReqs.length === 0,
     `${r.resetErr} resetReqs=${resetReqs.length}`);
-  check('生产渠道默认：不挂载场景测试面板、不读取 bloom_test_scene 覆盖；db.bloomVisitorTestSet() 发请求前拒绝且不出网',
-    r.hasTestSceneToggle === false && r.hasTestScenePanel === false && r.overrideRead === null
+  check('生产渠道默认：不挂载场景测试面板、不读取 bloom_test_scene / bloom_test_day 覆盖；db.bloomVisitorTestSet() 发请求前拒绝且不出网',
+    r.hasTestSceneToggle === false && r.hasTestScenePanel === false && r.overrideRead === null && r.dayOverrideRead === null
     && typeof r.visitorErr === 'string' && r.visitorErr.includes('测试访客切换仅在测试通道可用')
     && visitorReqs.length === 0,
-    `toggle=${r.hasTestSceneToggle} panel=${r.hasTestScenePanel} override=${JSON.stringify(r.overrideRead)} visitorErr=${r.visitorErr} reqs=${visitorReqs.length}`);
+    `toggle=${r.hasTestSceneToggle} panel=${r.hasTestScenePanel} override=${JSON.stringify(r.overrideRead)} day=${JSON.stringify(r.dayOverrideRead)} visitorErr=${r.visitorErr} reqs=${visitorReqs.length}`);
   check('生产渠道默认：账号菜单含回收站 / 切换环境 / 退出登录',
     r.hasSwitchEnv === true && r.menuLabels.includes('回收站') && r.menuLabels.includes('切换环境')
     && r.menuLabels.includes('退出登录'), JSON.stringify(r.menuLabels));
@@ -394,11 +405,11 @@ async function probePage(page) {
   check('生产渠道切测试环境：db.bloomTestReset() 仍拒绝且不出网',
     typeof r.resetErr === 'string' && r.resetErr.includes('测试重置仅在测试通道可用') && resetReqs.length === 0,
     `${r.resetErr} resetReqs=${resetReqs.length}`);
-  check('生产渠道切测试环境：仍不挂载场景测试面板/不读取场景覆盖；db.bloomVisitorTestSet() 仍拒绝且不出网（渠道门禁不随环境切换放开）',
-    r.hasTestSceneToggle === false && r.hasTestScenePanel === false && r.overrideRead === null
+  check('生产渠道切测试环境：仍不挂载场景测试面板/不读取场景与跨日覆盖；db.bloomVisitorTestSet() 仍拒绝且不出网（渠道门禁不随环境切换放开）',
+    r.hasTestSceneToggle === false && r.hasTestScenePanel === false && r.overrideRead === null && r.dayOverrideRead === null
     && typeof r.visitorErr === 'string' && r.visitorErr.includes('测试访客切换仅在测试通道可用')
     && visitorReqs.length === 0,
-    `toggle=${r.hasTestSceneToggle} panel=${r.hasTestScenePanel} override=${JSON.stringify(r.overrideRead)} visitorErr=${r.visitorErr} reqs=${visitorReqs.length}`);
+    `toggle=${r.hasTestSceneToggle} panel=${r.hasTestScenePanel} override=${JSON.stringify(r.overrideRead)} day=${JSON.stringify(r.dayOverrideRead)} visitorErr=${r.visitorErr} reqs=${visitorReqs.length}`);
   await ctx.close();
 }
 
@@ -419,9 +430,10 @@ async function probePage(page) {
   check('测试渠道：花房挂载「场景测试」按钮与默认收起的面板，并读取 bloom_test_scene 覆盖（spring/day）',
     r.stageOpened === true && r.hasTestSceneToggle === true && r.hasTestScenePanel === true
     && r.testScenePanelHidden === true
-    && !!r.overrideRead && r.overrideRead.season === 'spring' && r.overrideRead.time === 'day',
+    && !!r.overrideRead && r.overrideRead.season === 'spring' && r.overrideRead.time === 'day'
+    && r.dayOverrideRead === '2026-12-27',
     JSON.stringify({ toggle: r.hasTestSceneToggle, panel: r.hasTestScenePanel,
-      hidden: r.testScenePanelHidden, override: r.overrideRead }));
+      hidden: r.testScenePanelHidden, override: r.overrideRead, day: r.dayOverrideRead }));
   check('测试渠道：账号菜单保留「切换环境」入口', r.hasSwitchEnv === true);
   check('测试渠道：改写后的 supabase.js 确实被页面加载', iso.sbFulfilled >= 1, `fulfilled=${iso.sbFulfilled}`);
   await ctx.close();

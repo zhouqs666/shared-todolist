@@ -115,3 +115,45 @@ export function visitorWarmthOf(visitor) {
   const at = Number(w.at);
   return Number.isFinite(at) && at > 0 ? { kind: w.kind, by: String(w.by), at } : null;
 }
+
+/**
+ * 照料轮播里的访客痕迹文案（含蓄留白，每种 3 句；第 0 句为原句，三句顺序固定）。
+ * 只在服务端 visitor.warmth 非空（另一伴放走且 24h 内）时由 bloom.js 取用；不写人名/时间/指令。
+ */
+export const VISITOR_TRACE_LINES = Object.freeze({
+  butterfly: Object.freeze([
+    '花瓣上好像还留着一点风',
+    '叶尖好像还轻轻晃着',
+    '花蕊上好像还留着一点甜',
+  ]),
+  firefly: Object.freeze([
+    '夜里好像多亮过一小盏灯',
+    '草叶间好像还留着一点光',
+    '夜色好像比刚才软了一点',
+  ]),
+  sparrow: Object.freeze([
+    '枝头的雪好像被谁踩过',
+    '枝桠好像还轻轻弹着',
+    '枝上好像还留着一点暖',
+  ]),
+});
+
+/** FNV-1a：与 bloom.js 的 hashStr 同口径，按 kind + '|' + releasedAt 确定性取句 */
+function traceHash(str) {
+  let h = 2166136261;
+  const s = String(str == null ? '' : str);
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** 同一条痕迹（kind + releasedAt）确定性取一句；未知种类返回空串 */
+export function visitorTraceLine(kind, at) {
+  const arr = VISITOR_TRACE_LINES[kind];
+  if (!arr || !arr.length) return '';
+  const n = Number(at);
+  const seed = `${kind}|${Number.isFinite(n) ? Math.floor(n) : 0}`;
+  return arr[traceHash(seed) % arr.length];
+}

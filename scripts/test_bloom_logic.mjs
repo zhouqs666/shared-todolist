@@ -258,6 +258,21 @@ try {
         badKind: v.visitorPresentKind({ present: true, kind: 'cat' }, sceneFor('sparrow')),
         noScene: v.visitorPresentKind({ present: true, kind: 'butterfly' }, null),
       },
+      traceLines: {
+        all: {
+          butterfly: [...v.VISITOR_TRACE_LINES.butterfly],
+          firefly: [...v.VISITOR_TRACE_LINES.firefly],
+          sparrow: [...v.VISITOR_TRACE_LINES.sparrow],
+        },
+        lineAt: v.visitorTraceLine('butterfly', 1798300000000),
+        lineAtAgain: v.visitorTraceLine('butterfly', 1798300000000),
+        lineAtFloat: v.visitorTraceLine('butterfly', 1798300000000 + 0.7),
+        lineAtNextMs: v.visitorTraceLine('butterfly', 1798300000000 + 1),
+        numericStringAt: v.visitorTraceLine('sparrow', String(1798300000000)),
+        unknown: v.visitorTraceLine('cat', 1798300000000),
+        map: ['butterfly', 'firefly', 'sparrow'].flatMap((k) =>
+          [0, 1000, 2000, 1798300000000, 1798300000500].map((t) => v.visitorTraceLine(k, t))),
+      },
       warmthOf: {
         valid: v.visitorWarmthOf({ warmth: warm }),
         numericAt: v.visitorWarmthOf({ warmth: { kind: 'firefly', by: 'uid-b', at: 1798300000000 } }),
@@ -490,6 +505,26 @@ try {
     && vc.warmthOf.nil === null && vc.warmthOf.noWarmth === null
     && vc.warmthOf.badKind === null && vc.warmthOf.noBy === null && vc.warmthOf.badAt === null,
     JSON.stringify(vc.warmthOf));
+  const TRACE_EXPECT = {
+    butterfly: ['花瓣上好像还留着一点风', '叶尖好像还轻轻晃着', '花蕊上好像还留着一点甜'],
+    firefly: ['夜里好像多亮过一小盏灯', '草叶间好像还留着一点光', '夜色好像比刚才软了一点'],
+    sparrow: ['枝头的雪好像被谁踩过', '枝桠好像还轻轻弹着', '枝上好像还留着一点暖'],
+  };
+  const tl = vc.traceLines;
+  const traceAllOk = ['butterfly', 'firefly', 'sparrow'].every((k) =>
+    tl.all[k].length === 3 && JSON.stringify(tl.all[k]) === JSON.stringify(TRACE_EXPECT[k]));
+  const traceAllSet = new Set(Object.values(TRACE_EXPECT).flat());
+  check('访客痕迹文案（定稿 9 句，每种 3 句互不重复）：VISITOR_TRACE_LINES 逐字一致；visitorTraceLine 按 kind|floor(at) 确定性取句（同 at 稳定、小数 at 同 floor、数字字符串 at 兼容、未知种类空串、不写人名/时间/放走字样）',
+    traceAllOk && traceAllSet.size === 9
+      && tl.lineAt === tl.lineAtAgain && tl.lineAt === tl.lineAtFloat
+      && TRACE_EXPECT.butterfly.includes(tl.lineAt)
+      && TRACE_EXPECT.butterfly.includes(tl.lineAtNextMs)
+      && TRACE_EXPECT.sparrow.includes(tl.numericStringAt)
+      && tl.unknown === ''
+      && tl.map.every((x) => traceAllSet.has(x))
+      && tl.map.every((x) => !/\u653e\u8d70|\u4f60|\u6211|E2E|\d/.test(x)),
+    JSON.stringify(tl));
+
   check('bloom.js 导出 setBloomVisitorFx 钩子（函数）；注入适配器 / 置空 / 非对象入参均不抛错',
     vc.hookType === 'function' && data.hookThrew === '',
     `type=${vc.hookType} threw=${data.hookThrew}`);

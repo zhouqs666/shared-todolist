@@ -9,6 +9,10 @@
  *     p_released_by / p_released_at，写入另一伴 uid 与当前时间；服务端只对非放走者返回 warmth，
  *     本账号进花房即看到余温 DOM 与轻提示，轻点余温读到带另一伴名字的话——单机单账号即可验收
  *     「另一伴轻点读带名字的话」）
+ *   · 跨日：今日 / 明日 / 后天（写 localStorage['bloom_test_day'] 绝对日期 YYYY-MM-DD，覆盖
+ *     bloom.js 的 Asia/Shanghai 自然日判定，用于模拟 00:00 收空枝与跨日不显示；「今日」移除覆盖）
+ *   · 轮播：重播轮播（调 api.replayCare 重新播放照料/访客痕迹轮播，便于反复验收)
+ *   · 重复点已选中的访客/余温 chip 会重新置位并由 bloom.js 强制重建访客，重播入场一拍
  *   · 每行「真实」清空该维度覆盖，跟随设备真实日期时间；再次点击已选中的季节/时段 chip
  *     保持选中（不清空覆盖）
  *
@@ -28,6 +32,7 @@ import { isTestChannel, isTestEnv } from './env-switch.js';
 import { db } from './db.js';
 
 export const TEST_SCENE_STORAGE_KEY = 'bloom_test_scene';
+export const TEST_DAY_STORAGE_KEY = 'bloom_test_day';
 
 const SEASON_ITEMS = [
   { id: 'auto', label: '真实' },
@@ -63,6 +68,12 @@ const WARMTH_ITEMS = [
   { id: 'sparrow', label: '寒雀' },
 ];
 const WARMTH_IDS = WARMTH_ITEMS.map((item) => item.id);
+
+const DAY_ITEMS = [
+  { id: '0', label: '今日' },
+  { id: '1', label: '明日' },
+  { id: '2', label: '后天' },
+];
 
 function testToolsActive() {
   try {
@@ -125,7 +136,42 @@ export function readTestSceneOverride() {
 
 /** 清除全部场景覆盖（跟随真实日期时间） */
 export function resetTestSceneOverride() {
-  return saveOverride(emptyOverride());
+  const out = saveOverride(emptyOverride());
+  saveTestDayOverride('');
+  return out;
+}
+
+function sanitizeDay(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+}
+
+/** Asia/Shanghai 自然日 YYYY-MM-DD（按绝对毫秒取日期） */
+function shanghaiDayOf(ms) {
+  return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/**
+ * 读取跨日覆盖（YYYY-MM-DD；仅测试渠道 + 测试环境生效，非测试渠道/环境不读 localStorage 恒返回 null）。
+ * 每次实测 localStorage（不缓存），便于 E2E/脚本直接写入 bloom_test_day 后即时生效；异常不外抛。
+ */
+export function readTestDayOverride() {
+  if (!testToolsActive()) return null;
+  try {
+    const day = sanitizeDay(localStorage.getItem(TEST_DAY_STORAGE_KEY));
+    return day || null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function saveTestDayOverride(day) {
+  const next = sanitizeDay(day);
+  try {
+    if (next) localStorage.setItem(TEST_DAY_STORAGE_KEY, next);
+    else localStorage.removeItem(TEST_DAY_STORAGE_KEY);
+  } catch (_e) { /* localStorage 不可用时仅本次不生效 */ }
+  return next;
 }
 
 function createEl(tag, cls, text) {
@@ -147,7 +193,7 @@ function createChip(kind, item) {
 
 /**
  * 挂载测试面板（仅测试渠道 + 测试环境；返回句柄或 null）。
- * api: { getVisitorKind, getPartnerId, getUserId, onSceneChange, applyTestVisitorSnapshot, showHint }
+ * api: { getVisitorKind, getPartnerId, getUserId, onSceneChange, applyTestVisitorSnapshot, replayCare, showHint }
  */
 export function mountBloomTestTools(stageEl, api) {
   if (!testToolsActive() || !stageEl) return null;
@@ -183,9 +229,33 @@ export function mountBloomTestTools(stageEl, api) {
     row.appendChild(chips);
     panel.appendChild(row);
   });
+  // 跨日行：用 data-test-day 与访客/余温 chip 区分，保持既有 17 个 [data-test-kind] 契约不变
+  const dayRow = createEl('div', 'bloom-testctl__row');
+  dayRow.appendChild(createEl('span', 'bloom-testctl__label', '跨日'));
+  const dayChips = createEl('div', 'bloom-testctl__chips');
+  DAY_ITEMS.forEach((item) => {
+    const chip = createEl('button', 'bloom-testctl__chip', item.label);
+    chip.type = 'button';
+    chip.dataset.testDay = item.id;
+    chip.setAttribute('aria-pressed', 'false');
+    dayChips.appendChild(chip);
+  });
+  dayRow.appendChild(dayChips);
+  panel.appendChild(dayRow);
+  // 轮播行：重播照料/访客痕迹轮播（只重播展示，不写 care_events）
+  const actRow = createEl('div', 'bloom-testctl__row');
+  actRow.appendChild(createEl('span', 'bloom-testctl__label', '轮播'));
+  const actChips = createEl('div', 'bloom-testctl__chips');
+  const replayChip = createEl('button', 'bloom-testctl__chip', '重播轮播');
+  replayChip.type = 'button';
+  replayChip.dataset.testAct = 'replayCare';
+  actChips.appendChild(replayChip);
+  actRow.appendChild(actChips);
+  panel.appendChild(actRow);
   panel.appendChild(createEl('div', 'bloom-testctl__note',
     '仅测试环境可见 · 访客需匹配季节/时段：蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜'
-    + ' · 余温行模拟另一伴放走（点舞台余温读带名字的话）'));
+    + ' · 余温行模拟另一伴放走（点舞台余温读带名字的话）'
+    + ' · 跨日行模拟自然日（明日/后天看 00:00 收空枝）；重播轮播重播照料与访客痕迹；重复点访客 chip 重播入场'));
 
   function currentVisitorKind() {
     try {
@@ -209,6 +279,20 @@ export function mountBloomTestTools(stageEl, api) {
       else if (kind === 'visitor') on = val === visitorKind;
       chip.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    const dayOv = loadOverrideDay();
+    panel.querySelectorAll('[data-test-day]').forEach((chip) => {
+      const off = Math.max(0, Math.floor(Number(chip.dataset.testDay) || 0));
+      const want = off > 0 ? shanghaiDayOf(Date.now() + off * 86400000) : '';
+      chip.setAttribute('aria-pressed', dayOv === want ? 'true' : 'false');
+    });
+  }
+
+  function loadOverrideDay() {
+    try {
+      return sanitizeDay(localStorage.getItem(TEST_DAY_STORAGE_KEY));
+    } catch (_e) {
+      return '';
+    }
   }
 
   function setOpen(open) {
@@ -252,7 +336,23 @@ export function mountBloomTestTools(stageEl, api) {
   toggle.addEventListener('click', () => { setOpen(panel.hidden); });
 
   panel.addEventListener('click', (e) => {
-    const chip = e.target && e.target.closest ? e.target.closest('[data-test-kind]') : null;
+    const tgt = e.target;
+    const dayChip = tgt && tgt.closest ? tgt.closest('[data-test-day]') : null;
+    if (dayChip && panel.contains(dayChip)) {
+      const off = Math.max(0, Math.floor(Number(dayChip.dataset.testDay) || 0));
+      saveTestDayOverride(off > 0 ? shanghaiDayOf(Date.now() + off * 86400000) : '');
+      refresh();
+      if (typeof opts.onSceneChange === 'function') opts.onSceneChange();
+      return;
+    }
+    const actChip = tgt && tgt.closest ? tgt.closest('[data-test-act]') : null;
+    if (actChip && panel.contains(actChip)) {
+      if (actChip.dataset.testAct === 'replayCare' && typeof opts.replayCare === 'function') {
+        opts.replayCare();
+      }
+      return;
+    }
+    const chip = tgt && tgt.closest ? tgt.closest('[data-test-kind]') : null;
     if (!chip || !panel.contains(chip)) return;
     const kind = chip.dataset.testKind;
     const val = chip.dataset.testVal;
