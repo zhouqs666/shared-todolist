@@ -364,9 +364,11 @@ const redesignTokens = [
   's.fx.buildParticles(', 's.fx.resetAll(', 's.fx.clearFx(', 'window.__bloomCanvasFx',
   'particlesCanvas', 'eggsCanvas', 'sparrowCanvas', 'fxCanvas',
   'makeCanvasVisitorFx', 'setBloomVisitorFx(makeCanvasVisitorFx(s))', 's.closing',
+  'SPARROW_ENTRY_LAND_MS', 'cancelSparrowEntryFx', 'sparrowEntryTimers',
   './bloom-visitor.js', 'export function setBloomVisitorFx', 'DEFAULT_VISITOR_FX', 'visitorFxCall',
   'VISITOR_KINDS', 'VISITOR_LEAVE_LINES', 'visitorPresentKind', 'visitorWarmthOf',
-  'visitorWarmthAria', 'visitorWarmthLine', 'visitorReleaseHint',
+  'visitorWarmthAria', 'visitorWarmthLine', 'visitorReleaseHint', 'visitorTraceLine',
+  'visitorTodayKind', 'syncSparrowBranch', 'is-bare', 'is-landing',
   'VISITOR_FIREFLY_SPOTS', 'buildAmbientFireflies', 'bloom-ambient-layer', 'bloom-ambient-firefly',
   'bloom-warmth-layer', 'bloom-warmth--', 'bloom-warmth__glow', 'buildWarmthEl', 'syncWarmth',
   'if (!(isTestChannel() && isTestEnv())) return;',
@@ -406,8 +408,12 @@ const visitorTokens = [
   'export function visitorWarmthAria', 'export function visitorWarmthLine',
   'export function visitorReleaseHint', 'export function visitorWarmthHint',
   'export function visitorPresentKind', 'export function visitorWarmthOf',
+  'export const VISITOR_TRACE_LINES', 'export function visitorTraceLine',
   "'蝴蝶扇了扇翅膀，飞走了。'", "'萤火虫亮了一下，像一句没说出口的话。'", "'夜色里的一小盏灯。'",
   "'寒雀抖了抖翅膀，飞走了。'", "'它把冬天叫醒了。'", "'啾的一声，雪从枝头落下。'",
+  "'花瓣上好像还留着一点风'", "'叶尖好像还轻轻晃着'", "'花蕊上好像还留着一点甜'",
+  "'夜里好像多亮过一小盏灯'", "'草叶间好像还留着一点光'", "'夜色好像比刚才软了一点'",
+  "'枝头的雪好像被谁踩过'", "'枝桠好像还轻轻弹着'", "'枝上好像还留着一点暖'",
   '蝴蝶留下的花瓣', '萤火虫留下的微光', '寒雀留下的羽毛',
 ];
 const visitorAbsent = ['document.', 'window.', 'fetch(', 'XMLHttpRequest', 'setTimeout(', 'setInterval(',
@@ -433,7 +439,9 @@ check('花房改版静态守卫（测试重置按钮）：保留精确表达式 
 
 const testToolsRequired = [
   "export const TEST_SCENE_STORAGE_KEY = 'bloom_test_scene'",
+  "export const TEST_DAY_STORAGE_KEY = 'bloom_test_day'",
   'export function readTestSceneOverride',
+  'export function readTestDayOverride',
   'export function resetTestSceneOverride',
   'export function mountBloomTestTools',
   'isTestChannel() && isTestEnv()',
@@ -441,6 +449,10 @@ const testToolsRequired = [
   'testSceneToggle',
   'testPanel',
   'data-test-kind',
+  'data-test-day',
+  'data-test-act',
+  "replayChip.dataset.testAct = 'replayCare'",
+  '重播轮播',
   'aria-pressed',
   '发布生产前',
   '勿删除',
@@ -455,6 +467,24 @@ const testToolsRequired = [
   '模拟另一伴放走失败，请重试',
   '未找到另一伴账号，无法模拟',
   "next[kind] = val === 'auto' ? '' : val;",
+  "export const TEST_PANEL_POS_STORAGE_KEY = 'bloom_test_panel_pos'",
+  'export function readTestPanelPos',
+  'function saveTestPanelPos(pos)',
+  'if (!testToolsActive()) return null;',
+  'sanitizePanelPos',
+  'function clampPanelPos',
+  'function applyPanelPos',
+  'function resetPanelPos',
+  'function measureLayout',
+  "toggle.setAttribute('title', '拖动移动整块测试面板 · 双击复位')",
+  '拖动「场景测试」按钮移动整块面板，双击按钮复位位置',
+  "toggle.addEventListener('pointerdown', onDragStart)",
+  "window.addEventListener('pointermove', onDragMove, { passive: false })",
+  "window.addEventListener('pointerup', endDrag)",
+  "window.addEventListener('pointercancel', endDrag)",
+  "toggle.addEventListener('dblclick'",
+  'is-dragging',
+  'suppressClickUntil',
 ];
 const testToolsAbsent = ['setInterval(', 'console.error', 'fetch(', 'XMLHttpRequest', 'Math.random'];
 const testToolsMissing = testToolsRequired.filter((t) => !testToolsSrc.includes(t));
@@ -462,8 +492,10 @@ const testToolsFound = testToolsAbsent.filter((t) => testToolsSrc.includes(t));
 const bloomToolsRequired = [
   "from './bloom-test-tools.js'",
   "typeof readTestSceneOverride === 'function'",
+  "typeof readTestDayOverride === 'function'",
   "typeof mountBloomTestTools === 'function'",
   'applyTestVisitorSnapshot',
+  'replayCare: () =>',
   '[测试渠道专用·花房测试工具]',
   'getPartnerId: () =>',
   'getUserId: () =>',
@@ -486,9 +518,13 @@ const cssToolsRequired = [
   '.bloom-testctl[hidden]',
   '.bloom-testctl__chip[aria-pressed="true"]',
   '发布生产前注释本区块即可，勿删除',
+  'cursor: grab;',
+  'touch-action: none;',
+  '.bloom-testctl__toggle.is-dragging { cursor: grabbing; }',
+  '.bloom-testctl.is-dragging { user-select: none; -webkit-user-select: none; }',
 ];
 const cssToolsMissing = cssToolsRequired.filter((t) => !cssSrc.includes(t));
-check('测试渠道专用花房测试工具静态守卫（bloom-test-tools.js / bloom.js / db.js / style.css）：双重门禁 isTestChannel() && isTestEnv()；导出 TEST_SCENE_STORAGE_KEY=\'bloom_test_scene\'/readTestSceneOverride/resetTestSceneOverride/mountBloomTestTools；访客 chip 走 db.bloomVisitorTestSet（db.js 有 IS_TEST_CHANNEL 兜底 + bloom_visitor_test_set，生产包发请求前拒绝）；新增余温行（蝴蝶/萤火虫/寒雀 模拟另一伴放走：resolvePartnerId + getPartnerId/getUserId + db.bloomVisitorTestSet(kind, { releasedBy, releasedAt }) → p_released_by/p_released_at）；面板角色 testSceneToggle/testPanel/data-test-kind/aria-pressed 与访客条件/余温提示齐全；无 setInterval/console.error/fetch/XHR/Math.random；bloom.js 以 typeof 兜底并保留 [测试渠道专用·花房测试工具] 标记块（注释 import 即可停用）；style.css 带标记块与样式（hidden/aria-pressed）；注释声明发布生产前注释且勿删除',
+check('测试渠道专用花房测试工具静态守卫（bloom-test-tools.js / bloom.js / db.js / style.css）：双重门禁 isTestChannel() && isTestEnv()；导出 TEST_SCENE_STORAGE_KEY=\'bloom_test_scene\'/readTestSceneOverride/resetTestSceneOverride/mountBloomTestTools + TEST_PANEL_POS_STORAGE_KEY=\'bloom_test_panel_pos\'/readTestPanelPos/saveTestPanelPos（读写均经 testToolsActive() 门禁，生产返回 null）；整块可拖（toggle pointerdown 起拖 + window pointermove/pointerup/pointercancel + is-dragging + suppressClickUntil 防误触、clampPanelPos 保舞台内、measureLayout/applyPanelPos、dblclick 复位 resetPanelPos，title 与说明提示齐全）；访客 chip 走 db.bloomVisitorTestSet（db.js 有 IS_TEST_CHANNEL 兜底 + bloom_visitor_test_set，生产包发请求前拒绝）；新增余温行（蝴蝶/萤火虫/寒雀 模拟另一伴放走：resolvePartnerId + getPartnerId/getUserId + db.bloomVisitorTestSet(kind, { releasedBy, releasedAt }) → p_released_by/p_released_at）；面板角色 testSceneToggle/testPanel/data-test-kind/aria-pressed 与访客条件/余温提示齐全；无 setInterval/console.error/fetch/XHR/Math.random；bloom.js 以 typeof 兜底并保留 [测试渠道专用·花房测试工具] 标记块（注释 import 即可停用）；style.css 带标记块与样式（hidden/aria-pressed/toggle grab+touch-action none/拖动中 grabbing 与禁选）；注释声明发布生产前注释且勿删除',
   testToolsMissing.length === 0 && testToolsFound.length === 0 && bloomToolsMissing.length === 0
   && dbToolsMissing.length === 0 && cssToolsMissing.length === 0,
   `toolsMissing=${JSON.stringify(testToolsMissing)} toolsFound=${JSON.stringify(testToolsFound)} `
@@ -533,13 +569,16 @@ const canvasFxRequired = [
   'SPARROW_FLY_MS = 1850', 'SPARROW_ART', 'SPARROW_COLORS', 'SPARROW_SPEED_KEYS',
   'sparrowProgressAt', 'sparrowWingPose', 'sparrowPoseAt', 'drawSparrowParts',
   'SPARROW_IDLE_ROT_KEYS', 'SPARROW_IDLE_TAIL_KEYS', 'SPARROW_BLINK_KEYS',
+  'SPARROW_ENTRY_MS = 2000', 'SPARROW_ENTRY_TOUCHDOWN = 0.86', 'SPARROW_ENTRY_LAND_MS',
+  'SPARROW_ENTRY_PITCH_KEYS', 'SPARROW_ENTRY_SETTLE_DY_KEYS', 'SPARROW_ENTRY_SETTLE_PITCH_KEYS',
+  'sparrowEntryPose', 'sparrowCapturePose', 'sparrowBlendWing', 'fromPose', 'lastPose', 'entryStart',
   'Path2D(', '__bloomSparrowFx',
   'buildParticles', 'envPool', 'drawEnvParticle', 'tickEnv',
   'snow: { far: [3.8, 3.8, 0.36], near: [6.6, 6.6, 0.62] }', 'ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.1)', "g.addColorStop(0.56, 'rgba(223,233,243,0.56)')",
   'BFLY_FLY_MS = 2050', 'butterflyAppear', 'butterflyLeave',
   'bflyAirPoint', 'bflyCollectPerches', 'sampleSolidSpots', 'bflyStartWander',
   'fireflyApplyDrift', 'fireflyBurst', 'fireflyClearAmbient', 'fireflySettleStatic',
-  '--fx-x', '--fx-y',
+  'fireflyOrbitOf', 'entryDur', '--fx-x', '--fx-y',
   'playFeed', 'playGlow', 'playSeedBagOpen',
   'drawWaterDrop', 'drawWaterSplash', 'drawRipple',
   'drawGoldMain', 'drawGoldGrain', 'drawGoldRing', 'drawGoldSpark',
@@ -553,11 +592,12 @@ const canvasFxAbsent = [
   'setInterval(', 'console.error', 'document.createElement', 'localStorage',
   'fetch(', 'XMLHttpRequest', 'innerHTML',
   'EGG_RESPAWN_MS', 'scheduleEggRespawn', 'is-respawn', 'import ',
+  'SPARROW_LAND_MS', 'SPARROW_LAND_DY_KEYS',
   'rgba(86, 120, 160, 0.98)', 'rgba(134,164,198,', 'snow: { far: [5.4, 5.4, 0.66]',
 ];
 const canvasFxMissing = canvasFxRequired.filter((t) => !canvasFxSrc.includes(t));
 const canvasFxFound = canvasFxAbsent.filter((t) => canvasFxSrc.includes(t));
-check('Canvas 动效运行时静态守卫（bloom-canvas-fx.js）：导出 createBloomCanvasFxKit；环境粒子风场（buildParticles/envPool/drawEnvParticle/tickEnv；春 6 花瓣不变，冬雪按业主反馈恢复 #250 原版：远 [3.8,3.8,0.36]/近 [6.6,6.6,0.62]、createRadialGradient(0,0,0,0,0,r*2.1) 白芯渐变，无冷蓝描边/冷色晕）；蝴蝶（BFLY_FLY_MS=2050、butterflyAppear/Leave、bflyAirPoint、bflyCollectPerches/sampleSolidSpots/bflyStartWander）；萤火虫 DOM+CSS 光点共享帧漂移（fireflyApplyDrift）、点击从当前偏移起爆（--fx-x/--fx-y、fireflyBurst）、环境光点静态化（fireflySettleStatic/fireflyClearAmbient）；寒雀统一 Canvas（SPARROW_FLY_MS=1850、Path2D、SPARROW_ART/COLORS/SPEED_KEYS、sparrowProgressAt/WingPose/PoseAt/drawSparrowParts、待机/尾羽/眨眼键、sparrowAppear/Leave/ForceRemove、__bloomSparrowFx）；花房 FX 池（playFeed/playGlow/playSeedBagOpen 与各自绘制函数、lastFeed/lastSeedbag/publicFxItem/resetFxLog）；静态降级帧（paintEggsStatic/resetAll/eggForceGone）；无 setInterval/console.error/DOM 创建/localStorage/网络/innerHTML/18s 重生/ES import（Math.random 仅用于表现层抖动）',
+check('Canvas 动效运行时静态守卫（bloom-canvas-fx.js）：导出 createBloomCanvasFxKit；环境粒子风场（buildParticles/envPool/drawEnvParticle/tickEnv；春 6 花瓣不变，冬雪按业主反馈恢复 #250 原版：远 [3.8,3.8,0.36]/近 [6.6,6.6,0.62]、createRadialGradient(0,0,0,0,0,r*2.1) 白芯渐变，无冷蓝描边/冷色晕）；蝴蝶（BFLY_FLY_MS=2050、butterflyAppear/Leave、bflyAirPoint、bflyCollectPerches/sampleSolidSpots/bflyStartWander）；萤火虫 DOM+CSS 光点共享帧漂移（fireflyApplyDrift）、点击从当前偏移起爆（--fx-x/--fx-y、fireflyBurst）、环境光点静态化（fireflySettleStatic/fireflyClearAmbient）；寒雀统一 Canvas（SPARROW_FLY_MS=1850、Path2D、SPARROW_ART/COLORS/SPEED_KEYS、sparrowProgressAt/WingPose/PoseAt/drawSparrowParts、待机/尾羽/眨眼键、画外飞入入场 2000ms（SPARROW_ENTRY_MS/TOUCHDOWN=0.86/LAND_MS/PITCH_KEYS/SETTLE_DY_KEYS/SETTLE_PITCH_KEYS、sparrowEntryPose、entryStart、lastPose）且入场中点击从 fromPose 混合无缝转飞（sparrowCapturePose/sparrowBlendWing）、sparrowAppear/Leave/ForceRemove、__bloomSparrowFx；无旧短促落枝常量 SPARROW_LAND_MS/SPARROW_LAND_DY_KEYS）；花房 FX 池（playFeed/playGlow/playSeedBagOpen 与各自绘制函数、lastFeed/lastSeedbag/publicFxItem/resetFxLog）；静态降级帧（paintEggsStatic/resetAll/eggForceGone）；无 setInterval/console.error/DOM 创建/localStorage/网络/innerHTML/18s 重生/ES import（Math.random 仅用于表现层抖动）',
   canvasFxMissing.length === 0 && canvasFxFound.length === 0,
   `missing=${JSON.stringify(canvasFxMissing)} found=${JSON.stringify(canvasFxFound)}`);
 
@@ -600,6 +640,13 @@ const eggsSparrowCanvasBlock = '.bloom-eggs-canvas,\n.bloom-sparrow-canvas {\n'
 const fireflyBurstA = cssSrc.indexOf('@keyframes bloom-firefly-burst');
 const fireflyBurstB = cssSrc.indexOf('@keyframes bloom-branch-shake', fireflyBurstA);
 const fireflyBurstSeg = fireflyBurstA >= 0 && fireflyBurstA < fireflyBurstB ? cssSrc.slice(fireflyBurstA, fireflyBurstB) : '';
+const fireflyDotMatch = cssSrc.match(/\.bloom-egg--firefly \.bloom-egg__dot \{([^}]*)\}/);
+const fireflyDotCss = fireflyDotMatch ? fireflyDotMatch[1] : '';
+const ambientFireflyMatch = cssSrc.match(/\.bloom-ambient-firefly > i \{([^}]*)\}/);
+const ambientFireflyCss = ambientFireflyMatch ? ambientFireflyMatch[1] : '';
+const fireflyGlowA = cssSrc.indexOf('@keyframes bloom-firefly-glow');
+const fireflyGlowB = cssSrc.indexOf('@keyframes bloom-firefly-burst', fireflyGlowA);
+const fireflyGlowSeg = fireflyGlowA >= 0 && fireflyGlowA < fireflyGlowB ? cssSrc.slice(fireflyGlowA, fireflyGlowB) : '';
 const cssSceneChecks = [
   ['top-z9', /\.bloom-stage__top\s*\{[^}]*z-index:\s*9\b/.test(cssSrc)],
   ['garden-z2', /\.bloom-stage__garden\s*\{[^}]*z-index:\s*2\b/.test(cssSrc)],
@@ -648,6 +695,8 @@ const cssSceneChecks = [
   ['branch-pos', /\.bloom-egg-prop--branch\s*\{[^}]*right:\s*0;[^}]*top:\s*12\.6%;[^}]*width:\s*174px;[^}]*height:\s*66px;[^}]*transform-origin:\s*100% 50%;/.test(cssSrc)],
   ['branch-shake', cssSrc.includes('.bloom-egg-prop--branch.is-shake { animation: bloom-branch-shake 0.6s ease-out both; }')],
   ['branch-snow', cssSrc.includes('.bloom-egg-prop--branch.is-shake .bloom-branch__snow {\n  animation: bloom-branch-snow 0.6s ease-in both;\n}')],
+  ['branch-landing-bare', cssSrc.includes('.bloom-egg-prop--branch.is-landing { animation: bloom-branch-land 0.6s ease-out; }')
+    && cssSrc.includes('.bloom-egg-prop--branch.is-bare .bloom-branch__snow { opacity: 0; }')],
   ['sparrow-size', /\.bloom-egg--sparrow\s*\{[^}]*width:\s*64px;[^}]*height:\s*58px;/.test(cssSrc)],
   ['sparrow-dom-hidden', cssSrc.includes('.bloom-egg--butterfly .bloom-egg__inner,\n.bloom-egg--sparrow .bloom-egg__inner {\n  visibility: hidden;\n  animation: none;\n}')],
   ['sparrow-wings-hidden', cssSrc.includes('.bloom-sparrow__wings { opacity: 0; }')],
@@ -678,7 +727,19 @@ const cssSceneChecks = [
     '.bloom-egg--firefly { width: 18px; height: 18px; }',
     '.bloom-egg--firefly.is-burst { animation: bloom-firefly-burst 0.6s ease-out both; pointer-events: none; }',
     '.bloom-egg--firefly.is-gone { display: none; }',
-  ]) && /\.bloom-egg--firefly \.bloom-egg__dot \{[\s\S]{0,700}?animation:\s*bloom-firefly-glow var\(--glow-dur, 2\.4s\) ease-in-out var\(--glow-delay, 0s\) infinite;/.test(cssSrc)],
+  ]) && fireflyDotCss.length > 0
+    && fireflyDotCss.includes('width: 18px;')
+    && fireflyDotCss.includes('height: 18px;')
+    && fireflyDotCss.includes("background: url('/images/anni-firefly.webp') center / contain no-repeat;")
+    && fireflyDotCss.includes('--glow-op-min: 0.32;')
+    && fireflyDotCss.includes('--glow-op-mid: 0.62;')
+    && fireflyDotCss.includes('--glow-op-max: 0.98;')
+    && fireflyDotCss.includes('animation: bloom-firefly-glow var(--glow-dur, 2.4s) ease-in-out var(--glow-delay, 0s) infinite;')
+    && !fireflyDotCss.includes('box-shadow')
+    && !fireflyDotCss.includes('radial-gradient')
+    && fireflyGlowSeg.includes('opacity: var(--glow-op-min, 0.28);')
+    && fireflyGlowSeg.includes('opacity: var(--glow-op-max, 0.98);')
+    && fireflyGlowSeg.includes('opacity: var(--glow-op-mid, 0.58);')],
   ['float-visibility', hasAll(cssSrc, [
     '.bloom-float--petal {',
     '.bloom-float--snow {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: radial-gradient(circle at 35% 35%, #ffffff, #dfe9f3);\n  box-shadow: 0 0 5px 1px rgba(255, 255, 255, 0.72);\n}',
@@ -691,8 +752,18 @@ const cssSceneChecks = [
     && fireflyBurstSeg.includes('translate(var(--fx-x, 0px), var(--fx-y, 0px))')
     && fireflyBurstSeg.includes('calc(var(--fx-y, 0px) - 10px)')],
   ['ambient-firefly', cssSrc.includes('.bloom-ambient-firefly {\n  position: absolute;\n  width: 18px;\n  height: 18px;\n}')
-    && cssSrc.includes('.bloom-ambient-firefly > i {')
-    && /\.bloom-ambient-firefly > i \{[\s\S]{0,650}?animation:\s*bloom-firefly-glow var\(--glow-dur, 2\.4s\) ease-in-out var\(--glow-delay, 0s\) infinite;[\s\S]{0,120}?opacity:\s*0\.72;/.test(cssSrc)
+    && ambientFireflyCss.length > 0
+    && ambientFireflyCss.includes('width: 14px;')
+    && ambientFireflyCss.includes('height: 14px;')
+    && ambientFireflyCss.includes('margin: 2px;')
+    && ambientFireflyCss.includes("background: url('/images/anni-firefly.webp') center / contain no-repeat;")
+    && ambientFireflyCss.includes('animation: bloom-firefly-glow var(--glow-dur, 2.4s) ease-in-out var(--glow-delay, 0s) infinite;')
+    && ambientFireflyCss.includes('opacity: 0.72;')
+    && ambientFireflyCss.includes('--glow-op-min: 0.18;')
+    && ambientFireflyCss.includes('--glow-op-mid: 0.38;')
+    && ambientFireflyCss.includes('--glow-op-max: 0.68;')
+    && !ambientFireflyCss.includes('box-shadow')
+    && !ambientFireflyCss.includes('radial-gradient')
     && !/\.bloom-ambient-firefly\s*\{[^}]*animation:\s*bloom-wander/.test(cssSrc)],
   ['egg-leaving', cssSrc.includes('.bloom-egg.is-leaving { pointer-events: none; }')],
   ['ambient-layer', /\.bloom-ambient-layer\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*z-index:\s*4;[^}]*pointer-events:\s*none;/.test(cssSrc)],
@@ -720,7 +791,7 @@ const cssSceneChecks = [
   ]) && !cssSrc.includes('.bloom-stage:not(.bloom-stage--motion) .bloom-egg--sparrow')],
 ];
 const cssSceneMissing = cssSceneChecks.filter(([, ok]) => !ok).map(([label]) => label);
-check('style.css 花房改版守卫（层叠/四时/环境光/粒子/Canvas 层/寒雀/蝴蝶/萤火虫/来访者）：top9 > info6 > garden2，scene0/star4/egg5/info6，ambient(z4)/warmth(z7) 与 info6 分层，sheet13100/gift13200/heart13305；植株 SVG cursor default；粒子容器 height 72%；归心 Canvas fixed 全视口 z13305；4 张常驻 Canvas（.bloom-particles-canvas、.bloom-fx-canvas z3、.bloom-eggs-canvas z1 + .bloom-sparrow-canvas z2 + 彩蛋 z3）；蝴蝶/寒雀 DOM 内层 visibility hidden 无动画、.is-fly 仅 pointer-events none（无旧 keyframes/hover）；萤火虫 DOM 光点呼吸用变量 --glow-dur/--glow-delay、起爆用 --fx-x/--fx-y 且从当前偏移亮起、环境光点无 bloom-wander 漂移；旧 DOM 寒雀待机/尾羽/眨眼/飞走规则与 keyframes 已移除，.is-canvas-fly 隐藏 SVG；降级隐藏粒子/FX 画布并停萤火虫/枝雪/氛围光点/余温/署名/浮粒动画（含 firefly burst 停动画），寒雀无降级专条（默认静态/无动画）；清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、212×212@76%/15%、350×184@18%/61.5%，三时与夜晚均 box-shadow none，旧落日暖橙值已移除，--orb-* 仅夜晚）；云带层 3 组随时段 opacity 1 淡入淡出 + 降级无过渡；夜晚弯月 -webkit-mask/mask 透明挖空；dawn/dusk/night 三层环境光 filter 与四季/夜夏/夜冬配色；寒雀雪帽基础无动画（移除 .is-respawn 0.35s 淡入与 bloom-sparrow-snow-in）、枯枝 .is-shake 驱动枝雪 0.6s、.bloom-egg.is-leaving 禁点、.bloom-ambient-layer z4/pointer-events none + .bloom-warmth-layer z7/pointer-events none + 三种余温定位与 bloom-warmth-sway/glow/pop/halo 动画；浮粒修饰类（花瓣深粉描边/羽毛米白棕描边保留但暂未调用；雪粒恢复 #250 原版 6px 白晕、无冷蓝 rim）与余温 40px 命中区/20px 图标',
+check('style.css 花房改版守卫（层叠/四时/环境光/粒子/Canvas 层/寒雀/蝴蝶/萤火虫/来访者）：top9 > info6 > garden2，scene0/star4/egg5/info6，ambient(z4)/warmth(z7) 与 info6 分层，sheet13100/gift13200/heart13305；植株 SVG cursor default；粒子容器 height 72%；归心 Canvas fixed 全视口 z13305；4 张常驻 Canvas（.bloom-particles-canvas、.bloom-fx-canvas z3、.bloom-eggs-canvas z1 + .bloom-sparrow-canvas z2 + 彩蛋 z3）；蝴蝶/寒雀 DOM 内层 visibility hidden 无动画、.is-fly 仅 pointer-events none（无旧 keyframes/hover）；萤火虫 DOM 光点统一用纪念日 bokeh 贴图 /images/anni-firefly.webp（访客 18px 满命中区 + --glow-op-min/mid/max 0.32/0.62/0.98 较亮，氛围 14px 居中 + opacity 0.72 + 0.18/0.38/0.68 偏淡），无旧径向渐变/box-shadow，呼吸用变量 --glow-dur/--glow-delay 与三点 opacity 变量（bloom-firefly-glow）、起爆用 --fx-x/--fx-y 且从当前偏移亮起、环境光点无 bloom-wander 漂移；旧 DOM 寒雀待机/尾羽/眨眼/飞走规则与 keyframes 已移除，.is-canvas-fly 隐藏 SVG；降级隐藏粒子/FX 画布并停萤火虫/枝雪/氛围光点/余温/署名/浮粒动画（含 firefly burst 停动画），寒雀无降级专条（默认静态/无动画）；清晨/白天/黄昏统一无边界天光（330×176@18.5%/61%、212×212@76%/15%、350×184@18%/61.5%，三时与夜晚均 box-shadow none，旧落日暖橙值已移除，--orb-* 仅夜晚）；云带层 3 组随时段 opacity 1 淡入淡出 + 降级无过渡；夜晚弯月 -webkit-mask/mask 透明挖空；dawn/dusk/night 三层环境光 filter 与四季/夜夏/夜冬配色；寒雀雪帽基础无动画（移除 .is-respawn 0.35s 淡入与 bloom-sparrow-snow-in）、枯枝 .is-shake 驱动枝雪 0.6s、.bloom-egg.is-leaving 禁点、.bloom-ambient-layer z4/pointer-events none + .bloom-warmth-layer z7/pointer-events none + 三种余温定位与 bloom-warmth-sway/glow/pop/halo 动画；浮粒修饰类（花瓣深粉描边/羽毛米白棕描边保留但暂未调用；雪粒恢复 #250 原版 6px 白晕、无冷蓝 rim）与余温 40px 命中区/20px 图标',
   cssSceneMissing.length === 0, `missing=${JSON.stringify(cssSceneMissing)}`);
 
 const cloudSegA = bloomSrc.indexOf('bloom-scene__clouds');
@@ -762,6 +833,7 @@ const wlNew = [
   'html.e2e-stable .bloom-stage--motion .bloom-warmth.is-arrive::before {',
   'html.e2e-stable .bloom-stage--motion .bloom-egg-prop--branch.is-shake {',
   'html.e2e-stable .bloom-stage--motion .bloom-egg-prop--branch.is-shake .bloom-branch__snow {',
+  'html.e2e-stable .bloom-stage--motion .bloom-egg-prop--branch.is-landing {',
   'html.e2e-stable .bloom-stage--motion .bloom-sig.is-show {',
   'html.e2e-stable .bloom-stage--motion .bloom-float {',
   'html.e2e-stable .bloom-stage--motion .bloom-care__ticker {',
@@ -805,7 +877,7 @@ const cssUiChecks = [
   ['keyframes-new', hasAll(cssSrc, [
     '@keyframes bloom-twinkle', '@keyframes bloom-star-pop', '@keyframes bloom-firefly-glow', '@keyframes bloom-firefly-burst',
     '@keyframes bloom-warmth-sway', '@keyframes bloom-warmth-glow', '@keyframes bloom-warmth-pop', '@keyframes bloom-warmth-halo',
-    '@keyframes bloom-branch-shake', '@keyframes bloom-branch-snow',
+    '@keyframes bloom-branch-shake', '@keyframes bloom-branch-snow', '@keyframes bloom-branch-land',
     '@keyframes bloom-sig-in', '@keyframes bloom-float-fall',
   ]) && hasNone(cssSrc, [
     '@keyframes bloom-fall', '@keyframes bloom-float-sway', '@keyframes bloom-leaf-tumble', '@keyframes bloom-hover',
@@ -830,6 +902,7 @@ const cssUiChecks = [
     'animation-name: bloom-warmth-halo !important;',
     'animation-name: bloom-branch-shake !important;',
     'animation-name: bloom-branch-snow !important;',
+    'animation-name: bloom-branch-land !important;',
     'animation-name: bloom-sig-in !important;',
     'animation-name: bloom-float-fall !important;',
     'animation-name: bloom-twinkle !important;',

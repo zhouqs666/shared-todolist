@@ -154,14 +154,14 @@ import { db } from './db.js';
 import { supabase } from './supabase.js';
 import { track } from './track.js';
 import { flyToHeart } from './heart-flight.js';
-import { createBloomCanvasFxKit, SPARROW_FLY_MS } from './bloom-canvas-fx.js';
+import { createBloomCanvasFxKit, SPARROW_FLY_MS, SPARROW_ENTRY_LAND_MS } from './bloom-canvas-fx.js';
 import { setGiftBell } from './messages.js';
 import {
   VISITOR_KINDS, VISITOR_LEAVE_LINES, visitorPresentKind, visitorWarmthOf,
-  visitorWarmthAria, visitorWarmthLine, visitorReleaseHint,
+  visitorWarmthAria, visitorWarmthLine, visitorReleaseHint, visitorTraceLine,
 } from './bloom-visitor.js';
 // [测试渠道专用·花房测试工具] 发布生产前注释本行即可停用场景/访客切换面板（勿删除，后续测试仍需复用）
-import { readTestSceneOverride, mountBloomTestTools } from './bloom-test-tools.js';
+import { readTestSceneOverride, readTestDayOverride, mountBloomTestTools } from './bloom-test-tools.js';
 import {
   foliage as blossomFoliage, leafShapes as blossomLeafShapes, flowers as blossomFlowers,
   species as blossomSpecies, showcaseCam as blossomCam,
@@ -2424,7 +2424,10 @@ function applySnapshot(data) {
   if (snap.gift && typeof snap.gift === 'object') subscribeGiftRealtime();
   refreshGiftBell();
   if (stage) {
-    applyVisitorState(stage, effectiveScene());
+    const eff = effectiveScene();
+    syncSparrowBranch(stage, eff);
+    buildAmbientFireflies(stage, eff);
+    applyVisitorState(stage, eff);
     syncStage();
   }
 }
@@ -2637,6 +2640,31 @@ function effectiveScene() {
   return { time: autoTime(d), season: autoSeason(d) };
 }
 
+/** Asia/Shanghai 自然日 YYYY-MM-DD（访客日界：只用于今日访客/寒雀枝/跨日比较，不挪作照料时间文案） */
+function shanghaiDayKey(ms = Date.now()) {
+  return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/** 访客日界口径：测试渠道 + 测试环境可用 bloom_test_day 覆盖模拟跨日，生产恒取真实 Asia/Shanghai 今日 */
+function visitorDayKey() {
+  // [测试渠道专用·花房测试工具] 跨日覆盖（仅测试渠道 + 测试环境生效；发布生产前注释本区块即可）
+  const day = typeof readTestDayOverride === 'function' ? readTestDayOverride() : null;
+  if (day) return day;
+  // [/测试渠道专用·花房测试工具]
+  return shanghaiDayKey();
+}
+
+/** 快照里的访客是否属于今天（visitor.day 与 Asia/Shanghai 今日一致；跨日旧快照不算今日访客） */
+function visitorIsToday(v) {
+  return !!(v && v.day && String(v.day) === visitorDayKey());
+}
+
+/** 今日且当前时段合适才显示的访客种类（在纯函数 visitorPresentKind 之上加自然日校验） */
+function visitorTodayKind(v, scene) {
+  if (!visitorIsToday(v)) return '';
+  return visitorPresentKind(v, scene);
+}
+
 /** 人物信息：名字来自真实 profiles 显示名（不回退写死人名），颜色按 uid 稳定取色 */
 const CARE_ACTOR_COLORS = ['#e884a8', '#6c9fd6', '#c9953f', '#6aa88f'];
 function actorInfo(userId) {
@@ -2737,6 +2765,8 @@ export function mergeCareEvents(list) {
 }
 
 function careEventText(ev) {
+  // 访客痕迹合成项：文案只读服务端 visitor.warmth（非放走者 + 24h 内），固定排第一，不写 care_events
+  if (ev && ev.trace) return visitorTraceLine(ev.kind, ev.at);
   const actor = actorInfo(ev.actor);
   const action = ev.kind === 'water' ? '浇了水' : '施了肥';
   return `${actor.name} · ${careTimeLabel(ev.at)}${action}`;
@@ -2767,12 +2797,24 @@ function stopCareRotation(s) {
   if (s.ui && s.ui.care) s.ui.care.classList.remove('is-switching');
 }
 
+/**
+ * 轮播展示列表：有效访客痕迹固定排第一，后面最多跟 2 条最近照料（总数仍 ≤3）；
+ * 无痕迹保持现状（最近 3 条照料）。只改展示列表，不写 care_events、不影响合并/署名/syncCare。
+ */
+function careDisplayList() {
+  const careList = mergeCareEvents(careEventsOf()).slice(0, CARE_POOL_MAX);
+  const v = visitorFromSnap();
+  const w = v ? visitorWarmthOf(v) : null;
+  if (!w) return careList;
+  return [{ trace: true, kind: w.kind, by: w.by, at: w.at }, ...careList].slice(0, CARE_POOL_MAX);
+}
+
 /** 进入花房时只轮播一次最近 3 条（进入瞬间快照，先按同人同动作≤2 分钟合并），播完即清空消失；喂水/施肥不触发也不重置 */
 function startCareOnce(s) {
   if (!s || !s.ui || !s.ui.care) return;
   stopCareRotation(s);
   s.careIdx = 0;
-  const list = mergeCareEvents(careEventsOf()).slice(0, CARE_POOL_MAX);
+  const list = careDisplayList();
   if (!list.length) {
     paintCareEvent(s, null);
     return;
@@ -2833,6 +2875,8 @@ function hideSig(s) {
  */
 function syncCare(s) {
   if (!s || !s.ui || !s.ui.care) return;
+  // 首份快照未到位时不置位 careReady，避免 careStarted 提前锁死导致访客痕迹/照料轮播错过
+  if (!snap) return;
   const list = careEventsOf().slice(0, CARE_POOL_MAX);
   const latest = list[0] || null;
   const latestKey = latest ? `${latest.at}|${latest.actor}|${latest.kind}` : '';
@@ -3037,23 +3081,16 @@ const DEFAULT_VISITOR_FX = {
     finish();
   },
   forceRemove(el, kind, ctx) {
+    // 枯枝是场景元素（由快照派生，见 syncSparrowBranch）：forceRemove 只移鸟，不删枝
     if (el && el.parentNode) el.parentNode.removeChild(el);
-    if (ctx && ctx.stage && ctx.stage.ui && ctx.stage.ui.eggs) {
-      const branch = ctx.stage.ui.eggs.querySelector('.bloom-egg-prop--branch');
-      if (branch && branch.parentNode) branch.parentNode.removeChild(branch);
-    }
   },
   paintStatic(el, kind, ctx) {
     if (!el) return;
     el.classList.remove('is-fly', 'is-burst', 'is-canvas-fly', 'is-gone');
-    if (ctx && ctx.stage && ctx.stage.ui && ctx.stage.ui.eggs) {
-      const branch = ctx.stage.ui.eggs.querySelector('.bloom-egg-prop--branch');
-      if (branch) branch.classList.remove('is-shake');
-    }
   },
 };
 
-/* 萤火虫落点池：夏/秋夜氛围光点与真访客共用同一套漂移参数 */
+/* 氛围萤火虫落点池：只用于夏/秋夜氛围光点（真访客萤火虫另有花头独立落点，不共用此池） */
 const VISITOR_FIREFLY_SPOTS = [
   { x: 22, y: 54, wx: 26, wy: -18, dur: 9, delay: -2, gdur: 2.4, gdelay: -0.4 },
   { x: 70, y: 48, wx: -22, wy: 16, dur: 10.5, delay: -5, gdur: 2.72, gdelay: -1.38 },
@@ -3061,16 +3098,24 @@ const VISITOR_FIREFLY_SPOTS = [
   { x: 80, y: 58, wx: -26, wy: -12, dur: 11, delay: -7, gdur: 2.95, gdelay: -0.82 },
 ];
 
-/** 氛围：夏 / 秋夜晚的萤火光点只是布景（不可点、不计次数、不写入任何状态） */
+/** 今晚是否有真访客萤火虫在场（今日 + 夏秋夜）：在场时氛围光点让位，放走后恢复 */
+function visitorFireflyHere(v, eff) {
+  if (!v || v.kind !== 'firefly') return false;
+  return visitorTodayKind(v, eff) === 'firefly';
+}
+
+/** 氛围：夏 / 秋夜晚的萤火光点只是布景（不可点、不计次数、不写入任何状态）；真访客在场时当晚不画 */
 function buildAmbientFireflies(s, eff) {
   const host = s && s.ui && s.ui.ambient;
   if (!host) return;
-  const sig = `${eff.time}|${eff.season}`;
+  const visitorHere = visitorFireflyHere(visitorFromSnap(), eff);
+  // 签名包含真访客在场：访客中途到达 / 离场 / 跨日都会重建氛围层
+  const sig = `${eff.time}|${eff.season}|${visitorHere ? 'visitor' : ''}`;
   if (s.ambientSig === sig) return;
   s.ambientSig = sig;
   if (s.fx) s.fx.fireflyClearAmbient();
   host.innerHTML = '';
-  if (eff.time === 'night' && (eff.season === 'summer' || eff.season === 'autumn')) {
+  if (!visitorHere && eff.time === 'night' && (eff.season === 'summer' || eff.season === 'autumn')) {
     let html = '';
     VISITOR_FIREFLY_SPOTS.forEach((spot, idx) => {
       html += `<span class="bloom-ambient-firefly" data-spot="${idx}" aria-hidden="true" style="left:${spot.x}%;top:${spot.y}%;--glow-dur:${spot.gdur}s;--glow-delay:${spot.gdelay}s"><i></i></span>`;
@@ -3081,8 +3126,108 @@ function buildAmbientFireflies(s, eff) {
   }
 }
 
+/* ── 今日寒雀枝（场景元素，由快照派生；独立于访客生命周期） ── */
+const SPARROW_BRANCH_MARKUP = `<svg viewBox="0 0 174 66" xmlns="${NS}" aria-hidden="true">
+          <ellipse cx="92" cy="39" rx="19" ry="3.6" fill="#5f4630" opacity=".13"/>
+          <path d="M112,40 C106,30 100,22 92,14" fill="none" stroke="#7b5a41" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="92" cy="13" r="2.1" fill="#9b7a59"/>
+          <path d="M158,34 C150,28 142,25 133,24" fill="none" stroke="#7b5a41" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="132" cy="24" r="1.9" fill="#9b7a59"/>
+          <path d="M174,20 C148,20 126,26 104,33 C78,41 50,46 12,51 C7,52 5,55 9,57.5 C14,60 22,59 30,57.5 C62,54 92,49 116,43 C138,38 156,35 174,34 Z" fill="#7b5a41"/>
+          <path d="M170,24 C146,24 124,30 102,37 C78,44 52,49 20,54" fill="none" stroke="#a58462" stroke-width="1.5" stroke-linecap="round" opacity=".62"/>
+          <g class="bloom-branch__snow">
+            <path d="M160,19.5 C150,13.5 136,14.5 124,20.5 C118,23.5 122,26.5 131,25.5 C141,24.5 152,25.5 160,23.5 Z" fill="#ffffff" opacity=".94"/>
+            <path d="M96,34.5 C86,29.5 70,32.5 58,38.5 C64,41.5 76,40.5 86,39.5 C90,38.5 94,37.5 96,34.5 Z" fill="#ffffff" opacity=".92"/>
+            <path d="M136,24.5 C132,27 132,29 136,29.5" fill="none" stroke="#d7e5f1" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>
+          </g>
+        </svg>`;
+
+function buildSparrowBranchEl() {
+  const el = document.createElement('div');
+  el.className = 'bloom-egg-prop bloom-egg-prop--branch';
+  el.dataset.prop = 'branch';
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = SPARROW_BRANCH_MARKUP;
+  return el;
+}
+
+/**
+ * 寒雀枝状态（只由快照 + 自然日派生，不加冬季场景条件）：
+ *   ''     → 无枝：非寒雀日 / 跨自然日 / 已换下一位访客 / 在场但时段结束（入夜）静默离开
+ *   'snow' → 有雪枝 + 寒雀停在枝上（今日寒雀日且当前时段在场：冬·非夜）
+ *   'bare' → 空枝（今日已被放走，releasedBy/releasedAt 存在）：留到当天结束、入夜也保留
+ */
+function sparrowBranchState(v, scene) {
+  if (!v || typeof v !== 'object' || v.kind !== 'sparrow' || !visitorIsToday(v)) return '';
+  if (visitorPresentKind(v, scene) === 'sparrow') return 'snow';
+  if (v.present === false && (v.releasedBy || v.releasedAt)) return 'bare';
+  return '';
+}
+
+/** 同步寒雀枝 DOM（幂等；applyScene / applySnapshot / applyVisitorState 无条件调用，不依赖访客早退分支） */
+function syncSparrowBranch(s, eff) {
+  if (!s || !s.branch || !s.ui || !s.ui.eggs) return;
+  const host = s.ui.eggs;
+  const scene = eff || effectiveScene();
+  const want = sparrowBranchState(visitorFromSnap(), scene);
+  let el = s.branch.el && s.branch.el.parentNode ? s.branch.el : host.querySelector('.bloom-egg-prop--branch');
+  if (!want) {
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    s.branch.el = null;
+    s.branch.state = '';
+    return;
+  }
+  if (!el) {
+    el = buildSparrowBranchEl();
+    host.insertBefore(el, host.firstChild);
+    s.branch.el = el;
+    s.branch.state = '';
+  }
+  if (want === 'snow') {
+    // 回滚 / 测试重设回在场：恢复有雪枝（放走退场/等待回执期间保留 .is-shake 动画）
+    el.classList.remove('is-bare');
+    if (!(s.visitor && (s.visitor.phase === 'leaving' || s.visitor.localReleased))) {
+      el.classList.remove('is-shake');
+    }
+  } else {
+    // 放走保留空枝：is-bare 隐藏积雪（.is-shake 播完两者皆透明；重进不带 is-shake 直接隐藏）
+    el.classList.add('is-bare');
+  }
+  s.branch.state = want;
+}
+
+/** 真访客萤火虫独立落点：停在花头附近（不再与氛围光点共用落点池）；rng 决定左右侧与呼吸/入场参数 */
+function visitorFireflyPos(s, rng) {
+  const sr = s && s.el ? s.el.getBoundingClientRect() : null;
+  const gdur = (2.2 + rng() * 0.5).toFixed(2);
+  const gdelay = (-rng() * 1.5).toFixed(2);
+  const entryDur = Number((1.2 + rng() * 0.4).toFixed(2));
+  if (!sr || sr.width < 2 || sr.height < 2) {
+    const side = rng() < 0.5 ? -1 : 1;
+    return { x: 50 + side * 6, y: 36, gdur, gdelay, entryDur };
+  }
+  const flower = s.el.querySelector('#bl-flower');
+  const fr = flower ? flower.getBoundingClientRect() : null;
+  let fcx = sr.width * 0.5;
+  let fcy = sr.height * 0.42;
+  let rad = Math.min(sr.width, sr.height) * 0.16;
+  if (fr && fr.width > 4 && fr.height > 4) {
+    fcx = fr.left + fr.width / 2 - sr.left;
+    fcy = fr.top + fr.height / 2 - sr.top;
+    rad = Math.max(12, Math.min(fr.width, fr.height) * 0.5);
+  }
+  const side = rng() < 0.5 ? -1 : 1;
+  const ax = Math.min(sr.width - 14, Math.max(14, fcx + side * rad * 0.62));
+  const ay = Math.min(sr.height - 196, Math.max(72, fcy - rad * 0.42));
+  return {
+    x: Math.round((((ax - 9) / sr.width) * 100) * 10) / 10,
+    y: Math.round((((ay - 9) / sr.height) * 100) * 10) / 10,
+    gdur, gdelay, entryDur,
+  };
+}
+
 /** 按种类构造访客 DOM（只构造节点，不 append；append/移除由玩法层统一管） */
-function buildVisitorEl(kind, eff) {
+function buildVisitorEl(kind, eff, s) {
   const day = snap && snap.visitor && snap.visitor.day ? String(snap.visitor.day) : '';
   const rng = mulberry32(hashStr(`visitor|${kind}|${eff.season}|${eff.time}|${day}`));
   if (kind === 'butterfly') {
@@ -3109,38 +3254,20 @@ function buildVisitorEl(kind, eff) {
     return { el: b, prop: null };
   }
   if (kind === 'firefly') {
-    const spotIdx = Math.floor(rng() * VISITOR_FIREFLY_SPOTS.length) % VISITOR_FIREFLY_SPOTS.length;
-    const spot = VISITOR_FIREFLY_SPOTS[spotIdx];
+    const pos = visitorFireflyPos(s, rng);
     const f = document.createElement('button');
     f.type = 'button';
     f.className = 'bloom-egg bloom-egg--firefly';
-    f.style.cssText = `left:${spot.x}%;top:${spot.y}%;--glow-dur:${spot.gdur}s;--glow-delay:${spot.gdelay}s`;
+    f.style.cssText = `left:${pos.x}%;top:${pos.y}%;--glow-dur:${pos.gdur}s;--glow-delay:${pos.gdelay}s`;
     f.setAttribute('aria-label', '萤火虫');
     f.dataset.egg = 'firefly';
-    f.dataset.spot = String(spotIdx);
+    f.dataset.spot = 'visitor';
+    f.dataset.entryDur = String(pos.entryDur);
     f.innerHTML = '<span class="bloom-egg__dot"></span>';
     return { el: f, prop: null };
   }
   if (kind === 'sparrow') {
-    // 寒雀：冬 · 白天，停在右上角从右缘伸出的带雪枯枝上（枯枝随访客一起出现/移除）
-    const prop = document.createElement('div');
-    prop.className = 'bloom-egg-prop bloom-egg-prop--branch';
-    prop.dataset.prop = 'branch';
-    prop.setAttribute('aria-hidden', 'true');
-    prop.innerHTML = `<svg viewBox="0 0 174 66" xmlns="${NS}" aria-hidden="true">
-          <ellipse cx="92" cy="39" rx="19" ry="3.6" fill="#5f4630" opacity=".13"/>
-          <path d="M112,40 C106,30 100,22 92,14" fill="none" stroke="#7b5a41" stroke-width="3" stroke-linecap="round"/>
-          <circle cx="92" cy="13" r="2.1" fill="#9b7a59"/>
-          <path d="M158,34 C150,28 142,25 133,24" fill="none" stroke="#7b5a41" stroke-width="2.4" stroke-linecap="round"/>
-          <circle cx="132" cy="24" r="1.9" fill="#9b7a59"/>
-          <path d="M174,20 C148,20 126,26 104,33 C78,41 50,46 12,51 C7,52 5,55 9,57.5 C14,60 22,59 30,57.5 C62,54 92,49 116,43 C138,38 156,35 174,34 Z" fill="#7b5a41"/>
-          <path d="M170,24 C146,24 124,30 102,37 C78,44 52,49 20,54" fill="none" stroke="#a58462" stroke-width="1.5" stroke-linecap="round" opacity=".62"/>
-          <g class="bloom-branch__snow">
-            <path d="M160,19.5 C150,13.5 136,14.5 124,20.5 C118,23.5 122,26.5 131,25.5 C141,24.5 152,25.5 160,23.5 Z" fill="#ffffff" opacity=".94"/>
-            <path d="M96,34.5 C86,29.5 70,32.5 58,38.5 C64,41.5 76,40.5 86,39.5 C90,38.5 94,37.5 96,34.5 Z" fill="#ffffff" opacity=".92"/>
-            <path d="M136,24.5 C132,27 132,29 136,29.5" fill="none" stroke="#d7e5f1" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>
-          </g>
-        </svg>`;
+    // 寒雀：冬 · 白天停在今日寒雀枝上；枯枝由 syncSparrowBranch 作为场景元素独立维护（不再作为访客 prop）
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'bloom-egg bloom-egg--sparrow';
@@ -3193,7 +3320,7 @@ function buildVisitorEl(kind, eff) {
             </g>
           </svg>
         </span>`;
-    return { el: b, prop };
+    return { el: b, prop: null };
   }
   return null;
 }
@@ -3273,7 +3400,7 @@ function clearVisitorDom(s) {
 function createVisitor(s, kind, eff) {
   const host = s && s.ui && s.ui.eggs;
   if (!host) return;
-  const built = buildVisitorEl(kind, eff);
+  const built = buildVisitorEl(kind, eff, s);
   if (!built) return;
   if (built.prop) host.appendChild(built.prop);
   host.appendChild(built.el);
@@ -3334,7 +3461,10 @@ function applyVisitorState(s, eff) {
   if (!s || !s.el || !s.visitor) return;
   const scene = eff || effectiveScene();
   const v = visitorFromSnap();
-  const desired = v ? visitorPresentKind(v, scene) : '';
+  // 枯枝是场景元素（不随访客早退分支跳过）；氛围萤火虫签名含真访客在场，这里同步让位/恢复
+  syncSparrowBranch(s, scene);
+  buildAmbientFireflies(s, scene);
+  const desired = visitorTodayKind(v, scene);
   const st = s.visitor;
   st.desired = desired;
   if (st.phase === 'leaving') {
@@ -3354,8 +3484,8 @@ function applyVisitorState(s, eff) {
   }
   if (st.kind && !desired) {
     // 远端先手放走：present=false 且带 releasedBy → 两人同框一起看它飞走；
-    // 时段结束 / 切场景 / 今日无访客 → 静默移除（不留痕、不提示错过）
-    const released = v && v.present === false && v.kind === st.kind && !!v.releasedBy;
+    // 时段结束 / 切场景 / 跨自然日 / 今日无访客 → 静默移除（不留痕、不提示错过）
+    const released = v && v.present === false && v.kind === st.kind && !!v.releasedBy && visitorIsToday(v);
     if (released) startVisitorLeave(s, st.kind, {});
     else removeVisitorNow(s, st.kind);
     syncWarmth(s);
@@ -3455,8 +3585,10 @@ function applyScene(s, force = false) {
     s.sceneSig = sig;
     buildParticles(s, eff);
     s.ambientSig = '';
-    buildAmbientFireflies(s, eff);
   }
+  // 枯枝场景元素无条件同步（跨自然日 00:00 由 sceneTick ≤60s 收掉）；氛围光点签名含真访客在场
+  syncSparrowBranch(s, eff);
+  buildAmbientFireflies(s, eff);
   applyVisitorState(s, eff);
 }
 
@@ -3534,6 +3666,21 @@ function spawnFloats(s, x, y, type, n, opts) {
   }
 }
 
+/** 取消寒雀入场落枝相关定时器并移除枯枝 .is-landing（入场中点击 / 强制移除 / 关舞台） */
+function cancelSparrowEntryFx(s) {
+  if (!s) return;
+  if (s.sparrowEntryTimers && s.sparrowEntryTimers.length) {
+    s.sparrowEntryTimers.forEach((id) => {
+      clearTimeout(id);
+      if (s.timers) s.timers.delete(id);
+    });
+  }
+  s.sparrowEntryTimers = [];
+  const branch = (s.branch && s.branch.el)
+    || (s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null);
+  if (branch) branch.classList.remove('is-landing');
+}
+
 /* ───────────────────────── Canvas 访客动效适配器 ─────────────────────────
  * 把玩法层的访客生命周期（appear / playLeave / forceRemove / paintStatic）委托给
  * public/js/bloom-canvas-fx.js：蝴蝶与寒雀画进常驻 Canvas，萤火虫保持 DOM + CSS 光点。
@@ -3546,11 +3693,46 @@ function makeCanvasVisitorFx(s) {
       if (kind === 'butterfly') {
         fx.butterflyAppear(el);
       } else if (kind === 'firefly') {
-        const idx = Number(el.dataset ? el.dataset.spot : 0);
-        const safe = Number.isFinite(idx) && VISITOR_FIREFLY_SPOTS[idx] ? idx : 0;
-        fx.fireflyAdd(el, VISITOR_FIREFLY_SPOTS[safe], safe, 'visitor');
+        // 真访客独立落点（花头附近）+ 入场绕花半圈；不与氛围光点共用落点池
+        const dur = Number(el.dataset ? el.dataset.entryDur : 1.4);
+        const spot = { wx: 9, wy: 5.5, dur: 8.5, delay: -0.8, entryDur: Number.isFinite(dur) ? dur : 1.4 };
+        fx.fireflyAdd(el, spot, 0, 'visitor');
       } else if (kind === 'sparrow') {
         fx.sparrowAppear(el);
+        const motion = !!(ctx && ctx.motion);
+        if (motion) {
+          // 画外飞入（约 2s，Canvas 渲染）：落枝瞬间（约 1.72s）枯枝晃一下 + 飘 3 粒雪（独立类 is-landing，
+          // 不混入 .is-shake；620ms 后移除）；入场中点击/移除时由 cancelSparrowEntryFx 取消
+          cancelSparrowEntryFx(s);
+          let landTimer = 0;
+          landTimer = stageTimeout(s, () => {
+            s.sparrowEntryTimers = (s.sparrowEntryTimers || []).filter((id) => id !== landTimer);
+            if (stage !== s || s.closing) return;
+            if (!s.visitor || s.visitor.kind !== 'sparrow' || s.visitor.el !== el) return;
+            if (s.visitor.phase === 'leaving' || s.visitor.localReleased) return;
+            const branch = (s.branch && s.branch.el)
+              || (s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null);
+            if (!branch || !branch.parentNode) return;
+            branch.classList.remove('is-landing');
+            void branch.offsetWidth;
+            branch.classList.add('is-landing');
+            const sr = s.el.getBoundingClientRect();
+            const br = branch.getBoundingClientRect();
+            if (br.width > 2 && br.height > 2) {
+              const bx = br.left - sr.left;
+              const by = br.top - sr.top;
+              spawnFloats(s, bx + br.width * (142 / 174), by + br.height * (20 / 66), 'snow', 2, { jx: 4, jy: 2, fxMin: -5, fxMax: 2, fyMin: 14, fyMax: 24, dur: 0.95 });
+              spawnFloats(s, bx + br.width * (78 / 174), by + br.height * (36 / 66), 'snow', 1, { jx: 4, jy: 2, fxMin: -4, fxMax: 2, fyMin: 14, fyMax: 24, dur: 0.95 });
+            }
+            let clearTimer = 0;
+            clearTimer = stageTimeout(s, () => {
+              s.sparrowEntryTimers = (s.sparrowEntryTimers || []).filter((id) => id !== clearTimer);
+              if (branch.parentNode) branch.classList.remove('is-landing');
+            }, 620);
+            (s.sparrowEntryTimers || (s.sparrowEntryTimers = [])).push(clearTimer);
+          }, SPARROW_ENTRY_LAND_MS);
+          (s.sparrowEntryTimers || (s.sparrowEntryTimers = [])).push(landTimer);
+        }
       }
     },
     playLeave(el, kind, onDone, ctx) {
@@ -3587,30 +3769,36 @@ function makeCanvasVisitorFx(s) {
         return;
       }
       if (kind === 'sparrow') {
+        cancelSparrowEntryFx(s);
+        const spDbg = typeof fx.debug === 'function' ? (fx.debug().sparrow || null) : null;
+        const midEntry = !!(spDbg && spDbg.entering);
         el.classList.add('is-canvas-fly');
-        const branch = s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null;
-        if (branch) {
-          branch.classList.remove('is-shake');
-          void branch.offsetWidth;
-          branch.classList.add('is-shake');
+        if (!midEntry) {
+          const branch = s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null;
+          if (branch) {
+            branch.classList.remove('is-shake');
+            void branch.offsetWidth;
+            branch.classList.add('is-shake');
+          }
+          // 头顶雪帽被抖散：3 粒从头顶位置竖直下落（略偏左）；鸟身下方的雪粒减到 2 粒
+          const headX = r.left - sr.left + r.width * (27.5 / 64);
+          const headY = r.top - sr.top + r.height * (7.5 / 58);
+          spawnFloats(s, headX, headY, 'snow', 3, { jx: 4, jy: 2, fxMin: -9, fxMax: -1, fyMin: 20, fyMax: 30, dur: 1.05 });
+          spawnFloats(s, cx - 4, cy + 24, 'snow', 2);
+          spawnFloats(s, cx, cy - 4, 'gold', 2);
+          // 暂时注释（待恢复，2026-12-27 业主决定）：放走寒雀不再掉羽毛浮粒
+          // spawnFloats(s, cx + 2, cy - 2, 'feather', 3, SPARROW_FEATHER_OPTS);
+          // 枯枝两团积雪被震落：4 粒从枝上雪团位置下落（枝从右缘伸出，略偏左）
+          if (branch) {
+            const br = branch.getBoundingClientRect();
+            const bx = br.left - sr.left;
+            const by = br.top - sr.top;
+            spawnFloats(s, bx + br.width * (142 / 174), by + br.height * (20 / 66), 'snow', 2, { jx: 5, jy: 2, fxMin: -7, fxMax: 1, fyMin: 22, fyMax: 34, dur: 1.1 });
+            spawnFloats(s, bx + br.width * (78 / 174), by + br.height * (36 / 66), 'snow', 2, { jx: 5, jy: 2, fxMin: -6, fxMax: 2, fyMin: 22, fyMax: 34, dur: 1.1 });
+          }
         }
-        // 头顶雪帽被抖散：3 粒从头顶位置竖直下落（略偏左）；鸟身下方的雪粒减到 2 粒
-        const headX = r.left - sr.left + r.width * (27.5 / 64);
-        const headY = r.top - sr.top + r.height * (7.5 / 58);
-        spawnFloats(s, headX, headY, 'snow', 3, { jx: 4, jy: 2, fxMin: -9, fxMax: -1, fyMin: 20, fyMax: 30, dur: 1.05 });
-        spawnFloats(s, cx - 4, cy + 24, 'snow', 2);
-        spawnFloats(s, cx, cy - 4, 'gold', 2);
-        // 暂时注释（待恢复，2026-12-27 业主决定）：放走寒雀不再掉羽毛浮粒
-        // spawnFloats(s, cx + 2, cy - 2, 'feather', 3, SPARROW_FEATHER_OPTS);
-        // 枯枝两团积雪被震落：4 粒从枝上雪团位置下落（枝从右缘伸出，略偏左）
-        if (branch) {
-          const br = branch.getBoundingClientRect();
-          const bx = br.left - sr.left;
-          const by = br.top - sr.top;
-          spawnFloats(s, bx + br.width * (142 / 174), by + br.height * (20 / 66), 'snow', 2, { jx: 5, jy: 2, fxMin: -7, fxMax: 1, fyMin: 22, fyMax: 34, dur: 1.1 });
-          spawnFloats(s, bx + br.width * (78 / 174), by + br.height * (36 / 66), 'snow', 2, { jx: 5, jy: 2, fxMin: -6, fxMax: 2, fyMin: 22, fyMax: 34, dur: 1.1 });
-        }
-        // 待机轻晃 / 尾羽 / 眨眼与点击起飞共用常驻 sparrowCanvas 同一渲染器（无切换跳变）
+        // 待机轻晃 / 尾羽 / 眨眼 / 入场与点击起飞共用常驻 sparrowCanvas 同一渲染器（无切换跳变；
+        // 入场中点击由 Canvas 从当前姿态无缝转入飞走，落枝浮粒与枯枝晃动不再补播）
         if (!fx.sparrowLeave(el, finish)) finish();
         // 兜底：标签页切后台 rAF 暂停时也按时收尾
         stageTimeout(s, finish, SPARROW_FLY_MS + 80);
@@ -3619,26 +3807,24 @@ function makeCanvasVisitorFx(s) {
       finish();
     },
     forceRemove(el, kind, ctx) {
+      // 枯枝是场景元素（由 syncSparrowBranch 派生）：只移鸟，不删枝
       if (fx) {
         if (kind === 'butterfly') fx.eggForceGone(el);
         else if (kind === 'firefly') fx.fireflyRemove(el);
-        else if (kind === 'sparrow') fx.sparrowForceRemove();
+        else if (kind === 'sparrow') {
+          cancelSparrowEntryFx(s);
+          fx.sparrowForceRemove();
+        }
       }
       if (el && el.parentNode) el.parentNode.removeChild(el);
-      if (s.ui && s.ui.eggs) {
-        const branch = s.ui.eggs.querySelector('.bloom-egg-prop--branch');
-        if (branch && branch.parentNode) branch.parentNode.removeChild(branch);
-      }
     },
     paintStatic(el, kind, ctx) {
       if (!el || !fx) return;
       el.classList.remove('is-fly', 'is-burst', 'is-canvas-fly', 'is-gone');
-      if (kind === 'sparrow') fx.sparrowPaintStatic();
-      else if (kind === 'butterfly') fx.paintEggsStatic();
-      if (s.ui && s.ui.eggs) {
-        const branch = s.ui.eggs.querySelector('.bloom-egg-prop--branch');
-        if (branch) branch.classList.remove('is-shake');
-      }
+      if (kind === 'sparrow') {
+        cancelSparrowEntryFx(s);
+        fx.sparrowPaintStatic();
+      } else if (kind === 'butterfly') fx.paintEggsStatic();
     },
   };
 }
@@ -4254,6 +4440,8 @@ function buildStage(speciesId) {
       kind: '', el: null, prop: null, phase: 'idle', leaveKind: '', desired: '',
       localReleased: false, localKind: '', localDay: null,
     },
+    // 今日寒雀枝（场景元素，由快照派生；state: '' | 'snow' | 'bare'）
+    branch: { el: null, state: '' },
     warmth: { key: '', el: null, hintedKey: '' },
     timers: new Set(),
     ui: {
@@ -4415,8 +4603,10 @@ function clearStageTimers(s) {
     s.visitor.localKind = '';
     s.visitor.localDay = null;
   }
-  // 只清访客/枯枝节点，常驻 Canvas（eggsCanvas / sparrowCanvas）必须保留
+  // 只清访客/枯枝节点，常驻 Canvas（eggsCanvas / sparrowCanvas）必须保留（关闭舞台清全节点，重进重新派生）
+  s.sparrowEntryTimers = [];
   if (s.ui && s.ui.eggs) s.ui.eggs.querySelectorAll('.bloom-egg, .bloom-egg-prop').forEach((n) => n.remove());
+  if (s.branch) { s.branch.el = null; s.branch.state = ''; }
   if (s.warmth) {
     if (s.warmth.el && s.warmth.el.parentNode) s.warmth.el.parentNode.removeChild(s.warmth.el);
     s.warmth.el = null;
@@ -5806,14 +5996,17 @@ export function openBloomStage(speciesId = 'rose') {
       onSceneChange: () => { if (stage === s) applyScene(s, true); },
       applyTestVisitorSnapshot: (data) => {
         if (!data) return;
-        // 强制置位后清掉本地「已放走」屏蔽与进行中的离场，按服务端快照重建访客（便于反复验收不同种类）
+        // 强制置位后清掉本地「已放走」屏蔽与进行中的离场，并无条件拆除旧访客节点：
+        // 同一访客重复点 chip 也重建并重播入场一拍（便于反复验收），枯枝由 syncSparrowBranch 维持
         s.visitor.localReleased = false;
         s.visitor.localKind = '';
         s.visitor.localDay = null;
-        if (s.visitor.phase === 'leaving' && s.visitor.el) removeVisitorNow(s, s.visitor.kind);
+        if (s.visitor.el) removeVisitorNow(s, s.visitor.kind || s.visitor.leaveKind);
+        else clearVisitorDom(s);
         applySnapshot(data);
         if (stage === s) applyScene(s, true);
       },
+      replayCare: () => { if (stage === s) startCareOnce(s); },
       showHint: showBloomHint,
     });
   }

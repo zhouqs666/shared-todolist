@@ -18,10 +18,12 @@
  *       环境光滤镜、星层与弯月、夏夜氛围光点周期/相位/漂移、天空变量
  *     · 蝴蝶：DOM 命中区 38×32 + Canvas 待机 + 入场（侧边外 26px / 1.6–4.6s）→ 悬停 → 落点；
  *       点击放走 is-fly + Canvas 2050ms + 提示 + 飞走后节点移除/画布像素清零/不重生
- *     · 寒雀：DOM 64×58 + 带雪枯枝 + 常驻画布静态帧；点击 is-canvas-fly + 11 粒浮粒（9 雪 2 金、
- *       无羽毛/冷蓝边）+ 枯枝抖动 + Canvas 1850ms 四帧绘制 + 飞走后清理/不重生；
- *       起飞中途关房重开不重建
+ *     · 寒雀：DOM 64×58 + 带雪枯枝 + 常驻画布；入场复用飞走渲染器画外飞入 2000ms（t=0.86≈1720ms
+ *       落枝 .is-landing + 3 粒枝雪浮粒，结束后回待机静止基线）；入场中点击从当前姿态无缝转飞走
+ *       （首帧 dx/dy ±1px、无落枝浮粒/晃枝）；正常点击 is-canvas-fly + 11 粒浮粒（9 雪 2 金、
+ *       无羽毛/冷蓝边）+ 枯枝抖动 + Canvas 1850ms 四帧绘制 + 飞走后清理/不重生；起飞中途关房重开不重建
  *     · 萤火虫：时段不匹配静默不显示（冬夜 / 夏白天）、夏夜真访客 + 4 氛围光点漂移与呼吸变量、
+ *       访客/氛围统一 anni-firefly.webp bokeh 贴图（18px 较亮 / 14px 偏淡无 box-shadow）、
  *       点击起爆 --fx-x/y + 4 金光 + 620ms 后移除 + 4 氛围光点保留
  *     · 自然彩蛋·星星：is-pop + bloom-star-pop 0.7s + 3 金色浮粒 + 前两句提示轮换 + 浮粒清理
  *     · 余温：DOM/aria/40×40/进场动画 + 进场轻提示一次 + 同舞台刷新去重 + 轻点 is-pop 与
@@ -327,20 +329,47 @@ try {
     const b = document.querySelector('.bloom-egg--sparrow');
     const br = document.querySelector('.bloom-egg-prop--branch');
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
-    return !!b && !!br && !b.classList.contains('is-leaving') && !!(d && d.sparrow && d.sparrow.mode === 'idle');
-  }, null, 4000, '寒雀 DOM + 枯枝 + Canvas 待机');
+    return !!b && !!br && !b.classList.contains('is-leaving')
+      && !!(d && d.sparrow && d.sparrow.mode === 'idle' && d.sparrow.entering === true && d.sparrow.pose);
+  }, null, 4000, '寒雀 DOM + 枯枝 + Canvas 画外飞入');
   await page.waitForTimeout(80);
+  const spEntryEarly = await page.evaluate(() => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    return {
+      dbg: d ? d.sparrow : null,
+      floats: document.querySelectorAll('.bloom-float').length,
+      branchCls: br ? [...br.classList] : [],
+    };
+  });
+  // 入场前段仍在画外右侧/上方（尚未进入画布），快进到 entryT≈0.35 再采样场景快照与两帧像素
+  await page.clock.runFor(Math.max(0, Math.round((0.35 - (spEntryEarly.dbg ? spEntryEarly.dbg.entryT : 0)) * 2000)));
   sc = await page.evaluate(sceneSnap);
   const spW = sc.particles;
   const seW = sc.eggs;
   const spa = seW.sparrowAnim;
   const spCv = sc.canvasLayers.sparrow;
+  const spEntryFloats = await page.evaluate(() => {
+    const fl = [...document.querySelectorAll('.bloom-float')];
+    return { total: fl.length, snow: fl.filter((e) => e.classList.contains('bloom-float--snow')).length };
+  });
   const spSig1 = await canvasSig(page, '.bloom-sparrow-canvas');
   await page.clock.runFor(120);
   const spSig2 = await canvasSig(page, '.bloom-sparrow-canvas');
   check(
-    '四时场景·冬白天（置入寒雀访客）：Canvas 风场 5 个雪节点（4 远 +1 近）；寒雀 1 只（64×58、aria=寒雀、可点）+ 带雪枯枝 1 根；常驻 .bloom-sparrow-canvas 位于 .bloom-egg-layer 内（absolute / z2 / pointer-events none / aria-hidden，像素尺寸=舞台×DPR），待机两帧像素不同；DOM 内层/尾羽/眨眼动画全 none、飞行翼 opacity 0；雪帽 2 路径 + 枯枝雪 3 路径（无动画 opacity 1）；无 flight 持久态；无余温；环境光 none；星星不可点',
+    '四时场景·冬白天（置入寒雀访客）：Canvas 风场 5 个雪节点（4 远 +1 近）；寒雀 1 只（64×58、aria=寒雀、可点）+ 带雪枯枝 1 根；常驻 .bloom-sparrow-canvas 位于 .bloom-egg-layer 内（absolute / z2 / pointer-events none / aria-hidden，像素尺寸=舞台×DPR），入场中两帧像素不同；DOM 内层/尾羽/眨眼动画全 none、飞行翼 opacity 0；雪帽 2 路径 + 枯枝雪 3 路径（无动画 opacity 1）；入场 2000ms 画外飞入（起帧在画外右侧/上方：pose.dx>20 且 dy<-10，entering=true/landing=false；尚未落枝无 is-landing 无浮粒）；无 flight 持久态；无余温；环境光 none；星星不可点',
     vWday && vWday.ok === true && sparrowWait && sc.time === 'day' && sc.season === 'winter'
+      && spEntryEarly && spEntryEarly.dbg && spEntryEarly.dbg.entering === true
+      && spEntryEarly.dbg.entryT > 0 && spEntryEarly.dbg.entryT < 0.5
+      && spEntryEarly.dbg.landing === false
+      && spEntryEarly.dbg.pose && spEntryEarly.dbg.pose.dx > 20 && spEntryEarly.dbg.pose.dy < -10
+      && spEntryEarly.dbg.pose.opacity === 1 && spEntryEarly.dbg.pose.wingAlpha > 0.5
+      && spEntryEarly.floats === 0
+      && !spEntryEarly.branchCls.includes('is-landing') && !spEntryEarly.branchCls.includes('is-shake')
+      && sc.fx.sparrow && sc.fx.sparrow.mode === 'idle' && sc.fx.sparrow.fx === false
+      && sc.fx.sparrow.entering === true && sc.fx.sparrow.landing === false
+      && sc.fx.sparrow.pose && Math.abs(sc.fx.sparrow.pose.dx) > 5
+      && spEntryFloats.total === 0
       && spW.total === 5 && spW.snow === 5 && spW.far === 4 && spW.near === 1
       && spW.petal === 0 && spW.leaf === 0 && spW.dust === 0 && spW.gold === 0
       && spW.canvas === true && spW.domCount === 0 && spW.canvasDisplay === 'block'
@@ -348,7 +377,6 @@ try {
       && Math.abs(spW.canvasH - spW.envH * spW.dpr) <= 1
       && seW.total === 1 && seW.sparrow === 1 && seW.branch === 1
       && seW.sparrowCanvas === 1 && seW.sparrowFxActive === false
-      && sc.fx.sparrow && sc.fx.sparrow.mode === 'idle' && sc.fx.sparrow.fx === false
       && spCv && spCv.parentCls.includes('bloom-egg-layer')
       && spCv.pos === 'absolute' && spCv.z === '2' && spCv.display === 'block'
       && spCv.pe === 'none' && spCv.aria === 'true'
@@ -366,8 +394,101 @@ try {
       && sc.ambient.count === 0 && sc.warmth.count === 0
       && String(sc.ambientFilter || 'none').trim() === 'none'
       && sc.star.pe === 'none',
-    fmt({ vWday: vWday && vWday.visitor, sparrowWait, spW, seW, spa, spCv, spSig1, spSig2, amb: sc.ambientFilter })
+    fmt({ vWday: vWday && vWday.visitor, sparrowWait, spEntryEarly, spEntryFloats, spW, seW, spa, spCv, spSig1, spSig2, fxSparrow: sc.fx.sparrow, amb: sc.ambientFilter })
   );
+
+  // 画外飞入落枝瞬间（t=0.86 ≈1720ms）：独立 is-landing 晃枝 + 3 粒枝雪浮粒；2000ms 入场结束后回纯待机静止基线
+  const spEntryNow = await page.evaluate(() => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return d && d.sparrow ? d.sparrow.entryT : 1;
+  });
+  await page.clock.runFor(Math.max(0, Math.round((0.875 - spEntryNow) * 2000)));
+  const spLandHit = await page.evaluate(() => {
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const fl = [...document.querySelectorAll('.bloom-float')];
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return {
+      cls: br ? [...br.classList] : [],
+      anim: br ? getComputedStyle(br).animationName : '',
+      dur: br ? getComputedStyle(br).animationDuration : '',
+      floats: fl.length,
+      snow: fl.filter((e) => e.classList.contains('bloom-float--snow')).length,
+      floatAnim: fl[0] ? getComputedStyle(fl[0]).animationName : '',
+      floatDurs: fl.map((e) => parseFloat(getComputedStyle(e).animationDuration)),
+      dbg: d ? d.sparrow : null,
+    };
+  });
+  await page.clock.runFor(1600);
+  const spLandDone = await page.evaluate(() => {
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return {
+      cls: br ? [...br.classList] : [],
+      anim: br ? getComputedStyle(br).animationName : '',
+      floats: document.querySelectorAll('.bloom-float').length,
+      dbg: d ? d.sparrow : null,
+    };
+  });
+  check(
+    '寒雀画外飞入入场（仅动效·2000ms）：Canvas 渲染器从画外右侧上方滑入（8 拍扑翼→t 0.70–0.84 展翼制动→t 0.86–0.99 收翼落枝），t=0.86（1720ms）落枝瞬间枯枝加独立类 is-landing（bloom-branch-land 0.6s，不混入 is-shake）并从枝上两团雪位置飘 3 粒雪浮粒（bloom-float-fall 0.95s）；调试 entering=true/landing=true、entryT≥0.86、pose 回到枝位（|dx|<2，展翼收拢、落枝 settle dy 有限）；约 2.4s 后 is-landing 移除且浮粒清理，入场结束后 entering=false/landing=false、pose 严格回归待机静止基线（dx=dy=0、pitch=0、sx=sy=1、wingAlpha=0、foldAlpha=1）',
+    spLandHit.cls.includes('is-landing') && !spLandHit.cls.includes('is-shake')
+      && spLandHit.anim === 'bloom-branch-land' && spLandHit.dur === '0.6s'
+      && spLandHit.dbg && spLandHit.dbg.entering === true && spLandHit.dbg.landing === true
+      && spLandHit.dbg.entryT >= 0.86 && spLandHit.dbg.entryT < 0.99
+      && spLandHit.dbg.pose && Math.abs(spLandHit.dbg.pose.dx) < 2
+      && typeof spLandHit.dbg.pose.dy === 'number'
+      && spLandHit.dbg.pose.wingAlpha > 0.1 && spLandHit.dbg.pose.foldAlpha >= 0 && spLandHit.dbg.pose.foldAlpha < 0.95
+      && spLandHit.floats === 3 && spLandHit.snow === 3
+      && spLandHit.floatAnim === 'bloom-float-fall'
+      && spLandHit.floatDurs.length === 3 && spLandHit.floatDurs.every((d) => d >= 0.89 && d <= 1.01)
+      && !spLandDone.cls.includes('is-landing') && !spLandDone.cls.includes('is-shake')
+      && spLandDone.anim === 'none'
+      && spLandDone.floats === 0
+      && spLandDone.dbg && spLandDone.dbg.entering === false && spLandDone.dbg.landing === false
+      && spLandDone.dbg.pose
+      && Math.abs(spLandDone.dbg.pose.dx) < 0.01 && Math.abs(spLandDone.dbg.pose.dy) < 0.01
+      && Math.abs(spLandDone.dbg.pose.pitch) < 0.01
+      && Math.abs(spLandDone.dbg.pose.sx - 1) < 0.001 && Math.abs(spLandDone.dbg.pose.sy - 1) < 0.001
+      && spLandDone.dbg.pose.wingAlpha === 0 && spLandDone.dbg.pose.foldAlpha === 1,
+    fmt({ early: spEntryEarly && spEntryEarly.dbg, spLandHit, spLandDone })
+  );
+
+  // 放走失败回滚：服务端拒绝时取消退场并恢复有雪枝，不出现空枝（空枝只在收到放走回执后出现）
+  await page.evaluate(() => { window.__bloomStub.releaseFail = true; });
+  await resetHints(page);
+  await page.locator('.bloom-egg--sparrow').click();
+  const rbHint = await waitHint(page, '没放走成功，再试一次吧', 4000);
+  const rbOk = await waitFn(page, () => {
+    const b = document.querySelector('.bloom-egg--sparrow');
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return !!b && !b.classList.contains('is-leaving') && !b.classList.contains('is-canvas-fly')
+      && !!br && !br.classList.contains('is-bare') && !br.classList.contains('is-shake')
+      && br.querySelectorAll('.bloom-branch__snow path').length === 3
+      && !!(d && d.sparrow && d.sparrow.mode === 'idle');
+  }, null, 4000, '放走失败回滚恢复有雪枝与寒雀');
+  await page.evaluate(() => { window.__bloomStub.releaseFail = false; });
+  const rbSnap = await page.evaluate(sceneSnap);
+  const rbToast = await page.evaluate(() => !!document.querySelector('.toast--show'));
+  check(
+    '寒雀放走失败回滚：服务端返回失败后取消本端退场并按快照重建寒雀与有雪枯枝（1 只寒雀 + 1 根未 is-bare/未 is-shake 的枯枝、枝雪 3 路径、雪 opacity 1、Canvas 回待机），轻提示「没放走成功，再试一次吧」、不弹全局 toast，不残留空枝',
+    rbHint && rbOk && rbSnap && rbToast === false
+      && rbSnap.eggs.sparrow === 1 && rbSnap.eggs.branch === 1
+      && rbSnap.eggs.branchBare === false && rbSnap.eggs.branchCls.includes('is-bare') === false
+      && rbSnap.eggs.branchCls.includes('is-shake') === false
+      && rbSnap.eggs.branchSnowPaths === 3 && rbSnap.eggs.branchSnowOpacity === '1'
+      && rbSnap.fx.sparrow && rbSnap.fx.sparrow.mode === 'idle'
+      && rbSnap.warmth.count === 0,
+    fmt({ rbHint, rbOk, rbToast, eggs: rbSnap && rbSnap.eggs, fx: rbSnap && rbSnap.fx.sparrow })
+  );
+  // 回滚会按快照重建寒雀并重播 2000ms 画外飞入：等落枝晃动与 3 粒枝雪浮粒演完再测正常放走（否则点击会命中入场中分支）
+  const rbEntryDone = await advanceUntil(page, () => {
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return !!(d && d.sparrow && d.sparrow.mode === 'idle' && !d.sparrow.entering && !d.sparrow.landing)
+      && !(br && br.classList.contains('is-landing'))
+      && document.querySelectorAll('.bloom-float').length === 0;
+  }, null, 5000, 200);
 
   // 寒雀放走（Canvas 2D 飞走 + 浮粒 + 不重生）
   await resetHints(page);
@@ -456,7 +577,7 @@ try {
     fx.resume();
     return { frames: [f0, f1, f2, f3], paused, mid, duration: fx.duration, canvasCount: document.querySelectorAll('.bloom-sparrow-canvas').length };
   });
-  const hintSparrow = await waitHint(page, '寒雀抖了抖翅膀，飞走了。');
+  const hintSparrow = await waitHint(page, '它把冬天叫醒了。');
   const sa = sparrowAfter || {};
   const saCv = sa.canvas || {};
   const saFx = sa.fx || {};
@@ -469,8 +590,8 @@ try {
   const scd = sparrowDraw || {};
   const scdFrames = scd.frames || [{}, {}, {}, {}];
   check(
-    '来访者·寒雀放走（动效·Canvas 2D，先点先得）：点击 64×58 命中区后加 is-canvas-fly + is-leaving（pe none、SVG hidden、待机动画 none，mode=fly/fx=true）；常驻画布 absolute/z2/pe none/aria-hidden、像素=舞台×DPR；枯枝 is-shake + bloom-branch-shake 0.6s 且枝雪 bloom-branch-snow 0.6s；11 粒浮粒（9 雪原版白晕无冷蓝 rim + 2 金，无羽毛浮粒，bloom-float-fall，9 粒 0.98–1.17s / 2 粒 1.35s）；轨迹 s0→s50→s100 单调且 dx/dy/pitch/glideMix/opacity 正确；轻提示「寒雀抖了抖翅膀，飞走了。」不弹 toast',
-    sparrowBox && sparrowBox.width > 0 && sparrowBox.height > 0
+    '来访者·寒雀放走（动效·Canvas 2D，先点先得）：点击 64×58 命中区后加 is-canvas-fly + is-leaving（pe none、SVG hidden、待机动画 none，mode=fly/fx=true）；常驻画布 absolute/z2/pe none/aria-hidden、像素=舞台×DPR；枯枝 is-shake + bloom-branch-shake 0.6s 且枝雪 bloom-branch-snow 0.6s；11 粒浮粒（9 雪原版白晕无冷蓝 rim + 2 金，无羽毛浮粒，bloom-float-fall，9 粒 0.98–1.17s / 2 粒 1.35s）；轨迹 s0→s50→s100 单调且 dx/dy/pitch/glideMix/opacity 正确；轻提示轮换到第 2 句「它把冬天叫醒了。」不弹 toast',
+    sparrowBox && sparrowBox.width > 0 && sparrowBox.height > 0 && rbEntryDone
       && sparrowSeen && hintSparrow && sparrowAfter
       && sa.cls.includes('is-canvas-fly') && sa.cls.includes('is-leaving') && !sa.cls.includes('is-fly')
       && sa.pe === 'none' && sa.svgVis === 'hidden'
@@ -523,7 +644,7 @@ try {
   const sparrowGone = await advanceUntil(page, () => {
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
     return document.querySelectorAll('.bloom-egg--sparrow').length === 0
-      && document.querySelectorAll('.bloom-egg-prop--branch').length === 0
+      && document.querySelectorAll('.bloom-egg-prop--branch.is-bare').length === 1
       && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
       && !window.__bloomSparrowFx
       && !!d && d.sparrow === null;
@@ -536,32 +657,94 @@ try {
     return { present: v.present, kind: v.kind, releasedBy: v.releasedBy, warmth: v.warmth };
   });
   check(
-    '来访者·寒雀飞走后不重生：约 1.85s Canvas 飞走结束移除寒雀与枯枝、清空画布帧并清 __bloomSparrowFx；继续等待仍 0 彩蛋/0 枯枝、常驻 .bloom-sparrow-canvas 保留且像素清零（sparrow=null，无 18s 重生）；服务端 present=false/kind=sparrow/releasedBy=本人/warmth=null，放走者无余温',
+    '来访者·寒雀飞走后不重生、空枝留到自然日结束：约 1.85s Canvas 飞走结束移除寒雀、清空画布帧并清 __bloomSparrowFx，枯枝保留为 1 根 is-bare 空枝（积雪隐藏）；继续等待仍 0 寒雀/1 根空枝、常驻 .bloom-sparrow-canvas 保留且像素清零（sparrow=null，无 18s 重生）；服务端 present=false/kind=sparrow/releasedBy=本人/warmth=null，放走者无余温',
     sparrowGone && sc && spRel.present === false && spRel.kind === 'sparrow'
       && spRel.releasedBy === 'u-alpha' && spRel.warmth === null
-      && sc.eggs.total === 0 && sc.eggs.sparrow === 0 && sc.eggs.branch === 0
+      && sc.eggs.total === 0 && sc.eggs.sparrow === 0 && sc.eggs.branch === 1
+      && sc.eggs.branchBare === true && sc.eggs.branchCls.includes('is-bare')
+      && sc.eggs.branchSnowPaths === 3
       && sc.eggs.sparrowCanvas === 1 && sc.eggs.sparrowFxActive === false
       && sc.fx.sparrow === null
       && spCvEnd && spCvEnd.a === 0 && sc.warmth.count === 0,
     fmt({ sparrowGone, spRel, eggs: sc && sc.eggs, fx: sc && sc.fx.sparrow, sig: spCvEnd, warmth: sc && sc.warmth })
   );
 
-  // 起飞中途关闭花房 → 重开不重建
+  // 入场中点击无缝转飞走（采样点击前后首帧姿态）＋ 起飞中途关闭花房 → 重开不重建
   const vSp2 = await setVisitor(page, 'sparrow');
   await refreshBloom(page);
   const ready2 = await waitFn(page, () => {
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
-    return !!document.querySelector('.bloom-egg--sparrow') && !!(d && d.sparrow && d.sparrow.mode === 'idle');
-  }, null, 4000, '寒雀再次待机');
-  await page.locator('.bloom-egg--sparrow').click();
-  await page.waitForTimeout(20);
+    return !!document.querySelector('.bloom-egg--sparrow')
+      && !!(d && d.sparrow && d.sparrow.mode === 'idle' && d.sparrow.entering === true && d.sparrow.pose);
+  }, null, 4000, '寒雀二次入场');
+  const et2 = await page.evaluate(() => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return d && d.sparrow ? d.sparrow.entryT : 0;
+  });
+  await page.clock.runFor(Math.max(0, Math.round((0.35 - et2) * 2000)));
+  const midEntryClick = await page.evaluate(() => {
+    const dBefore = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    const spBefore = dBefore && dBefore.sparrow ? dBefore.sparrow : null;
+    const el = document.querySelector('.bloom-egg--sparrow');
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    if (!el) return null;
+    el.click();
+    const dAfter = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    const spAfter = dAfter && dAfter.sparrow ? dAfter.sparrow : null;
+    const fx = window.__bloomSparrowFx;
+    const pick = (p) => (p ? {
+      dx: p.dx, dy: p.dy, pitch: p.pitch, wingAlpha: p.wingAlpha, foldAlpha: p.foldAlpha, tuck: p.tuck,
+    } : null);
+    return {
+      before: spBefore ? {
+        entering: spBefore.entering, landing: spBefore.landing, entryT: spBefore.entryT, pose: pick(spBefore.pose),
+      } : null,
+      after: spAfter ? {
+        mode: spAfter.mode, entering: spAfter.entering, landing: spAfter.landing, fx: spAfter.fx, pose: pick(spAfter.pose),
+      } : null,
+      fxExists: !!fx,
+      fromPose: fx && fx.fromPose ? pick(fx.fromPose) : null,
+      firstPose: fx && fx.lastPose ? pick(fx.lastPose) : null,
+      floats: document.querySelectorAll('.bloom-float').length,
+      branchCls: br ? [...br.classList] : [],
+      cls: [...el.classList],
+    };
+  });
   const seen2 = await waitFn(page, () => {
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
     return !!document.querySelector('.bloom-egg--sparrow.is-canvas-fly')
       && document.querySelectorAll('.bloom-sparrow-canvas').length === 1
       && !!window.__bloomSparrowFx
       && !!(d && d.sparrow && d.sparrow.mode === 'fly');
-  }, null, 2000, '寒雀二次飞行');
+  }, null, 2000, '寒雀入场中点击转飞行');
+  const me = midEntryClick || {};
+  const meB = me.before || {};
+  const meBP = meB.pose || {};
+  const meA = me.after || {};
+  const meAP = meA.pose || {};
+  const meFrom = me.fromPose || {};
+  const meFirst = me.firstPose || {};
+  check(
+    '寒雀入场中点击（仅动效）：entryT≈0.35 画外飞入途中点击 → 立即 is-canvas-fly/is-leaving、mode=fly/fx=true、entering/landing=false；首帧位置/俯仰/翼姿态与点击前最后绘制帧一致（dx/dy ±1px、pitch ±1°、wingAlpha/foldAlpha 连续，fromPose=before），无落枝浮粒、无枯枝 .is-shake/.is-landing；随后正常飞行',
+    meB.entering === true && meB.landing === false && meB.entryT >= 0.2 && meB.entryT < 0.7
+      && Math.abs(meBP.dx) > 12 && meBP.dy < -4 && meBP.wingAlpha > 0.5
+      && me.fxExists === true && me.after && meA.mode === 'fly' && meA.fx === true
+      && meA.entering === false && meA.landing === false
+      && me.cls && me.cls.includes('is-canvas-fly') && me.cls.includes('is-leaving')
+      && typeof meAP.dx === 'number'
+      && Math.abs(meAP.dx - meBP.dx) <= 1 && Math.abs(meAP.dy - meBP.dy) <= 1
+      && Math.abs(meAP.pitch - meBP.pitch) <= 1
+      && Math.abs(meAP.wingAlpha - meBP.wingAlpha) <= 0.02
+      && Math.abs(meAP.foldAlpha - meBP.foldAlpha) <= 0.02
+      && Math.abs(meFrom.dx - meBP.dx) <= 0.02 && Math.abs(meFrom.dy - meBP.dy) <= 0.02
+      && Math.abs(meFirst.dx - meBP.dx) <= 1 && Math.abs(meFirst.dy - meBP.dy) <= 1
+      && Math.abs(meFirst.wingAlpha - meFrom.wingAlpha) <= 0.02
+      && Math.abs(meFirst.foldAlpha - meFrom.foldAlpha) <= 0.02
+      && me.floats === 0
+      && !me.branchCls.includes('is-shake') && !me.branchCls.includes('is-landing')
+      && seen2,
+    fmt({ midEntryClick })
+  );
   await closeStage(page);
   const closeState = await page.evaluate(() => ({
     stage: !!document.querySelector('.bloom-stage'),
@@ -578,13 +761,15 @@ try {
   const rebuilt = await page.evaluate(sceneSnap);
   const spSigEnd2 = await canvasSig(page, '.bloom-sparrow-canvas');
   check(
-    '来访者·寒雀起飞中途关闭花房：二次置位后点击（is-canvas-fly + 常驻 Canvas + __bloomSparrowFx + mode=fly）→ 关闭花房随舞台移除画布并清空 __bloomSparrowFx / window.__bloomCanvasFx；重开花房（冬·白天重建）该访客已放走不重建：0 彩蛋/0 枯枝、常驻空画布保留（sparrow=null、像素清零）、无飞行钩子、放走者无余温',
+    '来访者·寒雀起飞中途关闭花房：二次置位后画外飞入途中（entryT≈0.35）点击转飞（is-canvas-fly + 常驻 Canvas + __bloomSparrowFx + mode=fly）→ 关闭花房随舞台移除画布并清空 __bloomSparrowFx / window.__bloomCanvasFx（入场落枝定时器已取消）；重开花房（冬·白天重建）该访客已放走不重建寒雀：0 彩蛋、保留 1 根今日 is-bare 空枝（积雪隐藏、animate none）、常驻空画布保留（sparrow=null、像素清零）、无飞行钩子、放走者无余温',
     vSp2 && vSp2.ok === true && ready2 && seen2
       && closeState.stage === false && closeState.canvas === 0
       && closeState.fx === false && closeState.hook === true
       && rel2.present === false && rel2.kind === 'sparrow' && rel2.releasedBy === 'u-alpha'
       && rebuilt && rebuilt.time === 'day' && rebuilt.season === 'winter'
-      && rebuilt.eggs.total === 0 && rebuilt.eggs.sparrow === 0 && rebuilt.eggs.branch === 0
+      && rebuilt.eggs.total === 0 && rebuilt.eggs.sparrow === 0 && rebuilt.eggs.branch === 1
+      && rebuilt.eggs.branchBare === true && rebuilt.eggs.branchCls.includes('is-bare')
+      && rebuilt.eggs.branchAnim === 'none' && rebuilt.eggs.branchSnowOpacity === '0'
       && rebuilt.eggs.sparrowCanvas === 1 && rebuilt.eggs.sparrowFxActive === false
       && rebuilt.fx.sparrow === null
       && spSigEnd2 && spSigEnd2.a === 0 && rebuilt.warmth.count === 0,
@@ -598,13 +783,15 @@ try {
     return !!l && parseFloat(getComputedStyle(l).opacity) > 0.99;
   }, null, 2500, '冬夜星星层淡入');
   check(
-    '四时场景·冬夜晚：Canvas 风场 4 个雪节点（全远层）；无彩蛋（常驻空画布保留、无飞行钩子）无氛围光点无余温；16 颗星（pointer-events auto、bloom-twinkle、星层 opacity 1 + 过渡 0.6s）；弯月 58px mask（43px 19px / 29px→31px）+ drop-shadow；云带三组全隐；天空 --sky-top=#34405f；环境光 brightness(0.72) saturate(0.7) hue-rotate(188deg)',
+    '四时场景·冬夜晚：Canvas 风场 4 个雪节点（全远层）；无彩蛋（常驻空画布保留、无飞行钩子）；今日放走的寒雀空枝留到自然日结束（入夜仍保留 1 根 is-bare、雪隐藏）；无氛围光点无余温；16 颗星（pointer-events auto、bloom-twinkle、星层 opacity 1 + 过渡 0.6s）；弯月 58px mask（43px 19px / 29px→31px）+ drop-shadow；云带三组全隐；天空 --sky-top=#34405f；环境光 brightness(0.72) saturate(0.7) hue-rotate(188deg)',
     sc && starOn && sc.time === 'night' && sc.season === 'winter'
       && sc.particles.total === 4 && sc.particles.snow === 4 && sc.particles.far === 4 && sc.particles.near === 0
       && sc.particles.canvas === true && sc.particles.domCount === 0 && sc.particles.canvasDisplay === 'block'
       && Math.abs(sc.particles.canvasW - sc.particles.envW * sc.particles.dpr) <= 1
       && Math.abs(sc.particles.canvasH - sc.particles.envH * sc.particles.dpr) <= 1
-      && sc.eggs.total === 0 && sc.eggs.sparrowCanvas === 1 && sc.eggs.sparrowFxActive === false
+      && sc.eggs.total === 0 && sc.eggs.branch === 1 && sc.eggs.branchBare === true
+      && sc.eggs.branchSnowOpacity === '0'
+      && sc.eggs.sparrowCanvas === 1 && sc.eggs.sparrowFxActive === false
       && sc.fx.sparrow === null
       && sc.ambient.count === 0 && sc.warmth.count === 0
       && sc.stars === 16 && sc.star.pe === 'auto' && sc.star.anim === 'bloom-twinkle'
@@ -646,62 +833,81 @@ try {
     fmt({ vFire: vFireSnap, w: scWinterMis && { eggs: scWinterMis.eggs, amb: scWinterMis.ambient.count }, d: scDayMis && { eggs: scDayMis.eggs, amb: scDayMis.ambient.count } })
   );
 
-  // ===== 9. 夏 · 夜晚（氛围光点 + 真访客萤火虫） =====
+  // ===== 9. 夏 · 夜晚（真访客萤火虫在场：氛围让位 + 独立落点 + 绕花半圈入场） =====
   sc = await sceneAt(page, 'summer', 'night', 700);
   const ffWait = await waitFn(page, () => {
     const f = document.querySelector('.bloom-egg--firefly');
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
     const fs = d && Array.isArray(d.fireflies) ? d.fireflies : [];
     return !!f && !f.classList.contains('is-leaving')
-      && fs.some((x) => x.role === 'visitor')
+      && fs.some((x) => x.role === 'visitor' && x.entering === true)
       && (f.style.transform || '').indexOf('translate3d(') === 0;
-  }, null, 4000, '夏夜萤火虫出场');
+  }, null, 4000, '夏夜萤火虫入场');
   sc = await page.evaluate(sceneSnap);
   const sn1 = sc;
-  const sn2 = await (async () => { await page.clock.runFor(120); return page.evaluate(sceneSnap); })();
   const snSp = sn1.particles;
   const snSe = sn1.eggs;
   const ffAnim = snSe.fireflyAnim;
   const sam = sn1.ambient;
-  const ambTr1 = sam.transforms;
-  const ambTr2 = sn2.ambient.transforms;
   const snFfDebug = sn1.fx.fireflies;
   const snFfRoles = snFfDebug.map((x) => x.role || '');
-  const snFfMoving = snFfDebug.filter((x) => Math.abs(x.dx || 0) > 0.05 || Math.abs(x.dy || 0) > 0.05).length;
+  const ffEntryStart = {
+    dx: snFfDebug[0] ? snFfDebug[0].dx : 0,
+    dy: snFfDebug[0] ? snFfDebug[0].dy : 0,
+    tr: ffAnim ? ffAnim.transform : '',
+  };
+  await page.clock.runFor(450);
+  const ffMid = await page.evaluate(() => {
+    const f = document.querySelector('.bloom-egg--firefly');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    const fs = d && Array.isArray(d.fireflies) ? d.fireflies : [];
+    const v = fs.find((x) => x.role === 'visitor');
+    return { entering: !!(v && v.entering), dx: v ? v.dx : 0, dy: v ? v.dy : 0, tr: f ? f.style.transform : '' };
+  });
+  const ffEnterDone = await advanceUntil(page, () => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    const v = d && Array.isArray(d.fireflies) ? d.fireflies.find((x) => x.role === 'visitor') : null;
+    return !!v && v.entering === false;
+  }, null, 2500, 150);
+  await page.clock.runFor(750);
+  const sn2 = await page.evaluate(sceneSnap);
+  const ffEnd = sn2.fx.fireflies.find((x) => x.role === 'visitor') || null;
+  const snFfMoving = !!ffEnd && (
+    Math.abs(ffEnd.dx - ffEntryStart.dx) > 0.5 || Math.abs(ffEnd.dy - ffEntryStart.dy) > 0.5
+  );
   check(
-    '四时场景·夏夜晚：Canvas 风场 2 个柔光节点（全远层）；4 个氛围光点（外层无动画、共享时钟漂移 translate3d 两次采样不同、不可点；呼吸周期/相位逐只错开 2.4/2.72/2.18/2.95s 与 -0.4/-1.38/-1.95/-0.82s）+ 今日真访客萤火虫 1 只（同呼吸变量与漂移、aria=萤火虫、可点、data-spot 在落点池）；调试快照 5 只（4 ambient + 1 visitor）均有漂移；无余温；16 星可见；夏夜天空 --sky-top=#27335a；环境光 brightness(0.72) saturate(0.7) hue-rotate(188deg)',
+    '四时场景·夏夜晚（真访客萤火虫在场）：Canvas 风场 2 个柔光节点（全远层）；4 个氛围光点让位（0 个、调试无 ambient）；今日真访客萤火虫 1 只（独立花头落点 data-spot=visitor、aria=萤火虫、可点、呼吸变量 2.2–2.7s）；入场绕花半圈 1.2–1.6s（初始自花对称侧偏移 >20px、450ms 中途仍在入场且位移变化、结束后 entering=false 并回落到花头附近）；入场后恢复漂移（位移继续变化）；无余温；16 星可见；夏夜天空 --sky-top=#27335a；环境光 brightness(0.72) saturate(0.7) hue-rotate(188deg)',
     sc && ffWait && sc.time === 'night' && sc.season === 'summer'
       && snSp.total === 2 && snSp.gold === 2 && snSp.far === 2 && snSp.near === 0 && snSp.leaf === 0
       && snSp.petal === 0 && snSp.snow === 0 && snSp.dust === 0
       && snSp.canvas === true && snSp.domCount === 0 && snSp.canvasDisplay === 'block'
       && Math.abs(snSp.canvasW - snSp.envW * snSp.dpr) <= 1
       && Math.abs(snSp.canvasH - snSp.envH * snSp.dpr) <= 1
-      && sam.count === 4 && sam.anim === 'none'
-      && sam.dotAnim === 'bloom-firefly-glow' && sam.dotDur === '2.4s' && sam.dotDelay === '-0.4s'
-      && sam.dotAnims.every((x) => x === 'bloom-firefly-glow')
-      && sam.dotDurs.join(',') === '2.4s,2.72s,2.18s,2.95s'
-      && sam.dotDelays.join(',') === '-0.4s,-1.38s,-1.95s,-0.82s'
-      && sam.glowVarsDur.join(',') === '2.4s,2.72s,2.18s,2.95s'
-      && sam.glowVarsDelay.join(',') === '-0.4s,-1.38s,-1.95s,-0.82s'
-      && ambTr1.length === 4 && ambTr1.every((t) => String(t).startsWith('translate3d('))
-      && ambTr2.length === 4 && ambTr2.every((t) => String(t).startsWith('translate3d('))
-      && ambTr1.join('|') !== ambTr2.join('|')
+      && sam.count === 0 && sam.transforms.length === 0 && sam.dotAnims.length === 0
       && sam.layerPe === 'none'
       && snSe.total === 1 && snSe.firefly === 1 && snSe.butterfly === 0 && snSe.fireflyVisible === 1
+      && snSe.branch === 0
       && ffAnim && ffAnim.anim === 'none' && ffAnim.pe === 'auto'
+      && ffAnim.spot === 'visitor'
       && ffAnim.dotAnim === 'bloom-firefly-glow'
-      && ['2.4s', '2.72s', '2.18s', '2.95s'].includes(ffAnim.glowDur)
-      && ['-0.4s', '-1.38s', '-1.95s', '-0.82s'].includes(ffAnim.glowDelay)
+      && ffAnim.dotBg.includes('/images/anni-firefly.webp')
+      && ffAnim.dotW === '18px' && ffAnim.dotH === '18px'
+      && ffAnim.dotShadow === 'none' && ffAnim.dotGlowMax === '0.98'
+      && parseFloat(ffAnim.glowDur) >= 2.2 && parseFloat(ffAnim.glowDur) <= 2.71
+      && parseFloat(ffAnim.glowDelay) <= 0 && parseFloat(ffAnim.glowDelay) >= -1.51
       && ffAnim.dotDur === ffAnim.glowDur && ffAnim.dotDelay === ffAnim.glowDelay
       && ffAnim.transform.startsWith('translate3d(')
-      && ['0', '1', '2', '3'].includes(ffAnim.spot)
-      && snFfDebug.length === 5
-      && snFfRoles.filter((x) => x === 'ambient').length === 4 && snFfRoles.filter((x) => x === 'visitor').length === 1
-      && snFfMoving >= 4
+      && Math.hypot(ffEntryStart.dx, ffEntryStart.dy) > 20
+      && snFfDebug.length === 1 && snFfRoles[0] === 'visitor' && snFfDebug[0].entering === true
+      && ffMid.entering === true && ffMid.tr.startsWith('translate3d(')
+      && (Math.abs(ffMid.dx - ffEntryStart.dx) > 1 || Math.abs(ffMid.dy - ffEntryStart.dy) > 1)
+      && ffEnterDone && ffEnd && ffEnd.entering === false
+      && Math.hypot(ffEnd.dx, ffEnd.dy) < 30
+      && snFfMoving
       && sc.warmth.count === 0 && sc.stars === 16 && sc.star.pe === 'auto'
       && sc.vars.skyTop.toLowerCase() === '#27335a'
       && String(sc.ambientFilter || '').trim() === 'brightness(0.72) saturate(0.7) hue-rotate(188deg)',
-    fmt({ time: sc.time, season: sc.season, sp: snSp, eggs: snSe, ffAnim, ambient: sam, tr: [ambTr1, ambTr2], dbg: snFfDebug, star: sc.star, vars: sc.vars, amb: sc.ambientFilter })
+    fmt({ time: sc.time, season: sc.season, sp: snSp, eggs: snSe, ffAnim, ambient: sam, entry: { start: ffEntryStart, mid: ffMid, done: ffEnterDone, end: ffEnd }, dbg: snFfDebug, star: sc.star, vars: sc.vars, amb: sc.ambientFilter })
   );
 
   // ===== 10. 自然彩蛋 · 星星 =====
@@ -790,7 +996,6 @@ try {
       && Math.abs(parseFloat(ffAfter.fxX) - ffBurstState.dx) < 0.05
       && Math.abs(parseFloat(ffAfter.fxY) - ffBurstState.dy) < 0.05
       && ffAfter.floats === 4 && ffAfter.floatAnim === 'bloom-float-fall'
-      && ffAfter.ffRoles.filter((r) => r === 'ambient').length === 4
       && ffAfter.ffRoles.filter((r) => r === 'visitor').length === 1
       && !(await page.evaluate(() => !!document.querySelector('.toast--show')))
       && ffRel.present === false && ffRel.kind === 'firefly'
@@ -817,12 +1022,14 @@ try {
   sc = await page.evaluate(sceneSnap);
   const warmRect = sc.warmth.rect;
   check(
-    '来访者·余温：另一伴放走寒雀后花房出现 .bloom-warmth--sparrow（aria=寒雀留下的羽毛、40×40 命中区、pointer-events auto、进场动画/轻摆）并轻提示「E2E-Beta 放走了寒雀」；0 彩蛋/0 枯枝/0 氛围光点，4 张常驻画布保留（粒子可见、无 DOM 粒子），调试 sparrow/bfly=null，不弹 toast',
+    '来访者·余温：另一伴放走寒雀后花房出现 .bloom-warmth--sparrow（aria=寒雀留下的羽毛、40×40 命中区、pointer-events auto、进场动画/轻摆）并轻提示「E2E-Beta 放走了寒雀」；春·清晨也保留今日寒雀空枝 1 根（is-bare 雪隐藏，证明空枝不依赖冬季场景）；0 彩蛋/0 氛围光点，4 张常驻画布保留（粒子可见、无 DOM 粒子），调试 sparrow/bfly=null，不弹 toast',
     vWarm && vWarm.ok === true && warmSeen && sc && sc.warmth.count === 1
       && sc.warmth.kind === 'sparrow' && sc.warmth.aria === '寒雀留下的羽毛'
       && sc.warmth.pe === 'auto' && sc.warmth.svgAnim === 'bloom-warmth-sway'
       && warmRect && warmRect.w >= 40 && warmRect.h >= 40
-      && sc.eggs.total === 0 && sc.eggs.branch === 0 && sc.eggs.sparrowCanvas === 1
+      && sc.eggs.total === 0 && sc.eggs.branch === 1 && sc.eggs.branchBare === true
+      && sc.eggs.branchCls.includes('is-bare') && sc.eggs.branchSnowOpacity === '0'
+      && sc.eggs.sparrowCanvas === 1
       && sc.fx.sparrow === null && sc.fx.bfly === null && sc.fx.motion === true && sc.fx.active === 0
       && sc.canvasLayers.particles && sc.canvasLayers.particles.display === 'block'
       && sc.canvasLayers.eggs && sc.canvasLayers.fx && sc.particles.domCount === 0
@@ -872,7 +1079,7 @@ try {
   const degAmb = sc.ambient;
   const degEgg = sc.eggs;
   check(
-    '降级通道·夏夜场景（置入萤火虫访客）：舞台无 bloom-stage--motion；环境粒子 Canvas display none（2 个金光节点只存在于风场数据）；彩蛋/寒雀画布常驻、特效画布 display none；云带无过渡；16 颗星无动画（opacity 0.9）且可点；4 个氛围光点无动画（opacity 0.72、呼吸变量仍错开、内联 transform 空、不可点）；今日真访客萤火虫 1 只无动画且可点；无余温；星层无过渡 opacity 1',
+    '降级通道·夏夜场景（置入萤火虫访客）：舞台无 bloom-stage--motion；环境粒子 Canvas display none（2 个金光节点只存在于风场数据）；彩蛋/寒雀画布常驻、特效画布 display none；云带无过渡；16 颗星无动画（opacity 0.9）且可点；真访客在场时 4 个氛围光点让位（0 个）；今日真访客萤火虫 1 只（data-spot=visitor）静态无动画、无入场（entering=false）、无漂移且可点；无余温；星层无过渡 opacity 1',
     sc && sc.motion === false && sc.fx.motion === false
       && degP.total === 2 && degP.gold === 2 && degP.far === 2 && degP.canvasDisplay === 'none'
       && degP.domCount === 0 && degP.canvasCssW === 0
@@ -881,19 +1088,25 @@ try {
       && sc.canvasLayers.fx.display === 'none'
       && sc.clouds.transDur === '0s'
       && sc.star.anim === 'none' && sc.star.opacity === '0.9' && sc.star.pe === 'auto'
-      && degAmb.count === 4 && degAmb.anim === 'none' && degAmb.dotAnim === 'none'
-      && degAmb.dotOpacity === '0.72'
-      && degAmb.glowVarsDur.join(',') === '2.4s,2.72s,2.18s,2.95s'
-      && degAmb.glowVarsDelay.join(',') === '-0.4s,-1.38s,-1.95s,-0.82s'
-      && degAmb.transforms.every((t) => t === '') && degAmb.layerPe === 'none'
+      && degAmb.count === 0 && degAmb.transforms.length === 0
+      && degAmb.layerPe === 'none'
       && degEgg.total === 1 && degEgg.firefly === 1 && degEgg.fireflyVisible === 1
       && degEgg.fireflyAnim && degEgg.fireflyAnim.anim === 'none'
+      && degEgg.fireflyAnim.spot === 'visitor'
+      && parseFloat(degEgg.fireflyAnim.glowDur) >= 2.2 && parseFloat(degEgg.fireflyAnim.glowDur) <= 2.71
       && degEgg.fireflyAnim.transform === '' && degEgg.fireflyAnim.pe === 'auto'
+      && degEgg.fireflyAnim.dotAnim === 'none'
       && degEgg.fireflyAnim.dotOpacity === '0.9'
+      && degEgg.fireflyAnim.dotBg.includes('/images/anni-firefly.webp')
+      && degEgg.fireflyAnim.dotW === '18px' && degEgg.fireflyAnim.dotH === '18px'
+      && degEgg.fireflyAnim.dotShadow === 'none' && degEgg.fireflyAnim.dotGlowMax === '0.98'
+      && sc.fx.fireflies.length === 1
+      && sc.fx.fireflies[0].role === 'visitor' && sc.fx.fireflies[0].entering === false
+      && sc.fx.fireflies[0].dx === 0 && sc.fx.fireflies[0].dy === 0
       && sc.warmth.count === 0
       && sc.starLayer.opacity === '1' && sc.starLayer.transProp === 'none' && sc.starLayer.transDur === '0s'
       && sc.orbGeo.transDur === '0s',
-    fmt({ motion: sc.motion, p: degP, layers: sc.canvasLayers, ambient: degAmb, eggs: degEgg, star: sc.star, starLayer: sc.starLayer, clouds: sc.clouds })
+    fmt({ motion: sc.motion, p: degP, layers: sc.canvasLayers, ambient: degAmb, eggs: degEgg, fires: sc.fx.fireflies, star: sc.star, starLayer: sc.starLayer, clouds: sc.clouds })
   );
   await resetHints(pageB);
   await pageB.evaluate(() => document.querySelector('.bloom-star').click());
@@ -926,6 +1139,10 @@ try {
       && degFfRel.present === false && degFfRel.releasedBy === 'u-alpha' && degFfRel.warmth === null
       && !(await pageB.evaluate(() => !!document.querySelector('.toast--show')))
       && scDegFfAfter.eggs.total === 0 && scDegFfAfter.ambient.count === 4
+      && scDegFfAfter.ambient.dotBg.includes('/images/anni-firefly.webp')
+      && scDegFfAfter.ambient.dotW === '14px' && scDegFfAfter.ambient.dotH === '14px'
+      && scDegFfAfter.ambient.dotShadow === 'none' && scDegFfAfter.ambient.dotOpacity === '0.72'
+      && scDegFfAfter.ambient.dotGlowMax === '0.68'
       && scDegFfAfter.warmth.count === 0
       && scDegFfAfter.fx.fireflies.length === 4
       && scDegFfAfter.fx.fireflies.every((x) => x.role === 'ambient' && (x.dx || 0) === 0 && (x.dy || 0) === 0)
@@ -947,11 +1164,15 @@ try {
   sc = await pageB.evaluate(sceneSnap);
   const degSpSig = await canvasSig(pageB, '.bloom-sparrow-canvas');
   check(
-    '降级通道·冬白天寒雀（置入寒雀访客）：舞台无 bloom-stage--motion；寒雀 1 只 + 带雪枯枝 1 根；常驻 .bloom-sparrow-canvas 位于 .bloom-egg-layer 内（absolute / z2 / display block / pe none / aria-hidden，像素尺寸=舞台×DPR）且静态待机帧有像素（调试 mode=idle/fx=false）；DOM 内层隐藏且待机/尾羽/眨眼均无动画、飞行翼 opacity 0、枯枝 pe none；雪帽 2 路径与枯枝雪 3 路径无动画 opacity 1；无飞行钩子；粒子/特效画布 display none；无余温；环境光无滤镜',
+    '降级通道·冬白天寒雀（置入寒雀访客）：舞台无 bloom-stage--motion；寒雀 1 只 + 带雪枯枝 1 根；常驻 .bloom-sparrow-canvas 位于 .bloom-egg-layer 内（absolute / z2 / display block / pe none / aria-hidden，像素尺寸=舞台×DPR）且静态待机帧有像素（调试 mode=idle/fx=false、entering=false/landing=false 无入场、无 is-landing/浮粒）；DOM 内层隐藏且待机/尾羽/眨眼均无动画、飞行翼 opacity 0、枯枝 pe none；雪帽 2 路径与枯枝雪 3 路径无动画 opacity 1；无飞行钩子；粒子/特效画布 display none；无余温；环境光无滤镜',
     sc && sc.motion === false && degSpWait
       && sc.eggs.total === 1 && sc.eggs.sparrow === 1 && sc.eggs.branch === 1
       && sc.eggs.sparrowCanvas === 1 && sc.eggs.sparrowFxActive === false
       && sc.fx.sparrow && sc.fx.sparrow.mode === 'idle' && sc.fx.sparrow.fx === false
+      && sc.fx.sparrow.entering === false && sc.fx.sparrow.landing === false
+      && sc.fx.sparrow.entryT === 1
+      && sc.eggs.branchLanding === false
+      && !(await pageB.evaluate(() => !!document.querySelector('.bloom-float')))
       && sc.canvasLayers.sparrow && sc.canvasLayers.sparrow.parentCls.includes('bloom-egg-layer')
       && sc.canvasLayers.sparrow.pos === 'absolute' && sc.canvasLayers.sparrow.z === '2'
       && sc.canvasLayers.sparrow.display === 'block' && sc.canvasLayers.sparrow.pe === 'none'
@@ -988,16 +1209,20 @@ try {
   await pageB.clock.runFor(1200);
   const scDegSpAfter = await pageB.evaluate(sceneSnap);
   check(
-    '降级通道·寒雀放走：点击即时移除寒雀与枯枝（无浮粒、无 is-shake/is-canvas-fly/is-respawn 持久态；常驻 .bloom-sparrow-canvas 保留并清空帧 a=0、无飞行钩子 __bloomSparrowFx、调试 sparrow=null）、仍出提示「寒雀抖了抖翅膀，飞走了。」、不弹全局 toast；服务端 present=false/releasedBy=本人/warmth=null；等待不重生、放走者本人无余温',
+    '降级通道·寒雀放走：点击即时移除寒雀、留 1 根 is-bare 空枝（无浮粒、无 is-shake/is-canvas-fly/is-respawn 持久态；常驻 .bloom-sparrow-canvas 保留并清空帧 a=0、无飞行钩子 __bloomSparrowFx、调试 sparrow=null）、仍出提示「寒雀抖了抖翅膀，飞走了。」、不弹全局 toast；服务端 present=false/releasedBy=本人/warmth=null；等待不重生寒雀、空枝仍在、放走者本人无余温',
     degSpHints.includes('寒雀抖了抖翅膀，飞走了。') && degSpFloats === 0
       && degSpFxHook === false
       && degSpSigEnd && degSpSigEnd.a === 0
-      && sc.eggs.total === 0 && sc.eggs.sparrow === 0 && sc.eggs.branch === 0
+      && sc.eggs.total === 0 && sc.eggs.sparrow === 0 && sc.eggs.branch === 1
+      && sc.eggs.branchBare === true && sc.eggs.branchCls.includes('is-bare')
+      && sc.eggs.branchCls.includes('is-shake') === false
+      && sc.eggs.branchAnim === 'none' && sc.eggs.branchSnowOpacity === '0'
       && sc.eggs.sparrowCanvas === 1 && sc.eggs.sparrowFxActive === false
       && sc.fx.sparrow === null
       && degSpRel.present === false && degSpRel.releasedBy === 'u-alpha' && degSpRel.warmth === null
       && !(await pageB.evaluate(() => !!document.querySelector('.toast--show')))
-      && scDegSpAfter.eggs.total === 0 && scDegSpAfter.eggs.branch === 0
+      && scDegSpAfter.eggs.total === 0 && scDegSpAfter.eggs.sparrow === 0
+      && scDegSpAfter.eggs.branch === 1 && scDegSpAfter.eggs.branchBare === true
       && scDegSpAfter.warmth.count === 0,
     fmt({ degSpHints, degSpFloats, degSpFxHook, degSpSigEnd, eggs: sc && sc.eggs, fx: sc && sc.fx.sparrow, rel: degSpRel, after: scDegSpAfter && scDegSpAfter.eggs })
   );

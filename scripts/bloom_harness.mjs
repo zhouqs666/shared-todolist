@@ -25,6 +25,8 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
   '.woff2': 'font/woff2',
 };
 
@@ -99,14 +101,16 @@ const HARNESS_HTML = `<!doctype html>
 (function () {
   var clone = function (v) { return JSON.parse(JSON.stringify(v)); };
   var iso = function (ms) { return new Date(ms).toISOString(); };
+  var shDay = function (ms) { return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10); };
   var S = {
     viewer: 'u-alpha',
-    day: '2026-04-15',
+    // 服务端桩的「今日」= 当前（假时钟）上海自然日；切场景改月份时访客仍算今日
+    get day() { return shDay(Date.now()); },
     state: { phase: 'planted', species: 'rose', nutrients: 0, overflow: 0, fed: false, careEvents: [] },
     wallet: { water: 10, fertilizer: 10 },
     book: [{ species: 'rose', status: 'waiting', bloomCount: 0, firstBloomAt: null }],
     lockedCount: 29,
-    visitor: { day: '2026-04-15', kind: null, present: false, releasedBy: null, releasedAt: null, warmth: null, monthCount: 0 },
+    visitor: { day: shDay(Date.now()), kind: null, present: false, releasedBy: null, releasedAt: null, warmth: null, monthCount: 0 },
     gift: { incoming: null, outgoingUnopened: false, sentToday: false, received: [] },
     profiles: [
       { id: 'u-alpha', username: 'e2e-alpha', display_name: 'E2E-Alpha' },
@@ -121,7 +125,8 @@ const HARNESS_HTML = `<!doctype html>
         state: S.state,
         book: S.book,
         lockedCount: S.lockedCount,
-        visitor: S.visitor,
+        // 快照返回的访客日始终对齐桩服务端「今日」，避免切场景假时钟跨月把今日访客判成旧日
+        visitor: Object.assign({}, S.visitor, { day: S.day }),
         gift: S.gift
       });
     },
@@ -163,6 +168,8 @@ const HARNESS_HTML = `<!doctype html>
     },
     releaseVisitor: function () {
       S.calls.release.push(clone(S.visitor));
+      // 放走失败回滚用例：置 releaseFail=true 时模拟网络/服务端异常（db.bloomReleaseVisitor 抛出 → 回滚并提示）
+      if (S.releaseFail) throw new Error('release_failed');
       if (!S.visitor.present) return Object.assign(S.snapshot(), { ok: false, reason: 'no_visitor' });
       S.visitor.present = false;
       S.visitor.releasedBy = S.viewer;
@@ -269,7 +276,8 @@ export async function startBloomHarness(options = {}) {
         res.end(req.method === 'HEAD' ? '' : SB_STUB);
         return;
       }
-      if (!u.pathname.startsWith('/js/') && !u.pathname.startsWith('/css/') && !u.pathname.startsWith('/fonts/')) {
+      if (!u.pathname.startsWith('/js/') && !u.pathname.startsWith('/css/')
+        && !u.pathname.startsWith('/fonts/') && !u.pathname.startsWith('/images/')) {
         res.writeHead(404);
         res.end('not found');
         return;
@@ -328,6 +336,7 @@ export async function startBloomHarness(options = {}) {
       else localStorage.removeItem('__e2e_fx_off');
       try { localStorage.removeItem('youai_bloom_hints_v1'); } catch (_e) { /* ignore */ }
       try { localStorage.removeItem('bloom_test_scene'); } catch (_e) { /* ignore */ }
+      try { localStorage.removeItem('bloom_test_day'); } catch (_e) { /* ignore */ }
       window.__bloomStub.viewer = viewer || 'u-alpha';
       window.__bloomStub.state.careEvents = [];
       window.__bloomStub.state.nutrients = 0;
@@ -736,6 +745,11 @@ export const sceneSnap = () => {
         glowDur: firefly.style.getPropertyValue('--glow-dur'),
         glowDelay: firefly.style.getPropertyValue('--glow-delay'),
         dotOpacity: cs(firefly.querySelector('.bloom-egg__dot')).opacity,
+        dotBg: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).backgroundImage : ''; })(),
+        dotW: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).width : ''; })(),
+        dotH: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).height : ''; })(),
+        dotShadow: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).boxShadow : ''; })(),
+        dotGlowMax: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).getPropertyValue('--glow-op-max').trim() : ''; })(),
       } : null,
       butterflyAnim: bfly ? {
         innerVis: cs(bfly.querySelector('.bloom-egg__inner')).visibility,
@@ -751,6 +765,16 @@ export const sceneSnap = () => {
       } : null,
       sparrow: eggs.filter((e) => e.classList.contains('bloom-egg--sparrow')).length,
       branch: qa('.bloom-egg-prop--branch').length,
+      branchCls: branch ? [...branch.classList] : [],
+      branchBare: branch ? branch.classList.contains('is-bare') : false,
+      branchLanding: branch ? branch.classList.contains('is-landing') : false,
+      branchAnim: branch ? cs(branch).animationName : '',
+      branchDur: branch ? cs(branch).animationDuration : '',
+      branchPe: branch ? cs(branch).pointerEvents : '',
+      branchSnowAnim: branchSnow ? cs(branchSnow).animationName : '',
+      branchSnowDur: branchSnow ? cs(branchSnow).animationDuration : '',
+      branchSnowOpacity: branchSnow ? cs(branchSnow).opacity : '',
+      branchSnowPaths: branch ? branch.querySelectorAll('.bloom-branch__snow path').length : 0,
       sparrowCanvas: qa('.bloom-sparrow-canvas').length,
       sparrowFxActive: !!window.__bloomSparrowFx,
       sparrowAnim: sparrow ? {
@@ -805,6 +829,11 @@ export const sceneSnap = () => {
       dotDur: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).animationDuration : '',
       dotDelay: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).animationDelay : '',
       dotOpacity: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).opacity : '',
+      dotBg: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).backgroundImage : '',
+      dotW: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).width : '',
+      dotH: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).height : '',
+      dotShadow: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).boxShadow : '',
+      dotGlowMax: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).getPropertyValue('--glow-op-max').trim() : '',
       dotAnims: ambFireflies.map((e) => (e.firstElementChild ? cs(e.firstElementChild).animationName : '')),
       dotDurs: ambFireflies.map((e) => (e.firstElementChild ? cs(e.firstElementChild).animationDuration : '')),
       dotDelays: ambFireflies.map((e) => (e.firstElementChild ? cs(e.firstElementChild).animationDelay : '')),
@@ -1444,6 +1473,12 @@ export const testPanelSnap = () => {
     kind: c.dataset.testKind, val: c.dataset.testVal, label: c.textContent,
     pressed: c.getAttribute('aria-pressed'), disabled: c.disabled,
   }));
+  const dayChips = [...stage.querySelectorAll('[data-test-day]')].map((c) => ({
+    val: c.dataset.testDay, label: c.textContent, pressed: c.getAttribute('aria-pressed'),
+  }));
+  const actChips = [...stage.querySelectorAll('[data-test-act]')].map((c) => ({
+    act: c.dataset.testAct, label: c.textContent,
+  }));
   const toggleRect = rect(toggle);
   const resetRect = (resetBtn && !resetBtn.hidden) ? rect(resetBtn) : null;
   const panelRect = rect(panel);
@@ -1470,7 +1505,13 @@ export const testPanelSnap = () => {
     panelZ: pcs ? pcs.zIndex : '',
     toggleZ: tcs ? tcs.zIndex : '',
     togglePos: tcs ? tcs.position : '',
-    chips, note: noteEl ? noteEl.textContent : '',
+    toggleTitle: toggle ? toggle.getAttribute('title') : '',
+    toggleInlineLeft: toggle ? toggle.style.left : '',
+    toggleInlineTop: toggle ? toggle.style.top : '',
+    panelInlineLeft: panel ? panel.style.left : '',
+    panelInlineTop: panel ? panel.style.top : '',
+    panelInlineTransform: panel ? panel.style.transform : '',
+    chips, dayChips, actChips, note: noteEl ? noteEl.textContent : '',
     testResetVisible: !!resetBtn && !resetBtn.hidden && rect(resetBtn).w > 0,
   };
 }

@@ -25,7 +25,9 @@
  *     2026-12-26 14:00 冬·白天 5 雪（4 远 1 近）；展开几何（z-index 12、位于顶栏下方不重叠、不溢出）；
  *     4 组季节/时段映射（localStorage 精确值、pressed 状态、风场粒子数量）；访客 蝴蝶/萤火虫/寒雀
  *     置入→清空（含夏夜 4 氛围光点保留）；余温行 3 种模拟（另一伴 E2E-Beta 放走、DOM/轻提示/轻点文案）；
- *     余温清除；选中保持与「真实」清覆盖；关闭重开保持覆盖 + 全部恢复真实 + 面板重新挂载收起
+ *     余温清除；选中保持与「真实」清覆盖；关闭重开保持覆盖 + 全部恢复真实 + 面板重新挂载收起；
+ *     「场景测试」控件整块可拖（toggle 作把手 + 面板同步位移、clamp 舞台内、bloom_test_panel_pos 记忆、
+ *     轻点仍同步开合、双击复位且不反复开合）
  *  E2E 仍保留：双账号真实库 + Realtime 跨端照料署名 + 入谱落库 + 花房真实 RPC 链路。
  *
  * 用法：node scripts/test_bloom_care_tools_component.mjs
@@ -689,15 +691,17 @@ try {
   const scFfNone = await pageM.evaluate(sceneSnap);
   const storedFf = await pageM.evaluate(() => localStorage.getItem('bloom_test_scene'));
   check(
-    '测试工具·访客切换（萤火虫 → 无）：夏·夜晚点「萤火虫」→ 调 bloom_visitor_test_set（present=true/kind=firefly），舞台 1 只 .bloom-egg--firefly 可见（eggs.firefly=1/fireflyVisible=1/total=1）且保留 4 个不可点氛围光点 .bloom-ambient-firefly；面板保持展开、萤火虫 chip=true/无=false 且禁用解除；点「无」→ RPC 置空，服务端 present=false/kind=null，真实访客节点清零（eggs.total=0/firefly=0）而 4 氛围光点仍在；本地覆盖仍为 summer/night',
+    '测试工具·访客切换（萤火虫 → 无）：夏·夜晚点「萤火虫」→ 调 bloom_visitor_test_set（present=true/kind=firefly），舞台 1 只 .bloom-egg--firefly 可见（eggs.firefly=1/fireflyVisible=1/total=1、data-spot=visitor）且真访客在场时 4 个不可点氛围光点让位（ambient.count=0，调试仅 1 只 visitor）；面板保持展开、萤火虫 chip=true/无=false 且禁用解除；点「无」→ RPC 置空，服务端 present=false/kind=null，真实访客节点清零（eggs.total=0/firefly=0）而 4 氛围光点恢复（ambient.count=4）；本地覆盖仍为 summer/night',
     ffSceneOk && ffDom && scFf && ffStub.visitor.present === true && ffStub.visitor.kind === 'firefly'
       && ffStub.calls.length === 1 && ffStub.calls[0].kind === 'firefly'
       && scFf.eggs.firefly === 1 && scFf.eggs.fireflyVisible === 1
-      && scFf.eggs.total === 1 && scFf.eggs.butterfly === 0 && scFf.ambient.count === 4
+      && scFf.eggs.total === 1 && scFf.eggs.butterfly === 0 && scFf.ambient.count === 0
+      && scFf.eggs.fireflyAnim && scFf.eggs.fireflyAnim.spot === 'visitor'
+      && scFf.fx.fireflies.length === 1 && scFf.fx.fireflies[0].role === 'visitor'
       && ffNoneDom && ffNoneStub.visitor.present === false && ffNoneStub.visitor.kind === null
       && scFfNone && scFfNone.eggs.total === 0 && scFfNone.eggs.firefly === 0 && scFfNone.ambient.count === 4
       && storedFf === '{"season":"summer","time":"night"}',
-    fmt({ ffSceneOk, ffDom, ffStub, eggs: scFf && scFf.eggs, amb: scFf && scFf.ambient.count, ffNoneDom, none: { eggs: scFfNone && scFfNone.eggs, amb: scFfNone && scFfNone.ambient.count }, storedFf })
+    fmt({ ffSceneOk, ffDom, ffStub, eggs: scFf && scFf.eggs, amb: scFf && scFf.ambient.count, fires: scFf && scFf.fx.fireflies, ffNoneDom, none: { eggs: scFfNone && scFfNone.eggs, amb: scFfNone && scFfNone.ambient.count }, storedFf })
   );
 
   // 访客 3：寒雀（冬·白天）→ 无
@@ -756,7 +760,8 @@ try {
     const w = document.querySelector('.bloom-warmth');
     const p = document.querySelector('[data-role="testPanel"]');
     const pn = document.querySelector('[data-role="testPanel"] [data-test-kind="visitor"][data-test-val="none"]');
-    const sp = document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch');
+    const spEgg = document.querySelectorAll('.bloom-egg');
+    const spBranch = document.querySelectorAll('.bloom-egg-prop--branch');
     const wchips = [...document.querySelectorAll('[data-role="testPanel"] [data-test-kind="warmth"]')];
     if (!w || !p) return false;
     const r = w.getBoundingClientRect();
@@ -766,7 +771,8 @@ try {
       && w.getAttribute('aria-label') === '寒雀留下的羽毛'
       && r.width >= 40 && r.height >= 40
       && cs.display !== 'none' && cs.visibility !== 'hidden'
-      && sp.length === 0
+      && spEgg.length === 0
+      && spBranch.length === 1 && spBranch[0].classList.contains('is-bare')
       && p.hidden === false
       && !!pn && pn.getAttribute('aria-pressed') === 'true' && pn.disabled === false
       && wchips.length === 3
@@ -785,7 +791,7 @@ try {
   const wsCall = wsStub.calls[0] || {};
   const wsOpts = wsCall.opts || {};
   check(
-    `测试工具·余温模拟（寒雀）：点余温行「寒雀」→ 调 bloom_visitor_test_set（另一伴 ${BETA} 放走），服务端 present=false/kind=sparrow/releasedBy=${BETA}/warmth={kind:sparrow,by:${BETA}}；舞台出现 1 个 .bloom-warmth--sparrow（40×40 命中区、aria=寒雀留下的羽毛、无寒雀与枯枝节点）；进房轻提示「${BETA} 放走了寒雀」；面板保持展开、访客行「无」按下、3 个余温 chip 恢复可点且未按下；轻点余温 → 轻提示「${BETA} 放走了寒雀，一根羽毛留在枝头。」；无全局 toast`,
+    `测试工具·余温模拟（寒雀）：点余温行「寒雀」→ 调 bloom_visitor_test_set（另一伴 ${BETA} 放走），服务端 present=false/kind=sparrow/releasedBy=${BETA}/warmth={kind:sparrow,by:${BETA}}；舞台出现 1 个 .bloom-warmth--sparrow（40×40 命中区、aria=寒雀留下的羽毛、无寒雀，保留 1 根今日 is-bare 空枝）；进房轻提示「${BETA} 放走了寒雀」；面板保持展开、访客行「无」按下、3 个余温 chip 恢复可点且未按下；轻点余温 → 轻提示「${BETA} 放走了寒雀，一根羽毛留在枝头。」；无全局 toast`,
     wsStub.calls.length === 1 && wsCall.kind === 'sparrow'
       && wsOpts.releasedBy === 'u-beta' && typeof wsOpts.releasedAt === 'string' && Number.isFinite(Date.parse(wsOpts.releasedAt))
       && wsStub.visitor.present === false && wsStub.visitor.kind === 'sparrow'
@@ -794,10 +800,12 @@ try {
       && wsDom && scWs && scWs.warmth.count === 1 && scWs.warmth.kind === 'sparrow'
       && scWs.warmth.aria === '寒雀留下的羽毛'
       && scWs.eggs.total === 0 && scWs.eggs.sparrow === 0
+      && scWs.eggs.branch === 1 && scWs.eggs.branchBare === true
+      && scWs.eggs.branchSnowOpacity === '0'
       && wsHint && wsHints.includes(`${BETA} 放走了寒雀`)
       && wsTapHint && (await hints(pageM)).includes(`${BETA} 放走了寒雀，一根羽毛留在枝头。`)
       && wsToast === false,
-    fmt({ wsStub, wsDom, scWs: scWs && scWs.warmth, wsHints, wsTapHint, wsToast })
+    fmt({ wsStub, wsDom, scWs: scWs && { warmth: scWs.warmth, eggs: scWs.eggs }, wsHints, wsTapHint, wsToast })
   );
 
   // 余温模拟（蝴蝶 / 萤火虫）
@@ -957,6 +965,7 @@ try {
   const pnAfterAuto = await pageM.evaluate(testPanelSnap);
   const ap = {};
   for (const c of (pnAfterAuto ? pnAfterAuto.chips : [])) ap[`${c.kind}/${c.val}`] = c.pressed;
+  await pageM.waitForTimeout(360); // 与上一次单击拉开 >330ms，避免触发双击复位
   await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
   const panelCollapsed = await waitFn(pageM, () => {
     const t = document.querySelector('[data-role="testSceneToggle"]');
@@ -975,7 +984,524 @@ try {
       && toastEnd === false && hintsEnd.length === 0,
     fmt({ reopenOk, reopenPanelOpen, sAfterAuto, storedAfterAuto, ap, panelCollapsed, hintsEnd, toastEnd })
   );
+
+  // 测试工具·面板整块可拖（按钮+面板同步位移）+ 位置记忆 + 轻点仍开合 + 双击复位
+  const dragBase = await pageM.evaluate(testPanelSnap);
+  const dragPosBefore = await pageM.evaluate(() => localStorage.getItem('bloom_test_panel_pos'));
+  await pageM.waitForTimeout(360); // 与上方收起单击拉开 >330ms，保证这是一次正常单击展开
+  await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const dragOpenOk = await waitFn(pageM, () => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return !!t && !!p && t.getAttribute('aria-expanded') === 'true' && p.hidden === false;
+  }, null, 2500, '拖动前展开场景测试面板');
+  const dragOpenBefore = await pageM.evaluate(testPanelSnap);
+  await pageM.waitForTimeout(360);
+  const dragBy = { dx: -20, dy: 120 };
+  const tc = dragOpenBefore
+    ? { x: dragOpenBefore.toggleRect.left + dragOpenBefore.toggleRect.w / 2, y: dragOpenBefore.toggleRect.top + dragOpenBefore.toggleRect.h / 2 }
+    : { x: 0, y: 0 };
+  await pageM.mouse.move(tc.x, tc.y);
+  await pageM.mouse.down();
+  await pageM.mouse.move(tc.x + dragBy.dx, tc.y + dragBy.dy, { steps: 6 });
+  const dragMid = await pageM.evaluate(() => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return {
+      toggleDragging: !!t && t.classList.contains('is-dragging'),
+      panelDragging: !!p && p.classList.contains('is-dragging'),
+    };
+  });
+  await pageM.mouse.up();
+  await pageM.waitForTimeout(170);
+  const dragAfter = await pageM.evaluate(testPanelSnap);
+  const dragStored = await pageM.evaluate(() => {
+    try { return JSON.parse(localStorage.getItem('bloom_test_panel_pos') || 'null'); } catch (_e) { return null; }
+  });
+  const dragDelta = {
+    toggleX: dragAfter && dragOpenBefore ? dragAfter.toggleRect.left - dragOpenBefore.toggleRect.left : 999,
+    toggleY: dragAfter && dragOpenBefore ? dragAfter.toggleRect.top - dragOpenBefore.toggleRect.top : 999,
+    panelX: dragAfter && dragOpenBefore ? dragAfter.panelRect.left - dragOpenBefore.panelRect.left : 999,
+    panelY: dragAfter && dragOpenBefore ? dragAfter.panelRect.top - dragOpenBefore.panelRect.top : 999,
+  };
+  check(
+    '测试工具·面板整块可拖（按钮+面板同步移动、位置记忆）：展开状态用鼠标按住「场景测试」按钮拖动（-20px, +120px）→ 拖动中 toggle/panel 均带 is-dragging、结束移除；按钮与面板 rect 同步等量位移（Δdx/Δdy 一致，差 ≤1px），整块仍在舞台 [4px] 内且宽度不溢出；bloom_test_panel_pos 记下 {dx,dy} 与位移一致；拖动不误触开合（aria-expanded 仍 true、面板保持展开）；自定义位置写内联 left/top 且面板 transform:none；默认基线无内联样式、无存储',
+    dragPosBefore === null && dragBase && dragBase.expanded === 'false'
+      && dragBase.toggleInlineLeft === '' && dragBase.toggleInlineTop === ''
+      && dragBase.panelInlineLeft === '' && dragBase.panelInlineTop === '' && dragBase.panelInlineTransform === ''
+      && dragOpenOk && dragOpenBefore && dragOpenBefore.panelHidden === false
+      && dragMid.toggleDragging === true && dragMid.panelDragging === true
+      && dragAfter && dragAfter.expanded === 'true' && dragAfter.panelHidden === false && dragAfter.panelVisible === true
+      && dragStored && typeof dragStored.dx === 'number' && typeof dragStored.dy === 'number'
+      && Math.abs(dragStored.dx - dragBy.dx) <= 1.6 && Math.abs(dragStored.dy - dragBy.dy) <= 1.6
+      && Math.abs(dragDelta.toggleX - dragStored.dx) <= 1.2 && Math.abs(dragDelta.toggleY - dragStored.dy) <= 1.2
+      && Math.abs(dragDelta.panelX - dragStored.dx) <= 1.2 && Math.abs(dragDelta.panelY - dragStored.dy) <= 1.2
+      && Math.abs(dragDelta.toggleX - dragDelta.panelX) <= 1.2
+      && Math.abs(dragDelta.toggleY - dragDelta.panelY) <= 1.2
+      && dragAfter.toggleRect.left >= dragAfter.stageRect.left + 3.5
+      && dragAfter.toggleRect.right <= dragAfter.stageRect.right + 0.5
+      && dragAfter.toggleRect.top >= dragAfter.stageRect.top + 3.5
+      && dragAfter.panelRect.left >= dragAfter.stageRect.left + 3.5
+      && dragAfter.panelRect.right <= dragAfter.stageRect.right - 3.5
+      && dragAfter.panelRect.bottom <= dragAfter.stageRect.bottom - 3.5
+      && dragAfter.toggleInlineLeft !== '' && dragAfter.toggleInlineTop !== ''
+      && dragAfter.panelInlineLeft !== '' && dragAfter.panelInlineTop !== ''
+      && dragAfter.panelInlineTransform === 'none',
+    fmt({ dragBy, dragMid, dragStored, dragDelta, before: dragOpenBefore && { t: dragOpenBefore.toggleRect, p: dragOpenBefore.panelRect, s: dragOpenBefore.stageRect }, after: dragAfter && { t: dragAfter.toggleRect, p: dragAfter.panelRect, e: dragAfter.expanded, h: dragAfter.panelHidden, il: dragAfter.toggleInlineLeft, it: dragAfter.toggleInlineTop, pl: dragAfter.panelInlineLeft, pt: dragAfter.panelInlineTop, tf: dragAfter.panelInlineTransform } })
+  );
+
+  // 收起再展开仍保持拖动后的位置
+  await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const dragCollapsed = await waitFn(pageM, () => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return !!t && t.getAttribute('aria-expanded') === 'false' && !!p && p.hidden === true;
+  }, null, 2500, '拖动后轻点收起面板');
+  const dragCollapsedSnap = await pageM.evaluate(testPanelSnap);
+  await pageM.waitForTimeout(360);
+  await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const dragReopenOk = await waitFn(pageM, () => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return !!t && t.getAttribute('aria-expanded') === 'true' && !!p && p.hidden === false;
+  }, null, 2500, '拖动后再次轻点展开面板');
+  const dragReopen = await pageM.evaluate(testPanelSnap);
+  const dragStored2 = await pageM.evaluate(() => localStorage.getItem('bloom_test_panel_pos'));
+  check(
+    '测试工具·面板位置记忆：拖动后轻点按钮仍正常收起/展开（位置不丢、存储不变），收起时按钮留在拖动位置；再次展开时面板与按钮仍按原位移同步呈现，仍在舞台内',
+    dragCollapsed && dragCollapsedSnap && dragCollapsedSnap.expanded === 'false'
+      && dragCollapsedSnap.panelHidden === true
+      && Math.abs(dragCollapsedSnap.toggleRect.left - dragAfter.toggleRect.left) <= 1
+      && Math.abs(dragCollapsedSnap.toggleRect.top - dragAfter.toggleRect.top) <= 1
+      && dragReopenOk && dragReopen && dragReopen.panelHidden === false
+      && Math.abs(dragReopen.toggleRect.left - dragAfter.toggleRect.left) <= 1
+      && Math.abs(dragReopen.toggleRect.top - dragAfter.toggleRect.top) <= 1
+      && Math.abs(dragReopen.panelRect.left - dragAfter.panelRect.left) <= 1
+      && Math.abs(dragReopen.panelRect.top - dragAfter.panelRect.top) <= 1
+      && dragReopen.panelRect.right <= dragReopen.stageRect.right - 3.5
+      && dragStored2 === JSON.stringify(dragStored),
+    fmt({ dragCollapsed, dragCollapsedSnap: dragCollapsedSnap && { e: dragCollapsedSnap.expanded, h: dragCollapsedSnap.panelHidden, t: dragCollapsedSnap.toggleRect }, dragReopenOk, reopen: dragReopen && { t: dragReopen.toggleRect, p: dragReopen.panelRect }, dragStored2 })
+  );
+
+  // 双击复位：回到默认位置、删除存储、开合状态保持不变（快速双击两次 click 不来回开合）
+  await pageM.waitForTimeout(360);
+  await pageM.locator('[data-role="testSceneToggle"]').dblclick({ timeout: 5000 });
+  await pageM.waitForTimeout(80);
+  const dblAfter = await pageM.evaluate(testPanelSnap);
+  const dblStored = await pageM.evaluate(() => localStorage.getItem('bloom_test_panel_pos'));
+  check(
+    '测试工具·双击复位：展开状态下双击「场景测试」按钮 → 位置复位到默认（按钮与面板 rect 回到基线 ≤1px）、bloom_test_panel_pos 删除、内联 left/top/transform 清空（恢复默认样式）；开合状态保持展开（快速双击的两次 click 不来回开合、不产生重复切换），随后仍可正常单击收起',
+    dblAfter && dblAfter.expanded === 'true' && dblAfter.panelHidden === false
+      && dblStored === null
+      && dblAfter.toggleInlineLeft === '' && dblAfter.toggleInlineTop === ''
+      && dblAfter.panelInlineLeft === '' && dblAfter.panelInlineTop === '' && dblAfter.panelInlineTransform === ''
+      && Math.abs(dblAfter.toggleRect.left - dragOpenBefore.toggleRect.left) <= 1
+      && Math.abs(dblAfter.toggleRect.top - dragOpenBefore.toggleRect.top) <= 1
+      && Math.abs(dblAfter.panelRect.left - dragOpenBefore.panelRect.left) <= 1
+      && Math.abs(dblAfter.panelRect.top - dragOpenBefore.panelRect.top) <= 1
+      && dblAfter.toggleOverlapClose === false && dblAfter.toggleOverlapReset === false,
+    fmt({ dblAfter: dblAfter && { e: dblAfter.expanded, h: dblAfter.panelHidden, t: dblAfter.toggleRect, p: dblAfter.panelRect, il: dblAfter.toggleInlineLeft, pl: dblAfter.panelInlineLeft, lt: dblAfter.panelInlineTransform }, dblStored, base: { t: dragOpenBefore && dragOpenBefore.toggleRect, p: dragOpenBefore && dragOpenBefore.panelRect } })
+  );
+  await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const dblThenCollapse = await waitFn(pageM, () => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return !!t && t.getAttribute('aria-expanded') === 'false' && !!p && p.hidden === true;
+  }, null, 2500, '复位后单击收起面板');
+  check('测试工具·复位后单击仍开合：双击复位后等过点击抑制窗口再单击按钮，面板正常收起（aria-expanded=false/hidden=true）',
+    dblThenCollapse === true, fmt({ dblThenCollapse }));
   await closeStage(pageM);
+
+  /* ===================== D. 访客痕迹轮播 + 跨日/重播测试能力 ===================== */
+  // D1. M 动效：服务端 visitor.warmth 有效 → 痕迹文案固定第一 + 最多 2 条照料（≤3），播完清空；不写 care_events
+  const pageT = await h.newPage({ fxOff: false });
+  await pageT.evaluate(() => {
+    window.__bloomStub.state.nutrients = 10;
+    window.__bloomStub.wallet = { water: 10, fertilizer: 10 };
+  });
+  const traceAt = await pageT.evaluate(() => Date.now() - 3600000);
+  await pageT.evaluate((at) => {
+    const S = window.__bloomStub;
+    const now = Date.now();
+    S.state.careEvents = [
+      { actor: 'u-alpha', kind: 'water', at: now - 5 * 60000 },
+      { actor: 'u-beta', kind: 'fertilizer', at: now - 3 * 3600000 },
+      { actor: 'u-alpha', kind: 'water', at: now - 26 * 3600000 },
+    ];
+    S.visitor = {
+      day: S.day, kind: 'sparrow', present: false,
+      releasedBy: 'u-beta', releasedAt: new Date(at).toISOString(),
+      warmth: { kind: 'sparrow', by: 'u-beta', at }, monthCount: 0,
+    };
+  }, traceAt);
+  const traceLine = await pageT.evaluate(async (at) => {
+    const v = await import('/js/bloom-visitor.js');
+    return v.visitorTraceLine('sparrow', at);
+  }, traceAt);
+  await refreshBloom(pageT);
+  await openStage(pageT);
+  await waitFn(pageT, () => {
+    const st = document.querySelector('.bloom-stage');
+    return !!st && st.classList.contains('bloom-stage--motion');
+  }, null, 5000, 'D1 花房打开');
+  await pageT.evaluate(() => {
+    const care = document.querySelector('.bloom-care');
+    window.__traceCareLog = [];
+    if (!care) return;
+    const rec = () => {
+      const x = care.querySelector('.bloom-care__text');
+      const t = x ? x.textContent : '';
+      const log = window.__traceCareLog;
+      if (!log.length || log[log.length - 1] !== t) log.push(t);
+    };
+    rec();
+    window.__traceCareObs = new MutationObserver(rec);
+    window.__traceCareObs.observe(care, { childList: true, subtree: true, characterData: true });
+  });
+  const traceFirstOk = await waitCareText(pageT, traceLine, 3000);
+  const traceCare1 = `${ALPHA} · 5 分钟前浇了水`;
+  const traceCare2 = `${BETA} · 3 小时前施了肥`;
+  const traceCareOld = `${ALPHA} · 昨天浇了水`;
+  let traceDt = await advanceUntil(pageT, (t) => {
+    const x = document.querySelector('.bloom-care .bloom-care__text');
+    return !!x && x.textContent === t;
+  }, traceCare1, 5200, 100);
+  const traceRot1 = traceDt;
+  traceDt = await advanceUntil(pageT, (t) => {
+    const x = document.querySelector('.bloom-care .bloom-care__text');
+    return !!x && x.textContent === t;
+  }, traceCare2, 5200, 100);
+  const traceRot2 = traceDt;
+  const traceEnded = await advanceUntil(pageT, () => {
+    const care = document.querySelector('.bloom-care');
+    return !!care && !care.querySelector('.bloom-care__text');
+  }, null, 5200, 100);
+  await pageT.clock.runFor(5200);
+  const traceEndSnap = await pageT.evaluate(sceneSnap);
+  const traceLog = await pageT.evaluate(() => window.__traceCareLog.slice());
+  const traceStubCare = await pageT.evaluate(() => ({
+    len: window.__bloomStub.state.careEvents.length,
+    calls: window.__bloomStub.calls.feed.length + '/' + window.__bloomStub.calls.visitorTestSet.length,
+    warmth: JSON.parse(JSON.stringify(window.__bloomStub.visitor.warmth)),
+  }));
+  check(
+    `访客痕迹轮播（M 动效）：服务端 visitor.warmth 有效时痕迹文案固定排第一（${traceLine}，含蓄留白不含人名/时间/放走字样），后跟最近 2 条照料（≤3 条、第 3 条旧事件不再播），播完清空且等待 5.2s 不复活；不写 care_events、不触发 RPC`,
+    traceFirstOk && traceRot1 != null && traceRot2 != null && traceEnded != null
+      && traceLog[0] === traceLine
+      && traceLog.includes(traceCare1) && traceLog.includes(traceCare2)
+      && !traceLog.includes(traceCareOld)
+      && traceLog.filter((t) => t === traceLine).length === 1
+      && traceEndSnap && traceEndSnap.care.text === '' && traceEndSnap.care.height === '16px'
+      && traceStubCare.len === 3 && traceStubCare.calls === '0/0'
+      && traceStubCare.warmth && traceStubCare.warmth.kind === 'sparrow'
+      && traceLine.length > 0 && !/放走|E2E|Alpha|Beta|分钟|小时|昨天/.test(traceLine),
+    fmt({ traceFirstOk, traceRot1, traceRot2, traceEnded, traceLog, care: traceEndSnap && traceEndSnap.care, traceStubCare })
+  );
+
+  // 重播轮播（test panel 轮播行）→ 清空后再次从痕迹文案开始，不写 care_events / 不发 RPC
+  await pageT.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const replayBtnOk = await waitFn(pageT, () => {
+    const p = document.querySelector('[data-role="testPanel"]');
+    const b = document.querySelector('[data-test-act="replayCare"]');
+    return !!p && p.hidden === false && !!b && b.textContent === '重播轮播';
+  }, null, 2500, '展开面板出现重播轮播按钮');
+  await pageT.locator('[data-test-act="replayCare"]').click({ timeout: 5000 });
+  const replayFirst = await waitCareText(pageT, traceLine, 2500);
+  const replayState = await pageT.evaluate(() => ({
+    len: window.__bloomStub.state.careEvents.length,
+    calls: window.__bloomStub.calls.feed.length + '/' + window.__bloomStub.calls.visitorTestSet.length,
+    text: (document.querySelector('.bloom-care .bloom-care__text') || {}).textContent || '',
+  }));
+  const replayRotOk = await advanceUntil(pageT, (t) => {
+    const x = document.querySelector('.bloom-care .bloom-care__text');
+    return !!x && x.textContent === t;
+  }, traceCare1, 5200, 100);
+  check(
+    '重播轮播（测试环境）：轮播播完清空后点面板「重播轮播」→ 立即重新从痕迹文案开始并继续播第 2 条照料；只重播展示，不写 care_events、不触发 RPC',
+    replayBtnOk && replayFirst && replayState.text === traceLine
+      && replayState.len === 3 && replayState.calls === '0/0'
+      && replayRotOk != null,
+    fmt({ replayBtnOk, replayFirst, replayState, replayRotOk })
+  );
+
+  // 边界：releasedBy/releasedAt 有值但服务端 warmth=null → 不自行合成痕迹（放走者视角/超 24h）
+  await closeStage(pageT);
+  await pageT.evaluate((at) => {
+    const S = window.__bloomStub;
+    S.visitor = {
+      day: S.day, kind: 'sparrow', present: false,
+      releasedBy: 'u-beta', releasedAt: new Date(at).toISOString(),
+      warmth: null, monthCount: 0,
+    };
+  }, traceAt);
+  await refreshBloom(pageT);
+  await openStage(pageT);
+  await waitFn(pageT, () => {
+    const st = document.querySelector('.bloom-stage');
+    return !!st && st.classList.contains('bloom-stage--motion');
+  }, null, 5000, 'D1b 花房打开');
+  const noTraceFirst = await waitCareText(pageT, traceCare1, 3000);
+  const noTraceSnap = await pageT.evaluate(sceneSnap);
+  check(
+    '访客痕迹边界（只读服务端 visitor.warmth，不读 releasedBy/releasedAt 自行判断）：warmth=null 时即使快照带另一伴 releasedBy/releasedAt 也不合成痕迹，轮播仍以最近一条照料开头；今日已放走寒雀仍保留空枝',
+    noTraceFirst && noTraceSnap && noTraceSnap.care.text === traceCare1
+      && noTraceSnap.eggs.branch === 1 && noTraceSnap.eggs.branchBare === true
+      && noTraceSnap.eggs.branchSnowOpacity === '0'
+      && noTraceSnap.warmth.count === 0,
+    fmt({ noTraceFirst, care: noTraceSnap && noTraceSnap.care, eggs: noTraceSnap && noTraceSnap.eggs, warmth: noTraceSnap && noTraceSnap.warmth })
+  );
+  await closeStage(pageT);
+
+  // B 降级：痕迹文案静态首条直接可见（不轮播、无署名）
+  const pageTD = await h.newPage({ fxOff: true });
+  await pageTD.evaluate(() => {
+    window.__bloomStub.state.nutrients = 10;
+    window.__bloomStub.wallet = { water: 10, fertilizer: 10 };
+  });
+  await pageTD.evaluate((at) => {
+    const S = window.__bloomStub;
+    const now = Date.now();
+    S.state.careEvents = [
+      { actor: 'u-alpha', kind: 'water', at: now - 5 * 60000 },
+      { actor: 'u-beta', kind: 'fertilizer', at: now - 3 * 3600000 },
+    ];
+    S.visitor = {
+      day: S.day, kind: 'firefly', present: false,
+      releasedBy: 'u-beta', releasedAt: new Date(at).toISOString(),
+      warmth: { kind: 'firefly', by: 'u-beta', at }, monthCount: 0,
+    };
+  }, traceAt);
+  const traceLineFf = await pageTD.evaluate(async (at) => {
+    const v = await import('/js/bloom-visitor.js');
+    return v.visitorTraceLine('firefly', at);
+  }, traceAt);
+  await refreshBloom(pageTD);
+  await openStage(pageTD);
+  const degTraceFirst = await waitCareText(pageTD, traceLineFf, 3000);
+  await pageTD.evaluate(() => {
+    window.__degTraceSwitch = false;
+    const care = document.querySelector('.bloom-care');
+    if (!care) return;
+    window.__degTraceObs = new MutationObserver(() => {
+      if (care.classList.contains('is-switching')) window.__degTraceSwitch = true;
+    });
+    window.__degTraceObs.observe(care, { attributes: true, attributeFilter: ['class'] });
+  });
+  await pageTD.clock.runFor(4600);
+  const degTraceSnap = await pageTD.evaluate(sceneSnap);
+  const degTraceSwitch = await pageTD.evaluate(() => !!window.__degTraceSwitch);
+  check(
+    `访客痕迹轮播（B 降级）：静态首条直接显示痕迹文案「${traceLineFf}」（固定第一），不轮播（等待 4.6s 不动、无 is-switching、ticker 无过渡 0s）、无署名浮条；萤火虫余温节点照常显示`,
+    degTraceFirst && degTraceSnap && degTraceSnap.care.text === traceLineFf
+      && degTraceSwitch === false && degTraceSnap.care.switching === false
+      && allZeroSec(degTraceSnap.care.transDur)
+      && degTraceSnap.sig.show === false
+      && degTraceSnap.warmth.count === 1 && degTraceSnap.warmth.kind === 'firefly'
+      && degTraceSnap.eggs.total === 0,
+    fmt({ degTraceFirst, care: degTraceSnap && degTraceSnap.care, sig: degTraceSnap && degTraceSnap.sig, warmth: degTraceSnap && degTraceSnap.warmth, degTraceSwitch })
+  );
+  await closeStage(pageTD);
+
+  // D2. 跨日 chip / 60s 场景 tick 收空枝 / 重复点访客 chip 重播入场
+  const pageD = await h.newPage({ fxOff: false });
+  await pageD.clock.setFixedTime(new Date(2026, 11, 26, 14, 0, 0));
+  await pageD.evaluate(() => {
+    window.__bloomStub.state.nutrients = 10;
+    window.__bloomStub.wallet = { water: 10, fertilizer: 10 };
+  });
+  await refreshBloom(pageD);
+  await openStage(pageD);
+  await waitFn(pageD, () => {
+    const st = document.querySelector('.bloom-stage');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return !!st && st.classList.contains('bloom-stage--motion')
+      && st.dataset.season === 'winter' && st.dataset.time === 'day'
+      && !!d && d.env && d.env.season === 'winter' && d.env.time === 'day' && d.env.total === 5;
+  }, null, 5000, 'D2 冬·白天花房打开');
+  await pageD.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const panelD = await pageD.evaluate(testPanelSnap);
+  const dayChips = panelD ? panelD.dayChips : [];
+  const actChips = panelD ? panelD.actChips : [];
+  check(
+    '测试工具·跨日与重播控件（面板契约）：新增「跨日」行 3 个 chip（今日/明日/后天，data-test-day 0/1/2，默认今日 aria-pressed=true）与「轮播」行「重播轮播」按钮（data-test-act=replayCare），不进入 [data-test-kind] 17-chip 契约；提示补充跨日与重播说明',
+    panelD && panelD.panelHidden === false && panelD.chips.length === 17
+      && JSON.stringify(dayChips.map((c) => [c.val, c.label, c.pressed]))
+        === JSON.stringify([['0', '今日', 'true'], ['1', '明日', 'false'], ['2', '后天', 'false']])
+      && JSON.stringify(actChips.map((c) => [c.act, c.label]))
+        === JSON.stringify([['replayCare', '重播轮播']])
+      && panelD.note.includes('跨日行模拟自然日（明日/后天看 00:00 收空枝）；重播轮播重播照料与访客痕迹；重复点访客 chip 重播入场'),
+    fmt({ dayChips, actChips, note: panelD && panelD.note, chipsLen: panelD && panelD.chips.length })
+  );
+
+  // 重复点同一访客 chip（寒雀）：重建 DOM + 重播 2000ms 画外飞入（t=0.86≈1720ms 落枝一拍）
+  await clickChip(pageD, 'visitor', 'sparrow');
+  const spEntered = await advanceUntil(pageD, () => {
+    const sp = document.querySelector('.bloom-egg--sparrow');
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return !!sp && !!br && br.classList.contains('is-landing') && !br.classList.contains('is-bare')
+      && !!(d && d.sparrow && d.sparrow.mode === 'idle' && d.sparrow.entering === true && d.sparrow.landing === true);
+  }, null, 3200, 100);
+  const spLandCleared = await advanceUntil(pageD, () => {
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return !!br && !br.classList.contains('is-landing')
+      && document.querySelectorAll('.bloom-float').length === 0
+      && !!(d && d.sparrow && d.sparrow.landing === false && d.sparrow.entering === false);
+  }, null, 3000, 100);
+  await pageD.evaluate(() => { window.__oldSparrowNode = document.querySelector('.bloom-egg--sparrow'); });
+  await clickChip(pageD, 'visitor', 'sparrow');
+  const spReplayed = await advanceUntil(pageD, () => {
+    const sp = document.querySelector('.bloom-egg--sparrow');
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return !!sp && sp !== window.__oldSparrowNode && !!br && br.classList.contains('is-landing')
+      && !!(d && d.sparrow && d.sparrow.mode === 'idle' && d.sparrow.entering === true && d.sparrow.landing === true);
+  }, null, 3200, 100);
+  const spReplayInfo = await pageD.evaluate(() => {
+    const S = window.__bloomStub;
+    return {
+      calls: S.calls.visitorTestSet.map((c) => c.kind),
+      visitor: JSON.parse(JSON.stringify(S.visitor)),
+      day: S.day,
+    };
+  });
+  check(
+    '重复点同一访客 chip：相同寒雀 chip 连点两次 → 每次都调用 bloom_visitor_test_set 并强制拆除旧节点重建（新 DOM 节点），枯枝重新播 2000ms 画外飞入并在 1720ms 落枝时加 .is-landing（entering=true/landing=true），约 2.4s 移除类、浮粒清空、入场结束',
+    spEntered && spLandCleared && spReplayed
+      && JSON.stringify(spReplayInfo.calls) === JSON.stringify(['sparrow', 'sparrow'])
+      && spReplayInfo.visitor.present === true && spReplayInfo.visitor.kind === 'sparrow'
+      && spReplayInfo.visitor.day === '2026-12-26',
+    fmt({ spEntered, spLandCleared, spReplayed, spReplayInfo })
+  );
+
+  // 跨日 chip：明日 → 收访客/带雪枝；今日 → 移除覆盖恢复；后天 → 值；resetTestSceneOverride 清日覆盖
+  await pageD.locator('[data-test-day="1"]').click({ timeout: 5000 });
+  const tomorrowState = await waitFn(pageD, () => {
+    const p = document.querySelector('[data-role="testPanel"]');
+    const c0 = document.querySelector('[data-test-day="0"]');
+    const c1 = document.querySelector('[data-test-day="1"]');
+    return document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length === 0
+      && !!p && p.hidden === false
+      && !!c0 && c0.getAttribute('aria-pressed') === 'false'
+      && !!c1 && c1.getAttribute('aria-pressed') === 'true'
+      && localStorage.getItem('bloom_test_day') === '2026-12-27';
+  }, null, 3000, 'D2 跨日到明日：访客与带雪枝收起、day chip 切换');
+  const tomorrowStub = await pageD.evaluate(() => ({
+    stored: localStorage.getItem('bloom_test_day'),
+    scene: localStorage.getItem('bloom_test_scene'),
+    visitor: JSON.parse(JSON.stringify(window.__bloomStub.visitor)),
+  }));
+  await pageD.locator('[data-test-day="0"]').click({ timeout: 5000 });
+  const todayBack = await waitFn(pageD, () => {
+    const sp = document.querySelector('.bloom-egg--sparrow');
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const c0 = document.querySelector('[data-test-day="0"]');
+    return !!sp && !!br && !br.classList.contains('is-bare')
+      && !!c0 && c0.getAttribute('aria-pressed') === 'true'
+      && localStorage.getItem('bloom_test_day') === null;
+  }, null, 3000, 'D2 跨回今日：访客与带雪枝按快照恢复');
+  await pageD.locator('[data-test-day="2"]').click({ timeout: 5000 });
+  const day2 = await pageD.evaluate(() => ({
+    stored: localStorage.getItem('bloom_test_day'),
+    pressed: (document.querySelector('[data-test-day="2"]') || {}).getAttribute('aria-pressed'),
+    gone: document.querySelectorAll('.bloom-egg, .bloom-egg-prop--branch').length,
+  }));
+  await pageD.evaluate(async () => {
+    const t = await import('/js/bloom-test-tools.js');
+    t.resetTestSceneOverride();
+  });
+  const resetDay = await pageD.evaluate(() => ({
+    day: localStorage.getItem('bloom_test_day'),
+    scene: localStorage.getItem('bloom_test_scene'),
+  }));
+  await pageD.locator('[data-test-day="0"]').click({ timeout: 5000 });
+  const todayBack2 = await waitFn(pageD, () => {
+    const sp = document.querySelector('.bloom-egg--sparrow');
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    return !!sp && !!br && !br.classList.contains('is-bare');
+  }, null, 3000, 'D2 重置覆盖后回今日恢复');
+
+  // 今日放走的寒雀空枝 → 写入次日覆盖（模拟 00:00）→ 等 60s 场景 tick 自动收枝 → 跨回今日恢复
+  await clickChip(pageD, 'warmth', 'sparrow');
+  const bareState = await waitFn(pageD, () => {
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    const w = document.querySelector('.bloom-warmth--sparrow');
+    return document.querySelectorAll('.bloom-egg--sparrow').length === 0
+      && !!br && br.classList.contains('is-bare')
+      && !!w;
+  }, null, 3000, 'D2 寒雀空枝就位');
+  await pageD.evaluate(() => { localStorage.setItem('bloom_test_day', '2026-12-27'); });
+  await pageD.clock.runFor(61000);
+  const tickCleared = await waitFn(pageD, () => document.querySelectorAll('.bloom-egg-prop--branch').length === 0, null, 2500, 'D2 场景 tick 跨日收空枝');
+  const tickSnapClear = await pageD.evaluate(sceneSnap);
+  await pageD.evaluate(() => { localStorage.removeItem('bloom_test_day'); });
+  await pageD.clock.runFor(61000);
+  const tickBack = await waitFn(pageD, () => {
+    const br = document.querySelector('.bloom-egg-prop--branch');
+    return !!br && br.classList.contains('is-bare');
+  }, null, 2500, 'D2 场景 tick 跨回今日恢复空枝');
+  const tickSnapBack = await pageD.evaluate(sceneSnap);
+  await pageD.locator('[data-test-day="0"]').click({ timeout: 5000 });
+  check(
+    '跨日 chips 与 00:00 场景 tick：点「明日」写 bloom_test_day=2026-12-27（快照 present 保留）并即时收掉今日寒雀与带雪枝，点「今日」移除覆盖恢复；点「后天」写 2026-12-28；resetTestSceneOverride 同时清日/场景覆盖；今日放走的空枝在写入次日覆盖后由 60s 场景 tick（不点任何控件）自动收掉，跨回今日按快照恢复空枝',
+    spEntered && spLandCleared && spReplayed && tomorrowState && todayBack
+      && tomorrowStub.stored === '2026-12-27' && tomorrowStub.scene === null
+      && tomorrowStub.visitor.present === true && tomorrowStub.visitor.kind === 'sparrow'
+      && day2.stored === '2026-12-28' && day2.pressed === 'true' && day2.gone === 0
+      && resetDay.day === null && resetDay.scene === null && todayBack2
+      && bareState && tickCleared && tickSnapClear
+      && tickSnapClear.eggs.branch === 0 && tickSnapClear.eggs.sparrow === 0
+      && tickBack && tickSnapBack
+      && tickSnapBack.eggs.branch === 1 && tickSnapBack.eggs.branchBare === true
+      && tickSnapBack.eggs.sparrow === 0
+      && tickSnapBack.warmth.count === 1,
+    fmt({ tomorrowState, tomorrowStub, todayBack, day2, resetDay, todayBack2, bareState, tickCleared, clear: tickSnapClear && tickSnapClear.eggs, tickBack, back: tickSnapBack && { eggs: tickSnapBack.eggs, warmth: tickSnapBack.warmth.count } })
+  );
+
+  // 重复点同一访客 chip（萤火虫）：重建并重播绕花入场（entering 重新为 true）
+  await clickChip(pageD, 'season', 'summer');
+  await clickChip(pageD, 'time', 'night');
+  const summerNightOk = await waitFn(pageD, () => {
+    const st = document.querySelector('.bloom-stage');
+    return !!st && st.dataset.season === 'summer' && st.dataset.time === 'night';
+  }, null, 3000, 'D2 切夏·夜晚');
+  await clickChip(pageD, 'visitor', 'firefly');
+  const ffEnter1 = await waitFn(pageD, () => {
+    const f = document.querySelector('.bloom-egg--firefly');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    const fs = d && Array.isArray(d.fireflies) ? d.fireflies : [];
+    return !!f && f.dataset.spot === 'visitor' && fs.length === 1
+      && fs[0].role === 'visitor' && fs[0].entering === true
+      && document.querySelectorAll('.bloom-ambient-firefly').length === 0;
+  }, null, 3000, 'D2 置入萤火虫绕花入场');
+  await pageD.clock.runFor(1900);
+  const ffEnterDone = await waitFn(pageD, () => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    const fs = d && Array.isArray(d.fireflies) ? d.fireflies : [];
+    return fs.length === 1 && fs[0].role === 'visitor' && fs[0].entering === false;
+  }, null, 2000, 'D2 萤火虫入场结束');
+  await pageD.evaluate(() => { window.__oldFfNode = document.querySelector('.bloom-egg--firefly'); });
+  await clickChip(pageD, 'visitor', 'firefly');
+  const ffEnter2 = await waitFn(pageD, () => {
+    const f = document.querySelector('.bloom-egg--firefly');
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    const fs = d && Array.isArray(d.fireflies) ? d.fireflies : [];
+    return !!f && f !== window.__oldFfNode && fs.length === 1
+      && fs[0].role === 'visitor' && fs[0].entering === true;
+  }, null, 3000, 'D2 重复点萤火虫 chip 重播入场');
+  const ffRepeatInfo = await pageD.evaluate(() => ({
+    calls: window.__bloomStub.calls.visitorTestSet.map((c) => c.kind),
+    amb: document.querySelectorAll('.bloom-ambient-firefly').length,
+  }));
+  check(
+    '重复点同一访客 chip（萤火虫）：夏·夜晚置入后绕花入场 1.2–1.6s 结束（entering=false）；再次点同一「萤火虫」chip → 重建新萤火虫节点并重播入场（entering 重新为 true），全程真实访客在场时氛围光点保持让位（0）',
+    summerNightOk && ffEnter1 && ffEnterDone && ffEnter2
+      && ffRepeatInfo.calls.slice(-2).join(',') === 'firefly,firefly'
+      && ffRepeatInfo.amb === 0,
+    fmt({ summerNightOk, ffEnter1, ffEnterDone, ffEnter2, ffRepeatInfo })
+  );
+  await closeStage(pageD);
 
   const closed = await h.close();
   check('全程零页面错误 + 只读守卫通过（零网络、未发起任何 Supabase 写请求）',
