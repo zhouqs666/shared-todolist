@@ -25,6 +25,8 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
   '.woff2': 'font/woff2',
 };
 
@@ -274,7 +276,8 @@ export async function startBloomHarness(options = {}) {
         res.end(req.method === 'HEAD' ? '' : SB_STUB);
         return;
       }
-      if (!u.pathname.startsWith('/js/') && !u.pathname.startsWith('/css/') && !u.pathname.startsWith('/fonts/')) {
+      if (!u.pathname.startsWith('/js/') && !u.pathname.startsWith('/css/')
+        && !u.pathname.startsWith('/fonts/') && !u.pathname.startsWith('/images/')) {
         res.writeHead(404);
         res.end('not found');
         return;
@@ -742,6 +745,11 @@ export const sceneSnap = () => {
         glowDur: firefly.style.getPropertyValue('--glow-dur'),
         glowDelay: firefly.style.getPropertyValue('--glow-delay'),
         dotOpacity: cs(firefly.querySelector('.bloom-egg__dot')).opacity,
+        dotBg: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).backgroundImage : ''; })(),
+        dotW: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).width : ''; })(),
+        dotH: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).height : ''; })(),
+        dotShadow: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).boxShadow : ''; })(),
+        dotGlowMax: (() => { const el = firefly.querySelector('.bloom-egg__dot'); return el ? cs(el).getPropertyValue('--glow-op-max').trim() : ''; })(),
       } : null,
       butterflyAnim: bfly ? {
         innerVis: cs(bfly.querySelector('.bloom-egg__inner')).visibility,
@@ -821,6 +829,11 @@ export const sceneSnap = () => {
       dotDur: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).animationDuration : '',
       dotDelay: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).animationDelay : '',
       dotOpacity: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).opacity : '',
+      dotBg: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).backgroundImage : '',
+      dotW: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).width : '',
+      dotH: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).height : '',
+      dotShadow: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).boxShadow : '',
+      dotGlowMax: ambFireflies[0] && ambFireflies[0].firstElementChild ? cs(ambFireflies[0].firstElementChild).getPropertyValue('--glow-op-max').trim() : '',
       dotAnims: ambFireflies.map((e) => (e.firstElementChild ? cs(e.firstElementChild).animationName : '')),
       dotDurs: ambFireflies.map((e) => (e.firstElementChild ? cs(e.firstElementChild).animationDuration : '')),
       dotDelays: ambFireflies.map((e) => (e.firstElementChild ? cs(e.firstElementChild).animationDelay : '')),
@@ -1492,6 +1505,12 @@ export const testPanelSnap = () => {
     panelZ: pcs ? pcs.zIndex : '',
     toggleZ: tcs ? tcs.zIndex : '',
     togglePos: tcs ? tcs.position : '',
+    toggleTitle: toggle ? toggle.getAttribute('title') : '',
+    toggleInlineLeft: toggle ? toggle.style.left : '',
+    toggleInlineTop: toggle ? toggle.style.top : '',
+    panelInlineLeft: panel ? panel.style.left : '',
+    panelInlineTop: panel ? panel.style.top : '',
+    panelInlineTransform: panel ? panel.style.transform : '',
     chips, dayChips, actChips, note: noteEl ? noteEl.textContent : '',
     testResetVisible: !!resetBtn && !resetBtn.hidden && rect(resetBtn).w > 0,
   };

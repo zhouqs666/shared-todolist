@@ -418,9 +418,16 @@ function drawSparrowParts(ctx, pose) {
 const SPARROW_IDLE_ROT_KEYS = [[0, 0], [0.28, -1], [0.56, 0.7], [0.78, -0.5], [1, 0]];
 const SPARROW_IDLE_TAIL_KEYS = [[0, 0], [0.58, 0], [0.66, 9], [0.72, -2], [0.78, 6], [0.86, 0], [1, 0]];
 const SPARROW_BLINK_KEYS = [[0, 1], [0.90, 1], [0.93, 0.12], [0.96, 1], [1, 1]];
-// 入场一拍：从上方落 8px 落枝轻回弹 + 轻扇一下翅（约 600ms），之后回到现有待机；降级静态不播
-const SPARROW_LAND_MS = 600;
-const SPARROW_LAND_DY_KEYS = [[0, -8], [0.42, 0.7], [0.64, -1.6], [0.82, 0.5], [1, 0]];
+// 入场（画外飞入，约 2s）：复用飞走同一渲染器（同一套扑翼/远翼滞后/下扑残影/收翼/尾羽）：
+// 从舞台右侧画外滑翔进入 → 8 拍扑翼 → 减速展翼制动 → 落枝收翼缓冲抖雪 → 无缝接回待机；降级/ reduced-motion 静态不播
+const SPARROW_ENTRY_MS = 2000;
+const SPARROW_ENTRY_TOUCHDOWN = 0.86;
+const SPARROW_ENTRY_LAND_MS = Math.round(SPARROW_ENTRY_MS * SPARROW_ENTRY_TOUCHDOWN);
+const SPARROW_ENTRY_PITCH_KEYS = [
+  [0, -6], [0.16, -11], [0.40, -8], [0.60, -2], [0.74, 8], [0.85, 15], [0.93, 5], [1, 0],
+];
+const SPARROW_ENTRY_SETTLE_DY_KEYS = [[0, 0], [0.26, 1.5], [0.52, -0.7], [0.76, 0.25], [1, 0]];
+const SPARROW_ENTRY_SETTLE_PITCH_KEYS = [[0, 0], [0.26, 3], [0.54, -1.6], [0.78, 0.6], [1, 0]];
 function sparrowKeyAt(keys, u) {
   const x = ((u % 1) + 1) % 1;
   for (let i = 0; i < keys.length - 1; i++) {
@@ -1816,6 +1823,8 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     unit: 1,
     mode: 'none', // none | idle | fly | gone
     idleStart: 0,
+    entryStart: 0, // >0 表示正在播放入场（画外飞入，仍属 idle 模式）
+    lastPose: null,
   };
   let sparrowFx = null;
 
@@ -1856,6 +1865,8 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     sparrowFx = null;
     sparrowRt.btn = null;
     sparrowRt.mode = 'none';
+    sparrowRt.entryStart = 0;
+    sparrowRt.lastPose = null;
     if (typeof window !== 'undefined' && window.__bloomSparrowFx) window.__bloomSparrowFx = null;
     sparrowClearFrame();
   }
@@ -1869,35 +1880,103 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     sparrowRt.anchorY = er.top - sr.top + er.height / 2;
     sparrowRt.unit = er.width / 64;
     sparrowRt.mode = 'idle';
-    sparrowRt.idleStart = performance.now();
+    const now = performance.now();
+    sparrowRt.idleStart = now;
+    // 仅动效开启时播放入场；降级 / reduced-motion 直接静态待机
+    sparrowRt.entryStart = motion ? now : 0;
+    sparrowRt.lastPose = null;
     sparrowFx = null;
+    fitSparrowCanvas();
     if (!motion) sparrowDrawStaticNow();
+  }
+  function sparrowEntryPose(tRaw) {
+    const t = clamp01(tRaw);
+    const w = sparrowRt.w || (stageEl ? stageEl.clientWidth : 0) || 390;
+    const sx0 = Math.max(96, w - sparrowRt.anchorX + 58);
+    const sy0 = -Math.max(66, Math.min(120, sparrowRt.anchorY * 0.6 + 12));
+    const p = 1 - Math.pow(1 - seg01(t, 0, SPARROW_ENTRY_TOUCHDOWN), 1.6);
+    const delta = cubicPoint(
+      sx0, sy0,
+      sx0 * 0.72, sy0 * 1.05,
+      sx0 * 0.34, sy0 * 0.46,
+      0, 0, p
+    );
+    const flapT = seg01(t, 0.0, 0.72);
+    const phase = (flapT * 8) % 1;
+    const flapOn = sparrowSmooth(seg01(t, 0.0, 0.05));
+    const brakeMix = sparrowSmooth(seg01(t, 0.70, 0.84));
+    const foldMix = sparrowSmooth(seg01(t, 0.86, 0.99));
+    const nearBase = sparrowWingPose(phase);
+    const farBase = sparrowWingPose((phase + 0.94) % 1);
+    const blendEntryWing = (wp, angleShift) => ({
+      angle: sparrowLerp(wp.angle, -34 + angleShift, brakeMix),
+      span: sparrowLerp(wp.span, 1.14, brakeMix) * (1 - 0.06 * foldMix),
+      chord: sparrowLerp(wp.chord, 1.04, brakeMix),
+      down: wp.down * (1 - brakeMix),
+    });
+    const nearWing = blendEntryWing(nearBase, 0);
+    const farWing = blendEntryWing(farBase, 4);
+    const bob = -1.8 * Math.sin(2 * Math.PI * phase) * flapOn * (1 - brakeMix);
+    const settleT = seg01(t, SPARROW_ENTRY_TOUCHDOWN, 1);
+    const settleOn = t >= SPARROW_ENTRY_TOUCHDOWN;
+    const settleSquash = settleOn ? Math.sin(Math.PI * settleT) : 0;
+    const settleDy = settleOn ? sparrowSampleKeys(SPARROW_ENTRY_SETTLE_DY_KEYS, settleT) : 0;
+    const settlePitch = settleOn ? sparrowSampleKeys(SPARROW_ENTRY_SETTLE_PITCH_KEYS, settleT) : 0;
+    const pitch = sparrowSampleKeys(SPARROW_ENTRY_PITCH_KEYS, t)
+      + 1.2 * Math.sin(2 * Math.PI * phase + 0.6) * flapOn * (1 - brakeMix)
+      + settlePitch;
+    const flareLift = -3.2 * Math.sin(Math.PI * seg01(t, 0.70, SPARROW_ENTRY_TOUCHDOWN));
+    const depth = sparrowLerp(0.93, 1, sparrowSmooth(p));
+    const tailFlap = (6 + 10 * Math.sin(2 * Math.PI * phase - 0.9)) * flapOn * (1 - brakeMix);
+    const tailBrake = 7 * Math.sin(Math.PI * seg01(t, 0.70, 0.90));
+    const tailSettle = settleOn ? -3.5 * Math.sin(Math.PI * settleT) : 0;
+    return {
+      t, phase, progress: p,
+      dx: delta.x,
+      dy: delta.y + bob + flareLift + settleDy,
+      pitch, sx: depth * (1 + 0.02 * settleSquash), sy: depth * (1 - 0.055 * settleSquash),
+      opacity: 1,
+      nearWing, farWing,
+      wingAlpha: flapOn * (1 - foldMix),
+      foldAlpha: Math.max(1 - sparrowSmooth(seg01(t, 0, 0.03)), foldMix),
+      tuck: 1 - sparrowSmooth(seg01(t, 0.70, SPARROW_ENTRY_TOUCHDOWN)),
+      snowPuff: 0.4 * settleSquash,
+      snowAlpha: 1,
+      tailAngle: tailFlap + tailBrake + tailSettle,
+      glideMix: 0,
+      idleRot: 0,
+      blink: 1,
+    };
   }
   function sparrowIdlePose(now, staticMode) {
     if (staticMode) {
       return {
-        idleRot: 0, tailAngle: 0, blink: 1, snowAlpha: 1,
-        dy: 0, wingAlpha: 0, foldAlpha: 1, nearWing: null, farWing: null,
+        dx: 0, dy: 0, pitch: 0, sx: 1, sy: 1, opacity: 1,
+        idleRot: 0, tailAngle: 0, blink: 1, snowAlpha: 1, tuck: 0, snowPuff: 0,
+        wingAlpha: 0, foldAlpha: 1, nearWing: null, farWing: null, glideMix: 0,
       };
+    }
+    if (sparrowRt.entryStart > 0) {
+      const et = (now - sparrowRt.entryStart) / SPARROW_ENTRY_MS;
+      if (et < 1) return sparrowEntryPose(Math.max(0, et));
+      sparrowRt.idleStart = sparrowRt.entryStart + SPARROW_ENTRY_MS;
+      sparrowRt.entryStart = 0;
     }
     const elapsed = Math.max(0, now - sparrowRt.idleStart);
     const sec = elapsed / 1000;
-    const landT = clamp01(elapsed / SPARROW_LAND_MS);
-    const landing = landT < 1;
-    const flapU = seg01(landT, 0.05, 0.72);
-    const flapEnv = landing ? Math.sin(Math.PI * flapU) : 0;
-    const nearWing = flapEnv > 0.001 ? sparrowWingPose(flapU) : null;
-    const farWing = flapEnv > 0.001 ? sparrowWingPose((flapU + 0.94) % 1) : null;
     return {
+      dx: 0, dy: 0, pitch: 0, sx: 1, sy: 1, opacity: 1,
       idleRot: sparrowKeyAt(SPARROW_IDLE_ROT_KEYS, sec / 4.4),
       tailAngle: sparrowKeyAt(SPARROW_IDLE_TAIL_KEYS, sec / 3.4),
       blink: sparrowKeyAt(SPARROW_BLINK_KEYS, sec / 5.2),
       snowAlpha: 1,
-      dy: landing ? sparrowSampleKeys(SPARROW_LAND_DY_KEYS, landT) : 0,
-      wingAlpha: flapEnv,
-      foldAlpha: 1 - flapEnv,
-      nearWing,
-      farWing,
+      tuck: 0,
+      snowPuff: 0,
+      wingAlpha: 0,
+      foldAlpha: 1,
+      nearWing: null,
+      farWing: null,
+      glideMix: 0,
     };
   }
   function drawSparrowFrame(pose) {
@@ -1907,6 +1986,7 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     ctx.clearRect(0, 0, sparrowRt.w, sparrowRt.h);
     if (sparrowRt.mode === 'none' || sparrowRt.mode === 'gone') return;
     if (!pose || pose.opacity <= 0.001) return;
+    sparrowRt.lastPose = pose;
     ctx.save();
     ctx.globalAlpha = pose.opacity;
     ctx.translate(sparrowRt.anchorX + pose.dx, sparrowRt.anchorY + pose.dy);
@@ -1922,20 +2002,63 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     drawSparrowParts(ctx, pose);
     ctx.restore();
   }
+  function sparrowIdleFramePose(p) {
+    const zeroWing = { angle: 0, span: 0, chord: 0, down: 0 };
+    const q = p || {};
+    return {
+      dx: q.dx || 0,
+      dy: q.dy || 0,
+      pitch: q.pitch || 0,
+      sx: q.sx == null ? 1 : q.sx,
+      sy: q.sy == null ? 1 : q.sy,
+      opacity: q.opacity == null ? 1 : q.opacity,
+      idleRot: q.idleRot || 0,
+      tailAngle: q.tailAngle || 0,
+      glideMix: q.glideMix || 0,
+      wingAlpha: q.wingAlpha || 0,
+      foldAlpha: q.foldAlpha == null ? 1 : q.foldAlpha,
+      tuck: q.tuck || 0,
+      snowPuff: q.snowPuff || 0,
+      snowAlpha: q.snowAlpha == null ? 1 : q.snowAlpha,
+      blink: q.blink == null ? 1 : q.blink,
+      nearWing: q.nearWing || zeroWing,
+      farWing: q.farWing || zeroWing,
+    };
+  }
+  function sparrowCapturePose(src) {
+    const p = src || {};
+    return {
+      dx: p.dx || 0,
+      dy: p.dy || 0,
+      pitch: p.pitch || 0,
+      sx: p.sx == null ? 1 : p.sx,
+      sy: p.sy == null ? 1 : p.sy,
+      opacity: p.opacity == null ? 1 : p.opacity,
+      idleRot: p.idleRot || 0,
+      tailAngle: p.tailAngle || 0,
+      wingAlpha: p.wingAlpha || 0,
+      foldAlpha: p.foldAlpha == null ? 1 : p.foldAlpha,
+      tuck: p.tuck || 0,
+      snowPuff: p.snowPuff || 0,
+      snowAlpha: p.snowAlpha == null ? 1 : p.snowAlpha,
+      nearWing: p.nearWing ? { ...p.nearWing } : { angle: 0, span: 0, chord: 0, down: 0 },
+      farWing: p.farWing ? { ...p.farWing } : { angle: 0, span: 0, chord: 0, down: 0 },
+    };
+  }
+  function sparrowBlendWing(a, b, u) {
+    const A = a || { angle: 0, span: 0, chord: 0, down: 0 };
+    const B = b || { angle: 0, span: 0, chord: 0, down: 0 };
+    return {
+      angle: sparrowLerp(A.angle, B.angle, u),
+      span: sparrowLerp(A.span, B.span, u),
+      chord: sparrowLerp(A.chord, B.chord, u),
+      down: sparrowLerp(A.down, B.down, u),
+    };
+  }
   function sparrowDrawIdle(now, staticMode) {
     if (!fitSparrowCanvas()) return;
     if (sparrowRt.mode !== 'idle' || !sparrowRt.btn) { sparrowClearFrame(); return; }
-    const p = sparrowIdlePose(now, staticMode);
-    const zeroWing = { angle: 0, span: 0, chord: 0, down: 0 };
-    drawSparrowFrame({
-      dx: 0, dy: p.dy || 0, pitch: 0, sx: 1, sy: 1, opacity: 1,
-      idleRot: p.idleRot, tailAngle: p.tailAngle, glideMix: 0,
-      wingAlpha: p.wingAlpha || 0, foldAlpha: p.foldAlpha == null ? 1 : p.foldAlpha,
-      tuck: 0, snowPuff: 0, snowAlpha: p.snowAlpha,
-      blink: p.blink,
-      nearWing: p.nearWing || zeroWing,
-      farWing: p.farWing || zeroWing,
-    });
+    drawSparrowFrame(sparrowIdleFramePose(sparrowIdlePose(now, staticMode)));
   }
   function sparrowDrawStaticNow() {
     if (!sparrowRt.btn) return;
@@ -1947,13 +2070,28 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
   function sparrowApplyPose(fx, tRaw) {
     const t = clamp01(tRaw);
     const pose = sparrowPoseAt(t);
-    // 起飞首段：尾巴角度 / 身体轻晃从待机即时姿态平滑混入飞行姿态，避免渲染器切换跳变
-    const blend = sparrowSmooth(seg01(t, 0, 0.10));
-    const from = fx.idleAtStart || { tailAngle: 0, idleRot: 0 };
+    // 起飞首段：位置/俯仰/缩放/展翼/尾羽/身体轻晃从起飞瞬间姿态（待机或入场任意一帧）平滑混入飞行姿态，
+    // 入场中点击也能从当前姿态无缝转飞走，不瞬移、不跳翼
+    const blend = sparrowSmooth(seg01(t, 0, 0.16));
+    const wingBlend = sparrowSmooth(seg01(t, 0, 0.10));
+    const from = fx.fromPose || sparrowCapturePose(null);
     const out = {
       ...pose,
-      tailAngle: sparrowLerp(from.tailAngle, pose.tailAngle, blend),
+      dx: sparrowLerp(from.dx, pose.dx, blend),
+      dy: sparrowLerp(from.dy, pose.dy, blend),
+      pitch: sparrowLerp(from.pitch, pose.pitch, blend),
+      sx: sparrowLerp(from.sx, pose.sx, blend),
+      sy: sparrowLerp(from.sy, pose.sy, blend),
+      opacity: pose.opacity,
       idleRot: from.idleRot * (1 - blend),
+      tailAngle: sparrowLerp(from.tailAngle, pose.tailAngle, wingBlend),
+      nearWing: sparrowBlendWing(from.nearWing, pose.nearWing, wingBlend),
+      farWing: sparrowBlendWing(from.farWing, pose.farWing, wingBlend),
+      wingAlpha: Math.max(sparrowLerp(from.wingAlpha, pose.wingAlpha, wingBlend), pose.wingAlpha),
+      foldAlpha: Math.min(sparrowLerp(from.foldAlpha, pose.foldAlpha, wingBlend), pose.foldAlpha),
+      tuck: sparrowLerp(from.tuck, pose.tuck, wingBlend),
+      snowPuff: sparrowLerp(from.snowPuff, pose.snowPuff, wingBlend),
+      snowAlpha: sparrowLerp(from.snowAlpha, pose.snowAlpha, wingBlend),
       blink: 1,
     };
     fx.lastT = t;
@@ -2008,6 +2146,12 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       if (typeof onDone === 'function') onDone();
       return false;
     }
+    const now = performance.now();
+    // 起飞基线取点击前最后绘制的一帧（含入场中的位移/俯仰/展翼）；无帧时回退到当前待机/入场姿态
+    const before = sparrowRt.mode === 'idle'
+      ? (sparrowRt.lastPose || sparrowIdleFramePose(sparrowIdlePose(now, false)))
+      : null;
+    const fromPose = sparrowCapturePose(before);
     sparrowStopFx();
     if (sparrowRt.btn !== egg) sparrowSetup(egg);
     const sr = stageEl.getBoundingClientRect();
@@ -2022,8 +2166,7 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     sparrowRt.anchorX = centerX;
     sparrowRt.anchorY = centerY;
     sparrowRt.unit = unit;
-    const now = performance.now();
-    const idleNow = sparrowIdlePose(now, false);
+    sparrowRt.entryStart = 0;
     const fx = {
       canvas: sparrowRt.canvas,
       ctx: sparrowRt.ctx,
@@ -2039,7 +2182,7 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       finished: false,
       onDone,
       duration: SPARROW_FLY_MS,
-      idleAtStart: { tailAngle: idleNow.tailAngle, idleRot: idleNow.idleRot },
+      fromPose,
       lastT: 0,
       lastPose: null,
     };
@@ -2476,6 +2619,8 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
           sparrowRt.mode = 'gone';
           sparrowClearFrame();
         } else if (sparrowRt.mode === 'idle') {
+          // 关动效：取消进行中的入场，直接落到静态待机帧
+          sparrowRt.entryStart = 0;
           sparrowDrawStaticNow();
         }
       }
@@ -2527,7 +2672,26 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     const fxActive = {};
     for (const it of fxItems) fxActive[it.kind] = (fxActive[it.kind] || 0) + 1;
     const sparrowNow = performance.now();
-    const sparrowLanding = motion && sparrowRt.mode === 'idle' && sparrowNow - sparrowRt.idleStart < SPARROW_LAND_MS;
+    const sparrowEntering = motion && sparrowRt.mode === 'idle'
+      && sparrowRt.entryStart > 0
+      && sparrowNow - sparrowRt.entryStart < SPARROW_ENTRY_MS;
+    const sparrowEntryT = sparrowEntering
+      ? clamp01((sparrowNow - sparrowRt.entryStart) / SPARROW_ENTRY_MS)
+      : 1;
+    const sparrowLanding = sparrowEntering && sparrowEntryT >= SPARROW_ENTRY_TOUCHDOWN;
+    const sparrowLast = sparrowRt.lastPose;
+    const sparrowPoseDbg = sparrowLast ? {
+      dx: +Number(sparrowLast.dx || 0).toFixed(2),
+      dy: +Number(sparrowLast.dy || 0).toFixed(2),
+      pitch: +Number(sparrowLast.pitch || 0).toFixed(2),
+      sx: +Number(sparrowLast.sx == null ? 1 : sparrowLast.sx).toFixed(3),
+      sy: +Number(sparrowLast.sy == null ? 1 : sparrowLast.sy).toFixed(3),
+      wingAlpha: +Number(sparrowLast.wingAlpha || 0).toFixed(3),
+      foldAlpha: +Number(sparrowLast.foldAlpha == null ? 1 : sparrowLast.foldAlpha).toFixed(3),
+      tailAngle: +Number(sparrowLast.tailAngle || 0).toFixed(2),
+      idleRot: +Number(sparrowLast.idleRot || 0).toFixed(2),
+      opacity: +Number(sparrowLast.opacity == null ? 1 : sparrowLast.opacity).toFixed(3),
+    } : null;
     return {
       motion,
       env: {
@@ -2569,10 +2733,11 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
         mode: sparrowRt.mode,
         fx: !!sparrowFx,
         paused: !!(sparrowFx && sparrowFx.paused),
+        entering: sparrowEntering,
+        entryT: +sparrowEntryT.toFixed(3),
         landing: sparrowLanding,
-        landDy: sparrowLanding
-          ? +sparrowSampleKeys(SPARROW_LAND_DY_KEYS, clamp01((sparrowNow - sparrowRt.idleStart) / SPARROW_LAND_MS)).toFixed(2)
-          : 0,
+        landDy: sparrowPoseDbg ? sparrowPoseDbg.dy : 0,
+        pose: sparrowPoseDbg,
       } : null,
       fireflies: fireflies.map((f) => {
         const nowMs = performance.now();
@@ -2626,4 +2791,4 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
   };
 }
 
-export { SPARROW_FLY_MS };
+export { SPARROW_FLY_MS, SPARROW_ENTRY_MS, SPARROW_ENTRY_LAND_MS };

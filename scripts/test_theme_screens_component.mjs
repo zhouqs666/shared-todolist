@@ -1493,7 +1493,7 @@ try {
     check('sw.js PRECACHE_URLS 已登记 anniversary.js / 测试环境切换器模块 / 清晨干净底图+气球 sprite+柔光斑萤火虫 / 中午干净底图+3 只蝴蝶 sprite / 晚上底图，旧 anni-morning.webp 与 anni-noon.webp 不再预缓存',
       preMissing.length === 0 && preRetired.length === 0,
       `缺失：${preMissing.join('、')} 残留：${preRetired.join('、')}`);
-    check('sw.js VERSION 已升到 v61（样式/脚本/新模块/新素材均在预缓存）', /const VERSION = 'v61';/.test(swJs));
+    check('sw.js VERSION 已升到 v62（样式/脚本/新模块/新素材均在预缓存）', /const VERSION = 'v62';/.test(swJs));
   }
 
   const cleanErrors = pageErrors.filter((e) => !/favicon/i.test(e));

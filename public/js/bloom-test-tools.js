@@ -12,6 +12,9 @@
  *   · 跨日：今日 / 明日 / 后天（写 localStorage['bloom_test_day'] 绝对日期 YYYY-MM-DD，覆盖
  *     bloom.js 的 Asia/Shanghai 自然日判定，用于模拟 00:00 收空枝与跨日不显示；「今日」移除覆盖）
  *   · 轮播：重播轮播（调 api.replayCare 重新播放照料/访客痕迹轮播，便于反复验收)
+ *   · 拖动：「场景测试」按钮为拖拽把手，按住拖动整块控件（按钮 + 面板一起移动，clamp 在舞台内），
+ *     位移存 localStorage['bloom_test_panel_pos']（仅测试渠道 + 测试环境读写，关闭重开保持）；
+ *     轻点仍开合面板（拖动结束抑制一次 click）；双击按钮复位到默认位置且不改变开合状态
  *   · 重复点已选中的访客/余温 chip 会重新置位并由 bloom.js 强制重建访客，重播入场一拍
  *   · 每行「真实」清空该维度覆盖，跟随设备真实日期时间；再次点击已选中的季节/时段 chip
  *     保持选中（不清空覆盖）
@@ -33,6 +36,7 @@ import { db } from './db.js';
 
 export const TEST_SCENE_STORAGE_KEY = 'bloom_test_scene';
 export const TEST_DAY_STORAGE_KEY = 'bloom_test_day';
+export const TEST_PANEL_POS_STORAGE_KEY = 'bloom_test_panel_pos';
 
 const SEASON_ITEMS = [
   { id: 'auto', label: '真实' },
@@ -174,6 +178,42 @@ function saveTestDayOverride(day) {
   return next;
 }
 
+function sanitizePanelPos(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const dx = Number(raw.dx);
+  const dy = Number(raw.dy);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return null;
+  return {
+    dx: Math.round(dx * 10) / 10,
+    dy: Math.round(dy * 10) / 10,
+  };
+}
+
+/**
+ * 读取场景测试控件拖拽位移（相对默认位置的 dx/dy 像素；仅测试渠道 + 测试环境生效，
+ * 非测试渠道/环境不读 localStorage 恒返回 null）。
+ */
+export function readTestPanelPos() {
+  if (!testToolsActive()) return null;
+  try {
+    const raw = localStorage.getItem(TEST_PANEL_POS_STORAGE_KEY);
+    return raw ? sanitizePanelPos(JSON.parse(raw)) : null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function saveTestPanelPos(pos) {
+  if (!testToolsActive()) return null;
+  const next = sanitizePanelPos(pos);
+  try {
+    if (next) localStorage.setItem(TEST_PANEL_POS_STORAGE_KEY, JSON.stringify(next));
+    else localStorage.removeItem(TEST_PANEL_POS_STORAGE_KEY);
+  } catch (_e) { /* localStorage 不可用时仅本页内存生效 */ }
+  return next;
+}
+
 function createEl(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -205,6 +245,7 @@ export function mountBloomTestTools(stageEl, api) {
   toggle.type = 'button';
   toggle.dataset.role = 'testSceneToggle';
   toggle.setAttribute('aria-label', '测试工具：切换季节、时段与访客');
+  toggle.setAttribute('title', '拖动移动整块测试面板 · 双击复位');
   toggle.setAttribute('aria-expanded', 'false');
 
   const panel = createEl('div', 'bloom-testctl');
@@ -255,7 +296,18 @@ export function mountBloomTestTools(stageEl, api) {
   panel.appendChild(createEl('div', 'bloom-testctl__note',
     '仅测试环境可见 · 访客需匹配季节/时段：蝴蝶 春夏非夜 / 萤火虫 夏秋夜 / 寒雀 冬非夜'
     + ' · 余温行模拟另一伴放走（点舞台余温读带名字的话）'
-    + ' · 跨日行模拟自然日（明日/后天看 00:00 收空枝）；重播轮播重播照料与访客痕迹；重复点访客 chip 重播入场'));
+    + ' · 跨日行模拟自然日（明日/后天看 00:00 收空枝）；重播轮播重播照料与访客痕迹；重复点访客 chip 重播入场'
+    + ' · 拖动「场景测试」按钮移动整块面板，双击按钮复位位置'));
+
+  const EDGE = 4;
+  const DRAG_THRESHOLD = 4;
+  let pos = readTestPanelPos();
+  let metrics = null;
+  let drag = null;
+  let suppressClickUntil = 0;
+  let suppressTimer = 0;
+  let lastClick = { at: 0, openBefore: false };
+  let dblResetAt = 0;
 
   function currentVisitorKind() {
     try {
@@ -295,11 +347,116 @@ export function mountBloomTestTools(stageEl, api) {
     }
   }
 
+  // 测量默认布局基线（暂时清掉内联位移，同步读回后在调用方立即恢复；同任务内无绘制闪烁）
+  function measureLayout() {
+    const sr = stageEl.getBoundingClientRect();
+    if (sr.width < 2 || sr.height < 2) return null;
+    const tLeft = toggle.style.left;
+    const tTop = toggle.style.top;
+    const tRight = toggle.style.right;
+    const pLeft = panel.style.left;
+    const pTop = panel.style.top;
+    const pTf = panel.style.transform;
+    const pVis = panel.style.visibility;
+    const wasHidden = panel.hidden;
+    toggle.style.left = '';
+    toggle.style.top = '';
+    toggle.style.right = '';
+    panel.style.left = '';
+    panel.style.top = '';
+    panel.style.transform = '';
+    if (wasHidden) {
+      panel.style.visibility = 'hidden';
+      panel.hidden = false;
+    }
+    const tr = toggle.getBoundingClientRect();
+    const pr = panel.getBoundingClientRect();
+    if (wasHidden) {
+      panel.hidden = true;
+      panel.style.visibility = pVis;
+    }
+    toggle.style.left = tLeft;
+    toggle.style.top = tTop;
+    toggle.style.right = tRight;
+    panel.style.left = pLeft;
+    panel.style.top = pTop;
+    panel.style.transform = pTf;
+    metrics = {
+      stageW: sr.width,
+      stageH: sr.height,
+      toggleW: tr.width,
+      toggleH: tr.height,
+      toggleBaseLeft: tr.left - sr.left,
+      toggleBaseTop: tr.top - sr.top,
+      panelW: pr.width,
+      panelH: pr.height,
+      panelBaseLeft: pr.left - sr.left,
+      panelBaseTop: pr.top - sr.top,
+    };
+    return metrics;
+  }
+
+  // 位移 clamp：整块（按钮 + 展开时的面板）始终留在舞台内；面板收起时只约束按钮
+  function clampPanelPos(dx, dy, includePanel) {
+    const m = metrics;
+    if (!m) return { dx, dy };
+    let minDx = EDGE - m.toggleBaseLeft;
+    let maxDx = m.stageW - EDGE - m.toggleW - m.toggleBaseLeft;
+    let minDy = EDGE - m.toggleBaseTop;
+    let maxDy = m.stageH - EDGE - m.toggleH - m.toggleBaseTop;
+    if (includePanel) {
+      minDx = Math.max(minDx, EDGE - m.panelBaseLeft);
+      maxDx = Math.min(maxDx, m.stageW - EDGE - m.panelW - m.panelBaseLeft);
+      minDy = Math.max(minDy, EDGE - m.panelBaseTop);
+      maxDy = Math.min(maxDy, m.stageH - EDGE - m.panelH - m.panelBaseTop);
+    }
+    if (minDx > maxDx) { const mid = (minDx + maxDx) / 2; minDx = mid; maxDx = mid; }
+    if (minDy > maxDy) { const mid = (minDy + maxDy) / 2; minDy = mid; maxDy = mid; }
+    const cx = dx < minDx ? minDx : dx > maxDx ? maxDx : dx;
+    const cy = dy < minDy ? minDy : dy > maxDy ? maxDy : dy;
+    return { dx: cx, dy: cy };
+  }
+
+  function applyPanelPos() {
+    if (!metrics) measureLayout();
+    const m = metrics;
+    if (!m) return;
+    const custom = !!(pos && (Math.abs(pos.dx) > 0.05 || Math.abs(pos.dy) > 0.05));
+    if (!custom) {
+      toggle.style.left = '';
+      toggle.style.top = '';
+      toggle.style.right = '';
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.transform = '';
+      toggle.classList.remove('is-moved');
+      panel.classList.remove('is-moved');
+      return;
+    }
+    const p = clampPanelPos(pos.dx, pos.dy, !panel.hidden);
+    toggle.style.left = `${(m.toggleBaseLeft + p.dx).toFixed(1)}px`;
+    toggle.style.top = `${(m.toggleBaseTop + p.dy).toFixed(1)}px`;
+    toggle.style.right = 'auto';
+    panel.style.left = `${(m.panelBaseLeft + p.dx).toFixed(1)}px`;
+    panel.style.top = `${(m.panelBaseTop + p.dy).toFixed(1)}px`;
+    panel.style.transform = 'none';
+    toggle.classList.add('is-moved');
+    panel.classList.add('is-moved');
+    pos = p;
+  }
+
+  function resetPanelPos() {
+    pos = null;
+    saveTestPanelPos(null);
+    applyPanelPos();
+  }
+
   function setOpen(open) {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     toggle.classList.toggle('is-on', !!open);
     if (open) refresh();
+    applyPanelPos();
   }
 
   function asyncChips() {
@@ -333,7 +490,109 @@ export function mountBloomTestTools(stageEl, api) {
     }
   }
 
-  toggle.addEventListener('click', () => { setOpen(panel.hidden); });
+  function onDragMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const mx = e.clientX - drag.startX;
+    const my = e.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.hypot(mx, my) < DRAG_THRESHOLD) return;
+      drag.moved = true;
+      toggle.classList.add('is-dragging');
+      panel.classList.add('is-dragging');
+    }
+    if (e.cancelable) e.preventDefault();
+    if (!metrics) measureLayout();
+    pos = clampPanelPos(drag.baseDx + mx, drag.baseDy + my, !panel.hidden);
+    applyPanelPos();
+  }
+
+  function endDrag(e) {
+    if (!drag) return;
+    if (e && e.pointerId != null && e.pointerId !== drag.id) return;
+    const moved = drag.moved;
+    drag = null;
+    toggle.classList.remove('is-dragging');
+    panel.classList.remove('is-dragging');
+    window.removeEventListener('pointermove', onDragMove);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
+    if (moved) {
+      // 拖动结束后的那次 click 是拖拽副产物：抑制掉，不切换面板开合
+      if (suppressTimer) clearTimeout(suppressTimer);
+      suppressClickUntil = performance.now() + 120;
+      suppressTimer = setTimeout(() => {
+        suppressTimer = 0;
+        suppressClickUntil = 0;
+      }, 120);
+      const saved = saveTestPanelPos(pos);
+      if (saved) pos = saved;
+      else { pos = null; applyPanelPos(); }
+    }
+  }
+
+  function onDragStart(e) {
+    if (e.button != null && e.button !== 0) return;
+    if (drag) return;
+    if (suppressTimer) {
+      clearTimeout(suppressTimer);
+      suppressTimer = 0;
+    }
+    suppressClickUntil = 0;
+    drag = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseDx: pos ? pos.dx : 0,
+      baseDy: pos ? pos.dy : 0,
+      moved: false,
+    };
+    window.addEventListener('pointermove', onDragMove, { passive: false });
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+  }
+
+  function onLayoutResize() {
+    if (!stageEl.isConnected) return;
+    measureLayout();
+    applyPanelPos();
+  }
+
+  toggle.addEventListener('pointerdown', onDragStart);
+  toggle.addEventListener('click', (e) => {
+    const now = performance.now();
+    if (suppressClickUntil && now <= suppressClickUntil) {
+      suppressClickUntil = 0;
+      if (suppressTimer) {
+        clearTimeout(suppressTimer);
+        suppressTimer = 0;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (lastClick.at && now - lastClick.at < 330) {
+      // 快速双击：第二次 click 还原到双击前的开合状态并复位位置，避免来回开合
+      e.preventDefault();
+      const openBefore = lastClick.openBefore;
+      lastClick.at = 0;
+      dblResetAt = now;
+      resetPanelPos();
+      setOpen(openBefore);
+      return;
+    }
+    lastClick = { at: now, openBefore: !panel.hidden };
+    setOpen(panel.hidden);
+  });
+  toggle.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    const now = performance.now();
+    if (now - dblResetAt < 500) return;
+    // 慢速双击（两次 click 间隔超过阈值）：两次开合已互相抵消，这里只复位位置
+    lastClick.at = 0;
+    resetPanelPos();
+  });
+
+  window.addEventListener('resize', onLayoutResize);
 
   panel.addEventListener('click', (e) => {
     const tgt = e.target;
@@ -415,11 +674,18 @@ export function mountBloomTestTools(stageEl, api) {
   top.appendChild(toggle);
   stageEl.appendChild(panel);
   refresh();
+  measureLayout();
+  applyPanelPos();
   return {
     toggle,
     panel,
     refresh,
     destroy() {
+      if (suppressTimer) clearTimeout(suppressTimer);
+      window.removeEventListener('resize', onLayoutResize);
+      window.removeEventListener('pointermove', onDragMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
       if (toggle.parentNode) toggle.parentNode.removeChild(toggle);
       if (panel.parentNode) panel.parentNode.removeChild(panel);
     },

@@ -154,7 +154,7 @@ import { db } from './db.js';
 import { supabase } from './supabase.js';
 import { track } from './track.js';
 import { flyToHeart } from './heart-flight.js';
-import { createBloomCanvasFxKit, SPARROW_FLY_MS } from './bloom-canvas-fx.js';
+import { createBloomCanvasFxKit, SPARROW_FLY_MS, SPARROW_ENTRY_LAND_MS } from './bloom-canvas-fx.js';
 import { setGiftBell } from './messages.js';
 import {
   VISITOR_KINDS, VISITOR_LEAVE_LINES, visitorPresentKind, visitorWarmthOf,
@@ -3666,6 +3666,21 @@ function spawnFloats(s, x, y, type, n, opts) {
   }
 }
 
+/** 取消寒雀入场落枝相关定时器并移除枯枝 .is-landing（入场中点击 / 强制移除 / 关舞台） */
+function cancelSparrowEntryFx(s) {
+  if (!s) return;
+  if (s.sparrowEntryTimers && s.sparrowEntryTimers.length) {
+    s.sparrowEntryTimers.forEach((id) => {
+      clearTimeout(id);
+      if (s.timers) s.timers.delete(id);
+    });
+  }
+  s.sparrowEntryTimers = [];
+  const branch = (s.branch && s.branch.el)
+    || (s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null);
+  if (branch) branch.classList.remove('is-landing');
+}
+
 /* ───────────────────────── Canvas 访客动效适配器 ─────────────────────────
  * 把玩法层的访客生命周期（appear / playLeave / forceRemove / paintStatic）委托给
  * public/js/bloom-canvas-fx.js：蝴蝶与寒雀画进常驻 Canvas，萤火虫保持 DOM + CSS 光点。
@@ -3686,15 +3701,21 @@ function makeCanvasVisitorFx(s) {
         fx.sparrowAppear(el);
         const motion = !!(ctx && ctx.motion);
         if (motion) {
-          // 入场一拍（独立类 is-landing：只晃枝 + 飘 2–3 粒雪，约 600ms 后移除；不复用 .is-shake）
-          const branch = (s.branch && s.branch.el) || (s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null);
-          if (branch) {
+          // 画外飞入（约 2s，Canvas 渲染）：落枝瞬间（约 1.72s）枯枝晃一下 + 飘 3 粒雪（独立类 is-landing，
+          // 不混入 .is-shake；620ms 后移除）；入场中点击/移除时由 cancelSparrowEntryFx 取消
+          cancelSparrowEntryFx(s);
+          let landTimer = 0;
+          landTimer = stageTimeout(s, () => {
+            s.sparrowEntryTimers = (s.sparrowEntryTimers || []).filter((id) => id !== landTimer);
+            if (stage !== s || s.closing) return;
+            if (!s.visitor || s.visitor.kind !== 'sparrow' || s.visitor.el !== el) return;
+            if (s.visitor.phase === 'leaving' || s.visitor.localReleased) return;
+            const branch = (s.branch && s.branch.el)
+              || (s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null);
+            if (!branch || !branch.parentNode) return;
             branch.classList.remove('is-landing');
             void branch.offsetWidth;
             branch.classList.add('is-landing');
-            stageTimeout(s, () => {
-              if (branch.parentNode) branch.classList.remove('is-landing');
-            }, 620);
             const sr = s.el.getBoundingClientRect();
             const br = branch.getBoundingClientRect();
             if (br.width > 2 && br.height > 2) {
@@ -3703,7 +3724,14 @@ function makeCanvasVisitorFx(s) {
               spawnFloats(s, bx + br.width * (142 / 174), by + br.height * (20 / 66), 'snow', 2, { jx: 4, jy: 2, fxMin: -5, fxMax: 2, fyMin: 14, fyMax: 24, dur: 0.95 });
               spawnFloats(s, bx + br.width * (78 / 174), by + br.height * (36 / 66), 'snow', 1, { jx: 4, jy: 2, fxMin: -4, fxMax: 2, fyMin: 14, fyMax: 24, dur: 0.95 });
             }
-          }
+            let clearTimer = 0;
+            clearTimer = stageTimeout(s, () => {
+              s.sparrowEntryTimers = (s.sparrowEntryTimers || []).filter((id) => id !== clearTimer);
+              if (branch.parentNode) branch.classList.remove('is-landing');
+            }, 620);
+            (s.sparrowEntryTimers || (s.sparrowEntryTimers = [])).push(clearTimer);
+          }, SPARROW_ENTRY_LAND_MS);
+          (s.sparrowEntryTimers || (s.sparrowEntryTimers = [])).push(landTimer);
         }
       }
     },
@@ -3741,30 +3769,36 @@ function makeCanvasVisitorFx(s) {
         return;
       }
       if (kind === 'sparrow') {
+        cancelSparrowEntryFx(s);
+        const spDbg = typeof fx.debug === 'function' ? (fx.debug().sparrow || null) : null;
+        const midEntry = !!(spDbg && spDbg.entering);
         el.classList.add('is-canvas-fly');
-        const branch = s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null;
-        if (branch) {
-          branch.classList.remove('is-shake');
-          void branch.offsetWidth;
-          branch.classList.add('is-shake');
+        if (!midEntry) {
+          const branch = s.ui && s.ui.eggs ? s.ui.eggs.querySelector('.bloom-egg-prop--branch') : null;
+          if (branch) {
+            branch.classList.remove('is-shake');
+            void branch.offsetWidth;
+            branch.classList.add('is-shake');
+          }
+          // 头顶雪帽被抖散：3 粒从头顶位置竖直下落（略偏左）；鸟身下方的雪粒减到 2 粒
+          const headX = r.left - sr.left + r.width * (27.5 / 64);
+          const headY = r.top - sr.top + r.height * (7.5 / 58);
+          spawnFloats(s, headX, headY, 'snow', 3, { jx: 4, jy: 2, fxMin: -9, fxMax: -1, fyMin: 20, fyMax: 30, dur: 1.05 });
+          spawnFloats(s, cx - 4, cy + 24, 'snow', 2);
+          spawnFloats(s, cx, cy - 4, 'gold', 2);
+          // 暂时注释（待恢复，2026-12-27 业主决定）：放走寒雀不再掉羽毛浮粒
+          // spawnFloats(s, cx + 2, cy - 2, 'feather', 3, SPARROW_FEATHER_OPTS);
+          // 枯枝两团积雪被震落：4 粒从枝上雪团位置下落（枝从右缘伸出，略偏左）
+          if (branch) {
+            const br = branch.getBoundingClientRect();
+            const bx = br.left - sr.left;
+            const by = br.top - sr.top;
+            spawnFloats(s, bx + br.width * (142 / 174), by + br.height * (20 / 66), 'snow', 2, { jx: 5, jy: 2, fxMin: -7, fxMax: 1, fyMin: 22, fyMax: 34, dur: 1.1 });
+            spawnFloats(s, bx + br.width * (78 / 174), by + br.height * (36 / 66), 'snow', 2, { jx: 5, jy: 2, fxMin: -6, fxMax: 2, fyMin: 22, fyMax: 34, dur: 1.1 });
+          }
         }
-        // 头顶雪帽被抖散：3 粒从头顶位置竖直下落（略偏左）；鸟身下方的雪粒减到 2 粒
-        const headX = r.left - sr.left + r.width * (27.5 / 64);
-        const headY = r.top - sr.top + r.height * (7.5 / 58);
-        spawnFloats(s, headX, headY, 'snow', 3, { jx: 4, jy: 2, fxMin: -9, fxMax: -1, fyMin: 20, fyMax: 30, dur: 1.05 });
-        spawnFloats(s, cx - 4, cy + 24, 'snow', 2);
-        spawnFloats(s, cx, cy - 4, 'gold', 2);
-        // 暂时注释（待恢复，2026-12-27 业主决定）：放走寒雀不再掉羽毛浮粒
-        // spawnFloats(s, cx + 2, cy - 2, 'feather', 3, SPARROW_FEATHER_OPTS);
-        // 枯枝两团积雪被震落：4 粒从枝上雪团位置下落（枝从右缘伸出，略偏左）
-        if (branch) {
-          const br = branch.getBoundingClientRect();
-          const bx = br.left - sr.left;
-          const by = br.top - sr.top;
-          spawnFloats(s, bx + br.width * (142 / 174), by + br.height * (20 / 66), 'snow', 2, { jx: 5, jy: 2, fxMin: -7, fxMax: 1, fyMin: 22, fyMax: 34, dur: 1.1 });
-          spawnFloats(s, bx + br.width * (78 / 174), by + br.height * (36 / 66), 'snow', 2, { jx: 5, jy: 2, fxMin: -6, fxMax: 2, fyMin: 22, fyMax: 34, dur: 1.1 });
-        }
-        // 待机轻晃 / 尾羽 / 眨眼与点击起飞共用常驻 sparrowCanvas 同一渲染器（无切换跳变）
+        // 待机轻晃 / 尾羽 / 眨眼 / 入场与点击起飞共用常驻 sparrowCanvas 同一渲染器（无切换跳变；
+        // 入场中点击由 Canvas 从当前姿态无缝转入飞走，落枝浮粒与枯枝晃动不再补播）
         if (!fx.sparrowLeave(el, finish)) finish();
         // 兜底：标签页切后台 rAF 暂停时也按时收尾
         stageTimeout(s, finish, SPARROW_FLY_MS + 80);
@@ -3777,15 +3811,20 @@ function makeCanvasVisitorFx(s) {
       if (fx) {
         if (kind === 'butterfly') fx.eggForceGone(el);
         else if (kind === 'firefly') fx.fireflyRemove(el);
-        else if (kind === 'sparrow') fx.sparrowForceRemove();
+        else if (kind === 'sparrow') {
+          cancelSparrowEntryFx(s);
+          fx.sparrowForceRemove();
+        }
       }
       if (el && el.parentNode) el.parentNode.removeChild(el);
     },
     paintStatic(el, kind, ctx) {
       if (!el || !fx) return;
       el.classList.remove('is-fly', 'is-burst', 'is-canvas-fly', 'is-gone');
-      if (kind === 'sparrow') fx.sparrowPaintStatic();
-      else if (kind === 'butterfly') fx.paintEggsStatic();
+      if (kind === 'sparrow') {
+        cancelSparrowEntryFx(s);
+        fx.sparrowPaintStatic();
+      } else if (kind === 'butterfly') fx.paintEggsStatic();
     },
   };
 }
@@ -4565,6 +4604,7 @@ function clearStageTimers(s) {
     s.visitor.localDay = null;
   }
   // 只清访客/枯枝节点，常驻 Canvas（eggsCanvas / sparrowCanvas）必须保留（关闭舞台清全节点，重进重新派生）
+  s.sparrowEntryTimers = [];
   if (s.ui && s.ui.eggs) s.ui.eggs.querySelectorAll('.bloom-egg, .bloom-egg-prop').forEach((n) => n.remove());
   if (s.branch) { s.branch.el = null; s.branch.state = ''; }
   if (s.warmth) {

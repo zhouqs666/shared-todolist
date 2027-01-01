@@ -6009,10 +6009,14 @@ html.e2e-stable .bloom-entry * {
   font-size: 11px;
   line-height: 1;
   letter-spacing: 0.04em;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
   z-index: 12;
 }
+.bloom-testctl__toggle.is-dragging { cursor: grabbing; }
 .bloom-testctl__toggle.is-on { background: rgba(232, 132, 168, 0.16); }
 .bloom-testctl {
   position: absolute;
@@ -6029,6 +6033,7 @@ html.e2e-stable .bloom-entry * {
   color: #4b4347;
   z-index: 12;
 }
+.bloom-testctl.is-dragging { user-select: none; -webkit-user-select: none; }
 .bloom-testctl[hidden] { display: none; }
 .bloom-testctl__row {
   display: flex;
@@ -7340,22 +7345,26 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
 }
 .bloom-egg--butterfly.is-gone { display: none; }
 .bloom-egg--firefly { width: 18px; height: 18px; }
+/* 萤火虫柔光斑（2027-01-02）：统一改用纪念日 bokeh 贴图 anni-firefly.webp（112×112 柔边光斑），
+ * 替代原扁平 CSS 圆点 + box-shadow；真访客 18px 满命中区、稍大稍亮，氛围光点 14px + 偏淡呼吸 */
 .bloom-egg--firefly .bloom-egg__dot {
   display: block;
-  width: 9px;
-  height: 9px;
-  margin: 4px;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fffbe0 0%, #f7e27a 46%, rgba(247, 226, 122, 0) 74%);
-  box-shadow: 0 0 10px 4px rgba(247, 226, 122, 0.62);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  background: url('/images/anni-firefly.webp') center / contain no-repeat;
+  --glow-op-min: 0.32;
+  --glow-op-mid: 0.62;
+  --glow-op-max: 0.98;
   /* 呼吸周期/相位逐只错开（--glow-dur / --glow-delay 由玩法层按落点池写入） */
   animation: bloom-firefly-glow var(--glow-dur, 2.4s) ease-in-out var(--glow-delay, 0s) infinite;
 }
 .bloom-egg--firefly.is-burst { animation: bloom-firefly-burst 0.6s ease-out both; pointer-events: none; }
 .bloom-egg--firefly.is-gone { display: none; }
 @keyframes bloom-firefly-glow {
-  0%, 100% { opacity: 0.35; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1.12); }
+  0%, 100% { opacity: var(--glow-op-min, 0.28); transform: scale(0.86); }
+  45% { opacity: var(--glow-op-max, 0.98); transform: scale(1.06); }
+  70% { opacity: var(--glow-op-mid, 0.58); transform: scale(0.95); }
 }
 /* 点击起爆从当前漂移偏移处亮起（--fx-x / --fx-y 由 JS 写入），不瞬移回基点 */
 @keyframes bloom-firefly-burst {
@@ -7442,14 +7451,15 @@ html.e2e-stable .bloom-stage--motion .bloom-view__card {
 }
 .bloom-ambient-firefly > i {
   display: block;
-  width: 9px;
-  height: 9px;
-  margin: 4px;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fffbe0 0%, #f7e27a 46%, rgba(247, 226, 122, 0) 74%);
-  box-shadow: 0 0 10px 4px rgba(247, 226, 122, 0.62);
+  width: 14px;
+  height: 14px;
+  margin: 2px;
+  background: url('/images/anni-firefly.webp') center / contain no-repeat;
   animation: bloom-firefly-glow var(--glow-dur, 2.4s) ease-in-out var(--glow-delay, 0s) infinite;
   opacity: 0.72;
+  --glow-op-min: 0.18;
+  --glow-op-mid: 0.38;
+  --glow-op-max: 0.68;
 }
 .bloom-warmth-layer {
   position: absolute;

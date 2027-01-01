@@ -25,7 +25,9 @@
  *     2026-12-26 14:00 冬·白天 5 雪（4 远 1 近）；展开几何（z-index 12、位于顶栏下方不重叠、不溢出）；
  *     4 组季节/时段映射（localStorage 精确值、pressed 状态、风场粒子数量）；访客 蝴蝶/萤火虫/寒雀
  *     置入→清空（含夏夜 4 氛围光点保留）；余温行 3 种模拟（另一伴 E2E-Beta 放走、DOM/轻提示/轻点文案）；
- *     余温清除；选中保持与「真实」清覆盖；关闭重开保持覆盖 + 全部恢复真实 + 面板重新挂载收起
+ *     余温清除；选中保持与「真实」清覆盖；关闭重开保持覆盖 + 全部恢复真实 + 面板重新挂载收起；
+ *     「场景测试」控件整块可拖（toggle 作把手 + 面板同步位移、clamp 舞台内、bloom_test_panel_pos 记忆、
+ *     轻点仍同步开合、双击复位且不反复开合）
  *  E2E 仍保留：双账号真实库 + Realtime 跨端照料署名 + 入谱落库 + 花房真实 RPC 链路。
  *
  * 用法：node scripts/test_bloom_care_tools_component.mjs
@@ -963,6 +965,7 @@ try {
   const pnAfterAuto = await pageM.evaluate(testPanelSnap);
   const ap = {};
   for (const c of (pnAfterAuto ? pnAfterAuto.chips : [])) ap[`${c.kind}/${c.val}`] = c.pressed;
+  await pageM.waitForTimeout(360); // 与上一次单击拉开 >330ms，避免触发双击复位
   await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
   const panelCollapsed = await waitFn(pageM, () => {
     const t = document.querySelector('[data-role="testSceneToggle"]');
@@ -981,6 +984,132 @@ try {
       && toastEnd === false && hintsEnd.length === 0,
     fmt({ reopenOk, reopenPanelOpen, sAfterAuto, storedAfterAuto, ap, panelCollapsed, hintsEnd, toastEnd })
   );
+
+  // 测试工具·面板整块可拖（按钮+面板同步位移）+ 位置记忆 + 轻点仍开合 + 双击复位
+  const dragBase = await pageM.evaluate(testPanelSnap);
+  const dragPosBefore = await pageM.evaluate(() => localStorage.getItem('bloom_test_panel_pos'));
+  await pageM.waitForTimeout(360); // 与上方收起单击拉开 >330ms，保证这是一次正常单击展开
+  await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const dragOpenOk = await waitFn(pageM, () => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return !!t && !!p && t.getAttribute('aria-expanded') === 'true' && p.hidden === false;
+  }, null, 2500, '拖动前展开场景测试面板');
+  const dragOpenBefore = await pageM.evaluate(testPanelSnap);
+  await pageM.waitForTimeout(360);
+  const dragBy = { dx: -20, dy: 120 };
+  const tc = dragOpenBefore
+    ? { x: dragOpenBefore.toggleRect.left + dragOpenBefore.toggleRect.w / 2, y: dragOpenBefore.toggleRect.top + dragOpenBefore.toggleRect.h / 2 }
+    : { x: 0, y: 0 };
+  await pageM.mouse.move(tc.x, tc.y);
+  await pageM.mouse.down();
+  await pageM.mouse.move(tc.x + dragBy.dx, tc.y + dragBy.dy, { steps: 6 });
+  const dragMid = await pageM.evaluate(() => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return {
+      toggleDragging: !!t && t.classList.contains('is-dragging'),
+      panelDragging: !!p && p.classList.contains('is-dragging'),
+    };
+  });
+  await pageM.mouse.up();
+  await pageM.waitForTimeout(170);
+  const dragAfter = await pageM.evaluate(testPanelSnap);
+  const dragStored = await pageM.evaluate(() => {
+    try { return JSON.parse(localStorage.getItem('bloom_test_panel_pos') || 'null'); } catch (_e) { return null; }
+  });
+  const dragDelta = {
+    toggleX: dragAfter && dragOpenBefore ? dragAfter.toggleRect.left - dragOpenBefore.toggleRect.left : 999,
+    toggleY: dragAfter && dragOpenBefore ? dragAfter.toggleRect.top - dragOpenBefore.toggleRect.top : 999,
+    panelX: dragAfter && dragOpenBefore ? dragAfter.panelRect.left - dragOpenBefore.panelRect.left : 999,
+    panelY: dragAfter && dragOpenBefore ? dragAfter.panelRect.top - dragOpenBefore.panelRect.top : 999,
+  };
+  check(
+    '测试工具·面板整块可拖（按钮+面板同步移动、位置记忆）：展开状态用鼠标按住「场景测试」按钮拖动（-20px, +120px）→ 拖动中 toggle/panel 均带 is-dragging、结束移除；按钮与面板 rect 同步等量位移（Δdx/Δdy 一致，差 ≤1px），整块仍在舞台 [4px] 内且宽度不溢出；bloom_test_panel_pos 记下 {dx,dy} 与位移一致；拖动不误触开合（aria-expanded 仍 true、面板保持展开）；自定义位置写内联 left/top 且面板 transform:none；默认基线无内联样式、无存储',
+    dragPosBefore === null && dragBase && dragBase.expanded === 'false'
+      && dragBase.toggleInlineLeft === '' && dragBase.toggleInlineTop === ''
+      && dragBase.panelInlineLeft === '' && dragBase.panelInlineTop === '' && dragBase.panelInlineTransform === ''
+      && dragOpenOk && dragOpenBefore && dragOpenBefore.panelHidden === false
+      && dragMid.toggleDragging === true && dragMid.panelDragging === true
+      && dragAfter && dragAfter.expanded === 'true' && dragAfter.panelHidden === false && dragAfter.panelVisible === true
+      && dragStored && typeof dragStored.dx === 'number' && typeof dragStored.dy === 'number'
+      && Math.abs(dragStored.dx - dragBy.dx) <= 1.6 && Math.abs(dragStored.dy - dragBy.dy) <= 1.6
+      && Math.abs(dragDelta.toggleX - dragStored.dx) <= 1.2 && Math.abs(dragDelta.toggleY - dragStored.dy) <= 1.2
+      && Math.abs(dragDelta.panelX - dragStored.dx) <= 1.2 && Math.abs(dragDelta.panelY - dragStored.dy) <= 1.2
+      && Math.abs(dragDelta.toggleX - dragDelta.panelX) <= 1.2
+      && Math.abs(dragDelta.toggleY - dragDelta.panelY) <= 1.2
+      && dragAfter.toggleRect.left >= dragAfter.stageRect.left + 3.5
+      && dragAfter.toggleRect.right <= dragAfter.stageRect.right + 0.5
+      && dragAfter.toggleRect.top >= dragAfter.stageRect.top + 3.5
+      && dragAfter.panelRect.left >= dragAfter.stageRect.left + 3.5
+      && dragAfter.panelRect.right <= dragAfter.stageRect.right - 3.5
+      && dragAfter.panelRect.bottom <= dragAfter.stageRect.bottom - 3.5
+      && dragAfter.toggleInlineLeft !== '' && dragAfter.toggleInlineTop !== ''
+      && dragAfter.panelInlineLeft !== '' && dragAfter.panelInlineTop !== ''
+      && dragAfter.panelInlineTransform === 'none',
+    fmt({ dragBy, dragMid, dragStored, dragDelta, before: dragOpenBefore && { t: dragOpenBefore.toggleRect, p: dragOpenBefore.panelRect, s: dragOpenBefore.stageRect }, after: dragAfter && { t: dragAfter.toggleRect, p: dragAfter.panelRect, e: dragAfter.expanded, h: dragAfter.panelHidden, il: dragAfter.toggleInlineLeft, it: dragAfter.toggleInlineTop, pl: dragAfter.panelInlineLeft, pt: dragAfter.panelInlineTop, tf: dragAfter.panelInlineTransform } })
+  );
+
+  // 收起再展开仍保持拖动后的位置
+  await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const dragCollapsed = await waitFn(pageM, () => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return !!t && t.getAttribute('aria-expanded') === 'false' && !!p && p.hidden === true;
+  }, null, 2500, '拖动后轻点收起面板');
+  const dragCollapsedSnap = await pageM.evaluate(testPanelSnap);
+  await pageM.waitForTimeout(360);
+  await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const dragReopenOk = await waitFn(pageM, () => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return !!t && t.getAttribute('aria-expanded') === 'true' && !!p && p.hidden === false;
+  }, null, 2500, '拖动后再次轻点展开面板');
+  const dragReopen = await pageM.evaluate(testPanelSnap);
+  const dragStored2 = await pageM.evaluate(() => localStorage.getItem('bloom_test_panel_pos'));
+  check(
+    '测试工具·面板位置记忆：拖动后轻点按钮仍正常收起/展开（位置不丢、存储不变），收起时按钮留在拖动位置；再次展开时面板与按钮仍按原位移同步呈现，仍在舞台内',
+    dragCollapsed && dragCollapsedSnap && dragCollapsedSnap.expanded === 'false'
+      && dragCollapsedSnap.panelHidden === true
+      && Math.abs(dragCollapsedSnap.toggleRect.left - dragAfter.toggleRect.left) <= 1
+      && Math.abs(dragCollapsedSnap.toggleRect.top - dragAfter.toggleRect.top) <= 1
+      && dragReopenOk && dragReopen && dragReopen.panelHidden === false
+      && Math.abs(dragReopen.toggleRect.left - dragAfter.toggleRect.left) <= 1
+      && Math.abs(dragReopen.toggleRect.top - dragAfter.toggleRect.top) <= 1
+      && Math.abs(dragReopen.panelRect.left - dragAfter.panelRect.left) <= 1
+      && Math.abs(dragReopen.panelRect.top - dragAfter.panelRect.top) <= 1
+      && dragReopen.panelRect.right <= dragReopen.stageRect.right - 3.5
+      && dragStored2 === JSON.stringify(dragStored),
+    fmt({ dragCollapsed, dragCollapsedSnap: dragCollapsedSnap && { e: dragCollapsedSnap.expanded, h: dragCollapsedSnap.panelHidden, t: dragCollapsedSnap.toggleRect }, dragReopenOk, reopen: dragReopen && { t: dragReopen.toggleRect, p: dragReopen.panelRect }, dragStored2 })
+  );
+
+  // 双击复位：回到默认位置、删除存储、开合状态保持不变（快速双击两次 click 不来回开合）
+  await pageM.waitForTimeout(360);
+  await pageM.locator('[data-role="testSceneToggle"]').dblclick({ timeout: 5000 });
+  await pageM.waitForTimeout(80);
+  const dblAfter = await pageM.evaluate(testPanelSnap);
+  const dblStored = await pageM.evaluate(() => localStorage.getItem('bloom_test_panel_pos'));
+  check(
+    '测试工具·双击复位：展开状态下双击「场景测试」按钮 → 位置复位到默认（按钮与面板 rect 回到基线 ≤1px）、bloom_test_panel_pos 删除、内联 left/top/transform 清空（恢复默认样式）；开合状态保持展开（快速双击的两次 click 不来回开合、不产生重复切换），随后仍可正常单击收起',
+    dblAfter && dblAfter.expanded === 'true' && dblAfter.panelHidden === false
+      && dblStored === null
+      && dblAfter.toggleInlineLeft === '' && dblAfter.toggleInlineTop === ''
+      && dblAfter.panelInlineLeft === '' && dblAfter.panelInlineTop === '' && dblAfter.panelInlineTransform === ''
+      && Math.abs(dblAfter.toggleRect.left - dragOpenBefore.toggleRect.left) <= 1
+      && Math.abs(dblAfter.toggleRect.top - dragOpenBefore.toggleRect.top) <= 1
+      && Math.abs(dblAfter.panelRect.left - dragOpenBefore.panelRect.left) <= 1
+      && Math.abs(dblAfter.panelRect.top - dragOpenBefore.panelRect.top) <= 1
+      && dblAfter.toggleOverlapClose === false && dblAfter.toggleOverlapReset === false,
+    fmt({ dblAfter: dblAfter && { e: dblAfter.expanded, h: dblAfter.panelHidden, t: dblAfter.toggleRect, p: dblAfter.panelRect, il: dblAfter.toggleInlineLeft, pl: dblAfter.panelInlineLeft, lt: dblAfter.panelInlineTransform }, dblStored, base: { t: dragOpenBefore && dragOpenBefore.toggleRect, p: dragOpenBefore && dragOpenBefore.panelRect } })
+  );
+  await pageM.locator('[data-role="testSceneToggle"]').click({ timeout: 5000 });
+  const dblThenCollapse = await waitFn(pageM, () => {
+    const t = document.querySelector('[data-role="testSceneToggle"]');
+    const p = document.querySelector('[data-role="testPanel"]');
+    return !!t && t.getAttribute('aria-expanded') === 'false' && !!p && p.hidden === true;
+  }, null, 2500, '复位后单击收起面板');
+  check('测试工具·复位后单击仍开合：双击复位后等过点击抑制窗口再单击按钮，面板正常收起（aria-expanded=false/hidden=true）',
+    dblThenCollapse === true, fmt({ dblThenCollapse }));
   await closeStage(pageM);
 
   /* ===================== D. 访客痕迹轮播 + 跨日/重播测试能力 ===================== */
@@ -1204,31 +1333,31 @@ try {
     fmt({ dayChips, actChips, note: panelD && panelD.note, chipsLen: panelD && panelD.chips.length })
   );
 
-  // 重复点同一访客 chip（寒雀）：重建 DOM + 重播入场一拍
+  // 重复点同一访客 chip（寒雀）：重建 DOM + 重播 2000ms 画外飞入（t=0.86≈1720ms 落枝一拍）
   await clickChip(pageD, 'visitor', 'sparrow');
-  const spEntered = await waitFn(pageD, () => {
+  const spEntered = await advanceUntil(pageD, () => {
     const sp = document.querySelector('.bloom-egg--sparrow');
     const br = document.querySelector('.bloom-egg-prop--branch');
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
     return !!sp && !!br && br.classList.contains('is-landing') && !br.classList.contains('is-bare')
-      && !!(d && d.sparrow && d.sparrow.mode === 'idle' && d.sparrow.landing === true);
-  }, null, 3000, 'D2 置入寒雀入场一拍');
-  await pageD.clock.runFor(700);
-  const spLandCleared = await waitFn(pageD, () => {
+      && !!(d && d.sparrow && d.sparrow.mode === 'idle' && d.sparrow.entering === true && d.sparrow.landing === true);
+  }, null, 3200, 100);
+  const spLandCleared = await advanceUntil(pageD, () => {
     const br = document.querySelector('.bloom-egg-prop--branch');
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
     return !!br && !br.classList.contains('is-landing')
-      && !!(d && d.sparrow && d.sparrow.landing === false);
-  }, null, 2000, 'D2 寒雀入场一拍结束');
+      && document.querySelectorAll('.bloom-float').length === 0
+      && !!(d && d.sparrow && d.sparrow.landing === false && d.sparrow.entering === false);
+  }, null, 3000, 100);
   await pageD.evaluate(() => { window.__oldSparrowNode = document.querySelector('.bloom-egg--sparrow'); });
   await clickChip(pageD, 'visitor', 'sparrow');
-  const spReplayed = await waitFn(pageD, () => {
+  const spReplayed = await advanceUntil(pageD, () => {
     const sp = document.querySelector('.bloom-egg--sparrow');
     const br = document.querySelector('.bloom-egg-prop--branch');
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
     return !!sp && sp !== window.__oldSparrowNode && !!br && br.classList.contains('is-landing')
-      && !!(d && d.sparrow && d.sparrow.mode === 'idle' && d.sparrow.landing === true);
-  }, null, 3000, 'D2 重复点寒雀 chip 重建并重播入场');
+      && !!(d && d.sparrow && d.sparrow.mode === 'idle' && d.sparrow.entering === true && d.sparrow.landing === true);
+  }, null, 3200, 100);
   const spReplayInfo = await pageD.evaluate(() => {
     const S = window.__bloomStub;
     return {
@@ -1238,7 +1367,7 @@ try {
     };
   });
   check(
-    '重复点同一访客 chip：相同寒雀 chip 连点两次 → 每次都调用 bloom_visitor_test_set 并强制拆除旧节点重建（新 DOM 节点），枯枝重新播 .is-landing 入场一拍（landing=true）',
+    '重复点同一访客 chip：相同寒雀 chip 连点两次 → 每次都调用 bloom_visitor_test_set 并强制拆除旧节点重建（新 DOM 节点），枯枝重新播 2000ms 画外飞入并在 1720ms 落枝时加 .is-landing（entering=true/landing=true），约 2.4s 移除类、浮粒清空、入场结束',
     spEntered && spLandCleared && spReplayed
       && JSON.stringify(spReplayInfo.calls) === JSON.stringify(['sparrow', 'sparrow'])
       && spReplayInfo.visitor.present === true && spReplayInfo.visitor.kind === 'sparrow'
