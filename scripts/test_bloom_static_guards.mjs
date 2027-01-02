@@ -571,8 +571,10 @@ const canvasFxRequired = [
   'SPARROW_IDLE_ROT_KEYS', 'SPARROW_IDLE_TAIL_KEYS', 'SPARROW_BLINK_KEYS',
   'SPARROW_ENTRY_MS = 2000', 'SPARROW_ENTRY_TOUCHDOWN = 0.86', 'SPARROW_ENTRY_LAND_MS',
   'SPARROW_ENTRY_PITCH_KEYS', 'SPARROW_ENTRY_SETTLE_DY_KEYS', 'SPARROW_ENTRY_SETTLE_PITCH_KEYS',
+  'SPARROW_ENTRY_BRAKE', 'SPARROW_ENTRY_FOLD', 'closeMix', 'farCloseMix', 'swapMix',
   'sparrowEntryPose', 'sparrowCapturePose', 'sparrowBlendWing', 'fromPose', 'lastPose', 'entryStart',
-  'syncSparrowHit',
+  'syncSparrowHit', 'ox: fold.ox * close', 'oy: fold.oy * close',
+  'ox: sparrowLerp(A.ox || 0, B.ox || 0, u)', 'oy: sparrowLerp(A.oy || 0, B.oy || 0, u)',
   'Path2D(', '__bloomSparrowFx',
   'buildParticles', 'envPool', 'drawEnvParticle', 'tickEnv',
   'snow: { far: [3.8, 3.8, 0.36], near: [6.6, 6.6, 0.62] }', 'ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.1)', "g.addColorStop(0.56, 'rgba(223,233,243,0.56)')",
@@ -594,11 +596,12 @@ const canvasFxAbsent = [
   'fetch(', 'XMLHttpRequest', 'innerHTML',
   'EGG_RESPAWN_MS', 'scheduleEggRespawn', 'is-respawn', 'import ',
   'SPARROW_LAND_MS', 'SPARROW_LAND_DY_KEYS',
+  'foldMix', 'sparrowLerp(wp.span, 1.14, brakeMix)',
   'rgba(86, 120, 160, 0.98)', 'rgba(134,164,198,', 'snow: { far: [5.4, 5.4, 0.66]',
 ];
 const canvasFxMissing = canvasFxRequired.filter((t) => !canvasFxSrc.includes(t));
 const canvasFxFound = canvasFxAbsent.filter((t) => canvasFxSrc.includes(t));
-check('Canvas 动效运行时静态守卫（bloom-canvas-fx.js）：导出 createBloomCanvasFxKit；环境粒子风场（buildParticles/envPool/drawEnvParticle/tickEnv；春 6 花瓣不变，冬雪按业主反馈恢复 #250 原版：远 [3.8,3.8,0.36]/近 [6.6,6.6,0.62]、createRadialGradient(0,0,0,0,0,r*2.1) 白芯渐变，无冷蓝描边/冷色晕）；蝴蝶（BFLY_FLY_MS=2050、butterflyAppear/Leave、bflyAirPoint、bflyCollectPerches/sampleSolidSpots/bflyStartWander）；萤火虫 DOM+CSS 光点共享帧漂移（fireflyApplyDrift）、点击从当前偏移起爆（--fx-x/--fx-y、fireflyBurst）、环境光点静态化（fireflySettleStatic/fireflyClearAmbient）；寒雀统一 Canvas（SPARROW_FLY_MS=1850、Path2D、SPARROW_ART/COLORS/SPEED_KEYS、sparrowProgressAt/WingPose/PoseAt/drawSparrowParts、待机/尾羽/眨眼键、画外飞入入场 2000ms（SPARROW_ENTRY_MS/TOUCHDOWN=0.86/LAND_MS/PITCH_KEYS/SETTLE_DY_KEYS/SETTLE_PITCH_KEYS、sparrowEntryPose、entryStart、lastPose）且命中区随姿态平移（syncSparrowHit）、入场中点击从 fromPose 混合无缝转飞（sparrowCapturePose/sparrowBlendWing）、sparrowAppear/Leave/ForceRemove、__bloomSparrowFx；无旧短促落枝常量 SPARROW_LAND_MS/SPARROW_LAND_DY_KEYS）；花房 FX 池（playFeed/playGlow/playSeedBagOpen 与各自绘制函数、lastFeed/lastSeedbag/publicFxItem/resetFxLog）；静态降级帧（paintEggsStatic/resetAll/eggForceGone）；无 setInterval/console.error/DOM 创建/localStorage/网络/innerHTML/18s 重生/ES import（Math.random 仅用于表现层抖动）',
+check('Canvas 动效运行时静态守卫（bloom-canvas-fx.js）：导出 createBloomCanvasFxKit；环境粒子风场（buildParticles/envPool/drawEnvParticle/tickEnv；春 6 花瓣不变，冬雪按业主反馈恢复 #250 原版：远 [3.8,3.8,0.36]/近 [6.6,6.6,0.62]、createRadialGradient(0,0,0,0,0,r*2.1) 白芯渐变，无冷蓝描边/冷色晕）；蝴蝶（BFLY_FLY_MS=2050、butterflyAppear/Leave、bflyAirPoint、bflyCollectPerches/sampleSolidSpots/bflyStartWander）；萤火虫 DOM+CSS 光点共享帧漂移（fireflyApplyDrift）、点击从当前偏移起爆（--fx-x/--fx-y、fireflyBurst）、环境光点静态化（fireflySettleStatic/fireflyClearAmbient）；寒雀统一 Canvas（SPARROW_FLY_MS=1850、Path2D、SPARROW_ART/COLORS/SPEED_KEYS、sparrowProgressAt/WingPose/PoseAt/drawSparrowParts、待机/尾羽/眨眼键、画外飞入入场 2000ms（SPARROW_ENTRY_MS/TOUCHDOWN=0.86/LAND_MS/PITCH_KEYS/SETTLE_DY_KEYS/SETTLE_PITCH_KEYS、SPARROW_ENTRY_BRAKE/FOLD、closeMix/farCloseMix/swapMix、sparrowEntryPose、entryStart、lastPose）且落枝收翼为几何收拢贴合收拢翼轮廓（ox/oy 翼根扫回体侧，轮廓重合后短窗切换，无旧 foldMix 淡出/1.14 大展翼）、命中区随姿态平移（syncSparrowHit）、入场中点击从 fromPose 混合无缝转飞（sparrowCapturePose/sparrowBlendWing）、sparrowAppear/Leave/ForceRemove、__bloomSparrowFx；无旧短促落枝常量 SPARROW_LAND_MS/SPARROW_LAND_DY_KEYS）；花房 FX 池（playFeed/playGlow/playSeedBagOpen 与各自绘制函数、lastFeed/lastSeedbag/publicFxItem/resetFxLog）；静态降级帧（paintEggsStatic/resetAll/eggForceGone）；无 setInterval/console.error/DOM 创建/localStorage/网络/innerHTML/18s 重生/ES import（Math.random 仅用于表现层抖动）',
   canvasFxMissing.length === 0 && canvasFxFound.length === 0,
   `missing=${JSON.stringify(canvasFxMissing)} found=${JSON.stringify(canvasFxFound)}`);
 

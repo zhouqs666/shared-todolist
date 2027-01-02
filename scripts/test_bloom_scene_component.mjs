@@ -418,7 +418,27 @@ try {
       dbg: d ? d.sparrow : null,
     };
   });
-  await page.clock.runFor(1600);
+  // 收翼为几何收拢而非大翅膀原地淡出：落枝后中段双翼仍不透明但翼已明显缩小/下扫/扫回体侧，远翼更早；
+  // 轮廓贴合后才进入短窗透明度切换（约 66ms）
+  const spFoldNow = await page.evaluate(() => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return d && d.sparrow ? d.sparrow.entryT : 1;
+  });
+  await page.clock.runFor(Math.max(0, Math.round((0.935 - spFoldNow) * 2000)));
+  const spFoldMid = await page.evaluate(() => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return { dbg: d ? d.sparrow : null };
+  });
+  const spSwapNow = await page.evaluate(() => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return d && d.sparrow ? d.sparrow.entryT : 1;
+  });
+  await page.clock.runFor(Math.max(0, Math.round((0.961 - spSwapNow) * 2000)));
+  const spFoldSwap = await page.evaluate(() => {
+    const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
+    return { dbg: d ? d.sparrow : null };
+  });
+  await page.clock.runFor(1400);
   const spLandDone = await page.evaluate(() => {
     const br = document.querySelector('.bloom-egg-prop--branch');
     const d = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
@@ -430,7 +450,7 @@ try {
     };
   });
   check(
-    '寒雀画外飞入入场（仅动效·2000ms）：Canvas 渲染器从画外右侧上方滑入（8 拍扑翼→t 0.70–0.84 展翼制动→t 0.86–0.99 收翼落枝），t=0.86（1720ms）落枝瞬间枯枝加独立类 is-landing（bloom-branch-land 0.6s，不混入 is-shake）并从枝上两团雪位置飘 3 粒雪浮粒（bloom-float-fall 0.95s）；调试 entering=true/landing=true、entryT≥0.86、pose 回到枝位（|dx|<2，展翼收拢、落枝 settle dy 有限）；约 2.4s 后 is-landing 移除且浮粒清理，入场结束后 entering=false/landing=false、pose 严格回归待机静止基线（dx=dy=0、pitch=0、sx=sy=1、wingAlpha=0、foldAlpha=1）',
+    '寒雀画外飞入入场（仅动效·2000ms）：Canvas 渲染器从画外右侧上方滑入（8 拍扑翼→t 0.70–0.84 展翼制动→t 0.86–0.97 两翼几何收拢贴合收拢翼轮廓，远翼提前 30ms→0.945–0.978 轮廓重合后短窗切收拢翼），t=0.86（1720ms）落枝瞬间枯枝加独立类 is-landing（bloom-branch-land 0.6s，不混入 is-shake）并从枝上两团雪位置飘 3 粒雪浮粒（bloom-float-fall 0.95s）；调试 entering=true/landing=true、entryT≥0.86、pose 回到枝位（|dx|<2，展翼收拢、落枝 settle dy 有限）；收翼中段 wingAlpha 仍≈1 而近翼 span/angle/ox 已明显下扫收缩、远翼更小（非大翅膀原地淡出），短窗内 wingAlpha 与 foldAlpha 交叉且翼姿态已贴合约目标；约 2.4s 后 is-landing 移除且浮粒清理，入场结束后 entering=false/landing=false、pose 严格回归待机静止基线（dx=dy=0、pitch=0、sx=sy=1、wingAlpha=0、foldAlpha=1）',
     spLandHit.cls.includes('is-landing') && !spLandHit.cls.includes('is-shake')
       && spLandHit.anim === 'bloom-branch-land' && spLandHit.dur === '0.6s'
       && spLandHit.dbg && spLandHit.dbg.entering === true && spLandHit.dbg.landing === true
@@ -441,6 +461,19 @@ try {
       && spLandHit.floats === 3 && spLandHit.snow === 3
       && spLandHit.floatAnim === 'bloom-float-fall'
       && spLandHit.floatDurs.length === 3 && spLandHit.floatDurs.every((d) => d >= 0.89 && d <= 1.01)
+      && spFoldMid.dbg && spFoldMid.dbg.entryT >= 0.90 && spFoldMid.dbg.entryT < 0.96
+      && spFoldMid.dbg.pose && spFoldMid.dbg.pose.wingAlpha > 0.95 && spFoldMid.dbg.pose.foldAlpha < 0.05
+      && spFoldMid.dbg.pose.nearWing && spFoldMid.dbg.pose.farWing
+      && spFoldMid.dbg.pose.nearWing.span > 0.58 && spFoldMid.dbg.pose.nearWing.span < 0.82
+      && spFoldMid.dbg.pose.nearWing.angle > -5 && spFoldMid.dbg.pose.nearWing.ox < -4
+      && spFoldMid.dbg.pose.farWing.span < spFoldMid.dbg.pose.nearWing.span
+      && spFoldSwap.dbg && spFoldSwap.dbg.entryT >= 0.945 && spFoldSwap.dbg.entryT < 0.985
+      && spFoldSwap.dbg.pose && spFoldSwap.dbg.pose.wingAlpha > 0.02 && spFoldSwap.dbg.pose.wingAlpha < 0.98
+      && spFoldSwap.dbg.pose.foldAlpha > 0.02 && spFoldSwap.dbg.pose.foldAlpha < 0.98
+      && spFoldSwap.dbg.pose.nearWing && spFoldSwap.dbg.pose.farWing
+      && spFoldSwap.dbg.pose.nearWing.angle > 25 && spFoldSwap.dbg.pose.nearWing.span < 0.62
+      && spFoldSwap.dbg.pose.nearWing.chord < 0.68
+      && spFoldSwap.dbg.pose.nearWing.ox <= -6.8 && spFoldSwap.dbg.pose.nearWing.oy <= -1.7
       && !spLandDone.cls.includes('is-landing') && !spLandDone.cls.includes('is-shake')
       && spLandDone.anim === 'none'
       && spLandDone.floats === 0
@@ -450,7 +483,7 @@ try {
       && Math.abs(spLandDone.dbg.pose.pitch) < 0.01
       && Math.abs(spLandDone.dbg.pose.sx - 1) < 0.001 && Math.abs(spLandDone.dbg.pose.sy - 1) < 0.001
       && spLandDone.dbg.pose.wingAlpha === 0 && spLandDone.dbg.pose.foldAlpha === 1,
-    fmt({ early: spEntryEarly && spEntryEarly.dbg, spLandHit, spLandDone })
+    fmt({ early: spEntryEarly && spEntryEarly.dbg, spLandHit, spFoldMid, spFoldSwap, spLandDone })
   );
 
   // 放走失败回滚：服务端拒绝时取消退场并恢复有雪枝，不出现空枝（空枝只在收到放走回执后出现）
