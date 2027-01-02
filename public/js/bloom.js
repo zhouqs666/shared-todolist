@@ -4378,6 +4378,11 @@ function buildStage(speciesId) {
   const el = document.createElement('div');
   el.className = 'bloom-stage';
   el.dataset.phase = 'planted';
+  // 首帧前就写入时段/季节：append 后 assemble 的 readAmbScale 会强制首次样式计算，
+  // 若此时还没有 data-time/season，orb/云带/星层会从默认态触发入场过渡动画。
+  const initScene = effectiveScene();
+  el.dataset.time = initScene.time;
+  el.dataset.season = initScene.season;
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', sp.entryLabel);
