@@ -74,7 +74,7 @@ import { initBloom, bloomOnTodoCreated, bloomOnTodoCompleted } from './bloom.js'
 // 通过 handlers 注入 attachImageToTodo / removeImageFromTodo，避免与 db/state 形成紧耦合
 import { openImageLightbox } from './lightbox.js';
 // 纪念日模块（在一起天数 + 倒计时面板）已拆出到 ./anniversary.js（技术清单第8条）
-import { renderAnniversary, toggleAnniversaryPanel, closeAnniversaryPanel } from './anniversary.js';
+import { toggleAnniversaryPanel, closeAnniversaryPanel } from './anniversary.js';
 // 待办操作菜单 + 退出确认 action sheet 已拆出到 ./action-sheet.js（技术清单第8条）
 // 业务回调（onEdit/onComments/onAddImage/onDelete/onConfirm/onLongPress）通过参数注入
 import {
@@ -592,10 +592,6 @@ async function reconcileRemoteState() {
 
   // 初始化「每日留言板」已在上方「核心交互尽早绑定」那一批完成（见那里的注释）。
   // 这里不再重复调用 —— 重复 initMessages 会给同一个按钮挂两个监听器，点一次开两次面板。
-
-  // 纪念日数字滚动动画：放在 init 末尾 + 延迟，确保开屏已淡出、
-  // 用户能看到动画（放太早会被开屏盖住，慢网络下更明显）
-  setTimeout(renderAnniversary, 1000);
 
   // ===== 顶栏爱心"会呼吸"初始化 =====
   // 1. 气色：立刻按当前时间上色 + 每 5 分钟刷新（跨时段自动变）
@@ -1672,9 +1668,8 @@ function refreshPlaceholder() {
   todoInput.placeholder = PLACEHOLDERS[Math.floor(Math.random() * PLACEHOLDERS.length)];
 }
 
-// ===== 纪念日：在一起 X 天（顶栏）+ 倒计时面板 =====
+// ===== 纪念日：顶栏桃心 + 倒计时面板 =====
 // 已拆出到 ./anniversary.js（技术清单第8条），app.js 只保留调用点：
-//   - init 时：setTimeout(renderAnniversary, 1000)
 //   - 顶栏爱心 click/keydown + 面板 click：toggleAnniversaryPanel()
 // ===== 顶栏"我"：只显示头像（昵称移除，更克制） =====
 // 头像同时也是退出入口：长按 800ms → 确认条 → 退出（替代退出按钮）
@@ -1983,6 +1978,11 @@ function render() {
   const existing = new Map();
   Array.from(todoListEl.querySelectorAll('.todo[data-id]')).forEach((el) => {
     existing.set(el.dataset.id, el);
+    // 复用节点打「已入场」标记：重排会把节点经 DocumentFragment 移出再插回 DOM，
+    // Chromium 会让 CSS animation 从头重播 —— .todo 的 todo-enter 从 opacity: 0 开始，
+    // 整列瞬间变白闪一下（2027-01-02 真机录屏定位，回前台对账两次 render() ⇒ 闪两下）。
+    // 只有本轮新建的节点才播入场动画；复用节点由 style.css 的 .todo.todo--entered 压制。
+    el.classList.add('todo--entered');
   });
   const currentIds = new Set(todos.map((t) => t.id));
 
@@ -1995,17 +1995,19 @@ function render() {
   });
 
   // 章节头复用池：与上面的 existing 同一个模式（每轮从 DOM 现读，不缓存跨轮状态）
-  // ⚠️ 章节头必须**参与同一次重排** —— 只"插进去"而不跟着 fragment 走，第二次 render
+  // ⚠️ 章节头必须**参与同一次重排** —— 只"插进去"而不跟着本轮顺序走，第二次 render
   //    之后它们会全部堆在列表顶部、所有 todo 掉到下面（看起来就是「章节全错位」）。
   //    触发方式很日常：完成一条、或对方端改一条，就会再 render 一次。
   const chapterPool = new Map();
   Array.from(todoListEl.querySelectorAll('.tl-chap[data-chap-key]')).forEach((el) => {
     chapterPool.set(el.dataset.chapKey, el);
+    // 同上：复用的章节头不重播 tlChapIn
+    el.classList.add('tl-chap--entered');
   });
   const usedChapters = new Set();
 
-  // 按排序顺序更新/创建，并用 DocumentFragment 重排（移动而非重建，不触发动画）
-  const frag = document.createDocumentFragment();
+  // 按排序顺序更新/创建；先收集本轮顺序，只有顺序真的变了才经 DocumentFragment 重排 DOM
+  const ordered = [];
   let newCount = 0; // 本轮新建的卡片数（用于首屏阶梯入场）
 
   /** 取一个章节头（复用则原地改文案，新建才带动画），标记为「本轮用过」 */
@@ -2020,7 +2022,7 @@ function render() {
     return el;
   };
 
-  /** 把一个 todo 排进 fragment（复用节点原地更新 / 新建才带入场动画） */
+  /** 把一个 todo 排进本轮顺序（复用节点原地更新 / 新建才带入场动画） */
   const place = (todo) => {
     let el = existing.get(todo.id);
     if (el) {
@@ -2033,7 +2035,7 @@ function render() {
       newCount++;
       renderedIds.add(todo.id);
     }
-    frag.appendChild(el);
+    ordered.push(el);
   };
 
   // 整页章序由 timeline.js 的 buildTodoLayout 决定（纯函数、有单测）：
@@ -2042,7 +2044,7 @@ function render() {
   //   同一个元素（按 data-id 索引），所以"两处都摆"在结构上就不可能，只能搬。
   //   章节头小计与「（N 件在置顶）」的差额提示也都在那个纯函数里算好，这里只负责摆放。
   buildTodoLayout(todos).forEach((chap) => {
-    frag.appendChild(takeChapter(chap.key, chap.label, chap.subtitle, chap.modifier));
+    ordered.push(takeChapter(chap.key, chap.label, chap.subtitle, chap.modifier));
     chap.todos.forEach(place);
   });
 
@@ -2051,7 +2053,16 @@ function render() {
     if (!usedChapters.has(key)) el.remove();
   });
 
-  todoListEl.appendChild(frag);
+  // 顺序与当前 DOM 完全一致时不动 DOM —— 避免把整列节点移出再插回（白白触发全列重排，
+  // 并让 CSS 入场动画重播）；只有新增 / 删除 / 顺序变化（完成、置顶、远端变更）才真正移动节点。
+  const curChildren = Array.from(todoListEl.children);
+  const sameOrder = curChildren.length === ordered.length
+    && curChildren.every((el, i) => el === ordered[i]);
+  if (!sameOrder) {
+    const frag = document.createDocumentFragment();
+    ordered.forEach((el) => frag.appendChild(el));
+    todoListEl.appendChild(frag);
+  }
 
   // 【成就 F-21 · 2026-12-15 暂停接入】对账触发槽，注释保留。
   // 内部 1.6s 合并 + 15s 最小间隔，不会每次渲染都打网络；失败静默，不阻断列表。
