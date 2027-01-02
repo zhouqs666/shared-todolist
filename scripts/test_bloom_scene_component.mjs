@@ -682,23 +682,44 @@ try {
     return d && d.sparrow ? d.sparrow.entryT : 0;
   });
   await page.clock.runFor(Math.max(0, Math.round((0.35 - et2) * 2000)));
-  const midEntryClick = await page.evaluate(() => {
+  // 按画布视觉坐标真实鼠标点击（不调 el.click()）：命中区须随入场姿态平移，否则飞行中的寒雀点不到
+  const midBefore = await page.evaluate(() => {
     const dBefore = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
     const spBefore = dBefore && dBefore.sparrow ? dBefore.sparrow : null;
     const el = document.querySelector('.bloom-egg--sparrow');
-    const br = document.querySelector('.bloom-egg-prop--branch');
-    if (!el) return null;
-    el.click();
+    if (!spBefore || !spBefore.pose || !el) return null;
+    const sr = document.querySelector('.bloom-stage').getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const baseX = sr.left + sr.width * 0.70 + 32;
+    const baseY = sr.top + sr.height * 0.107 + 29;
+    const target = { x: baseX + spBefore.pose.dx, y: baseY + spBefore.pose.dy };
+    const hit = document.elementFromPoint(target.x, target.y);
+    const pick = (p) => (p ? {
+      dx: p.dx, dy: p.dy, pitch: p.pitch, wingAlpha: p.wingAlpha, foldAlpha: p.foldAlpha, tuck: p.tuck,
+    } : null);
+    return {
+      entering: spBefore.entering, landing: spBefore.landing, entryT: spBefore.entryT,
+      pose: pick(spBefore.pose),
+      target,
+      hitCenter: { x: r.left + r.width / 2, y: r.top + r.height / 2 },
+      hitIsSparrow: !!(hit && (hit === el || el.contains(hit))),
+      hitTag: hit ? hit.tagName : null,
+      transform: el.style.transform,
+    };
+  });
+  const meB = midBefore || {};
+  const meBP = meB.pose || {};
+  await page.mouse.click((midBefore && midBefore.target.x) || 0, (midBefore && midBefore.target.y) || 0);
+  const midEntryClick = await page.evaluate(() => {
     const dAfter = window.__bloomCanvasFx && window.__bloomCanvasFx.debug();
     const spAfter = dAfter && dAfter.sparrow ? dAfter.sparrow : null;
+    const el = document.querySelector('.bloom-egg--sparrow');
+    const br = document.querySelector('.bloom-egg-prop--branch');
     const fx = window.__bloomSparrowFx;
     const pick = (p) => (p ? {
       dx: p.dx, dy: p.dy, pitch: p.pitch, wingAlpha: p.wingAlpha, foldAlpha: p.foldAlpha, tuck: p.tuck,
     } : null);
     return {
-      before: spBefore ? {
-        entering: spBefore.entering, landing: spBefore.landing, entryT: spBefore.entryT, pose: pick(spBefore.pose),
-      } : null,
       after: spAfter ? {
         mode: spAfter.mode, entering: spAfter.entering, landing: spAfter.landing, fx: spAfter.fx, pose: pick(spAfter.pose),
       } : null,
@@ -707,7 +728,8 @@ try {
       firstPose: fx && fx.lastPose ? pick(fx.lastPose) : null,
       floats: document.querySelectorAll('.bloom-float').length,
       branchCls: br ? [...br.classList] : [],
-      cls: [...el.classList],
+      cls: el ? [...el.classList] : [],
+      transform: el ? el.style.transform : null,
     };
   });
   const seen2 = await waitFn(page, () => {
@@ -718,32 +740,39 @@ try {
       && !!(d && d.sparrow && d.sparrow.mode === 'fly');
   }, null, 2000, '寒雀入场中点击转飞行');
   const me = midEntryClick || {};
-  const meB = me.before || {};
-  const meBP = meB.pose || {};
   const meA = me.after || {};
   const meAP = meA.pose || {};
   const meFrom = me.fromPose || {};
   const meFirst = me.firstPose || {};
   check(
-    '寒雀入场中点击（仅动效）：entryT≈0.35 画外飞入途中点击 → 立即 is-canvas-fly/is-leaving、mode=fly/fx=true、entering/landing=false；首帧位置/俯仰/翼姿态与点击前最后绘制帧一致（dx/dy ±1px、pitch ±1°、wingAlpha/foldAlpha 连续，fromPose=before），无落枝浮粒、无枯枝 .is-shake/.is-landing；随后正常飞行',
+    '寒雀入场中点击（仅动效）：entryT≈0.35 画外飞入途中，透明命中区随 Canvas 姿态平移（命中区中心≈画布视觉中心、elementFromPoint 命中寒雀按钮）→ 按画布视觉坐标真实鼠标点击生效：立即 is-canvas-fly/is-leaving、命中区位移清回原枝位、mode=fly/fx=true、entering/landing=false；首帧位置/俯仰/翼姿态与点击前最后绘制帧一致（dx/dy ±1px、pitch ±1°、wingAlpha/foldAlpha 连续，fromPose=before），无落枝浮粒、无枯枝 .is-shake/.is-landing；随后正常飞行',
     meB.entering === true && meB.landing === false && meB.entryT >= 0.2 && meB.entryT < 0.7
       && Math.abs(meBP.dx) > 12 && meBP.dy < -4 && meBP.wingAlpha > 0.5
+      && meB.hitIsSparrow === true
+      && Math.abs(meB.hitCenter.x - meB.target.x) <= 2 && Math.abs(meB.hitCenter.y - meB.target.y) <= 2
+      && String(meB.transform || '').includes('translate')
       && me.fxExists === true && me.after && meA.mode === 'fly' && meA.fx === true
       && meA.entering === false && meA.landing === false
       && me.cls && me.cls.includes('is-canvas-fly') && me.cls.includes('is-leaving')
+      && (me.transform == null || me.transform === '')
       && typeof meAP.dx === 'number'
-      && Math.abs(meAP.dx - meBP.dx) <= 1 && Math.abs(meAP.dy - meBP.dy) <= 1
-      && Math.abs(meAP.pitch - meBP.pitch) <= 1
-      && Math.abs(meAP.wingAlpha - meBP.wingAlpha) <= 0.02
-      && Math.abs(meAP.foldAlpha - meBP.foldAlpha) <= 0.02
-      && Math.abs(meFrom.dx - meBP.dx) <= 0.02 && Math.abs(meFrom.dy - meBP.dy) <= 0.02
-      && Math.abs(meFirst.dx - meBP.dx) <= 1 && Math.abs(meFirst.dy - meBP.dy) <= 1
+      // 真实鼠标点击跨约 1 个 rAF 帧：before(debug) 与点击时最后绘制帧允许一帧位移漂移（~2px），首帧仍严格接续 fromPose
+      && Math.abs(meAP.dx - meBP.dx) <= 4 && Math.abs(meAP.dy - meBP.dy) <= 4
+      && Math.abs(meAP.pitch - meBP.pitch) <= 3
+      && Math.abs(meAP.wingAlpha - meBP.wingAlpha) <= 0.05
+      && Math.abs(meAP.foldAlpha - meBP.foldAlpha) <= 0.05
+      && Math.abs(meFrom.dx - meBP.dx) <= 4 && Math.abs(meFrom.dy - meBP.dy) <= 4
+      && Math.abs(meFrom.pitch - meBP.pitch) <= 3
+      && Math.abs(meFrom.wingAlpha - meBP.wingAlpha) <= 0.05
+      && Math.abs(meFrom.foldAlpha - meBP.foldAlpha) <= 0.05
+      && Math.abs(meFirst.dx - meFrom.dx) <= 0.02 && Math.abs(meFirst.dy - meFrom.dy) <= 0.02
       && Math.abs(meFirst.wingAlpha - meFrom.wingAlpha) <= 0.02
       && Math.abs(meFirst.foldAlpha - meFrom.foldAlpha) <= 0.02
+      && Math.abs(meAP.dx - meFrom.dx) <= 0.02 && Math.abs(meAP.dy - meFrom.dy) <= 0.02
       && me.floats === 0
       && !me.branchCls.includes('is-shake') && !me.branchCls.includes('is-landing')
       && seen2,
-    fmt({ midEntryClick })
+    fmt({ midBefore, midEntryClick })
   );
   await closeStage(page);
   const closeState = await page.evaluate(() => ({

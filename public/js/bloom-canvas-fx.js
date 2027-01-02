@@ -1863,6 +1863,7 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       sparrowFx.paused = true;
     }
     sparrowFx = null;
+    if (sparrowRt.btn) sparrowRt.btn.style.transform = '';
     sparrowRt.btn = null;
     sparrowRt.mode = 'none';
     sparrowRt.entryStart = 0;
@@ -1872,6 +1873,8 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
   }
   function sparrowSetup(egg) {
     if (!egg || !stageEl) { sparrowDetach(); return; }
+    // 命中区位移只属于上一次入场；测量锚点前先清掉
+    egg.style.transform = '';
     const sr = stageEl.getBoundingClientRect();
     const er = egg.getBoundingClientRect();
     if (sr.width < 2 || er.width < 2) { sparrowDetach(); return; }
@@ -2055,10 +2058,25 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       down: sparrowLerp(A.down, B.down, u),
     };
   }
+  // 入场期间透明命中区跟随 Canvas 姿态平移：飞行中的寒雀点得到（否则只有枝头原位可点）；
+  // 入场结束 / 起飞前清回原枝位锚点（sparrowLeave 以原枝位为锚点 + fromPose 位移混合）
+  function syncSparrowHit(pose) {
+    const btn = sparrowRt.btn;
+    if (!btn) return;
+    const dx = pose && pose.dx ? pose.dx : 0;
+    const dy = pose && pose.dy ? pose.dy : 0;
+    if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05) {
+      btn.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
+    } else if (btn.style.transform) {
+      btn.style.transform = '';
+    }
+  }
   function sparrowDrawIdle(now, staticMode) {
     if (!fitSparrowCanvas()) return;
     if (sparrowRt.mode !== 'idle' || !sparrowRt.btn) { sparrowClearFrame(); return; }
-    drawSparrowFrame(sparrowIdleFramePose(sparrowIdlePose(now, staticMode)));
+    const pose = sparrowIdleFramePose(sparrowIdlePose(now, staticMode));
+    syncSparrowHit(pose);
+    drawSparrowFrame(pose);
   }
   function sparrowDrawStaticNow() {
     if (!sparrowRt.btn) return;
@@ -2153,6 +2171,9 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       : null;
     const fromPose = sparrowCapturePose(before);
     sparrowStopFx();
+    // 入场中命中区带着平移：起飞锚点必须回到原枝位，由 fromPose 的 dx/dy 在首帧无缝接续
+    if (egg) egg.style.transform = '';
+    if (sparrowRt.btn && sparrowRt.btn !== egg) sparrowRt.btn.style.transform = '';
     if (sparrowRt.btn !== egg) sparrowSetup(egg);
     const sr = stageEl.getBoundingClientRect();
     const er = egg.getBoundingClientRect();
