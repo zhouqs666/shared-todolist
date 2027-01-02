@@ -290,9 +290,12 @@ function sparrowStrokePath(ctx, path, stroke, lineWidth, alpha) {
   ctx.restore();
 }
 function drawSparrowWing(ctx, rootX, rootY, pose, fill, smearAlpha) {
+  // ox/oy 仅用于入场收翼时把翼根扫回体侧（飞走/待机缺省 0，不影响共用飞行渲染）
+  const rx = rootX + (pose.ox || 0);
+  const ry = rootY + (pose.oy || 0);
   if (smearAlpha > 0.01) {
     ctx.save();
-    ctx.translate(rootX, rootY);
+    ctx.translate(rx, ry);
     ctx.rotate((pose.angle - 18) * SPARROW_DEG);
     ctx.scale(pose.span * 1.02, pose.chord);
     ctx.globalAlpha *= smearAlpha;
@@ -301,7 +304,7 @@ function drawSparrowWing(ctx, rootX, rootY, pose, fill, smearAlpha) {
     ctx.restore();
   }
   ctx.save();
-  ctx.translate(rootX, rootY);
+  ctx.translate(rx, ry);
   ctx.rotate(pose.angle * SPARROW_DEG);
   ctx.scale(pose.span, pose.chord);
   sparrowFillPath(ctx, SPARROW_ART.wing, fill, SPARROW_COLORS.wingStroke, 1.6);
@@ -419,10 +422,17 @@ const SPARROW_IDLE_ROT_KEYS = [[0, 0], [0.28, -1], [0.56, 0.7], [0.78, -0.5], [1
 const SPARROW_IDLE_TAIL_KEYS = [[0, 0], [0.58, 0], [0.66, 9], [0.72, -2], [0.78, 6], [0.86, 0], [1, 0]];
 const SPARROW_BLINK_KEYS = [[0, 1], [0.90, 1], [0.93, 0.12], [0.96, 1], [1, 1]];
 // 入场（画外飞入，约 2s）：复用飞走同一渲染器（同一套扑翼/远翼滞后/下扑残影/收翼/尾羽）：
-// 从舞台右侧画外滑翔进入 → 8 拍扑翼 → 减速展翼制动 → 落枝收翼缓冲抖雪 → 无缝接回待机；降级/ reduced-motion 静态不播
+// 从舞台右侧画外滑翔进入 → 8 拍扑翼 → 减速展翼制动 → 落枝时翅膀几何收拢贴合收拢翼轮廓（不从大翅膀淡出到小翅膀）
+// → 轮廓重合后短窗切到收拢翼并缓冲抖雪 → 无缝接回待机；降级/ reduced-motion 静态不播
 const SPARROW_ENTRY_MS = 2000;
 const SPARROW_ENTRY_TOUCHDOWN = 0.86;
 const SPARROW_ENTRY_LAND_MS = Math.round(SPARROW_ENTRY_MS * SPARROW_ENTRY_TOUCHDOWN);
+// 制动展翼略收（不再撑到 1.14）；收翼目标经描形拟合，使飞行翼几何收拢后与 wingFold 轮廓基本重合
+const SPARROW_ENTRY_BRAKE = { angle: -34, farAngle: -30, span: 1.0, chord: 1.02 };
+const SPARROW_ENTRY_FOLD = {
+  near: { angle: 37, span: 0.54, chord: 0.60, ox: -8, oy: -2 },
+  far: { angle: 35, span: 0.54, chord: 0.60, ox: -6, oy: 0 },
+};
 const SPARROW_ENTRY_PITCH_KEYS = [
   [0, -6], [0.16, -11], [0.40, -8], [0.60, -2], [0.74, 8], [0.85, 15], [0.93, 5], [1, 0],
 ];
@@ -1908,17 +1918,28 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     const phase = (flapT * 8) % 1;
     const flapOn = sparrowSmooth(seg01(t, 0.0, 0.05));
     const brakeMix = sparrowSmooth(seg01(t, 0.70, 0.84));
-    const foldMix = sparrowSmooth(seg01(t, 0.86, 0.99));
+    // 落枝（0.86）起两翼几何收拢：近翼 0.86–0.97，远翼提前 30ms 先贴身（落在身体后自然被遮住）；
+    // 透明度只在几何收拢 ~86% 后短窗切换（0.945–0.978 ≈ 66ms），避免大翅膀原地淡出
+    const closeMix = sparrowSmooth(seg01(t, 0.86, 0.97));
+    const farCloseMix = sparrowSmooth(seg01(t, 0.845, 0.955));
+    const swapMix = sparrowSmooth(seg01(t, 0.945, 0.978));
     const nearBase = sparrowWingPose(phase);
     const farBase = sparrowWingPose((phase + 0.94) % 1);
-    const blendEntryWing = (wp, angleShift) => ({
-      angle: sparrowLerp(wp.angle, -34 + angleShift, brakeMix),
-      span: sparrowLerp(wp.span, 1.14, brakeMix) * (1 - 0.06 * foldMix),
-      chord: sparrowLerp(wp.chord, 1.04, brakeMix),
-      down: wp.down * (1 - brakeMix),
-    });
-    const nearWing = blendEntryWing(nearBase, 0);
-    const farWing = blendEntryWing(farBase, 4);
+    const blendEntryWing = (wp, isFar) => {
+      const close = isFar ? farCloseMix : closeMix;
+      const brakeAngle = isFar ? SPARROW_ENTRY_BRAKE.farAngle : SPARROW_ENTRY_BRAKE.angle;
+      const fold = isFar ? SPARROW_ENTRY_FOLD.far : SPARROW_ENTRY_FOLD.near;
+      return {
+        angle: sparrowLerp(sparrowLerp(wp.angle, brakeAngle, brakeMix), fold.angle, close),
+        span: sparrowLerp(sparrowLerp(wp.span, SPARROW_ENTRY_BRAKE.span, brakeMix), fold.span, close),
+        chord: sparrowLerp(sparrowLerp(wp.chord, SPARROW_ENTRY_BRAKE.chord, brakeMix), fold.chord, close),
+        down: wp.down * (1 - brakeMix),
+        ox: fold.ox * close,
+        oy: fold.oy * close,
+      };
+    };
+    const nearWing = blendEntryWing(nearBase, false);
+    const farWing = blendEntryWing(farBase, true);
     const bob = -1.8 * Math.sin(2 * Math.PI * phase) * flapOn * (1 - brakeMix);
     const settleT = seg01(t, SPARROW_ENTRY_TOUCHDOWN, 1);
     const settleOn = t >= SPARROW_ENTRY_TOUCHDOWN;
@@ -1940,8 +1961,8 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       pitch, sx: depth * (1 + 0.02 * settleSquash), sy: depth * (1 - 0.055 * settleSquash),
       opacity: 1,
       nearWing, farWing,
-      wingAlpha: flapOn * (1 - foldMix),
-      foldAlpha: Math.max(1 - sparrowSmooth(seg01(t, 0, 0.03)), foldMix),
+      wingAlpha: flapOn * (1 - swapMix),
+      foldAlpha: Math.max(1 - sparrowSmooth(seg01(t, 0, 0.03)), swapMix),
       tuck: 1 - sparrowSmooth(seg01(t, 0.70, SPARROW_ENTRY_TOUCHDOWN)),
       snowPuff: 0.4 * settleSquash,
       snowAlpha: 1,
@@ -2006,7 +2027,7 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
     ctx.restore();
   }
   function sparrowIdleFramePose(p) {
-    const zeroWing = { angle: 0, span: 0, chord: 0, down: 0 };
+    const zeroWing = { angle: 0, span: 0, chord: 0, down: 0, ox: 0, oy: 0 };
     const q = p || {};
     return {
       dx: q.dx || 0,
@@ -2044,18 +2065,20 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       tuck: p.tuck || 0,
       snowPuff: p.snowPuff || 0,
       snowAlpha: p.snowAlpha == null ? 1 : p.snowAlpha,
-      nearWing: p.nearWing ? { ...p.nearWing } : { angle: 0, span: 0, chord: 0, down: 0 },
-      farWing: p.farWing ? { ...p.farWing } : { angle: 0, span: 0, chord: 0, down: 0 },
+      nearWing: p.nearWing ? { ...p.nearWing } : { angle: 0, span: 0, chord: 0, down: 0, ox: 0, oy: 0 },
+      farWing: p.farWing ? { ...p.farWing } : { angle: 0, span: 0, chord: 0, down: 0, ox: 0, oy: 0 },
     };
   }
   function sparrowBlendWing(a, b, u) {
-    const A = a || { angle: 0, span: 0, chord: 0, down: 0 };
-    const B = b || { angle: 0, span: 0, chord: 0, down: 0 };
+    const A = a || { angle: 0, span: 0, chord: 0, down: 0, ox: 0, oy: 0 };
+    const B = b || { angle: 0, span: 0, chord: 0, down: 0, ox: 0, oy: 0 };
     return {
       angle: sparrowLerp(A.angle, B.angle, u),
       span: sparrowLerp(A.span, B.span, u),
       chord: sparrowLerp(A.chord, B.chord, u),
       down: sparrowLerp(A.down, B.down, u),
+      ox: sparrowLerp(A.ox || 0, B.ox || 0, u),
+      oy: sparrowLerp(A.oy || 0, B.oy || 0, u),
     };
   }
   // 入场期间透明命中区跟随 Canvas 姿态平移：飞行中的寒雀点得到（否则只有枝头原位可点）；
@@ -2701,6 +2724,13 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       : 1;
     const sparrowLanding = sparrowEntering && sparrowEntryT >= SPARROW_ENTRY_TOUCHDOWN;
     const sparrowLast = sparrowRt.lastPose;
+    const wingDbg = (w) => (w ? {
+      angle: +Number(w.angle || 0).toFixed(1),
+      span: +Number(w.span || 0).toFixed(3),
+      chord: +Number(w.chord || 0).toFixed(3),
+      ox: +Number(w.ox || 0).toFixed(2),
+      oy: +Number(w.oy || 0).toFixed(2),
+    } : null);
     const sparrowPoseDbg = sparrowLast ? {
       dx: +Number(sparrowLast.dx || 0).toFixed(2),
       dy: +Number(sparrowLast.dy || 0).toFixed(2),
@@ -2709,6 +2739,8 @@ export function createBloomCanvasFxKit({ stageEl, particlesCanvas, eggsCanvas, s
       sy: +Number(sparrowLast.sy == null ? 1 : sparrowLast.sy).toFixed(3),
       wingAlpha: +Number(sparrowLast.wingAlpha || 0).toFixed(3),
       foldAlpha: +Number(sparrowLast.foldAlpha == null ? 1 : sparrowLast.foldAlpha).toFixed(3),
+      nearWing: wingDbg(sparrowLast.nearWing),
+      farWing: wingDbg(sparrowLast.farWing),
       tailAngle: +Number(sparrowLast.tailAngle || 0).toFixed(2),
       idleRot: +Number(sparrowLast.idleRot || 0).toFixed(2),
       opacity: +Number(sparrowLast.opacity == null ? 1 : sparrowLast.opacity).toFixed(3),
