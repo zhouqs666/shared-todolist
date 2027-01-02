@@ -202,6 +202,7 @@ jobs:
             scripts/test_eslint_guard.mjs \
             scripts/test_dependabot_automerge.mjs \
             scripts/test_toast_component.mjs \
+            scripts/test_todo_render_animation_component.mjs \
             scripts/test_sticker_celebration.mjs \
             scripts/test_bloom_logic.mjs \
             scripts/test_bloom_visitor_migration.mjs \

@@ -2,9 +2,9 @@
  * 纪念日模块：在一起天数 + 结婚/生日倒计时 + 时段背景（清晨 / 中午 / 晚上）
  *
  * 从 app.js 拆出（技术清单第8条：app.js 过长）。本模块自洽：
- *   - 仅依赖 DOM 元素（#anniDays / #anniPanel / #anniPanelDays / #anniHeroImgA/B 等）
+ *   - 仅依赖 DOM 元素（#anniPanel / #anniPanelDays / #anniHeroImgA/B 等）
  *   - 无 db / state / supabase 依赖（仅 theme.js 特效开关、anniversary-test-tools.js 测试环境切换器）
- *   - 对外暴露：renderAnniversary（顶栏天数滚动）、toggleAnniversaryPanel / openAnniversaryPanel /
+ *   - 对外暴露：toggleAnniversaryPanel / openAnniversaryPanel /
  *     closeAnniversaryPanel（面板开关），以及 slotByHour / ANNI_SLOTS / syncAnniversarySlot
  *     （时段判定、三张时段图、跨时段同步，供测试）
  *
@@ -143,16 +143,6 @@ function animateNumber(el, target, { delay = 0, duration = DAYS_ROLL_MS } = {}) 
     else el.textContent = String(target);
   }
   requestAnimationFrame(tick);
-}
-
-/** 计算并滚动填充"在一起 X 天"（顶栏，1.5s） */
-export function renderAnniversary() {
-  const daysEl = document.getElementById('anniDays');
-  if (!daysEl) return;
-  const days = calcAnniversaryDays();
-  // 先归零，确保每次进入都能看到从 0 滚动的动画（而非直接停在目标值）
-  daysEl.textContent = '0';
-  animateNumber(daysEl, days, { duration: DAYS_ROLL_MS });
 }
 
 /** 倒计时行：按目标天数渲染（普通行含可滚动的数字 span；当天行保持完整提示文案） */

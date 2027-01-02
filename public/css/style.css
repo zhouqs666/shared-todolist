@@ -494,51 +494,6 @@ input {
   background: radial-gradient(620px 400px at 50% -8%, rgba(243, 185, 205, 0.135), transparent 72%);
 }
 
-/* ===== 顶栏纪念日：在一起 X 天（爱心右边，精致克制） ===== */
-.topbar__anni {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  font-size: 13px;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  /* 淡入，配合数字滚动 */
-  animation: anni-fade-in 0.6s var(--ease) both;
-}
-
-@keyframes anni-fade-in {
-  from { opacity: 0; transform: translateX(-4px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-.topbar__anni-label {
-  font-size: 12px;
-  opacity: 0.75;
-}
-
-/* 数字：玫红色 + 加粗，视觉焦点（放大成顶栏锚点，爱的计数器） */
-.topbar__anni-days {
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--rose-600);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.3px;
-}
-
-.topbar__anni-unit {
-  font-size: 12px;
-  opacity: 0.75;
-}
-
-/* 窄屏：缩小字号，确保不挤压右侧按钮 */
-@media (max-width: 400px) {
-  .topbar__anni { gap: 2px; }
-  .topbar__anni-label { font-size: 11px; }
-  .topbar__anni-days { font-size: 17px; }
-  .topbar__anni-unit { font-size: 11px; }
-}
-
 /* ===== 离线提示（贴顶窄条，行业最佳实践：不占内容空间）===== */
 .offline-bar {
   display: flex;
@@ -730,10 +685,12 @@ input {
   align-items: baseline;
   gap: 9px;
   margin: 30px 4px 12px;
-  /* 只在本节点**新建**时播一次：复用（重排）不会重播，所以 toggleComplete / 远端回声
-     触发的重渲染不会让整页章节闪一下（与 renderedIds 抑制卡片重播同一个道理） */
+  /* 只在本节点**新建**时播一次：复用节点由 render() 打 .tl-chap--entered 压掉重播
+     （重排会把节点移出再插回 DOM，Chromium 会让 CSS animation 从头再播一遍） */
   animation: tlChapIn 0.32s var(--ease) both;
 }
+/* 复用（非本轮新建）的章节头不重播入场动画（见 .todo--entered / render()） */
+.tl-chap.tl-chap--entered { animation: none; }
 .tl-chap__label {
   font-size: 16.5px;
   font-weight: 600;
@@ -3231,8 +3188,19 @@ html.e2e-stable .anni__fx *::after {
 .todo.todo--pinned.todo--epic,
 .todo.todo--pinned.todo--legendary { border-left: 3px solid var(--color-primary); }
 
+/* 复用节点（非本轮新建）：不重播入场动画 todo-enter。
+   原因：render() 重排时节点会经 DocumentFragment 移出再插回 DOM，Chromium 会让
+   CSS animation 从头重播 —— todo-enter 起点是 opacity: 0，整列瞬间变白闪一下
+   （2027-01-02 真机录屏定位：回前台对账两次 render() ⇒ 闪两下）。
+   类由 app.js render() 给复用节点打一次；稀有款只保留循环动效 rar-circulate。 */
+.todo.todo--entered { animation: none; }
+.todo.todo--rare.todo--entered { animation: rar-circulate 24s cubic-bezier(.45, 0, .55, 1) infinite; }
+.todo.todo--epic.todo--entered { animation: rar-circulate 32s linear infinite; }
+.todo.todo--legendary.todo--entered { animation: rar-circulate 18s linear infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .todo.todo--rare, .todo.todo--epic, .todo.todo--legendary,
+  .todo.todo--rare.todo--entered, .todo.todo--epic.todo--entered, .todo.todo--legendary.todo--entered,
   .todo.todo--legendary::before { animation: none; }
 }
 
